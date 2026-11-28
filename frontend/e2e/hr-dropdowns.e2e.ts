@@ -5,6 +5,12 @@ import { fileURLToPath } from 'node:url';
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
+import type { components } from '../src/api/schema';
+
+type AnniversaryPage = components['schemas']['AnniversaryPageResponse'];
+type BirthdayPage = components['schemas']['BirthdayPageResponse'];
+type DashboardSummary = components['schemas']['DashboardSummaryResponse'];
+
 const BACKEND_DIR = fileURLToPath(new URL('../../backend/', import.meta.url));
 const PYTHON_BIN = env.BROWSER_TEST_PYTHON ?? 'python';
 
@@ -33,8 +39,8 @@ function seedAccount(role: string): SeededAccount {
   ) as SeededAccount;
 }
 
-async function signIn(page: Page, account: Pick<SeededAccount, 'email' | 'password'>): Promise<LoginResult> {
-  await page.goto('/login');
+async function signIn(page: Page, account: Pick<SeededAccount, 'email' | 'password'>, navigate = true): Promise<LoginResult> {
+  if (navigate) await page.goto('/login');
   await page.getByLabel('Email', { exact: true }).fill(account.email);
   await page.getByLabel('Password', { exact: true }).fill(account.password);
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -1010,7 +1016,7 @@ test('LM-12 HR is read-only on supervisor leave and employee sees own final resu
     await expect(review.getByRole('button', { name: 'Reject', exact: true })).toBeDisabled();
     await review.getByLabel('Decision note (required for rejection)').fill('Synthetic LM-12 final rejection');
     await review.getByRole('button', { name: 'Reject', exact: true }).click();
-    await expect(supervisorPage.getByRole('status')).toContainText('Leave request rejected.');
+    await expect(supervisorPage.getByText('Leave request rejected.', { exact: true })).toBeVisible();
     await expect(review).toHaveCount(0);
     await page.reload();
     await page.getByRole('button', { name: 'Leave', exact: true }).click();
@@ -1108,4 +1114,420 @@ test('LM-12 stale HR action reloads once without replay and needs-attention filt
   await expect(row.getByRole('button', { name: 'Reject', exact: true })).toHaveCount(0);
   expect(writes).toBe(2); // The second write was a new, explicit decision on the refreshed route.
   checkErrors();
+});
+
+function seedCelebrations(): string[] {
+  return JSON.parse(
+    execFileSync(
+      PYTHON_BIN,
+      [
+        '-c',
+        `
+from tests.browser_fixtures import configure
+configure()
+import asyncio
+import json
+from datetime import timedelta
+from uuid import uuid4
+from app.database import AsyncSessionLocal, engine
+from app.models.hr import HrEmployee, HrEmployeePrivate
+from app.utils.time import business_today
+
+async def seed():
+    today = business_today()
+    occurrence = today + timedelta(days=1)
+    if (occurrence.month, occurrence.day) == (2, 29):
+        occurrence += timedelta(days=1)
+    suffix = uuid4().hex[:6]
+    ids = []
+    async with AsyncSessionLocal() as session:
+        for index in range(27):
+            years = 1 if index == 0 else 3
+            # Keep both source dates valid in every year; leap-day rules have frozen API tests.
+            joined = occurrence.replace(year=occurrence.year - years)
+            employee = HrEmployee(
+                employee_code=f"CE02-{suffix}-{index}",
+                first_name="Synthetic", last_name=f"Celebration {index:02d}",
+                full_name=f"CE02 {suffix} Person {index:02d}",
+                employment_status="active", join_date=joined,
+            )
+            session.add(employee)
+            await session.flush()
+            ids.append(str(employee.id))
+            session.add(HrEmployeePrivate(
+                employee_id=employee.id, date_of_birth=occurrence.replace(year=1988),
+            ))
+        await session.commit()
+    await engine.dispose()
+    print(json.dumps(ids))
+
+asyncio.run(seed())
+`
+      ],
+      { cwd: BACKEND_DIR, encoding: 'utf8' }
+    )
+  ) as string[];
+}
+
+function retireCelebrationFixture(ids: string[]): void {
+  execFileSync(
+    PYTHON_BIN,
+    [
+      '-c',
+      `
+from tests.browser_fixtures import configure
+configure()
+import asyncio
+import json
+import sys
+from uuid import UUID
+from sqlalchemy import update
+from app.database import AsyncSessionLocal, engine
+from app.models.hr import HrEmployee
+from app.utils.security import utc_now
+
+async def retire():
+    async with AsyncSessionLocal() as session:
+        await session.execute(update(HrEmployee).where(
+            HrEmployee.id.in_([UUID(value) for value in json.loads(sys.argv[1])]),
+            HrEmployee.employee_code.like("CE02-%"),
+        ).values(deleted_at=utc_now()))
+        await session.commit()
+    await engine.dispose()
+
+asyncio.run(retire())
+`,
+      JSON.stringify(ids)
+    ],
+    { cwd: BACKEND_DIR, encoding: 'utf8' }
+  );
+}
+
+const celebrationTitles = {
+  birthdays: 'Upcoming birthdays — 7 days',
+  anniversaries: 'Work anniversaries — 30 days'
+} as const;
+const celebrationRoute = /\/api\/v1\/dashboard\/(birthdays|anniversaries)(\?|$)/;
+
+test('CE-02 real celebration cards preserve summary and paginate on desktop and mobile', async ({
+  page,
+  request
+}, testInfo) => {
+  const fixtureIds = seedCelebrations();
+  try {
+    const account = seedAccount('group_project_manager');
+    const login = await signIn(page, account);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    const headers = { Authorization: `Bearer ${login.accessToken}` };
+    const summaryResponse = await request.get('/api/v1/dashboard/summary', { headers });
+    expect(summaryResponse.status()).toBe(200);
+    const summary = (await summaryResponse.json()) as DashboardSummary;
+    const counts = {
+      'Active projects': summary.active_projects,
+      'Pending reports': summary.pending_reports,
+      'Approved reports': summary.approved_reports,
+      'Pending documents': summary.pending_documents,
+      'Unread alerts': summary.unread_notifications,
+      'Confirmed site updates': summary.site_operations!.confirmed_progress,
+      'Site updates awaiting review': summary.site_operations!.progress_awaiting_review,
+      'Material requests awaiting review':
+        summary.site_operations!.material_requests_awaiting_review,
+      'Registrations awaiting engineer review':
+        summary.site_operations!.registrations_awaiting_review,
+      'Confirmed inventory registrations': summary.site_operations!.confirmed_registrations,
+      'Confirmed site workers present today': summary.site_operations!.confirmed_present_today
+    };
+
+    for (const viewport of [
+      { width: 1440, height: 1000 },
+      { width: 390, height: 844 }
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto('/dashboard');
+      for (const [kind, title] of Object.entries(celebrationTitles)) {
+        const card = page.getByRole('region', { name: title, exact: true });
+        for (const offset of [0, 25, 0]) {
+          if (offset === 25) await card.getByRole('button', { name: 'Next', exact: true }).click();
+          else if (await card.getByRole('button', { name: 'Previous', exact: true }).isEnabled()) {
+            await card.getByRole('button', { name: 'Previous', exact: true }).click();
+          }
+          const response = await request.get(`/api/v1/dashboard/${kind}`, {
+            headers,
+            params: { offset, limit: 25 }
+          });
+          expect(response.status()).toBe(200);
+          expect(response.headers()['cache-control']).toBe('private, no-store');
+          const data = (await response.json()) as BirthdayPage | AnniversaryPage;
+          expect(Object.keys(data).sort()).toEqual(['items', 'limit', 'offset', 'total']);
+          expect(data.total).toBeGreaterThan(25);
+          expect(
+            data.items.every(
+              (item) =>
+                Object.keys(item).sort().join(',') ===
+                (kind === 'birthdays' ? 'day,month,name' : 'completed_years,day,month,name')
+            )
+          ).toBe(true);
+          await expect(card.getByRole('listitem').locator('span:first-child')).toHaveText(
+            data.items.map((item) => item.name)
+          );
+          const pagination = card.getByRole('navigation', { name: `${title} pages` });
+          await expect(pagination).toContainText(
+            `${offset + 1}–${Math.min(offset + 25, data.total)} of ${data.total}`
+          );
+          if (offset === 0)
+            await expect(pagination.getByRole('button', { name: 'Previous' })).toBeDisabled();
+          if (offset + 25 >= data.total)
+            await expect(pagination.getByRole('button', { name: 'Next' })).toBeDisabled();
+          for (const person of data.items) {
+            const row = card.getByRole('listitem').filter({ hasText: person.name });
+            const dateLabel = new Intl.DateTimeFormat('en-US', {
+              month: 'short',
+              day: 'numeric',
+              timeZone: 'UTC'
+            }).format(new Date(Date.UTC(2000, person.month - 1, person.day, 12)));
+            if ('completed_years' in person) {
+              await expect(row.locator('span').last()).toHaveText(
+                `${dateLabel} · ${person.completed_years} ${person.completed_years === 1 ? 'year' : 'years'}`
+              );
+            } else {
+              await expect(row.locator('time')).toHaveText(dateLabel);
+              await expect(row.locator('time')).toHaveAttribute(
+                'datetime',
+                `--${String(person.month).padStart(2, '0')}-${String(person.day).padStart(2, '0')}`
+              );
+            }
+          }
+        }
+        const bounds = await card.boundingBox();
+        expect(bounds).not.toBeNull();
+        expect(bounds!.x).toBeGreaterThanOrEqual(0);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width);
+      }
+      for (const [label, count] of Object.entries(counts)) {
+        await expect(
+          page
+            .getByText(label, { exact: true })
+            .locator('..')
+            .getByText(String(count), { exact: true })
+        ).toBeVisible();
+      }
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+      ).toBe(true);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({
+        path: testInfo.outputPath(`ce02-${viewport.width}.png`),
+        fullPage: true
+      });
+      // Exercise client navigation so this also checks remounting the cards.
+      await page.getByRole('link', { name: 'Notifications', exact: true }).first().click();
+      await expect(
+        page.getByRole('heading', { name: 'Notification History', exact: true })
+      ).toBeVisible();
+      await page.getByRole('link', { name: 'Dashboard', exact: true }).last().click();
+      await expect(page.getByRole('region', { name: celebrationTitles.birthdays })).toContainText(
+        'CE02'
+      );
+    }
+    const finalSummary = await request.get('/api/v1/dashboard/summary', { headers });
+    expect(finalSummary.status()).toBe(200);
+    expect(await finalSummary.json()).toEqual(summary);
+    expect(errors).toEqual([]);
+  } finally {
+    // Retain fixture history without allowing our rows to fill later tests' first page.
+    retireCelebrationFixture(fixtureIds);
+  }
+});
+
+for (const width of [1440, 390]) {
+  test(`CE-02 celebration loading, error, retry and empty states at ${width}px`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const account = seedAccount('site_supervisor');
+    let release!: () => void;
+    const delayed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let empty = false;
+    await page.route(celebrationRoute, async (route) => {
+      await delayed;
+      await route.fulfill(
+        empty
+          ? { json: { items: [], total: 0, offset: 0, limit: 25 } }
+          : {
+              status: 400,
+              json: { detail: 'Synthetic list failure', error_code: 'VALIDATION_ERROR' }
+            }
+      );
+    });
+    await signIn(page, account);
+    for (const title of Object.values(celebrationTitles)) {
+      const card = page.getByRole('region', { name: title });
+      await expect(card.getByRole('status')).toHaveText('Loading…');
+      await expect(card.getByText('No upcoming dates.')).toHaveCount(0);
+    }
+    release();
+    for (const title of Object.values(celebrationTitles)) {
+      const card = page.getByRole('region', { name: title });
+      await expect(card.getByRole('alert')).toContainText('Could not load this list.');
+      await expect(card.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+      await expect(card.getByText('No upcoming dates.')).toHaveCount(0);
+    }
+    empty = true;
+    for (const title of Object.values(celebrationTitles)) {
+      const card = page.getByRole('region', { name: title });
+      await card.getByRole('button', { name: 'Retry', exact: true }).click();
+      await expect(card.getByText('No upcoming dates.', { exact: true })).toBeVisible();
+      await expect(card.getByRole('alert')).toHaveCount(0);
+      await expect(card.getByRole('listitem')).toHaveCount(0);
+      await expect(card.getByRole('navigation')).toHaveCount(0);
+    }
+  });
+}
+
+test('CE-02 account switching clears celebration data and keeps it out of offline storage', async ({
+  page
+}) => {
+  const accountA = seedAccount('group_project_manager');
+  const accountB = seedAccount('site_supervisor');
+  const priorName = 'CE02 Prior Account Synthetic';
+  const currentName = 'CE02 Current Account Synthetic';
+  let account = 'A';
+  let releasePrior!: () => void;
+  let releaseCurrent!: () => void;
+  const priorDelayed = new Promise<void>((resolve) => {
+    releasePrior = resolve;
+  });
+  const currentDelayed = new Promise<void>((resolve) => {
+    releaseCurrent = resolve;
+  });
+  const currentOffsets: number[] = [];
+  await page.route(celebrationRoute, async (route) => {
+    const departing = account === 'A';
+    const url = new URL(route.request().url());
+    const offset = Number(url.searchParams.get('offset'));
+    if (departing && offset > 0) await priorDelayed;
+    if (!departing) {
+      currentOffsets.push(offset);
+      await currentDelayed;
+    }
+    const anniversary = url.pathname.endsWith('/anniversaries');
+    await route.fulfill({
+      json: {
+        items: [
+          {
+            name: departing ? priorName : currentName,
+            day: 29,
+            month: 2,
+            ...(anniversary ? { completed_years: 1 } : {})
+          }
+        ],
+        total: departing ? 26 : 1,
+        offset,
+        limit: 25
+      }
+    });
+  });
+  await signIn(page, accountA);
+  for (const title of Object.values(celebrationTitles)) {
+    await expect(
+      page.getByRole('region', { name: title }).getByText(priorName, { exact: true })
+    ).toBeVisible();
+  }
+  await expect(
+    page.getByRole('region', { name: celebrationTitles.birthdays }).locator('time')
+  ).toHaveAttribute('datetime', '--02-29');
+  await expect(page.getByRole('region', { name: celebrationTitles.anniversaries })).toContainText(
+    '1 year'
+  );
+  const nextRequest = page.waitForRequest(
+    (request) =>
+      request.url().includes('/dashboard/birthdays?') &&
+      new URL(request.url()).searchParams.get('offset') === '25'
+  );
+  await page
+    .getByRole('region', { name: celebrationTitles.birthdays })
+    .getByRole('button', { name: 'Next' })
+    .click();
+  await nextRequest;
+  await page.getByRole('button', { name: /Browser Test Group Project Manager/ }).click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByText(priorName, { exact: true })).toHaveCount(0);
+  account = 'B';
+  // Preserve the same document and QueryClient while signing into the second identity.
+  const documentMarker = await page.evaluate(() => {
+    const marker = crypto.randomUUID();
+    document.documentElement.dataset.ce02Document = marker;
+    return marker;
+  });
+  await signIn(page, accountB, false);
+  expect(await page.evaluate(() => document.documentElement.dataset.ce02Document)).toBe(
+    documentMarker
+  );
+  releasePrior();
+  for (const title of Object.values(celebrationTitles)) {
+    const card = page.getByRole('region', { name: title });
+    await expect(card.getByRole('status')).toHaveText('Loading…');
+    await expect(card.getByText(priorName, { exact: true })).toHaveCount(0);
+  }
+  releaseCurrent();
+  for (const title of Object.values(celebrationTitles)) {
+    const card = page.getByRole('region', { name: title });
+    await expect(card.getByText(currentName, { exact: true })).toBeVisible();
+    await expect(card.getByText(priorName, { exact: true })).toHaveCount(0);
+    await expect(card.getByRole('navigation')).toHaveCount(0);
+  }
+  expect(currentOffsets.length).toBeGreaterThanOrEqual(2);
+  expect(currentOffsets.every((offset) => offset === 0)).toBe(true);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  const storage = await page.evaluate(
+    async (markers) => {
+      const cacheRequests = (
+        await Promise.all(
+          (await caches.keys()).map(async (key) =>
+            (await (await caches.open(key)).keys()).map((request) => request.url)
+          )
+        )
+      ).flat();
+      const containsCelebration = markers.some((marker) =>
+        JSON.stringify({ ...localStorage, ...sessionStorage }).includes(marker)
+      );
+      const offlineContainsCelebration = await new Promise<boolean>((resolve, reject) => {
+        const open = indexedDB.open('garrisons-offline');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const names = Array.from(db.objectStoreNames);
+          const tx = db.transaction(names, 'readonly');
+          let found = false;
+          for (const name of names) {
+            const rows = tx.objectStore(name).getAll();
+            rows.onsuccess = () => {
+              found ||= markers.some((marker) => JSON.stringify(rows.result).includes(marker));
+            };
+          }
+          tx.oncomplete = () => {
+            db.close();
+            resolve(found);
+          };
+          tx.onabort = () => {
+            db.close();
+            reject(tx.error);
+          };
+        };
+      });
+      return { cacheRequests, containsCelebration, offlineContainsCelebration };
+    },
+    [priorName, currentName]
+  );
+  expect(storage.cacheRequests.some((url) => url.includes('/api/'))).toBe(false);
+  expect(storage.containsCelebration).toBe(false);
+  expect(storage.offlineContainsCelebration).toBe(false);
 });

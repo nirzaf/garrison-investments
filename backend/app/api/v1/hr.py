@@ -167,6 +167,7 @@ from app.schemas.hr import (
     LetterTemplateCreateRequest,
     LetterTemplateListResponse,
     LetterTemplateResponse,
+    ManagerAccountReviewPage,
     ManagerReviewDecisionRequest,
     ManagerReviewItemResponse,
     ManagerReviewKind,
@@ -1163,6 +1164,19 @@ async def request_project_assignment(
 # --- Employees & Private Vault ---
 
 
+@router.get("/manager-account-review", response_model=ManagerAccountReviewPage)
+async def review_manager_accounts(
+    actor: CanAccessSensitive, session: DbSession, response: Response,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    employee_id: UUID | None = None,
+) -> ManagerAccountReviewPage:
+    response.headers["Cache-Control"] = "no-store"
+    return await HrService(session).review_manager_accounts(
+        limit, offset, actor, employee_id=employee_id,
+    )
+
+
 @router.get("/employees", response_model=EmployeeDirectoryListResponse)
 async def list_employees(
     _: CanReadEmployees,
@@ -1318,14 +1332,14 @@ async def list_employment_periods_missing_start(
 
 @router.get("/employee-data-quality", response_model=HrEmployeeDataQualityPage)
 async def list_employee_data_quality_issues(
-    _: CanAccessSensitive,
+    actor: CanAccessSensitive,
     session: DbSession,
     response: Response,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> HrEmployeeDataQualityPage:
     response.headers["Cache-Control"] = "no-store"
-    return await HrService(session).list_employee_data_quality_issues(limit, offset)
+    return await HrService(session).list_employee_data_quality_issues(limit, offset, actor)
 
 
 @router.get(

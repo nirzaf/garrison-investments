@@ -105,8 +105,8 @@ jobs:
       max-parallel: 4
       matrix: >-
         ${{ fromJSON(github.event_name == 'push'
-          && '{"include":[{"suite":"backend","shard":1,"name":"Backend tests (1/2)","database":"garrison_portal"},{"suite":"backend","shard":2,"name":"Backend tests (2/2)","database":"garrison_portal"}]}'
-          || '{"include":[{"suite":"backend","shard":1,"name":"Backend tests (1/2)","database":"garrison_portal"},{"suite":"backend","shard":2,"name":"Backend tests (2/2)","database":"garrison_portal"},{"suite":"browser","shard":1,"name":"Browser regressions (1/2)","database":"garrison_browser_test"},{"suite":"browser","shard":2,"name":"Browser regressions (2/2)","database":"garrison_browser_test"}]}') }}
+          && '{"include":[{"suite":"backend","shard":1,"name":"Backend tests (1/2)","database":"garrison_backend_test"},{"suite":"backend","shard":2,"name":"Backend tests (2/2)","database":"garrison_backend_test"}]}'
+          || '{"include":[{"suite":"backend","shard":1,"name":"Backend tests (1/2)","database":"garrison_backend_test"},{"suite":"backend","shard":2,"name":"Backend tests (2/2)","database":"garrison_backend_test"},{"suite":"browser","shard":1,"name":"Browser regressions (1/2)","database":"garrison_browser_test"},{"suite":"browser","shard":2,"name":"Browser regressions (2/2)","database":"garrison_browser_test"}]}') }}
     defaults:
       run:
         working-directory: backend
@@ -247,6 +247,7 @@ jobs:
       - name: Pytest
         if: matrix.suite == 'backend'
         env:
+          APP_ENV: test
           PYTEST_SHARD: ${{ matrix.shard }}
           DATABASE_URL: postgresql+asyncpg://garrison:garrison_dev_password@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/${{ matrix.database }}
           REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports['6379'] }}/8

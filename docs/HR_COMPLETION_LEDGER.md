@@ -2179,32 +2179,32 @@ reasons to weaken the existing role or policy controls.
 | NT-04 | PARTIAL | Stale routes report `refresh_required`; a current unconfigured fallback keeps the request submitted, records one sanitized setup audit per revision, and authorized refresh creates one queued revision-keyed event when eligible recipients return. Synthetic tests cover replay, transaction rollback, broker retry, and queued/failed/skipped/sent/unknown status. | Approved account or live queue/worker/provider readback remains unverified; uncertain transport outcomes stay `unknown` for reconciliation. |
 | CE-01 | PARTIAL | Minimal birthday/anniversary eligibility and stable service-date logic in `dashboard_service.py`; dashboard tests pass | Complete termination/rehire boundary matrix and authorized directory data-quality follow-up. |
 | CE-02 | PARTIAL | Synthetic date/window/pagination service tests; full frontend and both Chrome shards pass | Mobile/identity-switch cache and full leap-year browser scenarios remain. |
-| CE-03 | PARTIAL | Paginated HR-only data-quality projection and authorization tests; no guessed corrections | No live data-quality counts or HR-owned source corrections authorized; a dedicated HR issue UI remains. |
-| CFG-01 | BLOCKED_POLICY | Existing exact bracket contract preserved; synthetic rules remain test-only | HR-approved complete 366-day 4–14 bracket table and source/version are absent. |
-| CFG-02 | BLOCKED_POLICY | Calendar-join-year convention preserved and synthetic tests retained | HR confirmation of calendar-year versus anniversary-year basis is absent. |
-| CFG-03 | BLOCKED_POLICY | Existing employment-period/service-month conventions preserved | HR approval and verified continuous-service/rehire source records are absent. |
-| CFG-04 | BLOCKED_POLICY | Existing seven-day assessment retained | HR-approved calendar-day/workday basis and any explicit closure exception are absent. |
-| CFG-05 | BLOCKED_POLICY | Additional types remain inactive unless explicitly configured | Approved sick/maternity/unpaid eligibility, pay, evidence and expiry rules are absent. |
-| CFG-06 | BLOCKED_AUTHORIZATION | Actor-bound preview/apply and ledger reconciliation mechanisms retained | Authoritative private balance roster and permission to reconcile actual employees are unavailable. |
-| CFG-07 | BLOCKED_AUTHORIZATION | Current manager/account eligibility and cycle checks retained | HR-approved manager-to-account roster and application authority are unavailable. |
-| CFG-08 | BLOCKED_POLICY | Published calendar/holiday lookup and fail-closed missing schedule retained | Approved calendar, holiday and assignment coverage is unavailable. |
-| CFG-09 | BLOCKED_POLICY | Scheduler allowlist remains disabled unless explicitly selected | Approved policy IDs, completed CFG-01–08, and activation authorization are absent. |
-| CFG-10 | BLOCKED_POLICY | Existing reviewed payroll policy and Decimal calculation gates retained | Approved jurisdiction, rules, worked examples and named independent operators are absent. |
+| CE-03 | PARTIAL | Existing HR-only review and private correction reused; confirmed history/count/DOB-editor gaps closed with synthetic PostgreSQL and desktop/mobile verification. See [local execution](#garr-50-ce-03-local-execution-2026-11-27). | Live access authorization, HR-owned source roster and owner-reviewed dispositions remain explicit gates; no production audit or correction performed. |
+| CFG-01 | BLOCKED_POLICY | Existing exact bracket validator retained; stored-rule review validation and visible source/bracket review verified with synthetic regressions. See [GARR-51](#garr-51-cfg-01-local-execution-2026-11-27). | HR-approved complete 366-date 4–14 day table, source revision, effective window and independent policy decision remain absent from authorized repository sources. No actual policy activated or credit posted. |
+| CFG-02 | BLOCKED_POLICY | Calendar-join-year behavior preserved; 37 read-only synthetic year-basis cases verify January/December hires, year transitions, anniversary boundaries, month clamping and historical receipt preservation. See [GARR-52](#garr-52-cfg-02-local-execution-2026-11-27). | A versioned HR-approved choice of calendar versus anniversary year, effective window, reviewer and matching annual/casual boundary examples are absent from authorized repository sources. No policy activated or ledger entry posted. |
+| CFG-03 | BLOCKED_POLICY | Continuous-period, rehire-reset and original-start month clamping conventions retained; synthetic regressions reproduce and close ambiguous-history and pre-rehire category lookup gaps. See [GARR-53](#garr-53-cfg-03-local-execution-2026-11-27). | Versioned HR approval, effective window, independent reviewer, approved boundary examples and verified employment-period source evidence remain absent. No company policy or scheduler activated. |
+| CFG-04 | BLOCKED_POLICY | Both basis branches and rollover previews verified with synthetic PostgreSQL data; confirmed block-selection, stored-basis and debit-evidence gaps corrected locally. See [GARR-54](#garr-54-cfg-04-local-execution-2026-11-28). | Versioned HR approval of the basis, effective window and independent reviewer are absent. An explicit policy permitting closure despite an unmet block and named independent exception authority are separately absent; no basis or waiver activated. |
+| CFG-05 | BLOCKED_POLICY | Inactive proposals and policy gates verified with disposable synthetic tests; stored-profile and legacy managed-gate bypasses corrected locally. See [GARR-55](#garr-55-cfg-05-local-execution-2026-11-28). | Approved sick/maternity/unpaid eligibility, entitlement/allowance, pay, evidence, half-day and expiry rules, source revisions, effective windows and independent decisions remain missing. No actual policy activated. |
+| CFG-06 | BLOCKED_AUTHORIZATION | Exact UUID/type/year reconciliation, actor-bound replay, complete-policy validation, locked-state refresh, recognized-credit suppression and receipt/balance readback verified with synthetic PostgreSQL tests. See [GARR-56](#garr-56-cfg-06-local-execution-2026-11-28). | HR's approved private roster/revision, as-of balances, recognized credits, identity mapping, reviewer and authority to apply actual adjustments remain missing. No real reconciliation or activation performed. |
+| CFG-07 | BLOCKED_AUTHORIZATION | Read-only manager/account mapping and unresolved counts, complete cycle checks, exact CLI mapping receipts and synthetic current-role/route regressions. See [GARR-57](#garr-57-cfg-07-local-execution-2026-11-28). | Approved private roster/identity source remains `BLOCKED_POLICY`; real application remains `BLOCKED_AUTHORIZATION`. Neither was fetched or applied. |
+| CFG-08 | BLOCKED_POLICY | Existing independent calendar review, published holiday exclusions and effective assignment/range behavior retained; reproduced invalid stored-timezone gates corrected and synthetic coverage/decision regressions verified. See [GARR-58](#garr-58-cfg-08-local-execution-2026-11-28). | Approved actual workweek, calendar/holiday revisions, employee/project assignment coverage and independent HR decisions remain unavailable. No private roster fetched or actual rules published. |
+| CFG-09 | BLOCKED_POLICY | Existing explicit policy selection, independent review, baseline coverage, Jan 1/service-month due dates, concurrent catch-up and retry/rollback behavior verified with synthetic PostgreSQL tests. See [GARR-59](#garr-59-cfg-09-local-execution-2026-11-28). | Actual CFG-01–08 inputs, independent approved policy UUIDs and coverage remain unavailable; actual selection/activation/readback is separately `BLOCKED_AUTHORIZATION`. No actual policy or scheduler activated. |
+| CFG-10 | BLOCKED_POLICY | Existing policy/source-version mechanism and Decimal gates retained; 76 synthetic validation cases pass without activating a policy or granting access. See [GARR-60](#garr-60-cfg-10-local-execution-2026-11-28). | Approved jurisdiction/currency/categories, pay calendar, calculation examples and named independent HR/Finance/correction authorities remain absent. Actual activation and access are separately `BLOCKED_AUTHORIZATION`. |
 | CFG-11 | BLOCKED_POLICY | Unknown valuation and frozen material stages retained; no thresholds enabled | Approved thresholds and historical request dispositions are absent. |
-| CFG-12 | BLOCKED_POLICY | Entity-backed approval restrictions retained; no new category enabled | Signed category-specific approval and fulfillment matrix is absent. |
-| CFG-13 | BLOCKED_POLICY | HR Executive least-privilege grants and report denial retained | Owner acceptance and verified account mapping are absent. |
-| CFG-14 | BLOCKED_POLICY | Financial/unclassified evidence remains fail-closed; audit retention preserved | Approved classification reviewer/retention responsibility is absent; no live reclassification authorized. |
-| CFG-15 | BLOCKED_POLICY | Restricted cases remain deny-by-default beyond current opener scope | Approved investigator, reviewer, appeal and evidence assignments are absent. |
-| CFG-16 | BLOCKED_AUTHORIZATION | No role/account/project mappings were inferred or granted | Approved UUID-level operator and account mapping/readback is unavailable. |
-| SO-01 | PARTIAL | Payroll assignment conflict detection and export refusal; `test_site_attendance.py` and HR suite pass | Complete duplicate/roster override/stale digest cases and live review dispositions. |
-| SO-02 | BLOCKED_POLICY | Existing historical owner and MEP/HR checks preserved; no alternate actor bypass | Approved historical reassignment policy and eligible substitute assignments are absent. |
-| SO-03 | BLOCKED_POLICY | Locked/closed payroll protections retained; original records are not edited | Approved evidence-linked correction lifecycle and payroll rules are absent. |
-| SO-04 | PARTIAL | Existing report includes version-only unclassified evidence; reservation/report tests pass | Independent live classification review and CFG-14 governance are unavailable. |
-| SO-05 | BLOCKED_POLICY | Generic category creation remains prohibited; current categories unchanged | Approved category matrix is absent. |
-| SO-06 | PARTIAL | Existing incomplete valuation/stock reconciliation retained; synthetic report run returned 7 incomplete valuations and 3 stock-activity rows | Counts are synthetic test-database output only; production dispositions and threshold authorization are unavailable. |
-| HR-01 | BLOCKED_AUTHORIZATION | No business-role grants were widened; authorization suite passes | Named least-privilege operator duty assignments are absent. |
-| HR-02 | BLOCKED_POLICY | Current versioned payroll rules and validation retained | Approved worked examples and policy inputs are absent. |
-| HR-03 | BLOCKED_POLICY | Original closed payroll evidence and correction guards retained | Approved payment/recovery execution policy and independent Finance authority are absent. |
+| CFG-12 | BLOCKED_POLICY | Existing category scoping/decision/fulfillment limits and D07/D08 finance denial verified with 275 disposable synthetic tests; no runtime change or new category. See [GARR-62 receipts and exact policy inputs](BUSINESS-ROLE-DECISIONS.md#cfg-12-local-verification-28-november-2026). | Approved versioned category/owner/submitter/scope/stage/threshold/delegation/independence/transition/fulfillment matrix and evidence remain missing from the authorized sources checked. SO-05 is context only. |
+| CFG-13 | BLOCKED_POLICY | `hr_executive_reader` retains exactly directory, scoped-dashboard and document read grants with no reports; 46 isolated synthetic permission/scope/contract tests passed. See [GARR-63 receipts](BUSINESS-ROLE-DECISIONS.md#cfg-13-local-verification-28-november-2026). | Exact D11 owner acceptance and HR-approved UUID mapping remain unavailable (`BLOCKED_POLICY`); actual account/roster verification is `BLOCKED_AUTHORIZATION` and was not attempted. No runtime or role change. |
+| CFG-14 | BLOCKED_POLICY | GARR-64: 42 isolated synthetic/contract checks passed; strict director/uploader independence, project scope, retained-version financial/unclassified restrictions and retain-only audit preserved. See [exact CFG-14 receipts](BUSINESS-ROLE-DECISIONS.md#cfg-14-local-verification-28-november-2026). | Approved reviewer responsibilities and exact evidence-retention/hold policy were not supplied or found in checked sources (`BLOCKED_POLICY`); actual records/review/apply and runtime readback remain `BLOCKED_AUTHORIZATION`. No reviewer assignment, reclassification, purge, retention change or policy activation. |
+| CFG-15 | BLOCKED_POLICY | GARR-65: 74 isolated synthetic/contract checks passed for existing opener scope, subject exclusion, fail-closed access, encryption and privacy. See [exact policy gaps and receipts](BUSINESS-ROLE-DECISIONS.md#cfg-15-local-verification-28-november-2026). | Qualified management/HR case authority, named participant scope, investigator/decision/appeal independence, evidence/privacy/retention rules and escalation were not supplied or found in checked repository references (`BLOCKED_POLICY`). Actual operator mapping, access and activation remain `BLOCKED_AUTHORIZATION`; no grant, assignment or new HR-06 workflow. |
+| CFG-16 | BLOCKED_AUTHORIZATION | GARR-66: 69 synthetic CLI/service checks passed for existing reconciliation, identity conflicts, actor/state-bound plans and technical/business separation; no runtime or account change. See [CFG-16 evidence](BUSINESS-ROLE-DECISIONS.md#cfg-16-local-verification-28-november-2026). | Approved private account/employee/role/project UUID mapping, active-state verification, operator duties and exception dispositions remain unavailable (`BLOCKED_POLICY`); real reads and preview/apply/readback are outside this authorization. HR-01/05/06 assignment and live workflow acceptance gates remain open. |
+| SO-01 | COMPLETED | Existing conflict contract verified with 20 focused PostgreSQL/contract tests, 5 UI unit tests and automated Chrome source-review/export checks. See [GARR-67 receipts](#garr-67-so-01-local-execution-2026-11-28). | Local synthetic technical scope only. Actual personnel/assignment review and live operating acceptance were not authorized or exercised. |
+| SO-02 | BLOCKED_POLICY | GARR-68: ordinary historical owner/successor and independent MEP/HR checks retained; 15 focused synthetic PostgreSQL API cases passed. See [SO-02 local receipts](#garr-68-so-02-local-execution-2026-11-28). | Approved substitution authority, eligible scoped actors, work-date evidence and revision/receipt/independence decisions remain unavailable. See the [exact missing decisions](BUSINESS-ROLE-DECISIONS.md#so-02-policy-gate-28-november-2026). No reassignment or activation. |
+| SO-03 | BLOCKED_POLICY | GARR-69: existing attendance/payroll locks retained; synthetic API and blocked-UI checks preserve originals, with minimal restricted blocker/period diagnostics. See [SO-03 receipts](#garr-69-so-03-local-execution-2026-11-28). | Approved HR-03/04 and CFG-10 evidence-linked correction, locked-period recovery, Finance execution and replacement-statement contracts remain missing. No execution or activation. |
+| SO-04 | BLOCKED_POLICY | GARR-70: 145 focused synthetic/contract checks passed; existing classification services retained. Restricted report distinguishes deleted history, retained financial restrictions and document-media project references. See [SO-04 receipts](#garr-70-so-04-local-execution-2026-11-28). | CFG-14 responsibilities and separately authorized actual review/application remain blocked. Version-only operational review and separate retained-version uploader independence are not established; no real review, grant or activation. |
+| SO-05 | BLOCKED_POLICY | GARR-71: 404 focused synthetic tests and 21 denied requests through the actual local HTTP entry point passed; additional categories remain disabled and current workflows unchanged. See [SO-05 receipts](#garr-71-so-05-local-execution-2026-11-28). | CFG-12 still lacks a verified approved category matrix; no additional-category lifecycle is authorized or verified. |
+| SO-06 | PARTIAL | GARR-72: 157 focused synthetic checks passed; existing material reports now flag missing frozen stages and distinguish historical, resubmission, reservation-release, remainder-replacement and manual-review cases. See [SO-06 receipts](#garr-72-so-06-local-execution-2026-11-28). | CFG-11 threshold policy, OPS-03/04 and live operator authorization remain missing. All counts and dispositions are synthetic; no live access, activation or actual correction was authorized. |
+| HR-01 | BLOCKED_POLICY / BLOCKED_AUTHORIZATION | GARR-73: existing restricted gates retained; 316 synthetic authorization/contract checks passed, including 128 new HR-01 cases. No runtime or role grant change. See [HR-01 receipts](#garr-73-hr-01-restricted-permissions-local-execution-2026-11-28). | CFG-10/15/16 approved named-account duty/scope mapping and a compatible scoped-grant design remain `BLOCKED_POLICY`; actual access, activation and readback remain `BLOCKED_AUTHORIZATION`. Separate Finance execution/closure and case decision/appeal independence are not established by the dormant paths. |
+| HR-02 | BLOCKED_POLICY | GARR-74: existing reviewed draft and frozen snapshot behavior retained; 122 synthetic local checks passed, including one version-isolation regression. See [HR-02 receipts](#garr-74-hr-02-payroll-policy-local-verification-2026-11-28). | Approved CFG-10 source, formulas, categories, currency, effective dates and worked examples remain unverified. Named independent authority is missing; actual policy/access activation is separately `BLOCKED_AUTHORIZATION`. |
+| HR-03 | BLOCKED_POLICY / BLOCKED_AUTHORIZATION | GARR-75: existing correction/closed-original safeguards retained; 76 synthetic local checks passed, including 34 new HR-03 cases. No runtime/grant/receipt change. See [HR-03 receipts](#garr-75-hr-03-retained-safeguards-local-verification-2026-11-28) and [local handoff](local-handoffs/GARR-75-HR-03.md). | CFG-10 correction scenario rules and HR-01 named independent Finance authority remain unapproved. Separate correction execution/recovery receipts and acceptance are absent; implementation, activation and all live actions remain unauthorized. |
 | HR-04 | PARTIAL | Existing closed-run original payslip read regression is covered by HR tests; original publication remains immutable | Replacement statement publication depends on approved correction/settlement policy. |
 | HR-05 | BLOCKED_AUTHORIZATION | Existing compensation/payment authorization gates retained | Named Finance/HR capability assignments and duty matrix are absent. |
 | HR-06 | BLOCKED_POLICY | Existing restricted case scope and encrypted evidence retained | Approved case investigator/decision/appeal process is absent. |
@@ -2335,3 +2335,2631 @@ readback; those states are recorded separately from local verification below.
 - The earlier full run against a reused test database reported eight failures, including a persisted overlapping-calendar fixture. That run is retained as history and not counted as a passing check; the full fresh-database run above is the controlling result.
 - The tested non-ledger patch SHA-256 was `fdde47239970417674ee3f34705b8276b47aaf6515c8450f19e36f7f80b321c2` across 22 modified tracked files, calculated against base `7175a69133fbed3d8eda1728b979ef2493d5c52d` with `git diff --binary <base> -- . ':!docs/HR_COMPLETION_LEDGER.md' | shasum -a 256`. The ledger is excluded to avoid a self-referential digest. The local commit contains that tested source/test patch; changes after full checks were documentation-only.
 - No production database or employee data, live mail recipient, hosted CI, deployment, or independent production readback was used. No push, merge, policy activation, role grant, destructive operation, or history rewrite was performed. Production status, approved policy inputs, live dispositions and UAT remain separately blocked or unverified as listed in the 26 findings.
+
+## GARR-50 CE-03 local execution 2026-11-27
+
+Scope is **CE-03 only**. Other finding IDs and their earlier acceptance records
+were not re-audited or closed in this pass.
+
+**Starting state:** existing local `main` at
+[`b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`](https://github.com/nirzaf/garrison-investments/commit/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f).
+The GitHub connector's live `main` lookup and local `origin/main` both matched
+that SHA. The supplied
+[`7203f00f0bf504d563d63b6090c848b8da51a5e0`](https://github.com/nirzaf/garrison-investments/commit/7203f00f0bf504d563d63b6090c848b8da51a5e0)
+reference is an ancestor; the actual single Alembic head is `202605310116`,
+not the reference snapshot's `202605310114`. No migration was needed or added.
+
+The only starting dirty files were the three CE-02 test edits below. All three
+were preserved byte-for-byte, with these starting and final SHA-256 values:
+
+| File | SHA-256 |
+| --- | --- |
+| `backend/tests/test_dashboard.py` | `b4b3c08891edaf09efa3f3069ad78e6c717b48711aad6c68e28086a8885984b4` |
+| `frontend/e2e/hr-dropdowns.e2e.ts` | `e2c818af0c188b6b3cf4f60f5e122c035bc8c85af9dc6157d73a2edf705ed798` |
+| `frontend/src/api/client.test.ts` | `bf1c4ebf82596918e0b080fea7d86bb0fe229ce27974282be9b12a2fd9f9f3bd` |
+
+**Reuse and confirmed gaps:** The inspected successor already supplies
+[`GET /hr/employee-data-quality`](https://github.com/nirzaf/garrison-investments/blob/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f/backend/app/api/v1/hr.py#L1319),
+the existing sensitive-HR permission, the Directory & Org issue panel, and the
+employee-scoped private-profile and independently reviewed employment-change
+paths. These were retained. Synthetic regressions reproduced missed current
+start discrepancies, missing historical starts and overlapping periods, a false
+finding for a consistent completed separation, missing aggregate issue counts,
+and acceptance of a future DOB. The private editor exposed only National ID
+before this pass. The final history check also retains findings for a former
+employee whose last service start disagrees with the profile.
+
+`hr_service.py` extends the existing read-only projection with set-based history
+checks and per-issue counts, rechecks the existing permission in the service,
+and rejects a future DOB through the existing private-profile writer. No issue
+row or aggregate contains source dates. `HRWorkspacePage.tsx` shows those counts
+and adds a source-verified DOB field to the existing private vault form. Saving
+uses the existing employee ID and expected revision, refreshes findings, and
+retains the entered value on a validation or revision error. Profile name and
+employment changes keep their existing review boundaries; there is no bulk
+write, inferred date, automatic period repair, policy activation or new grant.
+OpenAPI and generated TypeScript contracts are synchronized. See the
+[HR guide](HR_WORKFORCE.md#operational-workflow-guidance) for the correction workflow.
+
+**Verification — Verified for this local scope:**
+
+- Fresh, separately named synthetic PostgreSQL 19 databases upgraded to
+  `202605310116`; no production records were queried. The new backend module
+  contains 20 CE-03 cases. The final focused cohort passed **147 tests, zero
+  failures and zero skips** in 33.59 seconds, including the unchanged dashboard
+  module, existing private-vault/profile-review/employment-change tests,
+  authorization matrix and OpenAPI contract tests. The initial regression run
+  reproduced six failures before the fixes; a later focused case exposed the
+  former-employee last-start boundary, which was corrected before the final run.
+- Backend Ruff, Mypy (468 files), OpenAPI freshness and single-head checks
+  passed. Frontend ESLint, generated API-type freshness, **88 unit tests** and
+  production build passed using the installed Node `v24.19.0`. The existing
+  large-bundle build warning remains. A broken Homebrew Node 24 launcher was
+  bypassed by selecting the already installed NVM runtime; dependencies and
+  system libraries were not changed.
+- Chrome passed **3 focused scenarios**: source DOB correction and real stale
+  revision handling at 1280 px and 390 px, plus the existing data-quality
+  inspection test. These exercise real PostgreSQL-backed API writes, future-date
+  rejection, retained error input, correction persistence, refreshed findings,
+  private payload boundaries and responsive width. The final rerun also reported
+  no unexpected page errors or failed scoped private requests. The fixture API used normal
+  permissions without the optional payroll/case fixture grants.
+- The built-in browser host reported unavailable. Native Chrome Computer Use
+  then exercised synthetic HR sign-in, restricted findings, employee inspection,
+  source DOB save, revision advance, disappearance of the finding, decrement of
+  its aggregate count and private-vault reload. Its test tab was closed afterward.
+- `graphify query` ran before source tracing, and the AST-only `graphify update .`
+  passed after code changes. `git diff --check` passed. Local test receipts are
+  `/private/tmp/garr50-ce03-regression-final.xml` and
+  `/private/tmp/garr50-ce03-browser.xml`; these are local verification, not hosted
+  CI, release qualification or a production receipt.
+
+**Live gates — CE-03 remains Partially Verified overall:**
+
+1. **BLOCKED_AUTHORIZATION:** No authorization was supplied for a live employee
+   data audit, restricted owner-record inspection or live profile corrections.
+   Live counts and owner dispositions were not obtained.
+2. **Pending HR source roster and owner review:** HR must provide its verified
+   source roster and private source evidence for DOB and continuous-service,
+   separation and rehire history. Named owners must review the findings and
+   corrections, with independent decisions wherever the existing workflow
+   requires them. Synthetic records are not live evidence or HR acceptance.
+
+Work remains uncommitted on the original local `main`. No commit, push, branch,
+worktree, deployment, production mutation, external mail or destructive cleanup
+was performed. Test email destinations were restricted to an unused loopback
+port, and `LOG_PURGE_ENABLED=false` was retained.
+
+The final CE-03-only rerun passed **20 tests** in 6.33 seconds after bounding
+the pagination regression to two representative pages. The task-owned API and
+frontend preview processes were stopped after verification. The dedicated local
+databases `garrison_ce03_synthetic_20261127_01` and
+`garrison_browser_test_ce03_20261127_01` contain only synthetic verification data
+and were retained without destructive cleanup. There are no pending test runs.
+
+## GARR-51 CFG-01 local execution (2026-11-27)
+
+**Disposition: `BLOCKED_POLICY`.** No HR-approved, versioned second-year annual
+bracket table was found in the authorized repository sources inspected. The
+missing inputs are the exact complete 366-date table with 4–14 day values,
+its approved source reference/revision and inclusive effective window, and an
+independent policy decision. No company figures were inferred from the range,
+service-year conventions or synthetic fixtures. Actual annual policy activation
+and posting remain disabled for this task; no actual policy was proposed,
+approved, activated or posted, and the scheduler configuration was not changed.
+No live employee or policy database was inspected, so this is not a production
+state attestation.
+
+### Preflight and preserved work
+
+- Scope is **CFG-01 only**. The other 59 finding dispositions in the historical
+  register were not re-adjudicated. CE-02/03 and peer changes were preserved.
+- Existing local branch `main`, HEAD and local `origin/main` were
+  `b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`. Read-only GitHub connector
+  retrieval of `main` confirmed that same remote SHA; direct `git ls-remote`
+  could not resolve the GitHub hostname in the shell sandbox. The supplied
+  `7203f00f0bf504d563d63b6090c848b8da51a5e0` reference is an ancestor, ten
+  commits behind this inspected successor. No fetch, branch or commit was made.
+- The actual single Alembic source head was `202605310116`, rather than the
+  supplied historical `202605310114`. This change needs no schema migration,
+  route/schema change or contract regeneration. Existing peer contract changes
+  remain intact and passed freshness checks.
+- Preflight had these 13 dirty/untracked peer files, captured before editing:
+  `backend/app/api/v1/hr.py`, `backend/app/schemas/hr.py`,
+  `backend/app/services/hr_service.py`, `backend/tests/test_dashboard.py`,
+  `backend/tests/test_hr_employee_data_quality.py`, `docs/HR_COMPLETION_LEDGER.md`,
+  `docs/HR_WORKFORCE.md`, `docs/openapi.json`, `frontend/e2e/hr-dropdowns.e2e.ts`,
+  `frontend/e2e/hr-data-quality.e2e.ts`, `frontend/src/api/client.test.ts`,
+  `frontend/src/api/schema.d.ts`, and `frontend/src/pages/hr/HRWorkspacePage.tsx`.
+  The two shared guides receive only the CFG-01 entry/activation guidance below;
+  their pre-existing CE-02/03 content is retained.
+
+### Authorized evidence search and input register
+
+Graphify query ran before tracing the executable schema, service, accrual and
+review UI. Local tracked source/doc searches, the relevant Git history and
+read-only default-branch GitHub searches for `second_year_brackets` and
+`second-year` found contracts, conventions, synthetic fixtures and outstanding
+policy records. They did not find a versioned HR-approved table or decision.
+The restricted staff appendix and real employee records were not opened.
+
+Inspected source references pinned to the verified successor:
+
+- [Existing 366-date validator and source contract](https://github.com/nirzaf/garrison-investments/blob/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f/backend/app/schemas/hr.py)
+  specify inputs and validation, not approved company entitlements.
+- [Accrual lookup](https://github.com/nirzaf/garrison-investments/blob/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f/backend/app/services/hr_leave_accrual.py)
+  reads the exact selected bracket; it supplies no company table.
+- [Existing synthetic profile regressions](https://github.com/nirzaf/garrison-investments/blob/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f/backend/tests/test_hr_leave_accrual.py)
+  explicitly identify their values as fixtures, not company policy.
+- [HR activation guidance](https://github.com/nirzaf/garrison-investments/blob/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f/docs/HR_WORKFORCE.md),
+  [D13 business decision](https://github.com/nirzaf/garrison-investments/blob/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f/docs/BUSINESS-ROLE-DECISIONS.md)
+  and the [prior CFG-01 disposition](https://github.com/nirzaf/garrison-investments/blob/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f/docs/HR_COMPLETION_LEDGER.md)
+  record the missing HR inputs; documentation statements are not approval receipts.
+
+| Input | Owner / required source | Current evidence and disposition |
+| --- | --- | --- |
+| Exact bracket table | HR policy owner; approved coverage of all 366 month/day values with exact decimal days | Absent. `BLOCKED_POLICY`; no interpolation or fixture promotion. |
+| Source reference and revision | HR policy owner; controlled approved policy reference including its revision in existing `source_reference` | Absent. No source identity or revision fabricated. |
+| Inclusive effective window | HR policy owner; approved `effective_from` and `effective_to` | Absent. No company dates selected. |
+| Independent decision | Different eligible HR Manager through `POST /api/v1/hr/leave/policies/{policy_id}/decision` | No actual proposal, named reviewer or decision receipt supplied. No actual decision made. |
+| Technical readiness | Existing schema/lookup, independent review, inactive type and accrual controls | Locally verified with synthetic data after the fixes below. Technical validity does not establish HR approval. |
+| Affected findings | CFG-01; downstream CFG-09 and OPS-06 activation dependencies | CFG-01 remains `BLOCKED_POLICY`; downstream activation dependencies remain open. CFG-02–08 approvals are not implied. |
+
+The smallest remaining owner action is to make the controlled HR-approved table,
+source revision and effective window available in an authorized repository
+source, then have a different eligible HR Manager review the exact proposal
+through the existing workflow. Separate activation authorization and the other
+managed-policy prerequisites still apply. This task grants neither authority.
+
+### Changes and executed verification
+
+**Verified for the local CFG-01 validation/review/display scope; the finding
+remains `BLOCKED_POLICY`.** The existing exact bracket validator and lookup were
+retained. Five initial synthetic stored-draft regressions reproduced approval of
+incomplete/overlapping/duplicate calendars and missing source evidence. Creation
+validated rules, but review checked only fixed entitlement settings.
+[The workforce service](../backend/app/services/hr_workforce_service.py) now
+reuses `_validate_managed_policy` under the existing leave-type decision lock
+before activation, retaining the paid-type, independent-maker, effective-window,
+overlap and transaction controls. Invalid rules return the existing
+`LEAVE_POLICY_CONFIGURATION_INCOMPLETE` (409), leaving the draft/type inactive
+with no approval audit or entitlement posting.
+
+Two initial rendering regressions reproduced that proposed rules were omitted
+from review. [The policy panel](../frontend/src/pages/hr/HRLeavePolicies.tsx)
+now displays the source/revision, exact inclusive bracket endpoints, decimal days
+and seven-day-block basis before decision controls. The mobile scenario found
+that a long leave-type option widened the grid. The policy form now constrains
+its native selectors and grid column, and long source references can wrap.
+Generic policies retain their existing review path; no values are prefilled.
+
+- New [backend regressions](../backend/tests/test_hr_leave_policy_brackets.py)
+  cover all 366 lookup dates, February 29, inclusive boundaries, wrapped ranges,
+  366 singleton brackets, gaps/overlap/duplicate dates, invalid endpoints,
+  4–14 limits/precision, missing/blank source references, effective windows,
+  immediate/self/repeated decision denial, stored-rule revalidation, rejection
+  and inactive preview/apply refusal. All values and actors are synthetic.
+- Final focused backend cohort: **155 passed, zero failures/errors/skips** in
+  **75.76 seconds**. This includes the new module, existing accrual/action/CLI
+  tests, authorization matrix, OpenAPI contract and existing leave-ledger
+  self-approval/reversal test. Fresh dedicated PostgreSQL 19 databases upgraded
+  to `202605310116`; no shared database was reset or cleaned.
+- Backend Ruff, Mypy (**469 source files**), OpenAPI freshness and single-head
+  checks passed. Frontend ESLint, API-type freshness, **91 unit tests**, browser
+  TypeScript compilation and production build passed using installed Node 24.
+  The existing large-bundle build warning remains.
+- Chrome automation passed **2 scenarios** at **1280 px and 390 px**, exercising
+  normal synthetic sign-in, missing-February-29 rejection with retained input,
+  corrected draft submission, maker exclusion, independent source/window/exact
+  bracket inspection and reasoned rejection. Rejected types stayed inactive.
+  The final run observed no page errors, failed scoped policy requests or
+  horizontal overflow. The fixture API used normal role permissions without
+  payroll/case fixture grants. Review itself posted no entitlement.
+- The built-in browser host was unavailable. Native Chrome Computer Use was
+  interrupted by user activity before a test tab could be opened; no manual
+  workflow completion is claimed. The completed UI evidence is the attributable
+  Chrome automation above.
+- Local receipts: `/private/tmp/garr51-cfg01-backend.xml`,
+  `/private/tmp/garr51-cfg01-browser.xml`, and synthetic review screenshots
+  `/private/tmp/garr51-cfg01-review-1280.png` and
+  `/private/tmp/garr51-cfg01-review-390.png`. These establish neither hosted CI
+  nor production readback, email delivery, policy acceptance or live activation.
+
+All changes remain local and uncommitted on the original `main`. No real
+employee data, external messages, commits, branches, pushes, deployments,
+production policy decisions or destructive cleanup were used. Mail destinations
+were restricted to an unused loopback port, the test scheduler allowlist stayed
+empty and `LOG_PURGE_ENABLED=false` was retained.
+
+Final `graphify update .`, `git diff --check` and all 77 relative documentation
+link/anchor checks passed. Preservation checks confirmed all 13 pre-existing
+peer files, with only the CFG-01 row/addition in the shared ledger and the
+CFG-01 insertion in the HR guide. Both task-owned preview processes were stopped;
+there are no pending runs. The initial reproduction database
+`garrison_cfg01_synthetic_20261127_01`, clean final database
+`garrison_cfg01_synthetic_20261127_02` and browser database
+`garrison_browser_test_cfg01_20261127_01` were retained without cleanup. All
+contain synthetic verification data only. Final local and remote `main` remained
+`b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`; schema head remained `202605310116`.
+
+## GARR-52 CFG-02 local execution (2026-11-27)
+
+**Disposition: `BLOCKED_POLICY`.** No written HR approval choosing calendar-year
+or completed-anniversary-year leave bands was located in the authorized
+repository sources inspected. The existing `calendar_join_year` behavior is
+preserved. No policy was proposed, approved or activated, no scheduler setting
+was changed, and no ledger entry was posted, including in a test database.
+The new tests use in-memory objects and a session double with write assertions.
+
+### Preflight and scope
+
+- Existing local `main`, HEAD, local `origin/main` and the read-only GitHub
+  connector's current remote `main` lookup matched
+  [`b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`](https://github.com/nirzaf/garrison-investments/commit/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f).
+  The supplied `7203f00f0bf504d563d63b6090c848b8da51a5e0` is an ancestor, ten
+  commits behind. Shell `git ls-remote` failed DNS resolution; the authorized
+  read-only connector supplied the remote verification. No fetch was performed.
+- The actual single Alembic source head is `202605310116`, rather than the
+  historical reference's `202605310114`. This evidence-only change adds no
+  migration, runtime behavior, API field or generated contract.
+- The 60 finding IDs remain present in the existing register. Only CFG-02 is
+  reassessed here; the other 59 dispositions, including CFG-01, are retained.
+- The 18 starting dirty/untracked peer files were captured before editing:
+  `backend/app/api/v1/hr.py`, `backend/app/schemas/hr.py`,
+  `backend/app/services/hr_service.py`, `backend/app/services/hr_workforce_service.py`,
+  `backend/tests/test_dashboard.py`, `backend/tests/test_hr_employee_data_quality.py`,
+  `backend/tests/test_hr_leave_policy_brackets.py`, `docs/HR_COMPLETION_LEDGER.md`,
+  `docs/HR_WORKFORCE.md`, `docs/openapi.json`, `frontend/e2e/hr-dropdowns.e2e.ts`,
+  `frontend/e2e/hr-data-quality.e2e.ts`, `frontend/e2e/hr-leave-policy.e2e.ts`,
+  `frontend/src/api/client.test.ts`, `frontend/src/api/schema.d.ts`,
+  `frontend/src/pages/hr/HRLeavePolicies.tsx`,
+  `frontend/src/pages/hr/HRLeavePolicies.test.tsx` and
+  `frontend/src/pages/hr/HRWorkspacePage.tsx`. Only this ledger's CFG-02 row and
+  appended execution record are changed among those files. The task adds
+  [`test_hr_leave_year_basis.py`](../backend/tests/test_hr_leave_year_basis.py).
+
+### Authorized source search and required input
+
+Graphify query preceded implementation tracing. Local source/document searches,
+the relevant Git history and read-only remote code searches for
+`calendar_join_year`, `calendar-year` and `anniversary-year` found conventions,
+synthetic fixtures and outstanding input records; none supplied the required
+HR-approved year-basis decision. No restricted staff appendix, employee record,
+live database, email or external issue discussion was accessed.
+
+Sources pinned to the inspected successor:
+
+- [Managed rules contract](https://github.com/nirzaf/garrison-investments/blob/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f/backend/app/schemas/hr.py):
+  `_ManagedLeaveRules.calendar_year_basis` accepts only `calendar_join_year`.
+- [Accrual and receipt implementation](https://github.com/nirzaf/garrison-investments/blob/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f/backend/app/services/hr_leave_accrual.py):
+  service band is `leave_year - service_start.year + 1`; annual and later-year
+  casual credits are due January 1. An existing receipt is returned before
+  current policy selection or recalculation. These are implementation evidence.
+- [HR guide](https://github.com/nirzaf/garrison-investments/blob/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f/docs/HR_WORKFORCE.md)
+  and [completion register](https://github.com/nirzaf/garrison-investments/blob/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f/docs/HR_COMPLETION_LEDGER.md)
+  describe behavior and outstanding confirmation, not HR approval receipts.
+  [D13](https://github.com/nirzaf/garrison-investments/blob/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f/docs/BUSINESS-ROLE-DECISIONS.md)
+  records supervisor/fallback, notification and celebration requirements; it
+  does not approve the leave year basis.
+
+| Required input | Owner / reviewer | Evidence and readiness |
+| --- | --- | --- |
+| Written year-basis choice for managed annual and casual leave | HR policy owner; named approver not supplied | Missing. Explicitly choose calendar join year or completed anniversary year, and specify service-band transitions and credit due dates. `BLOCKED_POLICY`. |
+| Controlled source reference/revision and inclusive effective window | HR policy owner | Missing. Supply the approved document/decision reference, revision, `effective_from` and `effective_to`; no dates or approvals are inferred. |
+| Matching approved boundary examples | HR policy owner, independently reviewed | Missing. Include January 31 and December 31 hires across December 31/January 1 and before/on their anniversaries, with first/second/third-year annual entitlement and casual completed-month/later-year due amounts. Actual second-year amounts require the separately blocked CFG-01 table. Confirm leap-day/month-clamping handling without treating these tests as CFG-03 approval. |
+| Independent review | A different eligible HR Manager through the existing policy decision workflow | No named reviewer or actual decision receipt supplied. Synthetic validation is not an approval. |
+| Technical readiness / affected findings | Local engineering evidence; CFG-02, downstream CFG-09 and OPS-06 | Existing v1 convention and receipt preservation are locally verified. Activation stays pending. A different approved basis requires a new versioned profile and fresh policy/baseline previews; do not relabel v1 or reinterpret posted receipts. No other finding is closed. |
+
+### Observed synthetic boundaries and verification
+
+The amounts below are test fixtures, **not approved company entitlements**.
+The synthetic annual table covers January 1–November 30 with 8.50 and December
+1–31 with 4.25, solely to distinguish exact bracket selection at the boundaries.
+
+| Synthetic service start | Evaluation date | Service band | Annual preview | Casual preview |
+| --- | --- | --- | --- | --- |
+| 2025-01-31 | 2025-12-31 | 1 | 0.00, not due | December completed-month credit: 0.50, due December 31 |
+| 2025-01-31 | 2026-01-01 | 2 | 8.50, due January 1 | 7.00, due January 1 |
+| 2025-12-31 | 2025-12-31 | 1 | 0.00, not due | 0.00; no completed service month in the join year |
+| 2025-12-31 | 2026-01-01 | 2 | 4.25, due January 1, one day after joining | 7.00, due January 1 |
+| Either 2025 hire above | 2027-01-01 | 3 | 14.00, due January 1 | 7.00, due January 1 |
+
+**Verified for local convention evidence; CFG-02 remains `BLOCKED_POLICY`:**
+
+- The new module passed **37 cases** covering the table, unchanged bands
+  immediately before/on anniversaries, January 1 hires, February 29 starts,
+  February 28/29 completed-month clamping and restoration of the original day
+  in March. Later service years produce no extra monthly casual credit.
+  Focused command from `backend/`:
+  `.venv/bin/pytest -q -rs tests/test_hr_leave_year_basis.py`.
+- Both managed v1 schemas and stored-policy validation reject an omitted or
+  anniversary-year basis. Read-only receipt tests preserve the recorded amount,
+  policy ID, due date, period, ledger reference and digest without invoking
+  current managed-rule recalculation.
+- The final focused cohort passed **62 tests, zero failures and zero skips**
+  in 1.32 seconds: the 37 new cases, five existing non-database accrual tests
+  and 20 existing CFG-01 bracket cases. The configured database endpoint was an
+  unused loopback port; no database, worker, browser or mail service was used.
+  Receipt: `/private/tmp/garr52_cfg02_82rchoqm/focused-regression.xml`.
+- Backend Ruff and Mypy passed (**470 source files**). OpenAPI freshness and
+  the single Alembic head were checked without regenerating peer contracts.
+  UI/browser and PostgreSQL integration checks were not required for these
+  test/documentation-only changes; no interactive verification is claimed.
+- AST-only `graphify update .`, `git diff --check` and both added relative
+  link/anchor checks passed. SHA-256 checks confirm the other 17 starting peer
+  files are byte-for-byte unchanged. Reconstructing the ledger without this
+  CFG-02 row/update reproduces its initial contents, including CFG-01. The
+  scoped register check confirms all 60 IDs and the unchanged 59 other rows.
+  Preflight snapshots and the preservation receipt are retained locally under
+  `/private/tmp/garr52_cfg02_82rchoqm/`; there are no pending runs or task-owned
+  services.
+
+Work remains uncommitted on the original local `main`. There was no production
+access, external message, commit, branch/worktree creation, push, deployment,
+policy activation, ledger posting or destructive operation. The existing
+`LOG_PURGE_ENABLED=false` setting was retained. To unblock CFG-02, provide the
+versioned HR decision, effective window, named independent reviewer and approved
+boundary examples listed above; no engineering default substitutes for them.
+
+## GARR-53 CFG-03 local execution (2026-11-27)
+
+**Scope:** CFG-03 only, on the existing local `main`; no other finding is
+closed or reclassified. The register contains all 60 finding IDs. The other
+59 rows and the CE/CFG peer work are preserved.
+
+### Inspected revision and workspace
+
+- Local `main`, cached `origin/main` and the authenticated read-only GitHub
+  `main` lookup resolve to
+  [`b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`](https://github.com/nirzaf/garrison-investments/commit/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f).
+  This succeeds the supplied
+  [`7203f00f0bf504d563d63b6090c848b8da51a5e0`](https://github.com/nirzaf/garrison-investments/commit/7203f00f0bf504d563d63b6090c848b8da51a5e0)
+  baseline. The actual single repository Alembic head is `202605310116`,
+  rather than the reference baseline's `202605310114`. No migration is added.
+  Direct Git remote lookup failed DNS resolution; the authorized GitHub
+  connector established the matching current remote revision.
+- Before editing, 19 paths were already dirty: `backend/app/api/v1/hr.py`,
+  `backend/app/schemas/hr.py`, `backend/app/services/hr_service.py`,
+  `backend/app/services/hr_workforce_service.py`, `backend/tests/test_dashboard.py`,
+  `docs/HR_COMPLETION_LEDGER.md`, `docs/HR_WORKFORCE.md`, `docs/openapi.json`,
+  `frontend/e2e/hr-dropdowns.e2e.ts`, `frontend/src/api/client.test.ts`,
+  `frontend/src/api/schema.d.ts`, `frontend/src/pages/hr/HRLeavePolicies.tsx`,
+  `frontend/src/pages/hr/HRWorkspacePage.tsx`,
+  `backend/tests/test_hr_employee_data_quality.py`,
+  `backend/tests/test_hr_leave_policy_brackets.py`,
+  `backend/tests/test_hr_leave_year_basis.py`,
+  `frontend/e2e/hr-data-quality.e2e.ts`, `frontend/e2e/hr-leave-policy.e2e.ts`
+  and `frontend/src/pages/hr/HRLeavePolicies.test.tsx`. The final six were
+  untracked. Preflight bytes, SHA-256 manifest and the initial diff are kept
+  under `/private/tmp/garr53_cfg03_fulmd131/`.
+- Repository instructions, the documentation map, both architecture guides,
+  beta policy and relevant operations/verification procedures were inspected.
+  A scoped Graphify query preceded implementation tracing. Local source,
+  decision records and relevant Git history were searched; read-only remote
+  code search for `clamp_from_original_start` returned the rules schema and
+  synthetic tests, not an HR approval.
+
+### Authority and missing policy input
+
+Implementation evidence pinned to the inspected successor:
+
+- [Managed rules contract](https://github.com/nirzaf/garrison-investments/blob/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f/backend/app/schemas/hr.py):
+  both v1 profiles require `current_continuous_employment_only`,
+  `current_period_only` and `clamp_from_original_start`. Omitting or replacing
+  these literals is rejected; the existing profile is not silently relabelled.
+- [Period storage](https://github.com/nirzaf/garrison-investments/blob/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f/backend/app/models/hr.py)
+  and [reviewed rehire workflow](https://github.com/nirzaf/garrison-investments/blob/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f/backend/app/services/hr_service.py):
+  `HrEmploymentPeriod` retains separate periods; rehire starts after the
+  prior last working day, changes the current join date and records category
+  history. Prior periods are retained rather than summed into current service.
+- [Accrual implementation](https://github.com/nirzaf/garrison-investments/blob/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f/backend/app/services/hr_leave_accrual.py)
+  implements original-start month clamping, current-period service bands and
+  dated category lookup. [D13](https://github.com/nirzaf/garrison-investments/blob/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f/docs/BUSINESS-ROLE-DECISIONS.md)
+  does not approve these service conventions. Existing guide prose, code and
+  test fixtures establish implementation lineage, not HR acceptance.
+
+| Required input | Owner / reviewer | Evidence and readiness |
+| --- | --- | --- |
+| Written continuous-service, rehire-reset and completed-month decision | HR policy owner; named owner not supplied | Missing. Confirm current-period-only service and original-start clamping, or supply different rules as a new reviewed version. `BLOCKED_POLICY`. |
+| Controlled source reference/revision and inclusive effective window | HR policy owner | No approved document revision, `effective_from` or `effective_to` supplied. No business date or approval is invented. |
+| Verified effective employment start and unambiguous period/category evidence | HR records owner | Approved source roster and underlying records were not supplied or accessed. Known dates must agree with the current profile and periods; missing starts, overlaps and conflicting current periods remain unresolved. Actual employee readiness is unverified. |
+| Approved examples and independent decision | A different eligible HR Manager through the existing review workflow; named reviewer not supplied | Missing examples for January 31, February 29, mid-year hire, termination and same-day/next-day rehire. Synthetic outcomes below are not sign-off. |
+| Technical readiness and dependencies | Local engineering; CFG-03, downstream CFG-09 / OPS-06 | Focused synthetic coverage and fail-closed checks are locally verified. Company policy and scheduled accrual activation stay disabled pending approved inputs. CFG-01/02 and other findings retain their own gates. |
+
+No private employee record, source roster, restricted staff appendix, live
+policy database, email or external issue discussion was accessed. HR
+confirmation could not be obtained through the authorized repository sources;
+this task authorizes no external message or production access.
+
+### Proven gaps and local changes
+
+[`hr_leave_accrual.py`](../backend/app/services/hr_leave_accrual.py) now rejects
+missing/mismatched profile starts, unknown historical starts, reversed periods
+and inclusive overlaps, in addition to the existing checks for missing or
+multiple open periods, future starts, status and termination. Seven new regression
+cases failed before this change. A valid first employment can still use its
+recorded profile start when no period rows exist; actual source verification
+remains HR's responsibility. No date is inferred from a different period.
+
+PostgreSQL then reproduced a second gap: a complete mid-year rehire could read
+January's category or terminated status from its previous employment, blocking
+the expected zero first-year annual credit or no-credit hiring month. Managed
+category lookups now begin at the later of the evaluated date and the verified
+current start. The same boundary is applied to baseline, entitlement and annual-
+block projections in
+[`hr_workforce_service.py`](../backend/app/services/hr_workforce_service.py).
+The failing projection regression was reproduced before those changes. Existing
+recorded category transitions within current service remain date-sensitive.
+
+The existing payroll/employee/policy lock order and queries are retained; no
+additional lock, writer, permission, policy version, ledger, rate or API field
+is introduced. The approved-policy mechanism and exact bracket table remain
+unchanged. Existing receipts are read as recorded; different approved service
+rules require a new version and fresh reviewed previews, never historical
+ledger reinterpretation. No schema or generated-contract change was needed.
+
+### Synthetic boundaries and verification
+
+All dates and amounts here are synthetic test fixtures, not employee data or
+approved company entitlements.
+
+| Boundary | Observed local convention |
+| --- | --- |
+| January 31 start | First completed month is February 28 in 2025 or February 29 in 2024; the next offset is March 31, with no drift to March 28/29. |
+| February 29 start | March 29 is the first completed month. Date arithmetic clamps the 12-month offset to February 28 in a non-leap year and restores March 29 at offset 13; later-year casual credits still follow the existing January 1 rule. |
+| July 15 hire | No credit in the hiring month or before August 15; August 15 is due 0.50 casual day. Annual entitlement is 0.00 in this configured service year. |
+| July 15 rehire after a January 31 prior start | Uses July 15 as the new start, with the same first-year zero annual / completed-month casual results. Previous service is not combined. Dated category history selects the current period; future category changes are not applied early. |
+| Prior period ends July 14 / July 15 / July 16 | July 15 rehire is accepted only after the July 14 end. Same-day and overlapping periods remain unresolved. A valid one-day historical period is retained. |
+| Termination August 16 / August 15 / August 14, evaluated August 15 | The future termination remains eligible under the existing implementation; termination on or before the evaluation date is rejected. This preserves the existing convention and is not HR acceptance of it. |
+| Missing start, profile mismatch, no/multiple open periods, unknown prior start, overlap or reversed period | Reject with 409 `LEAVE_ACCRUAL_EMPLOYMENT_PERIOD`; dependent entitlement projection is `unverified`, with no accrual or ledger write. Future starts and ineligible employment states are also rejected. |
+
+- **Verified for the local technical scope:** the final focused cohort passed
+  **149 tests, zero failures and zero skips** in 91.75 seconds on a fresh,
+  dedicated local PostgreSQL database, `garrison_cfg03_final_test_fulmd131`,
+  upgraded from empty to the existing head `202605310116`. No schema change
+  was made. The one warning is Pytest's existing already-imported `anyio`
+  assertion-rewrite warning from the local runner.
+- [`test_hr_leave_service_periods.py`](../backend/tests/test_hr_leave_service_periods.py)
+  adds **64 cases**, including seven PostgreSQL cases. They cover the table,
+  v1 rule omission/replacement denial, dated category changes, zero first-year
+  rehire credits, baseline-not-required handling and annual-block applicability.
+  PostgreSQL fixtures roll back and assert zero employee-scoped accrual and
+  ledger entries. The cohort also ran the existing CFG-02 year-basis tests
+  (37), CFG-01 bracket/review tests (29), accrual/reconciliation/rollover tests
+  (12), leave CLI tests (5) and OpenAPI contract tests (2).
+- The initial seven failing ambiguity cases, the subsequent two PostgreSQL
+  rehire-preview failures and the dependent projection failure were captured
+  before their respective fixes. An early cohort attempt hit the CFG-01
+  fixture's synthetic-database-name guard. Reusing a previously populated
+  synthetic database later hit the existing calendar-overlap guard. Neither
+  guard was changed or bypassed; the final fresh-database run passed.
+- Backend `ruff check .` and `mypy .` passed (**471 source files**). OpenAPI
+  freshness and generated frontend contract checks were run without
+  regenerating or altering peer contracts. No UI was changed; browser and
+  Computer Use verification were not required and are not claimed.
+- AST-only `graphify update .` passed. Graphify skipped only the optional HTML
+  visualization because its node limit was exceeded; the code graph and report
+  were updated. Generated graph artifacts are excluded from the task diff.
+- The final JUnit receipt is
+  `/private/tmp/garr53_cfg03_fulmd131/focused-regression.xml`; the local runner,
+  failed reproductions, migration log and preservation receipt are kept in
+  that same checkpoint. Email delivery was mocked, Celery used an in-memory
+  broker, and scheduled leave policy selection remained empty. No worker,
+  beat or browser service was started. The synthetic databases are retained;
+  no database, container, volume or audit data was deleted.
+- `git diff --check` and all five added relative links/anchors passed. SHA-256
+  checks preserve 16 other starting peer files byte-for-byte. Removing only
+  this task's additions from the three shared files reproduces their preflight
+  bytes, including CE-03 and CFG-01/02. The 60 distinct finding IDs and the
+  other 59 register rows are unchanged; seven older HR rows elsewhere in the
+  document also remain intact. A final authenticated remote read still matches
+  the original local `main` SHA. There are no pending runs or task-owned services.
+
+**CFG-03 status: `BLOCKED_POLICY`.** Local technical gaps are verified as
+corrected; business acceptance and actual employee readiness remain unverified.
+The smallest unblock is the HR-owned versioned convention decision, inclusive
+effective window, named independent reviewer, approved boundary examples and
+verified current/prior employment-period and category records listed above.
+Different approved rules must use a new reviewed version without rewriting
+posted history. No company policy, scheduler, live balance or employee record
+was activated or changed. Work remains uncommitted on the original local
+`main`; there was no production access, external message, commit, push,
+deployment, branch/worktree creation or destructive operation.
+`LOG_PURGE_ENABLED=false` is preserved.
+
+## GARR-54 CFG-04 local execution (2026-11-28)
+
+### Scope and starting state
+
+This execution covers **CFG-04 only** on the existing local `main`, with no
+commit, branch/worktree creation, push, deployment, production access, real
+employee data, external communication or actual policy activation. The other
+59 finding rows retain their previous dispositions; the 60-ID register is not
+a claim that this task implements or accepts those other findings.
+
+Local `HEAD`, local `origin/main` and the authenticated remote `main` read all
+matched [`b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`](https://github.com/nirzaf/garrison-investments/commit/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f).
+The supplied `7203f00f0bf504d563d63b6090c848b8da51a5e0` baseline is an ancestor.
+The actual single repository Alembic head is `202605310116`, succeeding the
+prompt's reference head `202605310114`. No migration or API/schema change was
+needed. The pre-edit checkpoint is `/private/tmp/garr54_cfg04_90u5xler`, including
+the original tracked diff, status, file copies and SHA-256 manifest.
+
+The starting worktree already contained these 21 changed/untracked peer files:
+
+```text
+backend/app/api/v1/hr.py
+backend/app/schemas/hr.py
+backend/app/services/hr_leave_accrual.py
+backend/app/services/hr_service.py
+backend/app/services/hr_workforce_service.py
+backend/tests/test_dashboard.py
+backend/tests/test_hr_employee_data_quality.py
+backend/tests/test_hr_leave_policy_brackets.py
+backend/tests/test_hr_leave_service_periods.py
+backend/tests/test_hr_leave_year_basis.py
+docs/HR_COMPLETION_LEDGER.md
+docs/HR_WORKFORCE.md
+docs/openapi.json
+frontend/e2e/hr-data-quality.e2e.ts
+frontend/e2e/hr-dropdowns.e2e.ts
+frontend/e2e/hr-leave-policy.e2e.ts
+frontend/src/api/client.test.ts
+frontend/src/api/schema.d.ts
+frontend/src/pages/hr/HRLeavePolicies.test.tsx
+frontend/src/pages/hr/HRLeavePolicies.tsx
+frontend/src/pages/hr/HRWorkspacePage.tsx
+```
+
+### Approved-input search and independent gates
+
+Read repository instructions, documentation map, system/backend architecture,
+beta policy and the relevant operations/verification guidance. Graphify queries
+included `_annual_block_status`; the actual service, rollover, schemas, policy
+review and existing tests were inspected directly. The following are evidence
+of the **missing decision**, not approval of either available basis:
+
+- [Decision D13 at the inspected successor](https://github.com/nirzaf/garrison-investments/blob/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f/docs/BUSINESS-ROLE-DECISIONS.md#decision-register)
+  requires reviewed HR values for the block basis and supplies no selection or
+  closure-exception authority.
+- [The HR guide at that successor](https://github.com/nirzaf/garrison-investments/blob/b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f/docs/HR_WORKFORCE.md)
+  describes the two supported values and requires approval. The current local
+  [finding register](#60-finding-implementation-closure-register--local-candidate) already
+  records CFG-04 as blocked and LM-08/HR-02 as lacking exception policy.
+- Scoped authenticated GitHub issue searches in `nirzaf/garrison-investments`
+  for `CFG-04`, `GARR-54` and `"seven" "leave"` returned no matching issues.
+  No external message was sent and no private employee/policy database or mail
+  was accessed. No approved source was available in these inspected sources;
+  this does not establish the absence of an HR document elsewhere.
+
+| Input / affected findings | Input owner | Approved source / revision, effective date, reviewer | Technical readiness | Missing evidence / status |
+| --- | --- | --- | --- | --- |
+| `seven_day_block_basis` / CFG-04 | HR policy owner | None located; no approved effective window or named independent reviewer | Both supported values, validation and rollover assessment tested with synthetic fixtures | Versioned choice of `calendar_days` or `chargeable_workdays`, inclusive effective window, independent policy approval and matching approved examples: `BLOCKED_POLICY`. |
+| Closure despite a genuinely unmet block / CFG-04; existing LM-08 and HR-02 dependencies unchanged | Policy owner and independently authorized exception reviewer named by an approved source | None located; no approved exception text, effective date or independent authority | Existing denial retained; no waiver workflow, authority grant or exception receipt added | Explicit permission to close with an unmet block, limits, effective window and named independent decision authority/reviewer: separately `BLOCKED_POLICY`. |
+
+Synthetic source references and simulated approved-state fixtures below are
+test inputs only. Neither is evidence of HR acceptance or permission to activate
+a company policy. No role is assigned exception authority by inference.
+
+### Confirmed gaps and local corrections
+
+Only [`_annual_block_status`](../backend/app/services/hr_workforce_service.py)
+changed in production code. Failing PostgreSQL reproductions were captured
+before each correction:
+
+1. A missing/unknown stored basis returned `outstanding`, implying a configured
+   obligation. It now returns `unverified`, without selecting a default.
+2. Selecting the first merged block let an earlier missing debit hide a later
+   completed block, including adjacent requests. Merging a later future request
+   also changed an already completed block back to `scheduled`. Assessment now
+   first checks completed requests with matching debits, then evaluates the
+   remaining scheduled/unverified evidence. Existing calendar/workday grouping
+   rules are shared by both passes; repeated gap lookups are cached locally.
+3. A `taken` row with the request reference but a different employee, leave type,
+   year or debit amount incorrectly established a taken block. The existing
+   ledger is now matched on all four dimensions and exact Decimal request units.
+
+The initial four failures, expanded eight block/basis failures and eight debit
+scope failures are retained in the checkpoint. There is no ledger repair,
+historical request rewrite, new ledger, permission, policy value, exception,
+writer or lock-order change. Existing payroll/employee/type locks and transaction
+boundaries remain in place. Rollover reuses this assessment and still rejects
+`outstanding`/`scheduled` with `LEAVE_ANNUAL_BLOCK_REQUIRED` and `unverified`
+with `LEAVE_ANNUAL_BLOCK_UNVERIFIED`; a waiver is never marked as leave taken.
+
+### Synthetic examples and executed verification
+
+The example calendar is Monday–Friday with a synthetic holiday on **2025-01-08**.
+All dates, identities, rules and amounts are synthetic, not company policy.
+
+| Inclusive approved full-day request dates | Calendar-day assessment | Chargeable-workday assessment |
+| --- | --- | --- |
+| January 6–12 | Seven calendar days: qualifies | Four charged days: outstanding |
+| January 6–14 | Nine calendar days: qualifies | Six charged days: outstanding |
+| January 6–15 | Ten calendar days: qualifies | Seven charged days: qualifies |
+| January 6–8 plus January 9–12 | Adjacent requests form seven calendar days | Four charged days: outstanding |
+| January 9–10 plus January 13–17 | Weekend gap separates calendar intervals | Published nonworking weekend joins seven workdays |
+| January 2–7 plus January 9–13 | Holiday gap separates calendar intervals | Published holiday joins seven workdays |
+| January 2–7 plus January 10–15 | Neither interval reaches seven days | January 9 is an uncovered workday: no consecutive block |
+
+The tests also verify morning/afternoon half-days are 0.50 units and do not
+establish a full-day block; a half-day interrupts the full-workday sequence.
+A one-day annual request remains valid. Completion requires the inclusive end
+date to be before `business_today()`; future and ending-today blocks remain
+scheduled. Missing frozen work dates, gap-calendar evidence or matching debit
+stay unverified. Other employees, non-approved states and requests crossing the
+year boundary do not satisfy this employee's block.
+
+- **Verified local technical scope:** **196 passed, zero failures, zero skips**
+  in 15.03 seconds. This includes all **47 new CFG-04 cases** in
+  [`test_hr_annual_block_basis.py`](../backend/tests/test_hr_annual_block_basis.py),
+  existing service-period/year-basis/bracket tests, accrual/reconciliation/legacy
+  date-evidence/rollover tests, leave CLI tests and OpenAPI contract tests. The
+  standalone CFG-04 run passed all 47; 31 unchanged-boundary cases also passed
+  before the service fix. The only warning is the local runner's existing
+  `anyio` assertion-rewrite warning.
+- The dedicated database `garrison_cfg04_test_90u5xler` was created on local
+  PostgreSQL 19 and upgraded from empty to `202605310116` using existing
+  migrations. New database fixtures roll back and verify employee removal;
+  assessment checks preserve ledger rows and assert no accrual/rollover receipt
+  or session mutation. Rollover tests use previews only. Synthetic databases and
+  existing services are retained; no data, volume or container was deleted.
+- Backend `ruff check .`, `mypy .` (**472 source files**), OpenAPI freshness and
+  frontend `npm run api:types:check` passed. Contracts were checked without
+  regenerating or changing the peer's generated files. No UI change required
+  browser or Computer Use verification; neither is claimed.
+- Email was mocked, Celery used an in-memory broker/backend, the scheduled policy
+  allowlist stayed empty, and `LOG_PURGE_ENABLED=false` was asserted. No worker,
+  scheduler, application server or browser service was started for this task.
+- AST-only `graphify update .` passed; optional HTML visualization was skipped
+  because the existing graph exceeded its node limit. Generated graph artifacts
+  are excluded from the task diff.
+- `git diff --check` and all five added relative links/anchors passed. SHA-256
+  comparison preserves 18 other starting peer files byte-for-byte; removing
+  only this task's additions from the three shared files reproduces their
+  checkpoint bytes exactly. All 60 register IDs remain present and the other
+  59 rows are unchanged. The final authenticated remote read still matches
+  local `main` at `b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`.
+
+JUnit receipts, before-fix failures, migration/Graphify logs and the local runner
+are in `/private/tmp/garr54_cfg04_90u5xler`; the final cohort receipt is
+`focused-regression.xml`. `preservation-receipt.json` records the preservation
+checks, and `cfg04-only.diff` separates this task's changes from the peer work.
+There are no pending runs or task-owned services.
+
+**CFG-04 remains `BLOCKED_POLICY`; delivery status is `Partially Verified`.**
+Local technical corrections and synthetic boundaries are verified. The smallest
+unblock is the HR-owned versioned basis decision, effective window, independent
+review and approved boundary examples. Closure-waiver activation additionally
+requires its own explicit source policy and named independent authority. Those
+inputs were not supplied or invented, and no actual policy or exception was
+enabled. Work remains uncommitted on the original local `main`.
+
+## GARR-55 CFG-05 local execution 2026-11-28
+
+Scope is **CFG-05 only**. The other 59 finding-register rows and earlier
+execution records remain context; this pass does not close those findings.
+
+### Starting state and permitted sources
+
+Work stayed on existing local `main` at
+`b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`, also the cached `origin/main` SHA.
+The supplied `7203f00f0bf504d563d63b6090c848b8da51a5e0` is an ancestor, ten
+commits behind this local tip. The actual single repository Alembic head is
+`202605310116`; no migration was required or added.
+
+The live remote SHA is **unverified in this pass**. The initial `git ls-remote`
+failed on DNS; automatic approval review then rejected the network lookup as
+outside the explicit no-contact/no-live-record boundary. No alternate connector,
+browser, remote record or communication was used to bypass that rejection.
+
+Before editing, the 22 existing dirty paths were checkpointed with SHA-256:
+
+- Tracked: `backend/app/api/v1/hr.py`, `backend/app/schemas/hr.py`,
+  `backend/app/services/hr_leave_accrual.py`, `backend/app/services/hr_service.py`,
+  `backend/app/services/hr_workforce_service.py`, `backend/tests/test_dashboard.py`,
+  `docs/HR_COMPLETION_LEDGER.md`, `docs/HR_WORKFORCE.md`, `docs/openapi.json`,
+  `frontend/e2e/hr-dropdowns.e2e.ts`, `frontend/src/api/client.test.ts`,
+  `frontend/src/api/schema.d.ts`, `frontend/src/pages/hr/HRLeavePolicies.tsx`,
+  `frontend/src/pages/hr/HRWorkspacePage.tsx`.
+- Untracked: `backend/tests/test_hr_annual_block_basis.py`,
+  `backend/tests/test_hr_employee_data_quality.py`,
+  `backend/tests/test_hr_leave_policy_brackets.py`,
+  `backend/tests/test_hr_leave_service_periods.py`,
+  `backend/tests/test_hr_leave_year_basis.py`, `frontend/e2e/hr-data-quality.e2e.ts`,
+  `frontend/e2e/hr-leave-policy.e2e.ts`,
+  `frontend/src/pages/hr/HRLeavePolicies.test.tsx`.
+
+The prescribed Graphify query ran, but returned unrelated heuristic nodes;
+the implementation was inspected directly. Searches covered tracked repository
+sources and the exact `HEAD` versions, distinguishing pending-input records,
+implementation conventions and synthetic fixtures from approved policy:
+
+- [Business decision D13](BUSINESS-ROLE-DECISIONS.md) records the supervisor,
+  fallback, notification and celebration requirements; it leaves additional
+  leave rules pending.
+- [Accepted scope](ACCEPTED_SCOPE.md) and the
+  [HR guide](HR_WORKFORCE.md) say sick/maternity inputs remain to be supplied.
+  Payroll references to unpaid quantities do not authorize eligibility,
+  entitlements or deductions for an unpaid request category.
+- The checked-in completion register records missing sick, maternity and unpaid
+  inputs. Its LM-09/HR-03 references were context only. Test names, generic
+  policy defaults and simulated approval metadata are not owner approval.
+
+No approved source was located within these permitted sources. This does not
+assert that an HR document cannot exist elsewhere; no employee roster, live
+balance, email, issue discussion or statutory/legal source was consulted.
+
+### Exact blocked policy decisions
+
+| Category | Input owner | Approved source / revision | Effective dates | Independent reviewer / decision | Readiness and status |
+| --- | --- | --- | --- | --- | --- |
+| Sick | HR policy owner; named individual not supplied | None located | Neither start nor end supplied | No named reviewer or approval receipt supplied | Existing inactive proposal/review mechanism retained; all inputs below missing. `BLOCKED_POLICY`. |
+| Maternity | HR policy owner; named individual not supplied | None located | Neither start nor end supplied | No named reviewer or approval receipt supplied | Existing inactive proposal/review mechanism retained; all inputs below missing. `BLOCKED_POLICY`. |
+| Unpaid | HR policy owner; named individual not supplied | None located | Neither start nor end supplied | No named reviewer or approval receipt supplied | Existing inactive proposal/review mechanism retained; all inputs below missing. `BLOCKED_POLICY`. |
+
+For **each category separately**, the missing decisions are:
+
+1. Eligible employment categories/statuses, qualifying service or events,
+   waiting periods, exclusions and the date on which eligibility is assessed.
+2. Exact entitlement/allowance, its period or event basis, limits, accrual/reset
+   and any approved proration or interaction with other allowances.
+3. Paid, partially paid or unpaid treatment and any authorized payroll mapping.
+   No rate, wage-deduction formula, recovery or rounding value is inferred from
+   a category name or generic policy default.
+4. Required evidence, document conditions/thresholds and submission timing,
+   handled through existing authorized HR evidence access.
+5. Whether half-days are permitted and any applicable limits or restrictions.
+6. Expiry, reset/carry treatment and the applicable date boundaries.
+7. A controlled owner/source reference and revision, inclusive effective window,
+   named independent eligible reviewer and actual review receipt.
+
+No actual proposals were entered, reviewed or activated without these inputs.
+Future approved rules must first be checked against the existing generic-policy
+fields; arbitrary additional eligibility, pay or expiry semantics are not claimed
+to be implemented. The managed annual/casual profiles are not substitutes for
+the missing category decisions. Affected finding: CFG-05; LM-09 and scheduler
+activation dependencies remain context and were not closed here.
+
+### Demonstrated technical gaps and smallest corrections
+
+The corrected-fixture pre-fix cohort recorded **11 failures and 13 passes**:
+six availability failures, four quote/submission failures and one legacy credit
+gate failure. Earlier test-calendar and route-reason setup errors were corrected
+before counting these as product reproductions; their logs are retained.
+
+Only the policy lookup/selection paths in
+[`hr_workforce_service.py`](../backend/app/services/hr_workforce_service.py)
+changed in application code:
+
+- Availability and request validation now share the dated approved-policy
+  selection and existing managed-profile validator. A selected empty, unknown
+  or incomplete managed profile is hidden from requestable types and rejected
+  before quoting/submitting, using the existing 409
+  `LEAVE_POLICY_CONFIGURATION_INCOMPLETE`. A lower-priority generic policy
+  cannot conceal that failure. Paid managed profiles cannot configure an unpaid
+  type. Date gaps retain `LEAVE_ACCRUAL_POLICY_PERIOD`.
+- An applicable managed policy is recognized even on a legacy type whose
+  `policy_required` flag is false, so final decisions still reach the existing
+  `LEAVE_ENTITLEMENT_BASELINE_REQUIRED` reconciliation gate. Generic negative
+  balance permission cannot skip it. Genuine generic types and policies for
+  other employment categories retain existing behavior and precedence.
+
+The lookup is batched across active types, without per-type database queries.
+Existing payroll/employee locks, request revisions, transactions, ledger,
+approved policy review and independent decision boundaries remain in place.
+There is no new policy profile, default entitlement, permission, ledger,
+deduction, scheduler, UI, schema or API field. Four existing mock policy rows in
+[`test_hr.py`](../backend/tests/test_hr.py) now explicitly identify themselves
+as generic with `entitlement_rules=None`. Prior shared-file work is retained.
+
+### Executed evidence and delivery boundary
+
+**Verified local technical scope:** **40 passed, zero failures, zero skips**
+in 8.97 seconds. The only warning was the existing Celery `queue` deprecation.
+The cohort contains **31 new synthetic tests** in
+[`test_hr_additional_leave_gates.py`](../backend/tests/test_hr_additional_leave_gates.py),
+two existing policy-window tests, five existing accrual/receipt tests and two
+OpenAPI tests. The new module exercises:
+
+- Sick, maternity and unpaid proposals staying inactive, unsupported profiles
+  returning 422, worker policy writes returning 403, and unavailable types
+  returning 404 for quotes/submissions while remaining visible to HR.
+- Absent, draft, rejected, inactive, unreviewed, future, expired, foreign-category
+  and gapped policy coverage; invalid managed profiles at current and selected
+  dates; and no generic fallback for unknown employee eligibility.
+- Both values of the legacy policy flag at the managed credit gate, exact
+  unchanged request revision/status on denial, valid generic/category precedence,
+  full-day/0.50 half-day quotes, and paid-profile/unpaid-type rejection.
+
+API scenarios used authenticated synthetic actors through an in-process ASGI
+client. No interactive browser or Computer Use verification is claimed; there
+was no UI change. No successful approval/activation endpoint was called.
+Stored approved-state fixtures simulate review metadata only and roll back.
+Each test checks that denied/read-only operations add no request, ledger,
+accrual, baseline, rollover, notification, outbox or approval-audit effects.
+
+A new task-owned PostgreSQL **19.0** cluster was used, with a fresh final database
+`garrison_cfg05_test_final` upgraded from empty to `202605310116`. Explicit outer
+transaction rollback covers service commits that release test savepoints.
+Final readback confirmed **zero** employees, leave types/policies/requests,
+ledger entries, accrual/baseline/rollover receipts, notifications, outbox rows
+and policy/request approval events. Only synthetic actors and request-audit
+history persist in that disposable database. The scheduler allowlist was empty,
+email dispatch was guarded, external service endpoints were disabled/unused,
+and `LOG_PURGE_ENABLED=false` was asserted. The task-owned PostgreSQL process
+was stopped; its databases and evidence are retained without deletion.
+
+Backend `ruff check .`, `mypy .` (**473 source files**), OpenAPI freshness and
+frontend `npm run api:types:check` passed. No contract regeneration was needed;
+peer contract edits are unchanged. AST-only `graphify update .` passed;
+generated graph artifacts are excluded from the task diff. Documentation links,
+`git diff --check`, the 60-ID register and prior-work preservation were checked.
+
+Receipts and the exact local runner are retained under
+`/var/folders/wm/b2hv3nvj4_d9_bsm8m0098rh0000gn/T/garr55-cfg05-lzhruhdf`:
+`focused-regression.xml`, `confirmed-reproduction.xml`,
+`synthetic-state-receipt.json`, migration/static/Graphify logs,
+`preservation-receipt.json` and `cfg05-only.diff`.
+
+**CFG-05 remains `BLOCKED_POLICY`; delivery status is `Partially Verified`.**
+
+## GARR-56 CFG-06 local execution 2026-11-28
+
+Scope is **CFG-06 only**. The register retains its 60 unique finding IDs; other
+findings and earlier execution records remain context and are not closed here.
+
+### Starting state and authority
+
+Work remained on the existing Mac `main` at
+`b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`. A read-only `git ls-remote origin
+refs/heads/main` verified that the live remote tip matched. The supplied
+`7203f00f0bf504d563d63b6090c848b8da51a5e0` is an ancestor ten commits behind.
+The actual single repository Alembic head is `202605310116`. No migration,
+branch, commit, push, merge, release, deployment or actual policy activation
+was performed.
+
+Before edits, the 24 existing changed paths were checkpointed with hashes and
+the tracked diff in `/tmp/garr56-cfg06-20261128/initial-state.json` and
+`initial-tracked.diff`:
+
+- Tracked: `backend/app/api/v1/hr.py`, `backend/app/schemas/hr.py`,
+  `backend/app/services/hr_leave_accrual.py`, `backend/app/services/hr_service.py`,
+  `backend/app/services/hr_workforce_service.py`, `backend/tests/test_dashboard.py`,
+  `backend/tests/test_hr.py`, `docs/HR_COMPLETION_LEDGER.md`, `docs/HR_WORKFORCE.md`,
+  `docs/openapi.json`, `frontend/e2e/hr-dropdowns.e2e.ts`,
+  `frontend/src/api/client.test.ts`, `frontend/src/api/schema.d.ts`,
+  `frontend/src/pages/hr/HRLeavePolicies.tsx`,
+  `frontend/src/pages/hr/HRWorkspacePage.tsx`.
+- Untracked: `backend/tests/test_hr_additional_leave_gates.py`,
+  `backend/tests/test_hr_annual_block_basis.py`,
+  `backend/tests/test_hr_employee_data_quality.py`,
+  `backend/tests/test_hr_leave_policy_brackets.py`,
+  `backend/tests/test_hr_leave_service_periods.py`,
+  `backend/tests/test_hr_leave_year_basis.py`, `frontend/e2e/hr-data-quality.e2e.ts`,
+  `frontend/e2e/hr-leave-policy.e2e.ts`,
+  `frontend/src/pages/hr/HRLeavePolicies.test.tsx`.
+
+Read the repository instructions, documentation map, architecture guides, beta
+policy and applicable operations guidance. The prescribed Graphify query ran;
+its heuristic results were insufficient, so the API, schemas, services, CLI,
+models, revisions 113/114 and existing tests were traced directly. D13 in
+[business-role decisions](BUSINESS-ROLE-DECISIONS.md) and the current HR register
+leave opening balances pending HR data/review. Neither implementation defaults,
+test fixtures nor prior execution claims supply an approved roster.
+
+### Required inputs and application gates
+
+| Dependency | Owner | Source/revision and effective date | Reviewer/authorization | Readiness and missing evidence |
+| --- | --- | --- | --- | --- |
+| Authoritative balance roster | HR balance owner; named individual not supplied | No approved restricted source/revision or as-of date supplied | No source review receipt supplied | `BLOCKED_POLICY`: verified employee UUID mapping, type/year, exact balances and recognized due dates are missing. Missing/duplicate/conflicting real-row counts are **not measured**, not zero. |
+| Review and application | Authorized HR reconciliation operator; named individual not supplied | Must bind the same reviewed source and current business-date snapshot | No named reviewer or authority to stage/apply actual adjustments supplied | `BLOCKED_AUTHORIZATION`: preview/apply technical readiness does not authorize a real adjustment. |
+
+Only repository authority and synthetic fixtures were inspected. No real
+roster, live employee balance, external conversation or production resource was
+read or changed. Keep eventual source rows, exceptions and review details in
+restricted HR storage; publish only sanitized counts and opaque reconciliation
+references. Reconcile existing approvals and ledger entries per employee/type/
+year and approved policy version. Never infer an opening balance from an
+entitlement, zero a population or replay recognized credits.
+
+### Reproduced gaps and local corrections
+
+The corrected initial pre-fix cohort produced **16 failures and 16 passes**:
+service authorization, foreign-actor receipt replay and CLI readback failures.
+Additional targeted checks reproduced **three failures and two passes** for
+incomplete stored policy rules and cached employee/policy revisions. Initial
+harness JSON/URL configuration and test-fixture history/status assumptions were
+corrected before those reproductions were counted as product defects.
+
+Only the baseline methods in
+[`hr_workforce_service.py`](../backend/app/services/hr_workforce_service.py)
+and the baseline command in
+[`garrisonctl_hr.py`](../backend/scripts/garrisonctl_hr.py) changed:
+
+- Baseline planning enforces the existing `hr:leave:approve` grant and rejects
+  disabled/deleted actors at the service boundary. Existing API authentication
+  and role grants remain authoritative.
+- Apply refreshes employee, type and policy rows under the existing lock order
+  before validating the complete managed policy and comparing the digest.
+  Incomplete rules use the existing 409
+  `LEAVE_POLICY_CONFIGURATION_INCOMPLETE`; changed plans retain
+  `LEAVE_BASELINE_PREVIEW_CHANGED`.
+- A saved-receipt retry requires both its original actor and digest. Concurrent
+  same-actor retries return one receipt with one adjustment and one reconciliation
+  audit event; conflicting rows retain `LEAVE_ENTITLEMENT_BASELINE_EXISTS`.
+- CLI success requires a committed receipt and one matching balance readback
+  for the exact UUID, type and year. Missing, duplicate, foreign, mismatched or
+  unavailable readback cannot be reported as verified success.
+
+The existing ledger, unique constraints, due-credit suppression, approved leave
+history, atomic receipt/audit transaction and non-positive baseline adjustment
+rule are retained. There is no importer, new permission, policy value, ledger,
+scheduler change, API/schema change or generated-contract change.
+
+### Executed verification and boundary
+
+**Verified local technical scope: 63 passed, zero failures, zero skips** in
+18.93 seconds across
+[`test_hr_leave_baseline.py`](../backend/tests/test_hr_leave_baseline.py),
+[`test_hr_leave_accrual.py`](../backend/tests/test_hr_leave_accrual.py),
+[`test_garrisonctl_hr_leave.py`](../backend/tests/test_garrisonctl_hr_leave.py)
+and [`test_openapi_contract.py`](../backend/tests/test_openapi_contract.py).
+The only warning was the existing Celery `queue` deprecation.
+
+Authenticated in-process ASGI requests and actual PostgreSQL transactions
+exercised namesake UUID isolation, malformed/unknown identities, duplicate and
+invalid due dates, source conflicts, stale ledger/employee/policy state,
+same-session cached state, denied roles, inactive actors, policy gates,
+current-date limits, concurrent retries, existing approved debits and exact
+receipt/balance persistence. Annual recognized credits remain unposted.
+First-year casual fixtures recognize February 28 and March 31 for a January 31
+start while leaving an unrecognized April 30 credit actionable once. These are
+synthetic convention checks, not approved company balance values or policies.
+CLI mock transports cover successful readback and six failure variants.
+
+Used a new task-owned loopback PostgreSQL **19.0** cluster and empty test database
+upgraded to `202605310116`, plus task-owned Redis for existing test prerequisites.
+Existing application services/databases were preserved. Fixtures are synthetic
+and retained in the disposable database. The scheduler allowlist was empty,
+`LOG_PURGE_ENABLED=false`, no worker/scheduler ran and no mail was delivered.
+Final readback confirmed PostgreSQL 19.0, head `202605310116` and an empty
+scheduler allowlist. Both task-owned test processes were stopped after saving
+their synthetic data; no existing application process was stopped.
+No interactive browser or Computer Use verification is claimed; no UI changed.
+
+Backend Ruff, mypy (**474 source files**), OpenAPI freshness and frontend
+`npm run api:types:check` passed. No contract regeneration was required.
+AST-only Graphify update passed. All **120** relative documentation links and
+anchors passed. Hash checks confirmed that 21 unrelated initial paths were
+unchanged; the three shared files retain the earlier work with only the scoped
+baseline/CFG-06 additions. The other 59 finding rows are unchanged.
+Evidence is retained in `/tmp/garr56-cfg06-20261128/`: `verification.xml`,
+`verification.log`, `confirmed-reproduction.xml`,
+`policy-cache-reproduction.xml`, migration/static/Graphify logs,
+`synthetic-state-receipt.json`, `test-service-stop-receipt.json`,
+`preservation-receipt.json`, `cfg06-only.diff` and the initial workspace
+checkpoint.
+
+**CFG-06 remains `BLOCKED_AUTHORIZATION`; delivery status is `Partially Verified`.**
+Actual roster reconciliation and HR acceptance remain unverified. The smallest
+remaining external dependency is a versioned HR-approved restricted roster,
+verified identity mapping and explicit authority for the named operator to
+review/stage/apply its adjustments. This task supplies none of those approvals.
+Local technical gates are verified; business policy acceptance and activation
+are not. The smallest unblock is the separate approved input package for each
+category described above. No values, approval, activation or statutory claim
+was invented. Existing local `main` and prior work are preserved; there was no
+branch/worktree creation, Git commit, push, deployment, production access,
+external communication or data deletion. There are no pending runs or
+task-owned services.
+
+## GARR-57 CFG-07 local execution 2026-11-28
+
+**Scope:** CFG-07 only, in the existing Mac `main`; the other 59 findings are
+context. This is local implementation and synthetic verification, not approval
+of an actual roster, account assignment or live mapping.
+
+### Starting state and located workflows
+
+- Local `main`, `HEAD` and cached `origin/main` were
+  `b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`. A read-only GitHub branch metadata
+  call independently confirmed the same current remote `main`. The reference
+  `7203f00f0bf504d563d63b6090c848b8da51a5e0` is an ancestor; no Git fetch,
+  checkout, branch, worktree or history operation was performed.
+- The source Alembic head was the single `202605310116`, rather than reference
+  head `202605310114`. No migration or database schema change was needed. Only a new,
+  empty local synthetic test database was upgraded to the existing head.
+- All 28 initial changed/untracked files were checkpointed before editing in
+  `/private/tmp/garr57-cfg07-fn_85stz/manifest.json`, `initial.patch` and
+  `original/`. That manifest records the actual paths and initial hashes.
+  Shared-file changes were made on top of the preserved content.
+- Read `AGENTS.md`, the documentation map, architecture guides, beta policy
+  and applicable operations/verification guidance. The installed Graphify query
+  for CFG-07 manager/account reconciliation ran before source tracing; its
+  broad result was supplemented by the actual sources.
+- Located the existing directory update and reviewed effective-dated employment
+  changes in `hr_service.py`, account-link and three-party access handoff,
+  the ten business roles and separate technical Super Admin catalogue,
+  `users show`/`roles` readback, `hr workbook-reconcile`, HR leave request
+  readback and the scoped supervisor leave queue. Workbook reconciliation
+  prepares employee/access-request drafts; it does not supply an approved
+  direct-manager roster. Existing final leave routing and LM-06 rerouting
+  were retained, including their transaction/lock ordering.
+
+### Reproduced gaps and narrow changes
+
+The initial four synthetic regressions failed as expected: a proposed cycle
+after more than 200 reporting links was accepted; there was no bounded
+manager/account mapping review; a CLI manager update could succeed after an
+unrelated revision increase; and an account-link response with no matching
+linked user could be reported as successful.
+
+- `hr_service.py` now follows reporting ancestry in one recursive SQL query,
+  stopping on repeated nodes rather than accepting after a depth cutoff. This
+  detects proposed cycles and already-cyclic ancestry, including new employee
+  assignment. Existing reporting-line locks and `MANAGER_CYCLE_DETECTED` remain.
+- The new read-only `GET /api/v1/hr/manager-account-review` and
+  `hr employees manager-account-review` reuse sensitive employee permission.
+  They return minimal existing mappings, current account roles, employee
+  revisions, unresolved employee count and per-issue counts. A single SQL
+  statement supplies counts and the stable page from the same snapshot.
+  Pages are capped at 100; an optional employee UUID narrows readback.
+  No email, name, employment date, medical/leave detail or compensation is
+  returned. HR `no-store` and ordinary API read audits remain effective.
+- Issues identify missing/ineligible managers, reporting cycles, missing,
+  inactive or deleted accounts, unsupported roles, work-email identity
+  mismatches and subject/pending-request-maker conflicts. A manager-free
+  top-level position still needs HR explanation; the report never invents a
+  manager or treats absence of findings as source approval. Temporarily absent
+  supervisors and request-specific route currency remain the existing leave
+  readback's responsibility.
+- CLI manager updates verify the requested employee/manager after the write.
+  Account linking validates the returned employee/user receipt and fails on
+  malformed or foreign receipts. The director retains its existing permissions;
+  persisted HR mapping inspection is a separate HR-authorized read. No new
+  account/role mutation, import pipeline, permission or project grant was added.
+- OpenAPI and generated TypeScript contracts were synchronized. Compared with
+  the initial contract, only the new read endpoint and its two response schemas
+  were added; all existing paths and schemas are unchanged. Owning HR and CLI
+  guides describe the review and gates. No UI or policy activation was added.
+
+### Executed evidence
+
+**Verified local technical scope: 125 passed, zero failures, zero skips** in
+34.94 seconds. This includes 63 new synthetic manager/account and CLI cases,
+existing leave action/route/privacy cases, manager-change serialization and
+reviewed application, independent account handoff, HR fallback eligibility,
+CLI role catalogue/readback, and OpenAPI regression tests. The only test warning
+was the existing Celery `queue` deprecation.
+
+The tests use actual PostgreSQL 19.0 transactions and authenticated in-process
+ASGI requests, plus mocked CLI transport. They cover all ten business manager
+roles, separate technical/retired role denial, disabled/deleted HR actors,
+missing/unlinked/inactive/deleted identities, manager/subject/maker conflicts,
+self/cyclic/deep ancestry, pagination and empty counts, one-query report
+execution, privacy and no HR domain writes, matching/mismatched/malformed
+receipts, and unchanged project/advisory relationships. Existing LM-01/03/06
+checks exercise representative direct-report routing and stale/current
+reviewers. No interactive browser or Computer Use verification is claimed;
+this change adds no UI.
+
+Backend Ruff, mypy (476 files), OpenAPI freshness, frontend API type freshness
+and production build passed. The existing frontend chunk-size warning remains.
+All 124 relative documentation links and anchors passed.
+AST-only Graphify update passed into the ignored local graph outputs. No
+generated graph or build artifact is included in the candidate changes.
+
+The isolated database is `garrison_cfg07_test_20261128_5891` on the existing
+loopback synthetic PostgreSQL service, with a separate Redis test DB. No
+existing database, service, network or volume was removed or stopped.
+Outbound email was replaced with a test-only stub; no worker or scheduler
+was launched. The advisory flags stayed false and `LOG_PURGE_ENABLED=false`.
+Evidence is retained in `/private/tmp/garr57-cfg07-fn_85stz/`, including
+`reproduction.xml`, `verification.xml`, `cfg07-only.diff`, the initial
+checkpoint and `preservation-receipt.json`. The initial 19 unrelated paths
+are unchanged; the nine shared files retain prior work with the scoped
+CFG-07 additions. The other 59 finding rows are unchanged.
+
+### Real-input and application gates
+
+| Dependency | Status | Required external evidence |
+| --- | --- | --- |
+| Real manager/account roster collection and reconciliation | `BLOCKED_POLICY` | Versioned HR-approved restricted source, verified employee/manager/account identity mapping, effective scope/date, named HR reviewer and dispositions for top-level or unresolved relationships. None was supplied; no real roster was fetched or used. |
+| Real mapping application | `BLOCKED_AUTHORIZATION` | Explicit authority for the named operator to apply the exact reviewed mappings through the existing employee/reviewed-change and account-handoff workflows. This task expressly excludes application and grants. |
+| Real representative route acceptance | Unverified | Authorized readback of actual direct reports after approved mappings, using current roles and eligible independent reviewers. Synthetic routes do not establish actual HR acceptance. |
+
+Actual mapping and unresolved counts remain **unknown**, not zero. No actual
+manager/account mapping, access or role grant, project membership, advisory
+activation, external communication, production access or release action was
+performed. No private roster or authority was sought through another source.
+No commit, push, merge, deployment, branch/worktree creation or destructive
+cleanup occurred. There are no pending runs or task-owned services.
+
+**CFG-07 remains `BLOCKED_AUTHORIZATION`; delivery status is `Partially Verified`.**
+Local technical checks are verified. The smallest external unblock is the
+separate approved private source and explicit operator authority above; this
+execution does not provide or imply either.
+
+## GARR-58 CFG-08 local execution (2026-11-28)
+
+**Scope:** CFG-08 only, in the existing Mac `main`. The other 59 finding
+dispositions remain context and were not reopened. Before editing, local HEAD,
+cached `origin/main` and a read-only remote `main` lookup all matched
+`b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`. The supplied reference
+`7203f00f0bf504d563d63b6090c848b8da51a5e0` is an ancestor. The actual single
+Alembic head is `202605310116`; this change adds no migration. All 30 existing
+dirty paths were checkpointed before editing and their prior changes retained.
+
+### Existing behavior and reproduced correction
+
+- Calendar creation/update already validates IANA timezone input, workdays,
+  daily ranges and effective dates. A different HR Manager must approve;
+  publication rejects overlapping periods within the same company/project
+  scope. Published rules and their holidays cannot be edited. Holidays must
+  belong to an editable draft and fall within its effective dates.
+- Effective shifts require a published calendar, stay within its inclusive
+  dates and serialize overlap checks on the employee. An omitted end is
+  bounded by the calendar end. Existing open-ended historical assignments
+  remain readable; adjacent replacements resolve by date and overlaps fail
+  with `LEAVE_SCHEDULE_AMBIGUOUS`. The published assigned calendar takes
+  precedence over employee, project and explicit company-default calendars.
+- Synthetic reproductions exposed one stored-data validation gap: invalid
+  timezone names bypassed calendar transitions and were accepted by leave
+  quotes, final approval and schedule lookup. **12 regression cases failed
+  before the fix.** `hr_workforce_service.py` now validates the stored timezone
+  during submit/approve/publish and when resolving a published schedule. An
+  invalid selected calendar blocks with `LEAVE_SCHEDULE_MISSING` (409) and
+  identifies the date; it does not silently select another calendar. Returning
+  an invalid submitted/approved calendar to draft for correction still works.
+- The leave-date query remains one bounded PostgreSQL query for at most one
+  calendar year, with the timezone added to its existing projection. Inclusive
+  workday and holiday exclusions, exact Decimal half days, payroll/employee/
+  request locking and the existing final-decision recheck remain intact.
+  Negative decisions retain request status/revision and produce no domain
+  ledger, notification, outbox or approval-audit effects in the regression
+  fixtures. No permissions, policy rates, ledger model or wire fields changed.
+
+### Executed verification
+
+The new `backend/tests/test_hr_work_calendar_coverage.py` passed **27 cases**
+against PostgreSQL 19.0. Its stored publication/approval fixtures and service
+commits are enclosed in outer transactions that always roll back. Arbitrary
+Saturday/Sunday/Tuesday workdays, an explicitly synthetic holiday and
+`Pacific/Kiritimati` are test values, not a real workweek or approved schedule.
+Coverage includes invalid stored/input timezone names, the local date across
+a UTC boundary, unpublished calendars, an uncovered interior date even when
+both endpoints have coverage, invalid assigned-calendar fallback denial,
+overlapping assignments, calendar-bounded shifts, ordered/single-year ranges,
+holiday/half-day exclusions and stale schedule denial at approval.
+
+Seven existing calendar/leave/OpenAPI checks passed in the **33-case focused
+cohort** (which included 26 of the new cases before the correction-path test
+was added). Two further existing attendance/overnight-roster checks passed.
+There were **36 distinct passing cases across these runs, zero final failures
+and zero skips**. The existing Celery `queue` deprecation warning remains.
+An intermediate reused-database run encountered persisted synthetic company
+defaults; the existing publication tests were rerun once on a fresh dedicated
+database rather than deleting those fixtures or weakening checks.
+
+Backend Ruff, Mypy (**477 source files**), OpenAPI freshness, generated
+TypeScript freshness, `git diff --check` and the frontend build using installed
+Node 24.19.0 passed. The existing large-bundle build warning remains. API routes
+and schemas did not change, and both generated contracts remain identical to
+their initial checkpoint. Graphify query and AST-only update ran successfully;
+its output is ignored and excluded from the scoped diff.
+
+The built-in browser/Chrome integration host was unavailable. Chrome's native
+OS controls exercised normal local synthetic sign-in, Attendance, calendar
+lookup, employee selection and an uncovered date. The visible result was
+**No published schedule covers 2098-06-02.** The API regression independently
+checks that calendar, shift, holiday and workday are `null` for uncovered dates;
+the UI does not present that result as a non-working day. No console/network
+inspection was available through this fallback. The temporary browser tab was
+closed after verification.
+
+**Null elapsed-day presentation remains unverified:** the current local and
+published leave schemas/UI contain no elapsed-leave-day field. No such value
+or presentation was invented. A screen/field reference is needed to reproduce
+that specific LM-07 reference; unknown schedule presentation was verified
+separately above.
+
+### Remaining approved-input gate
+
+**CFG-08 remains `BLOCKED_POLICY`; delivery status is `Partially Verified`.**
+Local technical behavior above is verified. Actual workweek/calendar and
+holiday source revisions, effective project/employee assignments, coverage
+for requested dates and independent HR decisions were not supplied or
+collected. Actual uncovered-date counts are unknown, not zero. The authorized
+next business step is to supply those approved inputs through the existing
+draft/review/publication and assignment workflows under separate authority.
+This execution does not authorize collecting private rosters or publishing
+actual rules.
+
+Evidence and the preservation receipt are in
+`/private/tmp/garr58-cfg08-20261128T005452Z/`. The task changes only
+`backend/app/services/hr_workforce_service.py`, the new focused test module,
+the owning [HR guide](HR_WORKFORCE.md#operational-workflow-guidance) and this
+CFG-08 record. Other existing dirty files and the other 59 register rows are
+unchanged. No actual calendar/policy publication, role or access grant,
+production access, commit, branch/worktree creation, push, merge, deployment,
+database deletion or destructive cleanup was performed.
+The task-started fixture API and frontend preview have been stopped; there
+are no pending test runs. Both dedicated synthetic test databases are retained,
+and the pre-existing Docker services and databases were left running unchanged.
+
+## GARR-59 CFG-09 local execution (2026-11-28)
+
+**Scope:** CFG-09 only, on the existing Mac `main`. Local HEAD, cached
+`origin/main` and a read-only GitHub lookup of the current remote `main`
+matched `b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`. The supplied reference
+`7203f00f0bf504d563d63b6090c848b8da51a5e0` is an ancestor, ten commits behind
+this tip. The repository has one Alembic head, `202605310116`, rather than
+the reference's `202605310114`. All 31 pre-existing dirty paths were recorded
+and hashed before editing. The other 59 finding dispositions remain context
+and were not reopened or reclassified.
+
+### Existing implementation and local changes
+
+No scheduler or accrual runtime defect was reproduced. Retained the existing
+settings, approval workflow, payroll advisory → employee → leave-type locking,
+policy resolution, ledger, audit and receipt constraints. Added
+[`test_hr_scheduled_leave_accrual.py`](../backend/tests/test_hr_scheduled_leave_accrual.py)
+with 22 synthetic cases and clarified the existing managed scheduling behavior
+in the owning [HR guide](HR_WORKFORCE.md#operational-workflow-guidance).
+There are no runtime, migration, API/schema, generated-contract, default or
+flag changes in this task.
+
+Observed behavior:
+
+- An empty selection returns before opening a database session. Beat omits
+  the accrual task with an empty selection; a separate synthetic initialization
+  with selected UUIDs registers it at 05:15 UTC. No worker or Beat process was
+  started.
+- Draft policies remain inactive. Maker self-review and a business actor
+  without policy permission are rejected with 403; a technical Super Admin
+  business token is rejected with 401. A different HR Manager records the
+  policy approval. Unknown or unselected UUIDs do not credit the employee;
+  duplicate selected UUIDs do not duplicate receipts. A category override
+  requires its own explicitly selected approved UUID.
+- A selected UUID cannot bypass rejection, inactive policy/type, unpaid type,
+  missing approval timestamp, category mismatch or incomplete effective-period
+  coverage. The fixtures create and review policies through the existing API;
+  stored inactive/corrupt states are synthetic negative fixtures.
+- Future-year previews are rejected before January 1. On January 1, the
+  current conventions yield zero first-year annual credit, the exact synthetic
+  second-year table value, 14 days in the third year, and 7 later-year casual
+  days. Subsequent runs retain the same receipt IDs.
+- First-year casual credit is zero before the completed service-month date
+  and exactly 0.50 on that date. Both leap/non-leap January 31 clamping and
+  February 29/April 30 service starts are covered. No monthly due credit is
+  posted early.
+- A reviewed catch-up preview distinguishes an existing manual receipt,
+  actionable credit and future/not-due periods. Concurrent scheduled runs
+  catch up missing current-year due dates, preserve the manual actor/ledger
+  reference, and produce one receipt and one audit per posted credit. A
+  manual apply using a preview superseded by scheduled posting returns 409;
+  retries preserve the same receipt IDs and Decimal totals.
+- Legacy positive balances block scheduling without a reviewed baseline for
+  that employee/type/year. Annual recognized credit is suppressed; a casual
+  baseline suppresses only its recognized month and allows later due months.
+  Another employee's missing baseline remains blocked. Changing the covered
+  employee revision invalidates the baseline; opening credits remain intact.
+- A synthetic failure after ledger/audit flush and before commit rolls back
+  credit, receipt and audit together. Retrying posts exactly one credit.
+
+The all-year 8.50 second-year bracket, dates in 2094–2097, opening balances and
+review identities are test values, not company policies, approved CFG inputs
+or employee records. No real HR data, private roster or production system was
+accessed. No external email or broker dispatch was performed.
+
+### Executed verification and evidence
+
+Created only the dedicated local PostgreSQL role/database
+`garr59_cfg09_test_20261128` on the pre-existing loopback synthetic service at
+`127.0.0.1:32768`. Fresh application migrations reached `202605310116`.
+Other databases, existing fixture data and Docker volumes were not reset,
+deleted or pruned. The new synthetic database is retained.
+
+- **85 passed, zero failures and zero skips** in the focused PostgreSQL
+  cohort: the 22 new scheduling cases plus the existing leave accrual,
+  baseline, leave CLI and OpenAPI contract modules. The first new-module
+  run had 21 passes and one incorrect test assertion expecting 403 for a
+  technical token; the existing business authentication boundary correctly
+  returned 401. The assertion was corrected without changing authentication,
+  and the complete focused cohort passed.
+- Backend Ruff and Mypy passed (478 source files). The existing Celery
+  task-queue deprecation warning remains. UI behavior is unchanged, so no
+  browser verification is claimed or required for this test/documentation
+  slice.
+- OpenAPI freshness, generated TypeScript freshness, all 115 relative
+  Markdown links/anchors in the two edited guides, and `git diff --check`
+  passed. Graphify query and AST-only update completed; ignored graph output
+  is excluded from this slice.
+- The final preservation check confirmed 29 existing dirty paths remained
+  byte-identical; the other two are the extended HR guides. Only CFG-09
+  changed in the 60-row register. Settings/Celery schedule/example environment
+  sources retain their initial hashes, and local/remote `main` still match
+  `b2e3a300`. There are no pending test or verification processes.
+
+Test reports and the initial workspace checkpoint are local:
+`/private/tmp/garr59-cfg09-focused.xml`,
+`/private/tmp/garr59-cfg09-focused.log`,
+`/private/tmp/garr59-cfg09-migrations.log`, and
+`/private/tmp/garr59-cfg09-initial-state.json`. The final preservation receipt
+is `/private/tmp/garr59-cfg09-preservation.json`; the per-guide `.diff` files
+with the same prefix show only this task's additions to the initial workspace.
+
+### Actual policy and activation gates
+
+**Delivery status: `Partially Verified`; CFG-09 remains `BLOCKED_POLICY`.**
+Local synthetic technical behavior is verified. Actual CFG-01–08 policy
+inputs, exact policy UUID/type/category/effective-date selections, independent
+HR decisions, opening-baseline coverage, work-calendar coverage and reviewer
+eligibility remain unavailable. Counts for actual employee coverage are
+unknown. These prerequisites cannot be inferred from passing synthetic tests.
+
+Actual configuration, scheduler activation and environment readback are
+separately **`BLOCKED_AUTHORIZATION`**. The next business action is to provide
+the approved inputs and separately authorize selection of the reviewed UUIDs
+in the intended environment; this task does not authorize that action.
+`HR_SCHEDULED_LEAVE_POLICY_IDS`, `HR_LINE_MANAGER_REVIEW_ENABLED`,
+`HR_SELF_TIME_SUBMISSION_ENABLED` and `LOG_PURGE_ENABLED` were not changed.
+No commit, branch/worktree creation, push, merge, deployment, production
+access, account permission grant or destructive cleanup occurred.
+
+## GARR-60 CFG-10 local execution (2026-11-28)
+
+**Scope:** CFG-10 only in the existing Mac `main` checkout. The other 59
+finding dispositions are context and remain unchanged. Local HEAD and the
+cached `origin/main` reference are both
+`b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`. The supplied
+`7203f00f0bf504d563d63b6090c848b8da51a5e0` baseline is an ancestor, ten
+commits behind. The single source Alembic head is `202605310116`, compared
+with the reference's `202605310114`. No provider access or remote fetch was
+performed, so the current remote tip beyond the cached reference is unverified.
+
+All 32 existing dirty paths were recorded and hashed before editing in
+`/private/tmp/garr60-cfg10-jdyvifaz/manifest.before.json`; the same directory
+contains the initial Git status, working/index diffs and copies of the two
+extended HR guides. Existing changes, including HR implementation and generated
+contracts, were preserved. No migration, API/schema, runtime, default-setting
+or permission change was made for CFG-10.
+
+### Repository source search and authority
+
+Read the repository instructions, documentation map, system/backend
+architecture, beta policy and operations guidance. The Graphify query located
+`HrPayrollPolicy`, `validate_payroll_policy`, `validate_payroll_rules` and their
+callers; implementation and existing payroll regression coverage were inspected.
+The approved-input search covered the HR guide/completion register, business-role
+decisions, roles/permissions, CLI guide, schema guide, accepted scope and
+repository policy/source filenames. The release-closure files are unsigned
+templates, not a payroll approval record. No private staff specification,
+workbook, real employee data or external source was opened for this task.
+
+No owner-approved payroll source, controlled source version, jurisdiction,
+currency, categories, period/pay calendar, overtime/no-pay/proration rules,
+statutory/employer contribution treatment, deduction rules or approved worked
+examples were located. The guide's designation of HR as payroll business owner
+does not name an authorized individual. Named independent compensation and
+payroll operators, Finance executor/reconciler, beneficiary-mapping authority
+and correction/recovery/statement authority and their scopes are also absent.
+These omissions remain individual policy/authority gates; no identity or rate
+was inferred from a role title, test fixture or portal default.
+
+The owning [payroll evidence register](HR_WORKFORCE.md#cfg-10-approved-source-and-operator-evidence)
+records the required restricted evidence and supported calculation boundaries.
+The existing controlled record binds an opaque document reference, version,
+effective date, decision reference and examples to the policy and frozen
+snapshot; an independent business reviewer must verify the source itself.
+Legacy unbound-policy compatibility was retained and is not evidence of CFG-10
+acceptance. The current role catalogue gives no payroll prepare, approve or
+sensitive permission to any business role or technical Super Admin.
+
+### Exact synthetic verification and retained behavior
+
+No local payroll calculation defect was reproduced. Added only
+[`test_hr_payroll_policy_validation.py`](../backend/tests/test_hr_payroll_policy_validation.py)
+with 76 cases using string inputs, Decimal amounts, synthetic `XXX` currency,
+fictional references and in-memory objects. No database, policy approval API,
+account grant, broker, email provider or application server was used.
+
+- Exact gross, deductions and net match fixed expected amounts for zero,
+  decimal tenths, half-cent ties under both existing rounding modes, amounts
+  either side of a tie, an eight-place fraction, fixed reviewed adjustments,
+  zero net and the NUMERIC amount ceiling. The shared calculation returns
+  Decimal values; validation preserves the source/version and draft state.
+- A one-cent mismatch in gross, deductions or net is rejected in either the
+  first or second example. Base-only examples cannot include adjustments.
+  Gross overflow and deductions greater than gross are rejected.
+- Float/null/nonfinite/out-of-range/overprecision rates and malformed example
+  amounts are refused. Missing rule fields, missing controlled-record fields
+  and URL references cannot silently supply approved inputs.
+- Existing monthly/base calculation limits remain enforced. Synthetic extra
+  overtime, no-pay, proration, employer-contribution and deduction-cap rule
+  keys are refused; no business formula was introduced. Whether the eventual
+  approved policy needs any unsupported capability remains unknown until the
+  source is supplied, before HR-02 implementation.
+- Missing or nonindependent review evidence blocks calculation with
+  `POLICY_NOT_APPROVED`; all current roles still lack payroll grants.
+  Validation alone does not approve even a legacy policy without metadata.
+
+**Executed checks:** 78 passed, zero failures and zero skips in the new
+76-case module plus the two existing OpenAPI contract tests. Ruff passed for
+the new tests and payroll snapshot module; Mypy passed for the new test module.
+OpenAPI freshness and generated TypeScript freshness passed without changing
+either contract. The initial new-test lint check found four overlong lines;
+those were corrected and the affected checks rerun. No runtime failure was
+observed or patched. UI behavior was unchanged; browser, full-suite and live
+payroll acceptance were not exercised or claimed.
+
+Local test evidence is in
+`/private/tmp/garr60-cfg10-jdyvifaz/focused.xml` and `focused.log` (78 passes,
+2.34 seconds). The same directory retains the Graphify update log, initial
+workspace checkpoint, per-guide task diffs and final preservation/link-check
+receipts. Graphify's AST-only update is local ignored output, excluded from the
+delivery. Relative Markdown links/anchors and `git diff --check` passed.
+The preservation check confirms 30 initial dirty paths remain byte-identical;
+the two guides retain their earlier contents with only CFG-10 additions and
+its register-row update. The only new working-tree path is the validation test.
+
+### Remaining acceptance and authorization
+
+**Delivery status: `Partially Verified`; CFG-10 remains `BLOCKED_POLICY`.**
+The local calculator/validator slice is verified with synthetic inputs only.
+Approved source and exact worked examples, named independent operators and
+HR/Finance/correction scopes remain missing. The smallest business handoff is
+to provide that approved restricted record and its opaque identifier/version;
+the technical checks cannot create the approval or choose the people.
+
+Actual policy activation, access grants and environment readback are separately
+**`BLOCKED_AUTHORIZATION`** and outside this assignment. No actual policy was
+created, approved or activated, and no existing policy or closed payroll record
+was changed. No real staff data, production or provider access, commit, new
+branch/worktree, push, merge, deployment or destructive cleanup occurred.
+`LOG_PURGE_ENABLED` and all existing activation/access settings remain unchanged.
+
+## GARR-67 SO-01 local execution (2026-11-28)
+
+**Status: `Verified` for the requested local SO-01 contract.** The baseline is
+existing `main` at `b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`, with cumulative
+uncommitted work retained. No production defect was reproduced: the existing
+`hr_payroll_time.py`, site-assignment predicates, `PayrollTimeIssueCode`,
+`PayrollTimeInputIssue.candidate_count` and `HRPayrollInputs.tsx` already satisfy
+the requested contract. No resolver, runtime change, schema field, migration,
+permission grant or competing service was added. The payroll and site-attendance
+candidate predicates agree for every case in the new matrix; existing shared
+`historical_site_employment` remains in use. Equivalent code was not rewritten.
+
+### Changes and targeted evidence
+
+- [`test_site_attendance.py`](../backend/tests/test_site_attendance.py) adds a
+  12-case matrix through the actual time-preview and CSV endpoints: conflicting
+  roster/shifts, same-project duplicates, combined duplicates/projects, roster
+  override, cancelled rows and fallback, inclusive and open-ended shifts,
+  expired/future/nonproject shifts, no assignment, and separately unresolved
+  historical employment evidence. It checks deterministic employee/date/project
+  projections, candidate counts before deduplication, no redundant missing
+  attendance, and absent totals/digest on failure.
+- A source-binding regression uses matching approved attendance at the exact
+  submission revision. An earlier approval cannot satisfy a newer revision.
+  A later duplicate assignment invalidates a previously valid CSV and blocks
+  calculation without creating lines or a snapshot. A synthetic assignment
+  correction permits calculation; a conflict introduced afterward rejects
+  approval with `PAYROLL_SOURCES_CHANGED` and retains the calculated snapshot.
+  Revising the synthetic locked-sheet fixture also rejects the old CSV digest.
+- [`HRPayrollInputs.test.tsx`](../frontend/src/pages/hr/HRPayrollInputs.test.tsx)
+  adds two conflict-label cases covering same-project duplicates and multiple
+  projects, exact employee/date/project references, candidate counts, and hidden
+  time totals/checksum/download controls.
+
+The final PostgreSQL run used a newly created empty `garr67_so01_final` database
+in a separate PostgreSQL 19 cluster under `/private/tmp/garr67-so01-runtime`,
+bound to loopback port `56467`, plus isolated nonpersistent Redis on `56468`.
+Only generated synthetic fixtures were used; no actual personnel, approved
+export, assignment, entitlement or live policy was accessed. Migrations to the
+existing `202605310116` head succeeded on the empty test databases. Test-only
+payroll permission injection remained confined to Pytest and the existing
+loopback browser fixture server.
+
+Executed checks:
+
+- Backend: `pytest -q -rs tests/test_site_attendance.py
+  tests/test_hr.py::test_payroll_time_inputs_reconcile_locked_hours_and_deny_stale_download
+  tests/test_openapi_contract.py` — **20 passed, zero failures/skips, 8.59 seconds**.
+  The five original payroll/site-attendance cases also passed before additions.
+- Ruff and Mypy for `tests/test_site_attendance.py` passed. Frontend
+  `npm test -- src/pages/hr/HRPayrollInputs.test.tsx` — **5 passed**;
+  targeted ESLint passed. `VITE_API_BASE_URL=/api/v1 npm run build` passed
+  TypeScript and the production build (existing bundle-size advisory only).
+- OpenAPI `scripts/export_openapi.py --check` and
+  `npm run api:types:check` passed. No schema or generated-contract edits were
+  needed; their starting cumulative changes remain intact.
+
+### User entry point and verification limits
+
+Installed Google Chrome driven by the existing Playwright dependency exercised
+**HR & Workforce → Payroll → Time and leave source review** with a separate
+`garrison_browser_test_so01` database. It verified two deterministic project
+issues from three roster rows; hidden ambiguous time download/checksum/evidence
+attachment; stable refresh; desktop and 390px layouts; matching approved
+attendance after cancelling only extra synthetic fixture rows; stale-download
+409; evidence reset on refresh; and a successful CSV whose exact SHA-256 matches
+the refreshed preview, with one timesheet row and no double count.
+No page exceptions, failed requests or unexpected HTTP errors occurred. The
+pre-login refresh 401 and stale-CSV 409 were expected and recorded separately.
+
+The built-in browser integration was attempted but its access host was
+unavailable; this is **automated Chrome evidence**, not a built-in browser
+session. No full application suite, actual private roster review, live policy
+activation, actual assignment resolution or production acceptance is claimed.
+No new finding was opened. Local evidence and screenshots are in
+`/private/tmp/garr67-so01-runtime/`: `verification-receipt.json`, `so01-final-tests.log`,
+`browser-receipt.json`, `browser-check-final.log`, `frontend-build.log`,
+`so01-conflict-desktop.png`, `so01-conflict-mobile.png`,
+`so01-stale-download.png` and `so01-resolved-export.png`.
+
+### Scope receipt
+
+Only this receipt/register row, the owning payroll guide paragraph and the two
+test modules were changed for SO-01. All starting personnel/schema/service/API,
+CLI, generated-contract and unrelated test edits were retained. `.env` was
+preserved byte-for-byte; `LOG_PURGE_ENABLED=false` was explicit for every
+isolated test process. No new branch/worktree, commit, push, merge, deployment,
+production access or destructive cleanup was performed. Graphify's AST-only
+refresh is local ignored output. Preservation and Markdown-link receipts are
+retained alongside the local test evidence.
+`scope-receipt.json` confirms 38 starting dirty paths remain byte-identical;
+the two existing guides retain all prior content with only the scoped SO-01
+additions/register update. All four new relative Markdown links/anchors and
+`git diff --check` passed. The task's local API, frontend, PostgreSQL and Redis
+processes were stopped after verification; fixture data and receipts were kept.
+
+## GARR-68 SO-02 local execution, 2026-11-28
+
+**Existing ordinary historical workflow: Verified on synthetic fixtures.**
+**Historical reassignment: BLOCKED_POLICY.** Local `main` remains
+`b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f` with the cumulative dirty candidate
+preserved. This slice adds tests and documentation only. No application,
+permission, endpoint, schema, migration, assignment or policy change was needed
+or made. The [checked policy gaps](BUSINESS-ROLE-DECISIONS.md#so-02-policy-gate-28-november-2026)
+remain unresolved; the proposed reassignment design is not implemented or
+accepted by these tests.
+
+### Focused automated evidence
+
+The existing historical API test passed before editing. After adding 14 SO-02
+cases in [the existing attendance module](../backend/tests/test_site_attendance.py),
+the exact focused selection passed **15 tests, zero failures/errors/skips** on
+isolated PostgreSQL 19.0 databases migrated freshly to `202605310116`:
+
+```bash
+cd backend
+.venv/bin/pytest -q -rs tests/test_site_attendance.py \
+  -k 'so02 or historical_site_attendance_uses_evidence_and_preserves_period_locks'
+```
+
+The run used explicit test-only database/Redis URLs and
+`LOG_PURGE_ENABLED=false`. It covered the existing past-date reason, former
+employment and completed-project evidence, period lock, ordinary owner
+correction, fresh MEP/HR successor reviews, stale entry revisions, inactive and
+unassigned original actors, scoped peer denial, foreign-project concealment,
+subject/maker/prior-reviewer independence, and current work-date employment and
+assignment checks. Cancelled and soft-deleted projects remained unavailable.
+The current database has no `archived` project status; no unimplemented archive
+lifecycle is claimed verified.
+
+Denied actions retained the exact submission history, entry owner/state/revision,
+domain audit IDs and notification IDs. A failed owner correction with no eligible
+MEP returned `409 APPROVER_NOT_CONFIGURED` and rolled back the attempted
+successor. Earlier approved decisions and frozen requirements remained unchanged;
+stale and premature actions did not approve a successor. No audit purge ran.
+Focused Ruff lint/format checks and the frontend TypeScript/production build
+passed; the build retains its existing large-chunk advisory.
+
+### Actual user entry point
+
+Installed Google Chrome driven by the existing Playwright dependency exercised
+**Site attendance** at `/hr/site-attendance` against the separate
+`garrison_browser_test_so02` database with normal password/development-OTP
+sign-ins and no network mocks. It verified reason-required historical submission,
+MEP then independent HR review, reason-required owner correction, fresh pending
+revision 2 alongside retained approved revision 1, and both fresh reviews.
+
+Deactivating only the synthetic frozen reviewer ended that session. A different
+currently scoped MEP had no review action for the frozen submission, and HR
+retained `pending_engineer`. With no eligible MEP, the owner's ordinary
+correction showed the existing actionable reviewer-configuration explanation,
+retained its form values, and created no revision 3. Reload retained both prior
+approved submissions and the separate pending entry. Desktop and 390px history
+checks passed without horizontal overflow. There were no page exceptions,
+failed requests or HTTP 5xx responses; session 401 and correction 409 were
+expected. The built-in browser access host was unavailable, so this is automated
+Chrome evidence, not a built-in browser session.
+
+Receipts, the executable local harness and synthetic screenshots are retained in
+`/private/tmp/garr68-so02-qmzpis4s/`: `before.log`, `final-api.log`,
+`final-api.xml`, `browser-receipt.json`, `browser-check.mjs`,
+`successor-pending.png`, `reviewer-unavailable.png`, and
+`retained-history-mobile.png`. No actual personnel records, live assignments,
+private approval sources, email delivery, concurrent assignment changes or
+authorized reassignment lifecycle were exercised. Full application acceptance
+and production verification are not claimed.
+
+### Preservation and remaining gate
+
+The exact missing owner/policy/actor/evidence/revision/receipt/independence
+decisions are recorded in the [decision register](BUSINESS-ROLE-DECISIONS.md#so-02-policy-gate-28-november-2026).
+Keep unavailable actions blocked and current pending/returned states until
+approved authority and separately authorized eligible-person verification exist.
+`.env` and all unrelated starting dirty files are retained; audit purge stays
+disabled. No branch/worktree, commit, GitHub write, workflow activation or
+deployment was performed. Graphify's required AST-only refresh completed locally;
+its generated outputs are ignored.
+The final API/Chrome rerun also passed after confirming the disposable Redis
+fixture responds to `PING`. `preservation-and-links.json` confirms all 39 unrelated starting files,
+including `.env`, are byte-identical, all prior test/guide content is retained
+apart from SO-02's register row, and all 11 added relative links/anchors resolve.
+The task's local API, preview, PostgreSQL and Redis processes were stopped;
+fixture files and receipts remain available in the evidence directory.
+
+## GARR-69 SO-03 local execution (2026-11-28)
+
+**Scope:** SO-03 only, existing Mac `main` at
+`b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`, including its cumulative dirty
+overlay. No branch/worktree, commit, remote write, deployment, live personnel or
+payroll access, account/grant change, actual policy activation or financial
+execution was performed. `.env` was preserved and audit purge remained disabled.
+
+### Located behavior and minimal change
+
+- The existing `_ensure_attendance_period_open` checks a locked employee
+  timesheet, a non-open covering payroll period and any approved covering run.
+  Site submission, correction and staged review retain this guard and the
+  shared `lock_payroll_periods` ordering. These guards were already effective;
+  no attendance/payroll service, state transition or writer lock was changed.
+- Current closure creates an immutable `HrPayrollClosure` receipt and retains
+  the locked payroll period. The existing correction proposal and independent
+  decision remain separate from attendance edits, settlement/recovery and
+  replacement payslip publication. No supported recovery/unlock operation for
+  a locked but unclosed period was located in the inspected services/API/CLI.
+- The existing restricted
+  [legacy-workflow report](../backend/scripts/report_legacy_site_workflows.py)
+  lacked a diagnostic linking these lock blockers to the attendance revision
+  and period. Added `locked_site_attendance` to that same report and a repeatable
+  `--category` selector so SO-03 inspection emits no unrelated categories.
+  Its projection contains only attendance/project UUIDs, work date, revision,
+  blocker type/UUID and actual period UUID/bounds. A timesheet-only blocker does
+  not invent a payroll-period UUID. Closed-run receipts are distinguished from
+  approved unclosed runs. Multiple blockers remain separate references.
+- The report retains its existing repeatable-read, read-only transaction,
+  streaming, 30-second statement timeout and production acknowledgement. No
+  endpoint, schema, table, permission or portal diagnostic access was added.
+  It emits no hours, money, identity profile or policy evidence contents.
+- The existing site-attendance UI already displays the lock error and retains
+  correction inputs/history. Its behavior was exercised without a UI rewrite.
+  Missing HR-03/04 and CFG-10 source/authority decisions remain in the
+  [decision register](BUSINESS-ROLE-DECISIONS.md#so-03-policy-gate-28-november-2026).
+
+### Executed verification
+
+The disposable PostgreSQL 19 databases were migrated to existing head
+`202605310116`. PostgreSQL and nonpersistent Redis were task-owned and bound to
+loopback. The application/test configuration retained `LOG_PURGE_ENABLED=false`,
+disabled exception email and restricted test mail transport to an unused
+loopback endpoint. No worker/beat or actual scheduled policy was activated.
+
+- Before the report change, **12 lock/stage guard scenarios passed** and the
+  expected diagnostic-selection regression failed. The first broader run had
+  **65 passes and one existing fixture failure** caused by the runner's missing
+  synthetic HR encryption key. Supplying a task-only key resolved that local
+  prerequisite; no application security control or existing test was weakened.
+- Final existing entry point:
+  `.venv/bin/pytest -q -rs tests/test_so03_attendance_locks.py tests/test_site_attendance.py tests/test_inventory_reservation_report.py tests/test_openapi_contract.py`
+  — **69 passed, zero failures/skips, 31.24 seconds** on fresh
+  `garr69_so03_acceptance`. This includes **27 new SO-03 cases** covering locked
+  timesheet, locked period, legacy closed period, independently guarded approved
+  run, actual locked-period closure receipt, pending MEP/HR review, alternate
+  correction submission, actor/project denial, stale snapshot/proposal/decision
+  baseline and unrelated employee/date exclusions.
+- New stale-payroll cases use encrypted zero-value negative fixtures without a
+  policy, compensation calculation, proposed financial delta, settlement or
+  payment event. Synthetic operator permissions exist only inside the existing
+  Pytest monkeypatch convention and are restored; no persisted grant is made.
+  The unchanged dependent source-binding regression uses its existing synthetic
+  calculation fixture; it is not company payroll-policy evidence.
+- Each new failed mutation/diagnostic compares original attendance/submission,
+  timesheet/period, encrypted run/line, closure and domain receipt state. No
+  original snapshot bytes or ledger entries changed; absent financial execution
+  records remain absent. No correction was approved or financially executed by
+  the new cases.
+- The actual CLI command
+  `python scripts/report_legacy_site_workflows.py --category locked_site_attendance`
+  ran against the isolated synthetic database; its output fields and category
+  isolation were checked. Ruff lint/format, targeted Mypy, OpenAPI export check,
+  generated frontend type check and TypeScript/production build passed. The
+  build retained its existing large-chunk advisory. No API contract change was
+  needed. The AST-only Graphify refresh completed locally.
+- The built-in browser host was unavailable. Installed Google Chrome driven by
+  the existing Playwright dependency exercised `/hr/site-attendance` using
+  ordinary password/development-OTP sign-ins on the separate
+  `garrison_browser_test_so03` database, without network mocks or payroll grants.
+  **Five scenarios passed:** owner corrections under locked timesheet, locked
+  period and legacy closed period; MEP review under an approved run; HR review
+  under a closed period. All five returned the expected 409. Corrections
+  retained their original hours/reasons, earlier approved submission 1 remained
+  visible with no successor, and pending reviews stayed pending after reload.
+  The 390px correction view had no horizontal overflow. There were **zero page
+  exceptions, failed requests or HTTP 5xx responses**. A separate readback
+  confirmed identical hashes for all five original synthetic domain states.
+
+### Receipts, preservation and limits
+
+Local evidence is retained under `/private/tmp/garr69-so03-wejojtj0/`:
+`verified.log`, `verified.xml`, `browser-receipt.json`, `browser-originals.json`,
+`locked-diagnostic.jsonl`, the executable local harness and screenshots
+`locked-correction-desktop.png`, `locked-correction-mobile.png` and
+`blocked-hr-review.png`. These are local synthetic receipts, not hosted CI or
+production readback. Baseline hashes confirm all **40 unrelated starting files**,
+including `.env`, are byte-identical. Existing guide content is retained with
+SO-03 additions and its single register-row update.
+
+All eight added relative links/anchors resolve. An initial local teardown
+stopped PostgreSQL before the API finished its shutdown audit write; the harness
+was corrected to wait for the API process to exit first. A repeated startup,
+readiness check and ordered shutdown passed on the same synthetic fixtures,
+with all five original-state hashes still identical; see
+`clean-shutdown-receipt.json`. Task-owned API, preview, PostgreSQL and Redis
+processes are stopped. Synthetic databases and evidence files are retained.
+
+No real roster, private policy, operator identity mapping, source evidence,
+closed payroll, publication file or external settlement was read or changed.
+Successful closed-run payment/recovery/replacement publication and production
+behavior were not exercised. Concurrent writer/deadlock stress was not run;
+the report adds no business writer lock and no lock order was changed. Actual
+HR-03/04 and CFG-10 evidence-linked execution remains unavailable and requires
+the exact approved contract plus separately authorized operator verification.
+Retain all current locks and originals; do not replace that contract with an
+inferred calculation or direct status change.
+
+**Delivery status: `Partially Verified`; SO-03 remains `BLOCKED_POLICY`.** The
+local guard/diagnostic/blocked-UI slice is verified within the limits above.
+
+## GARR-70 SO-04 local execution (2026-11-28)
+
+**Scope and ownership:** SO-04 defensive verification and the existing restricted
+report only, in the existing Mac checkout on `main`, HEAD
+`b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`. Read `AGENTS.md`; checkpointed all
+45 initial cumulative dirty paths. This iteration owns the report's
+`UNCLASSIFIED_EVIDENCE` query, its new focused test module and the four affected
+guides listed below. It does not own or operate the separate native release
+queue. No branch/worktree, commit, push, merge, deployment, provider/Plane call,
+real data query, actual reviewer/grant or policy activation was performed.
+`LOG_PURGE_ENABLED=false` and the existing `.env` are preserved.
+
+### Located behavior and minimal report change
+
+- Rechecked all 22 supplied file-map paths; all exist. The existing report
+  already included version-only unclassified documents. The shared
+  `effective_document_classification` and read predicates already include every
+  retained version, including soft-deleted/superseded versions, without changing
+  the stored parent label. Financial/unclassified reads remain fail-closed.
+- A failing synthetic reproduction established three report gaps: deleted
+  evidence was labelled for active review, version-only financial restrictions
+  were omitted, and document-attached photos had no project reference. Only
+  [the existing report](../backend/scripts/report_legacy_site_workflows.py) was
+  extended. Its eight output fields, category selector, streaming, read-only
+  repeatable-read snapshot, 30-second timeout and production acknowledgement
+  remain intact. All SO-03 categories and runner bytes are unchanged.
+- Deleted items/document parents now retain `historical_only` findings. Known
+  financial parents, canonical contract/invoice types and all retained financial
+  versions produce `financial_restriction_review` where an unresolved finding
+  exists; version/parent label mismatches are surfaced. Document media reuses
+  the parent's existing project UUID. No filename, content, storage path,
+  thumbnail, signed URL, caption, reviewer or uploader identifier is added.
+  These are diagnostic labels, not persisted classification decisions.
+- Existing document/photo review routes and payloads were located and exercised
+  only for rejection. Current actor state, scope, director role, parent/photo
+  uploader independence, expected classification/timestamp and meaningful reason
+  remain enforced. The existing services, permissions, APIs, schemas, models and
+  frontend are unchanged. No new endpoint, table, migration or reviewer exists.
+- The supported parent route returns
+  `409 EVIDENCE_CLASSIFICATION_ALREADY_REVIEWED` if an operational parent with a
+  retained unclassified version is submitted as operational again. That version
+  remains restricted and unresolved. The service checks the parent uploader;
+  separate independence for each version uploader and completed manual content
+  review are not established by this slice. Keep the
+  [SO-04/CFG-14 gates](BUSINESS-ROLE-DECISIONS.md#so-04-review-gate-28-november-2026)
+  open. An operational redacted copy requires a separate upload and independent
+  content review, preserving the original; no redaction or replacement ran.
+
+### Executed verification and local entry points
+
+Task-owned PostgreSQL 19.0 and nonpersistent Redis were bound to loopback.
+The acceptance database `garr70_so04_acceptance` was newly created, migrated
+using the existing Alembic command and verified empty before tests. Its single
+database/source head is `202605310116`. Every migration file is byte-identical
+to the starting checkout. There is no new schema or API contract; populated
+upgrade/downgrade and release compatibility were not required or exercised.
+The task harness disables environment-file loading, clears inherited service
+credentials, uses an unused loopback SMTP endpoint and starts no worker/Beat.
+The application, retention configuration and business policies were not changed.
+
+From `backend/`, in that isolated environment, the supported test entry point was:
+
+```bash
+.venv/bin/python -m pytest -q -rs --durations=5 \
+  --junitxml=/private/tmp/garr70-so04-idbdr10d/acceptance.xml \
+  tests/test_so04_evidence_report.py tests/test_cfg14_evidence_boundaries.py \
+  tests/test_so03_attendance_locks.py tests/test_site_attendance.py \
+  tests/test_inventory_reservation_report.py tests/test_openapi_contract.py
+```
+
+**Final acceptance: 145 passed, zero failures/errors/skips, 141.62 seconds.**
+Breakdown: 36 new SO-04 cases, 40 unchanged CFG-14 cases, all 27 unchanged SO-03
+cases, 31 site-attendance cases, nine existing inventory/report cases and two
+OpenAPI cases. Checks cover historical/version-only findings, all retained
+classification floors, no financial downgrade, scoped denied metadata/history/
+download/thumbnail requests, malformed/stale reviews and account eligibility
+changes after ordinary local sign-in. Fixture teardown checks preserve evidence,
+version paths/classifications and retained audit records; no successful
+classification review is performed. Existing synthetic account helpers are
+reused only in disposable test databases; no real reviewer or grant is created.
+
+The actual CLI also ran separately after tests:
+
+```bash
+.venv/bin/python scripts/report_legacy_site_workflows.py --category unclassified_evidence
+```
+
+It exited zero and emitted **287 synthetic findings**: 105 manual-review,
+66 financial-restriction and 116 historical rows. These counts describe only
+the disposable fixtures, not real evidence. The unchanged CLI rows are also
+partitioned into an owner-only **171-row active review list** and **116-row
+retained history list**; no historical row enters the active list. Its exact projection/category,
+stable order and sanitized output were checked. Before/after hashes match for
+all 274 synthetic documents, 390 retained versions and 274 photos. There are
+**zero classification-review audit events**, purge remains false, and no policy
+is configured. A separate real-transaction test observes read-only mode,
+repeatable-read isolation and the 30-second timeout before streaming.
+
+Ruff lint/format, targeted Mypy, OpenAPI export `--check`, generated frontend
+API-type parity and `git diff --check` passed. AST-only `graphify update .`
+completed without a provider call; HTML was skipped by its existing size limit.
+No UI changed, so no browser/Computer Use or frontend build was run. Actual
+file-byte access, successful classification/content approval, signed-link expiry,
+browser/offline-cache behavior, concurrent review stress and production behavior
+remain unverified. The unchanged worker source excludes authenticated/API and
+protected-file GETs from cache interception; this is source inspection only.
+
+Earlier attempts are retained, not counted as final acceptance: before the query
+fix, 14 passed and nine expected report regressions failed; the first combined
+run passed 133. Supplemental assertions initially had eight passes and three
+failures because they assumed a generic concealment key and success-only cache
+headers on denied responses. Inspected the existing contract and corrected only
+the new assertions. A repeated combined run on the first database passed 127
+with 18 setup errors from retained SO-03 payroll locks. Preserved that database
+and used the new empty acceptance database above; no fixture deletion, guard
+change or existing-test change was made. Mypy initially ran outside its backend
+configuration; the proper backend invocation passed. A task-only readback
+cleanup warning was resolved by closing its engine on the same event loop;
+the clean empty-state check and final readback passed.
+
+### Exact sources, receipts and preservation
+
+Only these task paths changed: `backend/scripts/report_legacy_site_workflows.py`,
+`backend/tests/test_so04_evidence_report.py`, `docs/CLI_ADMINISTRATION.md`,
+`docs/ROLES_AND_PERMISSIONS.md`, `docs/BUSINESS-ROLE-DECISIONS.md` and this ledger.
+The operational instructions are in the
+[CLI guide](CLI_ADMINISTRATION.md#restricted-legacy-evidence-diagnostics) and
+[confidentiality guide](ROLES_AND_PERMISSIONS.md#evidence-classification-and-confidentiality).
+
+| Source | SHA-256 |
+| --- | --- |
+| `backend/scripts/report_legacy_site_workflows.py` | `3c39f51b72dc939fbc95ae0de4782c3cc154dc4edefce8a758f4be001eed493d` |
+| `backend/tests/test_so04_evidence_report.py` | `1cefb0c1611f42c2e5ea2cda57992894309773de5525eeb549a0cc0e944962ea` |
+| Unchanged `backend/app/services/evidence_classification.py` | `fa925b20ed69a46a2d9d7487d4dc3e9d116d29e68c8d6020567bbf4cba954582` |
+| Unchanged `backend/app/services/document_service.py` | `cc91ef68169898c22d5a5bc214b58f530957393a21a1ee38697a16b70f3fbeb4` |
+| Unchanged `backend/app/services/photo_service.py` | `cafa0ba74984654732fbc6efe8fed190a0235994a6b443073aec4a09ba16588a` |
+| Unchanged `backend/tests/test_so03_attendance_locks.py` | `693fab1c5ba828e4ba4608c0bf444a924f678da794669211f98fa8657893c3f6` |
+
+Receipts and the owner-only synthetic review list are retained at
+`/private/tmp/garr70-so04-idbdr10d/`: `acceptance.log`, `acceptance.xml`,
+`acceptance-initial.json`, `unclassified-evidence.jsonl`, `synthetic-readback.json`,
+`active-review.synthetic.jsonl`, `retained-history.synthetic.jsonl`, `review-list-receipt.json`,
+`source-fingerprints.json`, `test-receipts.json`, `static-checks.json`,
+`file-map-recheck.json`, `preservation-and-links.json`, task diffs and the local
+`run.py`/`verify.py` harness. The acceptance JUnit SHA-256 is
+`b9d10c384ae428ff48b7fa3b5149739e023570006e8a4062f9329debaf5d3f18`;
+the synthetic JSONL SHA-256 is
+`164bf022d3af8ac33bf55a4783b7a5457265d26d2bda61a4da7c4bdbd189325c`.
+Full API/schema/migration and dependent-source fingerprints are in the source
+receipt. All 41 unrelated initial dirty paths and `.env` remain byte-identical;
+cumulative guide content and every other finding row are preserved. Task-owned
+services are stopped after readback (`stopped.json`); both synthetic databases and receipts are
+retained. No separate release-thread state was read or changed.
+
+**Delivery status: `Partially Verified`; SO-04 and CFG-14 remain `BLOCKED_POLICY`,
+and actual review/application remains `BLOCKED_AUTHORIZATION`.** The local
+defensive/reporting slice passed; the missing policy, independent real content
+review and authorized application are not replaced by these synthetic receipts.
+
+
+## GARR-71 SO-05 local execution (2026-11-28)
+
+**Scope and ownership:** SO-05 only, existing Mac `main`, HEAD
+`b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`. Added only
+[test_so05_approval_entrypoint.py](../backend/tests/test_so05_approval_entrypoint.py)
+and task-specific evidence in this ledger and the
+[decision register](BUSINESS-ROLE-DECISIONS.md#so-05-category-gate-28-november-2026).
+All 20 supplied file-map paths were located. Existing cumulative source, tests,
+SO-04 and other finding rows were retained. No business implementation was
+necessary: additional categories remain unavailable while CFG-12 lacks its
+verified approved matrix; D07/D08 remain unchanged.
+
+### Executed verification
+
+| Check | Observed result |
+| --- | --- |
+| New real-application ASGI API checks | **130 passed**, zero failures/errors/skips, **18.81 s**. Covers ten business roles, technical-identity exclusion, generic creation/replay including attempted `internal` input, seeded unapproved/invoice decision/delegation/override denial, report/document owning-workflow conflict, current inactive/deleted/role/revision/session rejection, mandatory reasons and database category/stage constraint. |
+| Existing focused regressions | **274 passed**, zero failures/errors/skips, **46.60 s**: CFG-12 200; approvals 22; delegation 16; inventory 25; finance 2; document versioning 1; official reports 3; document scope 3; OpenAPI 2. Existing test files were executed without edits. |
+| Actual configured entry point | `uvicorn` served **`app.main:app` over real loopback HTTP**, including startup/shutdown and real login/OTP validation. **21/21 business requests denied as expected**: 14 category/replay requests and seven historical-assignment decisions/delegation/override requests. **42 expected audit rows retained**; business effects unchanged per denial. No authentication dependency was replaced. |
+| Static and documentation checks | Focused Ruff lint/format and Mypy passed for the added module; OpenAPI parity passed in the two existing contract tests. Task Markdown links/anchors and `git diff --check` passed. |
+| Schema/environment | Fresh task-owned PostgreSQL **19.0 (Homebrew)** and Redis; both synthetic databases read back at the single local Alembic head **`202605310116`**. Task-owned S3 used the already-present pinned Moto image with pulls disabled. All bindings were loopback; no existing service or data was used. `LOG_PURGE_ENABLED=false`; no worker/beat started. |
+| Graph | Required `graphify update .` completed using AST extraction without a provider call: 10,943 nodes, 141,340 edges, 451 communities. HTML was skipped by the existing 5,000-node limit. Generated graph output is ignored by Git. |
+
+The new denial helper compares stored approval, material submission/line, stock,
+movement, invoice/payment, notification, outbox and domain-audit rows. It also
+checks that each API denial retains the existing `http.request` and
+`http.app_exception` audit pair. Six database cases reject material revision
+metadata on non-material categories and roll back without domain changes.
+The unchanged material regressions exercise frozen valuation and optional
+stages, ordered independent decisions, corrections/replay, fulfill/reserve/issue
+and stock concurrency. Synthetic thresholds are fixtures, not approved policy.
+
+Earlier attempts are separate from the passing totals: each of two initial
+`-x` runs had **one failed test** from new fixture/assertion assumptions (reserved
+email domain, then failure to allow the existing exception-audit row). Corrected
+only the new tests. Focused static typing/format findings were corrected there.
+A read-only receipt helper initially assumed an unprefixed constraint name;
+it was corrected to locate the existing database naming convention. No runtime
+or schema defect was established and no guard was changed.
+
+### Fingerprints, preservation and gates
+
+| Source/receipt | SHA-256 |
+| --- | --- |
+| New SO-05 test | `58eecb5e744a087c7b490d03a0d7836c2752f1c3f5e61295c804e91c53917495` |
+| Unchanged approval service | `d5641938df45516d404dcb9b7450c169d3ebc5981e65f4f34e5db16873bf2ac4` |
+| Unchanged inventory service | `52eba5bc649f3e372b1ea3744f168a2f1ddb8d487ac200465124f3d4050b47d4` |
+| SO-05 JUnit, 130 passed | `e492e43b9b60876eafb80a8324239bf3836f7bac69ae649daf8f2fa8d17b76eb` |
+| Existing-regression JUnit, 274 passed | `71cbf627ee8f622b396edb17ffd80fdd838e6a9d46b86e67ba6c007b738b82ab` |
+| Real HTTP receipt | `6d3341cd82987eae12535552dd891762cc95d94c5729e74c16b7754ae27ce511` |
+| Unchanged Git index manifest | `00ed3ca764cec8f88591cef239c46f1b39c4dddca8adbddce4bf92d4ca00ca22` |
+
+Receipts are local at
+`/var/folders/wm/b2hv3nvj4_d9_bsm8m0098rh0000gn/T/garr71-so05-oc0fa5nt/`:
+`baseline.json`, `test-receipts.json`, both passing JUnit/log pairs,
+`source-fingerprints.json`, `http-entrypoint.json`, `database-receipt.json`,
+`file-map-recheck.json`, `verification-commands.json`, `preservation-and-links.json`
+and the task-only runners. All 47 initially dirty paths are preserved: 45 remain
+byte-identical; the two cumulative guides retain every prior byte except this
+finding's status-row replacement, with evidence appended. HEAD, branch and
+index are unchanged; all 140 existing migration-directory files and runtime,
+API/schema, permission, frontend and SO-04 source fingerprints are unchanged.
+Task-owned services were stopped after readback; synthetic data/receipts remain.
+
+**Local defensive slice: `Verified`; overall SO-05: `Partially Verified` and
+`BLOCKED_POLICY`.** CFG-12's approved matrix is the outstanding business gate.
+No approved additional category's allowed lifecycle, real identity/evidence,
+production behavior, browser/UI, actual email/task delivery or broad application
+acceptance was verified. No new category/transition/override/grant/dependency,
+policy activation, provider/Plane call, live-state/data access, branch/worktree,
+Git commit/push, merge or deploy occurred. The separate release queue was not
+read or changed.
+
+## GARR-72 SO-06 local execution (2026-11-28)
+
+**Scope and ownership:** SO-06 only, existing Mac `main`, HEAD
+`b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`. Read `AGENTS.md`, ran the required
+graph query, located all 18 supplied paths and checkpointed the 48 initially
+dirty paths. This iteration owns only the material diagnostic queries, their
+focused tests and the affected guide additions/status row below. Existing
+SO-04/SO-05 work and every unrelated cumulative change are retained. The
+separate release queue was not read or operated.
+
+### Verified implementation and minimum diagnostic change
+
+The existing inventory service already freezes `valuation_complete` and
+`valuation_status`, retains the known subtotal internally, and passes unknown
+valuation as `None` to `required_material_stages`. That function already includes
+every enabled optional director stage. Existing boundary and HTTP API tests
+confirm that submitted stages/decisions remain immutable when synthetic settings
+change, while a supported new revision gets its own stages. These services,
+stock locks, defaults, permission checks and API contracts needed no change.
+
+Failing synthetic cases established that the existing diagnostic missed current
+revisions with known line costs but absent/invalid frozen stages or a missing
+current submission. It also did not distinguish fully issued history,
+resubmission candidates and partially issued requests requiring remainder
+replacement. Only `MATERIAL_REQUESTS` and `INCOMPLETE_MATERIAL_VALUATION` in
+[the existing report](../backend/scripts/report_legacy_site_workflows.py) changed.
+The stock-activity query, all attendance/evidence queries and the shared runner
+are unchanged. Existing JSONL fields/categories, stable order, streaming,
+read-only repeatable-read transaction, 30-second timeout and production
+acknowledgement are preserved. No cost or financial projection was added.
+
+The report distinguishes retained cancelled/consistently fully issued history,
+unfulfilled candidates in supported correction states, reservations requiring
+authorized disposition, partial issues requiring existing unissued-remainder
+replacement, and unresolved states/inconsistent issued quantities. Per-line
+over-issue cannot be concealed by aggregate quantities. These are review labels,
+not action permissions. Existing cancellation does not repair an already
+cancelled request's residual reservation; that remains manual review.
+See the [disposition guide](CLI_ADMINISTRATION.md#restricted-material-reconciliation-so-06).
+No stage insertion, approval-history edit, inferred zero, backfill or automatic
+release was implemented. Two existing report expectations changed to match
+these diagnostic labels. One existing threshold-test SQL query gained
+`ORDER BY step_order`: its unchanged assertion must not depend on PostgreSQL's
+unspecified row order. All other existing test bytes are retained. Canonical
+JSON comparison also flags decimal-valued stage numbers, matching the existing
+frozen-stage requirement for integer stages without changing that requirement.
+
+### Executed local verification
+
+Task-owned PostgreSQL **19.0 (Homebrew)** and nonpersistent Redis were bound to
+loopback. The new synthetic and acceptance databases were migrated through the
+existing Alembic entry point and read back at the single source/database head
+**`202605310116`**. All 140 migration-version files are unchanged; there is no
+schema change. The one S3-dependent workflow uses the already-cached CI-pinned
+Moto image with `--pull=never`, a task-labelled container and loopback binding.
+The task harness disables environment-file loading, clears inherited service
+credentials, uses an unused local SMTP endpoint, retains
+`LOG_PURGE_ENABLED=false`, and starts no worker/Beat. Optional material thresholds
+read back as disabled in this isolated fixture. The existing `.env` is untouched.
+
+From `backend/`, using `.venv/bin/python -m pytest -q -rs --durations=5` with the
+task environment and `--junitxml=/private/tmp/garr72-so06-vywaedii/acceptance-ordered.xml`:
+
+| Targeted scope | Passed | Failed/errors/skipped |
+| --- | ---: | ---: |
+| New SO-06 diagnostic/actual CLI cases | 45 | 0/0/0 |
+| Existing reservation/legacy report cases | 9 | 0/0/0 |
+| Existing exact threshold/default/combination cases | 19 | 0/0/0 |
+| Existing material stages, stock API, scope and reservation concurrency | 25 | 0/0/0 |
+| Existing stock accounting, cancellation/replacement and concurrency | 21 | 0/0/0 |
+| Unchanged SO-04 regressions for the shared report | 36 | 0/0/0 |
+| Existing OpenAPI contract checks | 2 | 0/0/0 |
+| **Final total (32.06 seconds)** | **157** | **0/0/0** |
+
+The existing API cases exercise real application ASGI routes and synthetic
+login/OTP, staged decisions/corrections and stock workflows; this is automated
+API evidence, not interactive browser verification. No UI changed or browser
+session was used. One existing Celery task-queue deprecation warning remains.
+Focused Ruff lint and Mypy passed for all four affected Python files. Format
+checks passed for the report and its two test modules. `ruff format --diff`
+on the existing inventory module returns one for the same two pre-existing
+formatting hunks as its starting snapshot; those unrelated bytes were retained,
+and the new ordering hunk is formatted. OpenAPI export `--check`, frontend
+generated-type parity and `git diff --check` passed. AST-only
+`graphify update .` completed without a provider call; its earlier rebuild
+skipped HTML by the existing 5,000-node limit, and the final update found no
+further topology changes.
+
+The actual CLI was also executed separately with the three category selectors
+shown in the [CLI guide](CLI_ADMINISTRATION.md#restricted-material-reconciliation-so-06).
+It exited zero: **88 legacy material**, **248 incomplete valuation/frozen-stage**
+and **52 stock-activity** rows. These overlap across **280 distinct synthetic
+requests**: 116 resubmission candidates, 32 reservation-release reviews,
+28 remainder-replacement reviews, 68 historical-only, 32 manual reviews and
+four stock-only current-fulfillment records. The counts include retained
+repeat-run fixtures. This is an unsigned synthetic review list, not a live
+disposition receipt. All 11 before/after domain hashes match, including 371
+requests, 454 lines, 318 snapshots, 276 stock rows, 62 movements, 520 approvals
+and 6,624 audit rows. The 12,650 notification rows, 12,650 outbox rows and
+item/location rows also remain unchanged. No financial fields occur in the
+report projection.
+
+Earlier attempts are retained separately from the passing total: the first
+19-case reproduction had three passes and 16 failures (15 diagnostic mismatches
+and one new readback helper's incorrect table name). The helper now uses located
+ORM tables. An intermediate run had 27 passes and one fixture assertion failure
+because a legacy request correctly has no frozen stages. The first combined
+run passed 155 and failed one existing photo-upload workflow because local S3
+was not running. Starting the existing cached fixture resolved it, with an
+intermediate 156-test pass. A final type-boundary reproduction then passed five
+and failed one because JSON numeric equality accepted decimal stage numbers;
+the diagnostic comparison was corrected. Its combined run passed 154 and failed
+three existing stage cases solely on unordered SQL readback, while the API's
+ordered history and all 45 SO-06 cases passed. Adding explicit ordering to that
+test query produced the final 157-test pass. No application guard, expected
+stage sequence or workflow assertion was weakened. Sandbox permission for loopback
+fixtures was obtained through automatic tool review; no business approval or
+live authority was inferred.
+
+### Fingerprints, preservation and outstanding gates
+
+| Source/receipt | SHA-256 |
+| --- | --- |
+| Existing diagnostic after the SO-06 change | `1e4e10bf9bf46ac2a8065018be7c430d1da272da101dbfcd0d17ef60ea976f7e` |
+| New SO-06 tests | `34626b9b0b2378877784839e85ced2e2495231e0002d6807def1aa6ad0571fdb` |
+| Existing inventory tests with the ordered readback | `a143d2085775a36bbdde6de6b1b744b32a5e90f27ea4ab37f4e5ac790596ce10` |
+| Unchanged inventory service | `52eba5bc649f3e372b1ea3744f168a2f1ddb8d487ac200465124f3d4050b47d4` |
+| Unchanged approval service | `d5641938df45516d404dcb9b7450c169d3ebc5981e65f4f34e5db16873bf2ac4` |
+| Unchanged cumulative OpenAPI | `f6f63ad3460e0fc25d854a1bdd3f408c0a887af01499b33eb775d9a062f27a7b` |
+| Unchanged cumulative frontend API types | `d582d7c76fc0bfedba5ea9890cc3cb78f6d92958bda0015f46c1ca355257e83c` |
+| Final 157-test JUnit | `36921be368a7e169273ad53cb9e86fa95e48b1c4282f1a176ba7b9df97cf6e4c` |
+| Actual synthetic CLI JSONL | `79ac3494b138916ea1cd823a8ab193bf0f50f10ef4d289c470bdefaa76ce1e53` |
+
+Local receipts are in `/private/tmp/garr72-so06-vywaedii/`: baseline hashes/patch,
+`file-map-recheck.json`, all seven JUnit/log pairs, `test-receipts.json`,
+`source-fingerprints.json`, `database-receipt.json`, `cli-readback.json`,
+`material-findings.synthetic.jsonl`, `dispositions.synthetic.jsonl`, task runners
+and incremental diffs. Prior readback/source receipts are retained separately.
+Preservation/link and stopped-service receipts accompany them. Only the report,
+the new test module, two report expectations, the existing test's ordered query
+and this ledger/decision/CLI/operations documentation changed. HEAD, branch and index,
+SO-04/SO-05 source and all unrelated initial files remain unchanged; prior guide
+content is retained except the SO-06 status row and affected operations row.
+All 42 unrelated initially dirty paths are byte-identical; the six cumulative
+paths touched here retain every unrelated query, test assertion, guide section
+and finding row.
+Task-owned services are stopped after readback, with their synthetic data and
+receipts retained.
+
+**Local diagnostic slice: `Verified`; overall SO-06: `Partially Verified`.**
+[CFG-11, OPS-03/04 and live operator authorization](BUSINESS-ROLE-DECISIONS.md#so-06-activation-and-disposition-gate-28-november-2026)
+remain missing. Threshold activation is `BLOCKED_POLICY`; real data review,
+owner assignment and application are `BLOCKED_AUTHORIZATION`. These checks do
+not establish live valuation, real policy acceptance or production disposition.
+No live access/data, stock edit, backfill, policy activation, provider/Plane call,
+alternate branch/worktree, commit/push, merge, deployment or separate release
+queue operation occurred.
+
+## GARR-73 HR-01 restricted permissions local execution (2026-11-28)
+
+**Scope and identity.** This is only HR-01 in the existing 60-finding contract:
+Plane GARR-73, work item `2f9104bc-a0a8-4362-bdc7-df0b5587f0cf`,
+`[HR-01] Keep restricted HR permissions explicitly scoped`. Its existing
+description was read without modifying Plane. The separate 26-finding release
+queue with reused IDs and HR-02 were not advanced. Work stayed in the existing
+Mac `main` checkout at `b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`.
+There was no branch/worktree, commit, push, merge, deployment, production access,
+real account/token/record use, operator assignment or permission activation.
+
+The starting checkpoint contains 27 tracked dirty paths and 23 untracked paths.
+Its `baseline.status` SHA-256 is
+`5bb7b5971ba5f7204765ecf860a4256d04161ee520755825970b7e05f75489c0`;
+the 924-file `baseline.json` SHA-256 is
+`97fd62d05864816cea7421e0a76e341adab0a263c413656ca67d259a5e322908`.
+The task harness gates execution on this branch/SHA and preserved unrelated
+file hashes, and records each invocation's status, source and test fingerprints
+in `execution-gates.jsonl`. All 49 unrelated initial dirty paths remain
+byte-identical. This ledger retains its cumulative content except this exact
+60-finding register row and this appended receipt. The index is unchanged.
+
+### Located boundaries; runtime retained
+
+No disabled-gate defect was reproduced. The smallest defensive change is the
+new [128-case regression module](../backend/tests/test_hr_restricted_permissions.py)
+and this ledger. No runtime, permission matrix, existing test, schema, migration,
+API field, generated contract, frontend, dependency or application service was
+changed by this slice. The pre-existing cumulative runtime edits are preserved.
+
+| Boundary | Exact existing path and symbol; observed scope |
+| --- | --- |
+| Restricted permission keys and role policy | [`permissions.py`](../backend/app/utils/permissions.py): `PERMISSION_HR_PAYROLL_PREPARE`, `PERMISSION_HR_PAYROLL_APPROVE`, `PERMISSION_HR_PAYROLL_SENSITIVE`, `PERMISSION_HR_CASES_RESTRICTED`, `ROLE_PERMISSIONS`, `has_permission`, `ensure_permission`, `permissions_for_role`, `roles_with_permission`. All four keys have zero current role grants, including technical `super_admin`; unsupported roles are denied. No permission implies another. |
+| Auth projection and current identity | [`auth.py::_auth_user_response`](../backend/app/api/v1/auth.py), [`AuthService.get_user_from_access_token`](../backend/app/services/auth_service.py), [`UserRepository.get_by_id`](../backend/app/repositories/user_repository.py), [`dependencies.py::get_current_user/require_permission`](../backend/app/api/dependencies.py). The API reloads the current nondeleted business account, active state, access revision and session; the permission projection uses its current database role. The token's earlier role does not supply authority. |
+| Reviewed business account handoff | [`HrService.create_access_request/decide_access_request/_execute_admin_access_action`](../backend/app/services/hr_service.py) and [`User`](../backend/app/models/user.py). The existing handoff requests a validated business role and delegates account changes to the user service; it is not a per-operator HR permission/scope assignment facility. |
+| Reviewed technical capability facility | [`SupportOperatorGrant`](../backend/app/models/support_cases.py), [`ALL_GRANTABLE_CAPABILITIES`](../backend/app/models/support_oversight.py), [`SupportCustody`](../backend/app/services/support_custody.py), [`SupportOperator`](../backend/app/models/support_identity.py). This is a separate support identity/custody system. Its technical grants neither add these HR keys nor supply business HR authority. No facility was reused or extended. |
+| Monetary service gates and minimal vault projection | [`HrWorkforceService.list_compensation_terms/decide_compensation_term/read_advance/list_advances/get_reimbursement_for_review`](../backend/app/services/hr_workforce_service.py); [`HrService.get_employee_private`](../backend/app/services/hr_service.py). Restricted service entry points reject before record/audit lookup. Existing broader HR private-profile access returns null bank/account/tax/EPF/ETF fields without the separate payroll-sensitive key, including explicit reveal requests on synthetic own/other employee records. |
+| Payroll service and resource independence | [`hr_payroll_snapshot.py::calculate_payroll_snapshot/approve_payroll_snapshot/read_payroll_snapshot/read_payroll_adjustments/read_frozen_payroll_source`](../backend/app/services/hr_payroll_snapshot.py), [`hr_payroll_export.py::_ensure_export_access`](../backend/app/services/hr_payroll_export.py), [`hr_payroll_settlement.py::close_payroll_period/record_payroll_settlement`](../backend/app/services/hr_payroll_settlement.py). Existing prepare/approve/sensitive gates and preparer-versus-approver/closer checks remain effective. These are narrower than distinct checker, Finance executor and closure authority; see the limitations below. |
+| Restricted case scope | [`HrWorkforceService._check_hr_case_permission/_hr_case_scope/_find_hr_case/list_hr_cases/get_hr_case/close_hr_case`](../backend/app/services/hr_workforce_service.py). Active/nondeleted eligibility, current opener scope and current subject exclusion remain checked. Foreign, self-subject and orphaned scope is concealed with 404; authenticated disabled duties return 403. List content stays null; detail is restricted and notes remain encrypted. |
+| Direct API gates | [`hr.py::CanPreparePayroll/CanApprovePayroll/CanReadPayrollSensitive/CanManageCases/get_payroll_policy`](../backend/app/api/v1/hr.py) and the actual compensation, payroll and case routes. All ten business roles were signed in normally with synthetic credentials and denied on 16 representative direct endpoints. The same 16 requests without authentication return 401. This is actual in-process ASGI/API verification, not browser or external HTTP deployment evidence. |
+| CLI permission/projection/plan boundaries | [`garrisonctl_access.py::has_cli_permission/require_preview_permission`](../backend/scripts/garrisonctl_access.py), [`Context.identity/_check`](../backend/scripts/garrisonctl_common.py), [`garrisonctl_hr.py::_list_payroll_policies/_approve_payroll/_list_compensation/_compensation_summary/_list_cases/_case_metadata`](../backend/scripts/garrisonctl_hr.py). Four supported command families deny all 11 catalogue roles using the identity permission projection. Case lists exclude title/code/subject/content; compensation output excludes amounts/private detail. Existing actor/state-bound preview and readback tests passed. `Context.identity` caches within one CLI invocation; protected API calls still recheck current identity. Registry permission metadata alone is not enforcement: the settlement-summary handler forwards to the API, whose 403 maps to CLI `AUTH`. |
+
+The unchanged
+[`test_production_roles_keep_policy_gated_payroll_and_hr_cases_disabled`](../backend/tests/test_permissions.py)
+and the existing role-matrix expectations remain intact. New tests assert that
+`ROLE_PERMISSIONS` is restored and all four reverse grant sets remain empty.
+The existing CFG-15 `case_probe`/`synthetic_cases` fixtures supply only an
+in-memory exact-UUID case predicate for legitimate synthetic allow/deny checks.
+Removing that fixture membership with the same ordinarily issued test token
+denies service/API/CLI access again. It creates no account grant or assignment
+facility. Adjacent, unchanged payroll/compensation tests use their existing
+temporary synthetic capability fixtures; none are business approvals.
+
+### Executed checks and receipts
+
+Only existing tools and the existing `backend/.venv` were used. PostgreSQL
+19.0 was freshly initialized under
+`/private/tmp/garr73-hr01-wut01tpb/pgdata`, listening on `127.0.0.1:50073`;
+task-owned nonpersistent Redis and empty HTTP mock storage used loopback ports
+50074 and 50075. Test-only storage keys and ephemeral disposable signing/HR
+keys were used. The task-only `run.py` clears inherited service credentials,
+disables repository `.env` loading, retains `LOG_PURGE_ENABLED=false`, leaves
+the scheduler allowlist empty and starts no worker/Beat. The empty mock storage
+does not implement object writes; object-storage byte workflows were not
+exercised or claimed verified.
+
+The final combined run used newly created database `garr73_hr01_final`, upgraded
+from empty to the single existing Alembic head `202605310116`. From the repository
+root, the exact command was:
+
+```bash
+backend/.venv/bin/python /private/tmp/garr73-hr01-wut01tpb/run.py \
+  --db garr73_hr01_final pytest -q -rs --durations=8 \
+  --junitxml=/private/tmp/garr73-hr01-wut01tpb/acceptance.xml \
+  tests/test_hr_restricted_permissions.py tests/test_permissions.py \
+  tests/test_cfg15_case_boundaries.py tests/test_cfg16_account_reconciliation.py \
+  tests/test_hr_case_scope.py tests/test_garrisonctl_hr_compensation.py \
+  tests/test_session_revocation.py tests/test_auth.py tests/test_openapi_contract.py \
+  tests/test_hr.py::test_hr_j_payroll_policy_gate_cases_and_cli \
+  tests/test_hr.py::test_hr_payroll_snapshot_freezes_inputs_and_locks_one_approval \
+  tests/test_hr.py::test_payroll_time_inputs_reconcile_locked_hours_and_deny_stale_download \
+  tests/test_hr.py::test_payroll_leave_inputs_reconcile_ledger_and_deny_stale_download \
+  tests/test_hr.py::test_hr_payroll_cli_confirms_snapshot_digest_and_reads_back \
+  tests/test_hr.py::test_hr_payroll_export_cli_checks_exact_private_download \
+  tests/test_hr.py::test_hr_payroll_settlement_cli_binds_private_evidence_and_balance \
+  tests/test_hr.py::test_hr_payroll_correction_cli_binds_private_proposal_and_independent_review \
+  tests/test_hr.py::test_hr_payroll_close_cli_verifies_reviewed_settlement
+```
+
+**Result: 316 passed, zero failures/errors/skips, 71.75 seconds.** There were
+13 existing httpx cookie-deprecation warnings from `test_auth.py`.
+Breakdown: 128 new HR-01 cases, 40 existing permission cases, 72 unchanged
+CFG-15 cases, 27 unchanged CFG-16 cases, two case-scope cases, two compensation
+CLI cases, six session-revocation cases, 28 auth cases, two OpenAPI cases and
+nine selected HR/payroll/CLI cases. These verify the disabled gates, minimal
+projections, legitimate fixture allow/deny results, subject/foreign-case
+concealment, current identity, deactivation/deletion/revision revocation,
+logout/password/session revocation and existing preparer/reviewer independence.
+The new module also independently passed 128 cases before the combined run.
+
+Additional executed commands:
+
+- In `backend/`: `.venv/bin/ruff check tests/test_hr_restricted_permissions.py`,
+  `.venv/bin/ruff format --check tests/test_hr_restricted_permissions.py` and
+  `.venv/bin/mypy --follow-imports=silent --check-untyped-defs tests/test_hr_restricted_permissions.py`
+  passed. The scoped Mypy command checks the new function bodies and suppresses
+  diagnostics in unchanged imported test modules; it is not full-repository typing.
+- `backend/.venv/bin/python /private/tmp/garr73-hr01-wut01tpb/run.py --db garr73_hr01_final openapi --check`
+  and `cd frontend && npm run api:types:check` passed without rewriting contracts.
+- The task harness ran existing `alembic upgrade head` on the fresh final DB.
+  The separate `garr73_hr01_rehearsal` DB ran `alembic upgrade 202605310115`,
+  `schema_rehearsal.py seed`, `alembic upgrade head` and
+  `schema_rehearsal.py verify`. One fictional user, employee, unapproved payroll
+  policy, encrypted case and pending outbox record retained exact canonical
+  hashes across the populated upgrade. The new outbox columns defaulted to null;
+  no policy became approved. All three revision-114 unique indexes remained
+  present/unique, and final readback checked they remained valid.
+- `graphify update .` completed AST-only with no provider call, updating the
+  existing ignored graph cache; HTML was skipped by its existing size limit.
+  Task Markdown links/anchors, preservation fingerprints and `git diff --check`
+  passed. No UI changed; no browser, Computer Use, frontend build or full-suite
+  claim is made.
+
+Earlier attempts are retained separately. The first new-test run passed 102
+and failed 24 because its own assertions omitted required service pagination
+and named a nonexistent CLI command. After those corrections, 115 passed and
+11 failed because the new mock incorrectly assumed settlement-summary performs
+an identity preflight; its actual handler delegates authorization to the API.
+The final assertion uses the located approval-preview handler. These were test
+assumption failures, not reproduced runtime defects. Initial Ruff formatting
+findings and four new-test optional-actor typing errors were corrected.
+An exploratory unscoped `mypy --check-untyped-defs` also reported 15 diagnostics
+in unchanged imported test modules; those modules were preserved, and that
+broader exploratory typing command is not claimed passing. The initial sandbox
+loopback-bind denial was resolved through the authorized local-tool escalation.
+The count-only task readback initially used the wrong plural table spelling;
+it was corrected to the located `ActivityLog.__tablename__` (`activity_log`)
+and the readback passed without an application or record change.
+
+The local receipt directory is `/private/tmp/garr73-hr01-wut01tpb/`. It retains
+the executable harness, baseline/index patches and hashes, execution gates,
+JUnit/logs for each attempt, schema retention hashes, final database readback,
+static/contract checks, task-only patch and final preservation receipt. Final
+JUnit SHA-256:
+`61a630fd7c4d8ee16962f40a4aa96436147d70da143f52c7ee82ffb3764ded4a`.
+New regression module SHA-256:
+`a18f1195623a15ab77eead57371e0d81422fdf0eab63cf326db981245659e623`.
+Task-owned services are stopped after verification; synthetic database files
+and receipts are retained locally for independent review.
+
+### Policy, design and activation limitations
+
+**Disabled-gate regression scope: `Verified`. Overall HR-01: `Partially Verified`.**
+
+- **`BLOCKED_POLICY`:** [CFG-10](HR_WORKFORCE.md#cfg-10-approved-source-and-operator-evidence),
+  [CFG-15](BUSINESS-ROLE-DECISIONS.md#cfg-15-local-verification-28-november-2026)
+  and [CFG-16](BUSINESS-ROLE-DECISIONS.md#cfg-16-local-verification-28-november-2026)
+  still lack an approved private mapping of each duty to explicit operator
+  account/employee UUIDs, resource/employee/project scope, eligibility/effective
+  windows, approver, review/revocation conditions and independent substitutes.
+  Test UUIDs, role titles and reviewed technical-support grants cannot supply it.
+- **Design dependency, no implementation:** business authorization currently
+  reads role-wide grants. It cannot isolate an approved subset of otherwise
+  identical role holders by employee/project/duty. Before any grant, the owner
+  must approve the smallest explicit named-account scoped model consistent
+  with the current identity/service architecture, including current eligibility,
+  revocation and subject/self exclusions. No alternate RBAC catalogue or
+  proposed symbol is presented as existing functionality.
+- **Independence remains gated:** existing payroll primitives enforce
+  preparer/checker and preparer/closer separation, but do not establish distinct
+  checker, Finance executor/reconciler and closure actors. A reviewer can be the
+  settlement recorder/closer in the existing synthetic regression. Case opener
+  scope and subject exclusion are not independent investigator/decision/appeal
+  authority; opener update/closure remains the current narrower workflow.
+  Legacy payroll policy/period/run CRUD helpers also rely on their API permission
+  boundary and are not claimed to have actor-aware per-record service grants.
+  Scoped compensation/sensitive access by future approved operators, and a
+  universal employee-link requirement for such operators, remain unverified.
+  Keep all four permissions ungranted until these dependencies are approved.
+- **`BLOCKED_AUTHORIZATION`:** real account/employee/project inspection,
+  actual operator assignments, policy/grant activation, legitimate production
+  allow/deny scenarios and post-activation readback require separate explicit
+  owner authorization and approved scope. None was requested or attempted here.
+  No exploit, real vulnerability reproduction, external probing or bypass was
+  created. No live acceptance, load/concurrency qualification, new Finance
+  execution workflow, case workflow or HR-02 implementation is claimed.
+
+## GARR-74 HR-02 payroll policy local verification (2026-11-28)
+
+**Local generic-facility verification: `Verified`. Overall HR-02:
+`Partially Verified`; business policy remains `BLOCKED_POLICY`.** This entry
+belongs only to HR-02 in the existing 60-finding contract. The separate
+26-finding release thread and its reused HR-02 identifier remain unchanged.
+
+### Scope, authority and smallest change
+
+Started on existing Mac `main` at
+`b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`. All 51 initial dirty files were
+fingerprinted before work in
+`/private/tmp/garr74-hr02-20261128-x078851z/baseline.json`. All 50 initial
+files outside this ledger remain byte-identical; this ledger retains its
+prior content except the 60-finding HR-02 row and this appended entry.
+
+The repository review covered the owning HR guide/ledger, business-role and
+permission records, CLI/schema/scope guides, actual policy and snapshot
+services, schemas, routes and existing tests. No approved source or worked
+examples were independently verified. The existing
+[CFG-10 evidence register](HR_WORKFORCE.md#cfg-10-approved-source-and-operator-evidence)
+continues to describe missing inputs. Proposed specifications, synthetic
+fixtures, portal defaults and technical validation do not supply authority.
+
+No runtime defect was reproduced. The existing `create_payroll_policy`,
+`update_payroll_policy_draft`, `approve_payroll_policy`,
+`validate_payroll_rules`, `validate_payroll_policy`,
+`calculate_payroll_snapshot` and `approve_payroll_snapshot` were retained.
+No formula, policy, currency support, permission, migration, dependency or
+application service was added or changed.
+
+Added only
+[`test_hr_payroll_policy_versions.py`](../backend/tests/test_hr_payroll_policy_versions.py).
+Existing tests did not directly compare a frozen snapshot before and after
+reviewing a separate controlled policy version. The new regression closes
+that coverage gap using synthetic `XXX` amounts and fictional references.
+Service commits use savepoints inside an outer transaction that always rolls
+back; exact-actor capability and time/leave mocks are local test fixtures,
+not role grants, approved source records or operator assignments.
+
+The regression exercises mismatched-example rejection without final approval
+metadata, maker-only draft correction, stale review and self-review rejection,
+independent review and separate policy-version review. It verifies exact
+Decimal totals, the original compensation term, frozen roster, source CSVs,
+encrypted snapshot bytes and digest through retry and independent snapshot
+approval. An approved draft cannot be edited; a different roster, maker
+approval and incorrect digest are rejected. It performs no direct record
+tampering, financial execution or correction/recovery workflow.
+
+### Executed commands and evidence
+
+The task-only `run.py` clears inherited credentials and disables `.env`
+loading. It permits socket connections only to its new loopback PG19 database;
+email and rate-limit dependencies use in-process mocks. No Redis, storage,
+mail provider, application server, worker or scheduler was started.
+`LOG_PURGE_ENABLED=false` and the scheduler allowlist stayed empty.
+
+From the repository root:
+
+```bash
+backend/.venv/bin/python /private/tmp/garr74-hr02-20261128-x078851z/run.py setup
+backend/.venv/bin/python /private/tmp/garr74-hr02-20261128-x078851z/run.py alembic upgrade head
+backend/.venv/bin/python /private/tmp/garr74-hr02-20261128-x078851z/run.py pytest \
+  -q -rs --durations=6 \
+  --junitxml=/private/tmp/garr74-hr02-20261128-x078851z/acceptance.xml \
+  tests/test_hr_payroll_policy_versions.py \
+  tests/test_hr_payroll_policy_validation.py tests/test_permissions.py \
+  tests/test_openapi_contract.py \
+  tests/test_hr.py::test_hr_j_payroll_policy_gate_cases_and_cli \
+  tests/test_hr.py::test_payroll_time_inputs_reconcile_locked_hours_and_deny_stale_download \
+  tests/test_hr.py::test_payroll_leave_inputs_reconcile_ledger_and_deny_stale_download
+```
+
+**Result: 122 passed, zero failures/errors/skips, 3.53 seconds.** Breakdown:
+one new version-isolation case, 76 unchanged CFG-10 validation cases, 40
+permission cases, two OpenAPI cases and three existing HR cases. These cover
+missing/unsupported rules, invalid Decimal inputs, exact synthetic rounding
+boundaries and examples, disabled current-role gates and real disposable-DB
+time/leave reconciliation with stale-download rejection. The new snapshot
+test mocks reconciliation results; the two existing source tests exercise
+the actual reconcilers separately. Neither proves approved business policy.
+
+Additional passing commands:
+
+- In `backend/`: `.venv/bin/ruff check tests/test_hr_payroll_policy_versions.py app/services/hr_payroll_snapshot.py`,
+  `.venv/bin/ruff format --check tests/test_hr_payroll_policy_versions.py` and
+  `.venv/bin/mypy --follow-imports=silent --check-untyped-defs tests/test_hr_payroll_policy_versions.py`.
+  This is scoped typing of the new module, not repository-wide typing.
+- `backend/.venv/bin/python /private/tmp/garr74-hr02-20261128-x078851z/run.py openapi --check`
+  and `cd frontend && npm run api:types:check`; neither contract was rewritten.
+- `backend/.venv/bin/python /private/tmp/garr74-hr02-20261128-x078851z/run.py script /private/tmp/garr74-hr02-20261128-x078851z/readback.py`:
+  PostgreSQL `19.0`, database `garr74_hr02`, existing head `202605310116`;
+  zero retained payroll policies/runs/lines/compensation/export/closure/correction/
+  settlement rows, zero payroll role grants, and all three revision-114 unique
+  indexes still valid and unique. The new test's policy approvals rolled back.
+- `graphify update .` completed AST-only; ignored local graph output was
+  refreshed, with HTML skipped by its existing size limit. Task Markdown
+  links/anchors, preservation fingerprints and `git diff --check` passed.
+
+The first new regression run also passed (one case). Four new-test Mypy
+diagnostics were corrected before final verification. Initial sandbox
+loopback bind/connect denials were resolved through the authorized local-tool
+escalation; they were environment failures, not test passes. No approval
+review was denied. No browser or Computer Use scenario was exercised: no UI
+changed. No full-suite, live-payroll or load/concurrency qualification is claimed.
+
+Local receipts, executable harness, source fingerprints, JUnit/logs and
+readback are retained under `/private/tmp/garr74-hr02-20261128-x078851z/`.
+Final JUnit SHA-256:
+`cab51d84744522bf443e96b74bd1b658700b610b6e1a86fb6e33bbeb9f44a6fe`.
+New regression SHA-256:
+`9650f8f0368e63f1afb6edf12ee09975ab64f2c4f8922ab691d0d98613c88a54`.
+The task-owned PostgreSQL process was stopped after checks; synthetic data
+files and receipts were retained without deletion.
+
+### Separate remaining blockers
+
+- **`BLOCKED_POLICY`:** CFG-10 still lacks a verified approved source/version,
+  jurisdiction/entity, applicable categories, currency, pay-period calendar,
+  effective dates, calculation components/rates/bases/rounding and approved
+  worked examples. Exact positive/zero/negative correction scenarios and
+  source-specific boundaries cannot be verified without those examples.
+  The generic monthly calculator checks formatting, period/compensation
+  eligibility and supplied examples; it does not establish jurisdiction or
+  source-approved category rules. Unsupported inputs remain rejected through
+  existing validation. No new error key or calculation substitution was needed.
+- **Authority dependency:** named independent policy/compensation/payroll
+  reviewers and HR/Finance/correction duties, scopes, effective windows and
+  account mappings remain missing. Roles, mock UUIDs and an opaque approval
+  reference do not establish those assignments. The next business input is the
+  restricted approved source, exact examples and independently reviewed duty
+  record, referenced here only by opaque identifier/version.
+- **`BLOCKED_AUTHORIZATION`:** real policy/access activation, live account or
+  payroll-data inspection, payroll execution and environment readback are
+  outside this assignment. No live data, payroll, external provider or Plane
+  was accessed; no commit, push, merge, deployment or other finding was started.
+  Business policy completion remains open.
+
+## GARR-75 HR-03 retained safeguards local verification (2026-11-28)
+
+**Retained local safeguards: `Verified`. Overall HR-03: `Partially Verified`;
+`BLOCKED_POLICY` and `BLOCKED_AUTHORIZATION` remain.** This is HR-03 only in the
+60-finding queue. The separate 26-finding release-thread HR-03 and every other
+finding disposition remain unchanged. The durable
+[local handoff](local-handoffs/GARR-75-HR-03.md) records exact sources, diagnostics,
+commands, counts, cleanup and remaining acceptance boundaries.
+
+### Scope and existing facilities
+
+Work stayed in the existing Mac `main` checkout at
+`b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`. Before work, all 52 initially dirty
+files and 926 source files were fingerprinted in
+`/private/tmp/garr75-hr03-20261128-yw6_afao/baseline.json`. All 51 initially dirty
+files outside this ledger remain byte-identical. This ledger retains its
+prior content except the single 60-finding HR-03 row and this appended entry.
+
+Inspected the actual
+[`hr_workforce_service.py`](../backend/app/services/hr_workforce_service.py),
+[`hr_payroll_correction.py`](../backend/app/services/hr_payroll_correction.py),
+[`hr_payroll_settlement.py`](../backend/app/services/hr_payroll_settlement.py),
+snapshot/export services, HR models, migration 057, schemas, routes, CLI and
+`HRPayrollCorrections.tsx`/`HRPayrollFinance.tsx`. No in-scope runtime defect was
+observed in the bounded checks; no application change was warranted.
+`_locked_run`, `_closed_line`, `_latest_approved`, encrypted correction details,
+predecessor/snapshot binding, signed Decimal delta and independent review were
+retained. No correction-linked execution/reviewer receipt equivalent was found.
+The original settlement events remain bound to the original export/run and
+refuse new events after closure; identical original replay remains readback.
+
+The actual correction parent is
+`/api/v1/hr/payroll/runs/{run_id}/lines/{line_id}/corrections`. Supported GET-only
+CLI diagnostics are `hr payroll correction list/show` (sensitive permission)
+and `hr payroll settlement summary/events` (approve plus sensitive permission).
+Local `capabilities --json` discovery and four mock-transport checks verified
+these exact commands, paths and bounded list arguments. These service reads
+append audit-view records; they are domain reads, not strictly write-free SQL.
+Current payroll role grants remain empty, including for technical Super Admin.
+No command was pointed at live data and no authority was added.
+
+### Executed verification and disposal
+
+Added only
+[`test_hr_payroll_correction_boundaries.py`](../backend/tests/test_hr_payroll_correction_boundaries.py)
+as executable regression coverage. The task harness cleared inherited
+credentials, disabled `.env` loading and allowed socket connections only to its
+fresh disposable loopback PostgreSQL 19. Email/rate-limit dependencies used
+in-process mocks; no Redis, provider, application server, worker or scheduler
+was started. `LOG_PURGE_ENABLED=false` and the empty scheduler allowlist stayed
+in force. Existing migrations upgraded the fixture to single head
+`202605310116`; no new schema, model, policy, route or grant was added.
+
+Executed from the repository root:
+
+```bash
+backend/.venv/bin/python /private/tmp/garr75-hr03-20261128-yw6_afao/run.py pytest \
+  -q -rs --durations=6 \
+  --junitxml=/private/tmp/garr75-hr03-20261128-yw6_afao/acceptance.xml \
+  tests/test_hr_payroll_correction_boundaries.py \
+  tests/test_permissions.py tests/test_openapi_contract.py
+```
+
+**76 passed, zero failures/errors/skips, 2.66 seconds:** 34 new HR-03 cases,
+40 unchanged permission cases and two unchanged OpenAPI checks. The new cases
+comprise 17 database cases, 13 current/unsupported-role denial cases and four
+GET-only CLI cases. Positive, negative and zero-net changed-components reviews,
+ordinary stale/duplicate/invalid-total boundaries, maker denial, proposal and
+decision replay, rejected and successor history, and closed-original event
+rejection passed. No negative delta became a recovery or future deduction.
+Every database case compared stored columns in nine original-evidence tables;
+the three signed-delta cases also preserved original export bytes/digest,
+snapshot, settlement and payslip responses. Service commits used savepoints
+inside an outer transaction that rolled back every fixture and audit entry.
+The seeded fictional `XXX` history and exact-actor capability mocks establish
+neither company policy nor business execution authority.
+
+Scoped Ruff lint/format and Mypy checks for the new module passed; lint also
+covered the unchanged correction/settlement services. Existing contract tests
+passed without regeneration. AST-only `graphify update .`, task Markdown
+links/anchors, preservation fingerprints and `git diff --check` passed. Initial
+new-test CLI expectations, formatting and three Mypy diagnostics were corrected
+in tests only. An initial sandbox loopback-bind denial was resolved by the
+authorized local-tool escalation; no approval review was rejected.
+
+Read-only fixture readback confirmed PostgreSQL `19.0`, database `garr75_hr03`,
+port `59352`, head `202605310116`, zero retained rows in all 12 inspected
+payroll/employee/user/audit tables and three valid unique revision-114 indexes.
+The task-owned PG19 process was stopped (`pg_ctl status` exit 3); its `pgdata`
+and `pgsocket` directories were removed as requested. Mocks were released;
+no Redis/mock service, task process or pending run remains. Prior tasks'
+fixtures and real audit history were untouched. Receipts and harnesses remain
+in `/private/tmp/garr75-hr03-20261128-yw6_afao/`, including
+`acceptance.log`/`acceptance.xml`, `database-readback.json`, `diagnostics.json`,
+network/source manifests, `disposal.json` and the final preservation receipt.
+JUnit SHA-256:
+`26b0e0701406c02b91f10d1c5ca48329538ef4363600a1d76e3a060a1fad703c`.
+
+### Remaining business and acceptance gates
+
+- **`BLOCKED_POLICY`:** CFG-10 has no owner-approved source/version/effective
+  scope or exact scenarios for additional payment, negative approved recovery,
+  zero net with changed gross/deductions, partial execution, overpayment and
+  reversal. HR-01 has no approved named recorder/confirmer/reconciler duty
+  mapping, scope/effective window or required independence from correction
+  preparer/approver. Neither a negative delta nor an opaque evidence reference
+  supplies recovery authority.
+- **Unimplemented downstream acceptance:** separate append-only correction
+  execution/recovery receipts, independent confirmation, direction/balance,
+  partial/overpayment, failure/reversal, evidence uniqueness, operation replay,
+  latest-chain/prior-execution accounting and concurrent execution remain open.
+  Existing original-event closure tests do not verify those future behaviors.
+  No nothing-due receipt, replacement statement or placeholder was introduced.
+- **`BLOCKED_AUTHORIZATION`:** corrections settlement, receipts, reconciliation,
+  transfer/recovery, new routes/grants, policy activation and every live action
+  remain outside this task. No vulnerability/bypass reproduction, live/API
+  workflow, browser/Computer Use, full-suite or concurrency/load qualification
+  was performed. No commit, push, merge, deployment, Plane update, new branch,
+  worktree or other task was started. The next input is the restricted approved
+  scenario matrix and independently reviewed named-actor duty record, followed
+  by a separate explicit assignment before implementation or activation.

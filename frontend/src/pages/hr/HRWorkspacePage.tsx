@@ -442,7 +442,14 @@ export function HRWorkspacePage() {
 
   async function handleSavePrivateVault(e: FormEvent) {
     e.preventDefault();
-    if (!selectedEmp || vaultPending || !vaultNationalId.trim() || !selectedVault) return;
+    if (!selectedEmp || vaultPending || !selectedVault) return;
+    const form = new FormData(e.currentTarget as HTMLFormElement);
+    const birthDate = String(form.get('date_of_birth') ?? '') || null;
+    const updates = {
+      ...(vaultNationalId.trim() ? { national_id: vaultNationalId } : {}),
+      ...(birthDate !== (selectedVault.date_of_birth ?? null) ? { date_of_birth: birthDate } : {})
+    };
+    if (Object.keys(updates).length === 0) return;
     const selection = employeeSelection.current;
     setVaultPending(true);
     setError(null);
@@ -450,7 +457,7 @@ export function HRWorkspacePage() {
     try {
       const updated = await upsertEmployeePrivate(selectedEmp.id, {
         expected_revision: selectedVault.record_revision,
-        national_id: vaultNationalId
+        ...updates
       });
       if (selection !== employeeSelection.current) return;
       setPrivateVault(updated);
@@ -458,6 +465,9 @@ export function HRWorkspacePage() {
       setNotice('Encrypted private vault updated.');
       const detail = await getEmployee(selectedEmp.id);
       if (selection === employeeSelection.current) setSelectedEmp(detail);
+      await queryClient.invalidateQueries({
+        queryKey: ['hr', 'employee-data-quality', user?.id]
+      });
     } catch (err) {
       if (selection === employeeSelection.current)
         setError(errMsg(err, 'Could not save or reload the private vault.'));
@@ -771,6 +781,14 @@ export function HRWorkspacePage() {
               )}
               {employeeDataQuality.data?.items.length === 0 && (
                 <p>No employee data quality issues are listed on this page.</p>
+              )}
+              {employeeDataQuality.data?.issue_counts && (
+                <p className="text-sm text-theme-text-muted">
+                  Employees requiring review: {employeeDataQuality.data.total} · Missing birth date:{' '}
+                  {employeeDataQuality.data.issue_counts.missing_birth_date} · Future birth date:{' '}
+                  {employeeDataQuality.data.issue_counts.future_birth_date} · Service start or history:{' '}
+                  {employeeDataQuality.data.issue_counts.employment_start_unverified}
+                </p>
               )}
               {employeeDataQuality.data?.items.map((issue) => (
                 <article
@@ -1347,11 +1365,26 @@ export function HRWorkspacePage() {
                   </details>
                   {hasPerm('hr:employees:sensitive') && (
                     <form
+                      key={`${selectedEmp.id}:${selectedVault?.record_revision ?? 'loading'}`}
                       className="border-t border-theme-border pt-3 space-y-2"
                       onSubmit={(e) => void handleSavePrivateVault(e)}
                     >
                       <p className="text-xs font-semibold uppercase text-theme-text-muted">
                         Encrypted Private Vault
+                      </p>
+                      <label className="block">
+                        Verified date of birth
+                        <input
+                          className="block rounded border border-theme-border bg-theme-input px-2 py-1 text-xs"
+                          defaultValue={selectedVault?.date_of_birth ?? ''}
+                          disabled={vaultPending || !selectedVault}
+                          name="date_of_birth"
+                          type="date"
+                        />
+                      </label>
+                      <p className="text-xs text-theme-text-muted">
+                        Use the reviewed HR source record. Leave an unverified birth date blank;
+                        never estimate it from age or service dates.
                       </p>
                       <p className="text-xs">
                         National ID: {selectedVault?.national_id_masked || 'Unset'}
@@ -1368,7 +1401,7 @@ export function HRWorkspacePage() {
                         <button
                           className="rounded bg-brand-600 px-2.5 py-1 text-xs text-white"
                           type="submit"
-                          disabled={vaultPending || !selectedVault || !vaultNationalId.trim()}
+                          disabled={vaultPending || !selectedVault}
                         >
                           Encrypt & Save
                         </button>

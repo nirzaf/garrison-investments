@@ -446,11 +446,18 @@ class HrEmployeeDataQualityIssue(BaseModel):
     required_correction: str
 
 
+class HrEmployeeDataQualityCounts(BaseModel):
+    missing_birth_date: int = 0
+    future_birth_date: int = 0
+    employment_start_unverified: int = 0
+
+
 class HrEmployeeDataQualityPage(BaseModel):
     items: list[HrEmployeeDataQualityIssue]
     total: int
     offset: int
     limit: int
+    issue_counts: HrEmployeeDataQualityCounts = Field(default_factory=HrEmployeeDataQualityCounts)
 
 
 class EmployeeStatusTransitionRequest(BaseModel):
@@ -497,6 +504,36 @@ class EmployeeDetailResponse(EmployeeDirectoryResponse):
     record_revision: int
     created_at: datetime
     updated_at: datetime
+
+
+ManagerAccountIssueCode = Literal[
+    "manager_missing", "manager_ineligible", "reporting_cycle",
+    "account_unlinked", "account_inactive", "account_role_ineligible",
+    "account_identity_mismatch", "manager_account_unlinked", "manager_account_inactive",
+    "manager_account_role_ineligible", "manager_account_identity_mismatch", "reviewer_conflict",
+]
+
+
+class ManagerAccountReviewItem(BaseModel):
+    employee_id: UUID
+    employee_code: str
+    record_revision: int
+    user_id: UUID | None
+    account_role: str | None
+    manager_employee_id: UUID | None
+    manager_user_id: UUID | None
+    manager_account_role: str | None
+    pending_maker_conflicts: int
+    issue_codes: list[ManagerAccountIssueCode]
+
+
+class ManagerAccountReviewPage(BaseModel):
+    items: list[ManagerAccountReviewItem]
+    total: int
+    unresolved: int
+    issue_counts: dict[ManagerAccountIssueCode, int]
+    limit: int
+    offset: int
 
 
 class EmployeeManagerReviewRequest(BaseModel):

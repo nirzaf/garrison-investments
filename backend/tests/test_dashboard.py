@@ -1,12 +1,19 @@
+from collections.abc import AsyncIterator
 from datetime import date, datetime, timedelta
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database import AsyncSessionLocal, engine
+from app.database import AsyncSessionLocal, engine, get_db
+from app.main import create_app
 from app.models.document import Document, DocumentVersion
-from app.models.hr import HrEmployee, HrEmployeePrivate
+from app.models.hr import HrEmployee, HrEmployeePrivate, HrEmploymentPeriod, HrOffboardingCase
+from app.models.user import User
+from app.services.auth_service import TECHNICAL_ACCESS_TOKEN
 from app.utils.permissions import BUSINESS_ROLES
+from app.utils.security import create_access_token, utc_now
 from app.utils.time import business_today
 from tests.test_daily_reports import (
     create_test_client,
@@ -414,3 +421,323 @@ async def test_employee_data_quality_review_is_private_and_does_not_return_sourc
         assert empty_page.status_code == 200
         assert empty_page.json()["items"] == []
         assert (await client.get(path, headers=supervisor_headers)).status_code == 403
+
+
+@pytest.fixture
+async def celebration_client() -> AsyncIterator[tuple[httpx.AsyncClient, AsyncSession, User]]:
+    """Use real authentication/SQL with rollback-only synthetic employee records."""
+    await skip_if_database_unavailable()
+    async with AsyncSessionLocal() as session:
+        actor = User(
+            id=uuid4(),
+            email=f"ce02-{uuid4().hex}@example.com",
+            full_name="CE02 Synthetic Manager",
+            role="group_project_manager",
+            is_active=True,
+            must_change_password=False,
+        )
+        session.add(actor)
+        await session.flush()
+        token, _ = create_access_token(actor.id, actor.role)
+
+        async def test_session() -> AsyncIterator[AsyncSession]:
+            yield session
+
+        app = create_app()
+        app.dependency_overrides[get_db] = test_session
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+            headers={"Authorization": f"Bearer {token}"},
+        ) as client:
+            yield client, session, actor
+        await session.rollback()
+
+
+async def _celebration_employee(
+    session: AsyncSession,
+    name: str,
+    *,
+    join_date: date | None,
+    birth_date: date | None = None,
+    employment_status: str = "active",
+    termination_date: date | None = None,
+    deleted: bool = False,
+) -> HrEmployee:
+    employee = HrEmployee(
+        id=uuid4(),
+        employee_code=f"CE02-{uuid4().hex[:10]}",
+        first_name="Synthetic",
+        last_name="Celebration",
+        full_name=name,
+        employment_status=employment_status,
+        join_date=join_date,
+        termination_date=termination_date,
+        deleted_at=utc_now() if deleted else None,
+    )
+    session.add(employee)
+    await session.flush()
+    session.add(HrEmployeePrivate(employee_id=employee.id, date_of_birth=birth_date))
+    await session.flush()
+    return employee
+
+
+@pytest.mark.parametrize(
+    ("today", "expected_dates"),
+    [
+        (date(2027, 2, 28), [("Feb 28", 2, 28), ("Feb 29", 2, 28), ("Mar 1", 3, 1)]),
+        (date(2027, 3, 1), [("Mar 1", 3, 1)]),
+        (date(2028, 2, 28), [("Feb 28", 2, 28), ("Feb 29", 2, 29), ("Mar 1", 3, 1)]),
+        (date(2028, 2, 29), [("Feb 29", 2, 29), ("Mar 1", 3, 1)]),
+        (date(2028, 3, 1), [("Mar 1", 3, 1)]),
+        (date(2100, 2, 28), [("Feb 28", 2, 28), ("Feb 29", 2, 28), ("Mar 1", 3, 1)]),
+        (date(2000, 2, 28), [("Feb 28", 2, 28), ("Feb 29", 2, 29), ("Mar 1", 3, 1)]),
+        (date(2027, 12, 31), [("Dec 31", 12, 31), ("Jan 1", 1, 1)]),
+        (date(2028, 1, 1), [("Jan 1", 1, 1)]),
+    ],
+)
+async def test_celebration_calendar_boundaries(
+    celebration_client: tuple[httpx.AsyncClient, AsyncSession, User],
+    monkeypatch: pytest.MonkeyPatch,
+    today: date,
+    expected_dates: list[tuple[str, int, int]],
+) -> None:
+    client, session, _ = celebration_client
+    monkeypatch.setattr("app.services.dashboard_service.business_today", lambda: today)
+    prefix = f"CE02-{uuid4().hex} "
+    for label, month, day in [
+        ("Feb 28", 2, 28),
+        ("Feb 29", 2, 29),
+        ("Mar 1", 3, 1),
+        ("Dec 31", 12, 31),
+        ("Jan 1", 1, 1),
+    ]:
+        await _celebration_employee(
+            session,
+            prefix + label,
+            join_date=date(1996, month, day),
+            birth_date=date(1988, month, day),
+        )
+    for kind in ("birthdays", "anniversaries"):
+        response = await client.get(f"/api/v1/dashboard/{kind}", params={"limit": 100})
+        assert response.status_code == 200, response.text
+        assert response.headers["cache-control"] == "private, no-store"
+        expected = []
+        for label, month, day in expected_dates:
+            item = {"name": prefix + label, "day": day, "month": month}
+            if kind == "anniversaries":
+                occurrence_year = today.year + (month < today.month)
+                item["completed_years"] = occurrence_year - 1996
+            expected.append(item)
+        assert [
+            item for item in response.json()["items"] if item["name"].startswith(prefix)
+        ] == expected
+
+
+async def test_celebrations_employment_dates_status_and_termination_boundaries(
+    celebration_client: tuple[httpx.AsyncClient, AsyncSession, User],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, session, _ = celebration_client
+    today = date(2027, 6, 1)
+    monkeypatch.setattr("app.services.dashboard_service.business_today", lambda: today)
+    prefix = f"CE02-{uuid4().hex} "
+    common: dict = {"join_date": date(2023, 6, 4), "birth_date": date(1988, 6, 4)}
+    cases: list[tuple[str, dict, bool, int | None]] = [
+        ("Active", {}, True, 4),
+        ("Probation", {"employment_status": "on_probation"}, True, 4),
+        ("On leave", {"employment_status": "on_leave"}, True, 4),
+        ("Notice", {"employment_status": "notice_period"}, True, 4),
+        ("Inactive", {"employment_status": "inactive"}, False, None),
+        ("Draft", {"employment_status": "draft"}, False, None),
+        ("Terminated", {"employment_status": "terminated"}, False, None),
+        ("Deleted", {"deleted": True}, False, None),
+        ("Null join", {"join_date": None}, False, None),
+        ("Future join", {"join_date": date(2027, 6, 4)}, False, None),
+        ("Null DOB", {"birth_date": None}, False, 4),
+        ("Future DOB", {"birth_date": date(2028, 6, 4)}, False, 4),
+        ("First anniversary", {"join_date": date(2026, 6, 4)}, True, 1),
+        ("Joined today", {"join_date": today}, True, None),
+        ("Inconsistent dates", {"termination_date": date(2023, 6, 3)}, False, None),
+        ("Terminates before", {"termination_date": date(2027, 6, 3)}, False, None),
+        ("Terminates on", {"termination_date": date(2027, 6, 4)}, True, 4),
+        ("Terminates after", {"termination_date": date(2027, 6, 5)}, True, 4),
+    ]
+    for label, overrides, _, _ in cases:
+        await _celebration_employee(session, prefix + label, **{**common, **overrides})
+    for kind in ("birthdays", "anniversaries"):
+        response = await client.get(f"/api/v1/dashboard/{kind}", params={"limit": 100})
+        assert response.status_code == 200, response.text
+        items = [item for item in response.json()["items"] if item["name"].startswith(prefix)]
+        expected: list[dict] = []
+        for label, _, birthday_visible, completed_years in cases:
+            if birthday_visible if kind == "birthdays" else completed_years is not None:
+                item = {"name": prefix + label, "day": 4, "month": 6}
+                if kind == "anniversaries":
+                    item["completed_years"] = completed_years
+                expected.append(item)
+        assert items == sorted(expected, key=lambda item: item["name"].lower())
+
+
+async def test_celebrations_use_current_rehire_period_and_fail_closed_without_one(
+    celebration_client: tuple[httpx.AsyncClient, AsyncSession, User],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, session, _ = celebration_client
+    monkeypatch.setattr("app.services.dashboard_service.business_today", lambda: date(2027, 6, 1))
+    prefix = f"CE02-{uuid4().hex} "
+    for label, current_start in [
+        ("Rehired", date(2026, 6, 5)),
+        ("New rehire", date(2027, 5, 1)),
+        ("Future rehire", date(2027, 6, 2)),
+        ("Closed only", None),
+    ]:
+        employee = await _celebration_employee(
+            session,
+            prefix + label,
+            join_date=date(2020, 6, 4),
+            birth_date=date(1988, 6, 4),
+        )
+        case = HrOffboardingCase(
+            employee_id=employee.id,
+            separation_type="resignation",
+            last_working_date=date(2025, 12, 31),
+            status="completed",
+        )
+        session.add(case)
+        await session.flush()
+        session.add(
+            HrEmploymentPeriod(
+                employee_id=employee.id,
+                started_on=employee.join_date,
+                ended_on=case.last_working_date,
+                separation_case_id=case.id,
+            )
+        )
+        if current_start is not None:
+            session.add(HrEmploymentPeriod(employee_id=employee.id, started_on=current_start))
+    await session.flush()
+    birthdays = await client.get("/api/v1/dashboard/birthdays", params={"limit": 100})
+    anniversaries = await client.get("/api/v1/dashboard/anniversaries", params={"limit": 100})
+    assert birthdays.status_code == anniversaries.status_code == 200
+    assert [item for item in birthdays.json()["items"] if item["name"].startswith(prefix)] == [
+        {"name": prefix + "New rehire", "day": 4, "month": 6},
+        {"name": prefix + "Rehired", "day": 4, "month": 6},
+    ]
+    assert [item for item in anniversaries.json()["items"] if item["name"].startswith(prefix)] == [
+        {"name": prefix + "Rehired", "day": 5, "month": 6, "completed_years": 1},
+    ]
+
+
+@pytest.mark.parametrize(("kind", "days"), [("birthdays", 7), ("anniversaries", 30)])
+async def test_celebration_windows_order_pagination_and_summary_are_stable(
+    celebration_client: tuple[httpx.AsyncClient, AsyncSession, User],
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    days: int,
+) -> None:
+    client, session, _ = celebration_client
+    today = date(2027, 6, 1)
+    monkeypatch.setattr("app.services.dashboard_service.business_today", lambda: today)
+    path = f"/api/v1/dashboard/{kind}"
+    before = (await client.get(path, params={"limit": 100})).json()
+    summary_before = (await client.get("/api/v1/dashboard/summary")).json()
+    prefix = f"CE02-{uuid4().hex} "
+    expected = []
+    for label, delta, years in [
+        ("Yesterday", -1, 4),
+        ("Zulu", 0, 4),
+        ("alpha", 0, 4),
+        ("Duplicate", 0, 2),
+        ("Duplicate", 0, 5),
+        ("Last day", days - 1, 1),
+        ("Outside", days, 4),
+    ]:
+        occurrence = today + timedelta(days=delta)
+        employee = await _celebration_employee(
+            session,
+            prefix + label,
+            join_date=occurrence.replace(year=2027 - years),
+            birth_date=occurrence.replace(year=1988),
+        )
+        if 0 <= delta < days:
+            item = {"name": employee.full_name, "day": occurrence.day, "month": occurrence.month}
+            if kind == "anniversaries":
+                item["completed_years"] = years
+            expected.append((occurrence, employee.full_name.lower(), employee.id, item))
+    full_response = await client.get(path, params={"limit": 100})
+    assert full_response.status_code == 200, full_response.text
+    full = full_response.json()
+    assert set(full) == {"items", "total", "offset", "limit"}
+    assert full["total"] == before["total"] + len(expected) < 100
+    assert [item for item in full["items"] if item["name"].startswith(prefix)] == [
+        row[3] for row in sorted(expected)
+    ]
+    paginated = []
+    for offset in range(0, full["total"], 2):
+        response = await client.get(path, params={"limit": 2, "offset": offset})
+        assert response.status_code == 200, response.text
+        page = response.json()
+        assert page == {
+            "items": full["items"][offset : offset + 2],
+            "total": full["total"],
+            "offset": offset,
+            "limit": 2,
+        }
+        assert (await client.get(path, params={"limit": 2, "offset": offset})).json() == page
+        paginated.extend(page["items"])
+    assert paginated == full["items"]
+    for offset in (full["total"], full["total"] + 1):
+        assert (await client.get(path, params={"limit": 1, "offset": offset})).json() == {
+            "items": [],
+            "total": full["total"],
+            "offset": offset,
+            "limit": 1,
+        }
+    assert (await client.get("/api/v1/dashboard/summary")).json() == summary_before
+    assert summary_before["site_operations"] is not None
+
+
+@pytest.mark.parametrize("kind", ["birthdays", "anniversaries"])
+@pytest.mark.parametrize(
+    "params", [{"limit": 0}, {"limit": 101}, {"offset": -1}, {"offset": "bad"}]
+)
+async def test_celebration_pagination_rejects_invalid_bounds(
+    celebration_client: tuple[httpx.AsyncClient, AsyncSession, User],
+    kind: str,
+    params: dict,
+) -> None:
+    client, _, _ = celebration_client
+    response = await client.get(f"/api/v1/dashboard/{kind}", params=params)
+    assert response.status_code == 422
+    assert response.json()["error_code"] == "VALIDATION_ERROR"
+
+
+@pytest.mark.parametrize(
+    "identity", ["anonymous", "technical", "technical_legacy", "disabled", "deleted"]
+)
+async def test_celebration_authentication_denies_nonbusiness_or_inactive_identities(
+    celebration_client: tuple[httpx.AsyncClient, AsyncSession, User],
+    identity: str,
+) -> None:
+    client, session, actor = celebration_client
+    if identity.startswith("technical"):
+        actor.role = "super_admin"
+    elif identity == "disabled":
+        actor.is_active = False
+    elif identity == "deleted":
+        actor.deleted_at = utc_now()
+    await session.flush()
+    token, _ = create_access_token(
+        actor.id,
+        actor.role,
+        token_type=TECHNICAL_ACCESS_TOKEN if identity == "technical" else "access",
+    )
+    headers = {"Authorization": "" if identity == "anonymous" else f"Bearer {token}"}
+    for kind in ("birthdays", "anniversaries"):
+        response = await client.get(f"/api/v1/dashboard/{kind}", headers=headers)
+        assert response.status_code == 401, response.text
+        assert response.json()["error_code"] == (
+            "AUTH_REQUIRED" if identity == "anonymous" else "INVALID_TOKEN"
+        )
+        assert "items" not in response.json()

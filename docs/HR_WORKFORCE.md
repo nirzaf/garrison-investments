@@ -154,6 +154,29 @@ roster and evidence.
   Name corrections affect the current employee record and employment history.
   Previously issued letters retain their recorded contents, and linked portal
   accounts keep their existing identity and permissions.
+- **Manager and account reconciliation (CFG-07).** An authorized HR Manager can
+  inspect current mappings with `hr employees manager-account-review` in the
+  existing CLI. The read-only API is `GET /api/v1/hr/manager-account-review`.
+  It returns current employee/manager/account IDs, employee code, revision,
+  current account roles and issue codes, with counts independent of pagination.
+  Use `--employee-id ID` for a representative report; pages are limited to 100.
+  Missing/ineligible managers, cycles, missing/inactive/deleted accounts,
+  unsupported roles, identity mismatches and pending leave maker/subject
+  conflicts require review. Counts include current employees only; a missing
+  manager is a fact for HR to resolve or explain, including top-level positions.
+  The report emits no email, name, employment dates, compensation or leave
+  reason/type and inherits the HR API's `no-store` response policy. Ordinary
+  access auditing remains enabled.
+  A clear technical report does not approve the roster or authorize a change.
+  Real reconciliation remains `BLOCKED_POLICY` until a versioned HR-approved
+  private source and verified identity mapping are supplied; application remains
+  `BLOCKED_AUTHORIZATION` until the named operator has explicit authority.
+  Use the existing employee update or independently reviewed employment-change
+  workflow and separate director account-link handoff only after those gates.
+  Reporting relationships grant no role or project membership. Final leave
+  routing needs neither `line_manager_reviewer_id` nor the advisory feature flag.
+  See the [CFG-07 execution record](HR_COMPLETION_LEDGER.md#garr-57-cfg-07-local-execution-2026-11-28)
+  and [CLI readback guidance](CLI_ADMINISTRATION.md#manager-and-account-reconciliation).
 - **Contract renewals.** For an employee in the contract employment category,
   upload the current contract and renewal as separate dated contracts in the HR
   vault. Each needs an approved version. In **Reviewed employment changes**,
@@ -272,6 +295,10 @@ roster and evidence.
   dates, an IANA timezone and holidays. A different HR Manager approves, then
   an HR Manager publishes the calendar. Published periods are immutable. Use
   a new code and a nonoverlapping period for the next calendar in the same scope.
+  Submit, approve and publish revalidate the stored timezone. Submitted or
+  approved calendars with an invalid timezone can return to draft under the
+  existing review rules for correction and another review. Published records
+  remain immutable; invalid published data requires authorized reconciliation.
   Assign shifts within a published period. The employee schedule lookup prefers
   an assigned shift, then an applicable employee or site calendar, then the
   explicit company default. New attendance records retain the schedule used and
@@ -330,7 +357,14 @@ roster and evidence.
   inactive or unavailable for the selected dates, choose a currently available
   type before resubmitting; the original request details remain available for review.
   Requests need calendar coverage for every date and must stay within one
-  calendar year. HR should publish missing calendar periods before rollout.
+  calendar year. Missing coverage or an invalid stored calendar timezone blocks
+  quotes, submission and final approval with `LEAVE_SCHEDULE_MISSING` (409),
+  identifying the first unresolved date. Multiple effective shift assignments
+  block with `LEAVE_SCHEDULE_AMBIGUOUS` (409). An invalid assigned calendar does
+  not fall back to another calendar. A schedule lookup with no coverage retains
+  unknown (`null`) workday information and displays the uncovered date.
+  HR must supply approved workdays, holidays and effective coverage before
+  publication; no standard weekend or actual holiday list is inferred.
   The server recalculates on submit or resubmit and stores the resulting units.
   Existing submitted requests and ledger entries retain their recorded units.
   Leave request updates are delivered through the portal and email where the
@@ -367,15 +401,83 @@ roster and evidence.
   The accrual preview and year-end workflow use the approved policy and ledger;
   they do not fill missing historical balances automatically.
 
+  Before deciding a managed annual proposal, review its **Rule source / revision**,
+  inclusive effective window and **Second-year annual entitlement brackets** table.
+  The table shows every supplied range and exact decimal entitlement, including
+  February 29 and ranges that continue through year-end. Approval revalidates
+  the stored profile under the existing leave-type decision lock; incomplete,
+  overlapping, out-of-range or unsourced rules return
+  `LEAVE_POLICY_CONFIGURATION_INCOMPLETE` (409) without activation or posting.
+  A proposal cannot approve itself, and review alone never posts a credit.
+  The [CFG-01 execution record](HR_COMPLETION_LEDGER.md#garr-51-cfg-01-local-execution-2026-11-27)
+  remains `BLOCKED_POLICY`: authorized repository sources contain no approved
+  versioned company bracket table or associated effective window and independent
+  decision. Synthetic regression values establish technical behavior only.
+
+  **Seven-day annual block (CFG-04).** The approved policy must explicitly supply
+  `calendar_days` or `chargeable_workdays`; a missing or unknown stored basis is
+  unverified. Calendar assessment joins adjacent full-day request intervals.
+  Workday assessment counts distinct frozen scheduled dates and can join requests
+  across a gap only when the published calendar proves it contains no workdays.
+  Half-day requests do not establish a full-day block, and an ordinary annual
+  request can be shorter than seven days. A completed qualifying block needs
+  matching employee/type/year debits for the exact request units. Other unresolved
+  or future requests cannot undo that evidenced block. A block ending today
+  remains scheduled under the existing inclusive-end convention. Year-end
+  closure uses the same assessment and still rejects an unmet or unverified
+  block; no closure waiver or independent exception authority is configured.
+  The [CFG-04 execution record](HR_COMPLETION_LEDGER.md#garr-54-cfg-04-local-execution-2026-11-28)
+  records the synthetic boundary checks and the separately missing basis and
+  exception approvals. Neither company policy choice has been activated.
+
   Newly configured managed leave types stay inactive and marked
   `policy_required` until an approved policy is available. HR must reconcile
   each employee's opening balance and due accrual history with a reviewed
   baseline before applying a managed policy to live balances. The service uses
   current continuous employment periods and recorded category history; a
-  rehire is treated as a new service period. Sick and maternity leave types
-  can be created, but their entitlement, paid status, evidence and eligibility
-  rules must be supplied and reviewed before activation. The supplied company
-  answers do not define those values.
+  rehire is treated as a new service period. Where period records exist, the
+  single open period must match the current profile's verified joining date;
+  all recorded starts must be known and periods must not overlap. A rehire
+  must follow the previous period's inclusive last working day. Missing or
+  inconsistent history remains unresolved (`LEAVE_ACCRUAL_EMPLOYMENT_PERIOD`),
+  and balance projections report it as unverified. Managed category lookups
+  for the current service year begin at that verified current start, so a
+  pre-rehire category or separation cannot determine the new period's credit.
+  The completed-month convention clamps each offset from the original start:
+  a January 31 start reaches February 28/29 and then March 31; a February 29
+  start reaches March 29. These are implementation conventions requiring HR
+  acceptance, not an approval receipt. The [CFG-03 execution record](HR_COMPLETION_LEDGER.md#garr-53-cfg-03-local-execution-2026-11-27)
+  remains `BLOCKED_POLICY` pending a versioned HR decision, effective window,
+  independent review and verified employment-period evidence. Different
+  approved rules require a new reviewed version and preserve posted history.
+  Sick, maternity and unpaid leave remain pending approved eligibility,
+  entitlement/allowance, pay, evidence, half-day and expiry rules, with a source
+  revision, effective window and independent reviewer. The checked-in company
+  answers do not supply those decisions. New types and policy drafts remain
+  inactive. Availability, quotes and requests validate the selected stored
+  managed profile; a generic fallback cannot conceal an incomplete profile or
+  skip managed credit reconciliation on a legacy type. Genuinely applicable
+  generic rules retain their existing category precedence. See the
+  [CFG-05 execution record](HR_COMPLETION_LEDGER.md#garr-55-cfg-05-local-execution-2026-11-28)
+  for the missing inputs and disposable synthetic evidence. These tests do not
+  establish company policy, payroll deductions or statutory entitlements.
+
+  **Opening balance reconciliation (CFG-06).** HR must provide a reviewed
+  source revision with verified employee UUIDs, leave type/year, balance,
+  as-of date and already recognized due dates. Resolve missing, duplicate and
+  conflicting source rows privately before staging an adjustment. Names and
+  emails do not select employees. The existing baseline preview/apply validates
+  the complete approved managed policy, binds the digest and receipt replay to
+  the reviewing actor, and refreshes locked state before comparing the digest.
+  Existing approved leave debits remain in the ledger snapshot; recognized
+  annual or service-month credits are not posted again. A baseline cannot
+  create positive entitlement; an additional credit requires the approved
+  accrual path. The CLI checks both the receipt and exact balance readback.
+  No authoritative roster or application authorization is supplied by the
+  repository records. Actual reconciliation remains `BLOCKED_AUTHORIZATION`;
+  local synthetic verification in the
+  [CFG-06 execution record](HR_COMPLETION_LEDGER.md#garr-56-cfg-06-local-execution-2026-11-28)
+  is not approval to change employee balances.
 
   Direct supervisors can review only their currently linked direct reports in
   **My HR → Leave reviews**. HR retains company-wide leave visibility under its
@@ -387,9 +489,32 @@ roster and evidence.
   **Employee data quality review.** HR Managers with sensitive employee access
   can use **Directory & Org → Employee data quality review** to page through
   missing or future birth dates and unresolved employment start evidence. The
-  page links to the existing employee record workflow; it does not guess dates,
-  bulk-correct records, or expose birth dates. Corrections remain subject to the
-  existing employee revision and review rules.
+  read-only projection also flags missing historical starts, overlapping service
+  periods, and disagreement between the current profile and its service history.
+  Consistent completed separations and rehires are retained without a spurious
+  current-start finding. Issue rows contain employee references, issue codes and
+  correction guidance, without source dates. `issue_counts` returns sanitized
+  totals for each issue code across all findings, independent of the selected
+  page; one employee can contribute to more than one count. These counts retain
+  the same restricted HR permission for OPS-03/06 follow-up.
+
+  **Inspect employee → Encrypted Private Vault → Verified date of birth** uses
+  the existing employee-scoped private-profile API. HR must consult its reviewed
+  source record before saving. Future birth dates are rejected; unresolved dates
+  stay unset. A successful correction advances the profile revision, records the
+  actor and changed field names without the date in the audit payload, and
+  refreshes findings. A stale save returns a revision conflict; **Reload private
+  vault** retrieves the current profile. Name changes still use the independent
+  reviewed employment-change workflow, and recorded service periods cannot be
+  overwritten through the ordinary profile editor. There is no bulk correction
+  or inferred-date backfill.
+
+  **Live CE-03 gates:** Local synthetic verification is not a live employee audit.
+  Live counts, owner dispositions and corrections require explicit authorization
+  for restricted HR access, an HR-owned verified source roster and supporting
+  source records, and named owner review (including independent review wherever
+  the existing correction workflow requires it). None was supplied or executed
+  for this local change. See the [CE-03 execution record](HR_COMPLETION_LEDGER.md#garr-50-ce-03-local-execution-2026-11-27).
 
   **Celebrations.** The dashboard lists birthdays occurring from today through
   the next six days, showing employee name and month/day only. It lists work
@@ -429,14 +554,30 @@ roster and evidence.
   Scheduled posting is disabled by default. After HR has approved and
   selected dated policies for automation, configure
   `HR_SCHEDULED_LEAVE_POLICY_IDS` as a JSON array of those policy UUIDs in
-  both Celery worker and beat. The daily 05:15 UTC job considers the latest
-  closed business month and the prior calendar year. It applies the same
-  eligibility and balance checks as a manual posting. If a different policy
-  applies to an employee, that policy must be selected separately. Older
-  missing periods use the existing catch-up workflow.
+  both Celery worker and beat. At 05:15 UTC, generic policies consider the
+  latest closed business month and the prior calendar year. Managed profiles
+  consider the current calendar year: annual credit and later-year casual
+  credit are due on January 1; first-year casual credit is due only on the
+  completed service-month date. A later run catches up missed managed due
+  dates within that year. These are existing implementation conventions;
+  synthetic tests do not establish HR acceptance of the year/service rules
+  or bracket table.
+  The job applies the same eligibility and reconciliation checks as manual
+  posting. An existing positive legacy credit requires a valid reviewed
+  baseline for the exact employee, type, year and policy; recognized due
+  dates are not credited again. Each applicable category-specific policy
+  must be selected by its own UUID. An approved, unselected policy remains
+  outside the schedule. Older missing periods use the existing reviewed
+  catch-up workflow. Existing manual and scheduled receipts survive retries.
   The job reports aggregate posting and blocked counts. Each credit has
   a ledger receipt and a scheduled audit event. Set the array to `[]` to
   disable future automatic credits.
+  Actual managed-policy selection remains blocked on approved CFG-01–08
+  inputs, independent policy decisions, baseline/calendar/reviewer coverage,
+  and separate environment authorization. Keep
+  `HR_LINE_MANAGER_REVIEW_ENABLED` and `HR_SELF_TIME_SUBMISSION_ENABLED`
+  unchanged unless separately approved. See the
+  [CFG-09 synthetic verification record](HR_COMPLETION_LEDGER.md#garr-59-cfg-09-local-execution-2026-11-28).
   In **Leave → Review year-end leave rollover**, reconcile posted accrual,
   outstanding leave and both years' balances before previewing the transfer.
   The dated policy effective on 31 December sets the carry cap. Excess days
@@ -595,6 +736,13 @@ checks it while holding the case lock, so updates made after the
 review cannot be silently overwritten.
 [CLI commands](CLI_ADMINISTRATION.md#workforce-administration).
 
+The [CFG-15 local verification record](BUSINESS-ROLE-DECISIONS.md#cfg-15-local-verification-28-november-2026)
+lists the checked policy references, missing management/HR authority and executed
+synthetic access/privacy tests. Existing opener controls passed those checks;
+CFG-15 remains `BLOCKED_POLICY`, and actual operator access remains
+`BLOCKED_AUTHORIZATION`. HR-06 investigation, independent decision, appeal and
+case-linked evidence additions remain gated; no assignment was inferred.
+
 ## Payroll verification
 
 Open **Payroll** in the HR workspace. In **Payroll policies**, enter a
@@ -709,6 +857,59 @@ system.
 | Finance and corrections | Restricted reference-to-beneficiary mapping, payment and accounting handoff, settlement evidence, and disposition of underpayments, overpayments, reversals and corrected statements after close. |
 | Release evidence | Approved sample calculation results, explained variances from a parallel run, key and backup recovery readback, and the deployed application and migration versions. |
 
+#### CFG-10 approved source and operator evidence
+
+The repository-only review on 2026-11-28 did not locate an owner-approved
+payroll source, its controlled version, approved worked examples or named
+independent operators. **CFG-10 remains `BLOCKED_POLICY`.** The HR ownership
+statement above identifies a business function, not a named policy approver or
+Finance authority. Portal currency defaults, historical implementation notes,
+synthetic fixtures and job titles do not supply those approvals.
+
+| Required restricted evidence | Current repository evidence |
+| --- | --- |
+| Controlled source identifier, version, effective date and approved decision reference | Absent. The existing `HrPayrollPolicy.controlled_record` can retain these references and examples; no actual source or version was supplied. |
+| Employing jurisdiction/entity, covered categories and payroll currency | Unconfirmed; do not infer them from the general portal configuration. |
+| Period boundaries, cutoff and pay-date rules | Unconfirmed. The calculator supports a completed calendar month with a pay date on or after its end; this implementation limit is not an approved pay calendar. |
+| Overtime, unpaid time, proration, statutory/employer contributions and deduction rules | No approved rates, bases, eligibility, caps, rounding sequence or worked examples were located. |
+| Named compensation proposer/reviewer and payroll preparer/approver | Names, verified account mapping, scope and independent duty assignments are absent. |
+| Named Finance executor/reconciler, beneficiary mapping and transfer evidence authority | Names, scope, restricted mapping ownership and approved handoff procedure are absent. An internal export does not establish payment authority. |
+| Named correction/recovery and corrected-statement authority | Names, independent decision responsibilities, evidence requirements and approved underpayment/overpayment procedure are absent. Existing correction approval does not execute recovery or publish a replacement statement. |
+
+The approved operating record must name the individuals and their verified
+accounts, permitted duties and scopes (entity/category, employee/project and
+period where applicable), effective dates and required independence. Keep that
+record and any beneficiary mapping in the authorized restricted store; retain
+only opaque references here. HR and Finance must supply the actual policy and
+authority assignments. A role label or technical Super Admin access is not a
+substitute, and this record grants no access.
+
+The existing `validate_payroll_rules` supports exactly monthly
+`base_salary_only` or `base_salary_with_reviewed_adjustments`, a three-letter
+uppercase ASCII currency, `half_even` or `half_up` cent rounding, and a
+string-valued employee deduction fraction from zero through one with at most
+eight decimal places. Gross is base plus reviewed fixed earnings; the fraction
+applies to base, rounds to cents, and then adds reviewed fixed deductions. Net
+is gross minus deductions. `validate_payroll_policy` checks each controlled
+example's exact Decimal gross, deductions and net using that same calculation.
+The source reference/version and examples are retained in the frozen snapshot.
+
+This engine does not derive overtime/no-pay rates, partial-period proration,
+category-specific statutory tables, employer contribution amounts, deduction
+caps or correction/recovery payments. Additional rule keys are rejected. If
+the eventual approved source requires any of these, record its exact required
+input, calculation/rounding and output as an unsupported capability before
+HR-02; do not encode a worked example as a guessed formula or assume a fixed
+adjustment implements the full rule.
+
+Legacy policies without controlled metadata retain their existing compatibility.
+Successful technical validation of such a policy is not CFG-10 business
+acceptance. All current role definitions remain without payroll prepare,
+approve and sensitive grants. Actual policy activation, account grants and
+environment readback are separately **`BLOCKED_AUTHORIZATION`** and were not
+performed. The synthetic validation evidence and local scope are recorded in
+the [GARR-60 completion entry](HR_COMPLETION_LEDGER.md#garr-60-cfg-10-local-execution-2026-11-28).
+
 Compensation terms start as encrypted proposals. A different authorized
 reviewer approves the exact proposal or rejects it with an encrypted reason.
 Payroll considers only approved terms and rejects ambiguous effective dates.
@@ -804,6 +1005,18 @@ days from a partial timesheet or calculate pay. Review roster and date
 coverage before using the extract, and investigate legacy locked records
 with inconsistencies through the approved correction process.
 [CLI commands](CLI_ADMINISTRATION.md).
+
+Site obligations use employment evidence for the work date. Noncancelled daily
+roster rows take precedence over effective project shifts; shifts include both
+date boundaries and an open-ended `effective_to`. More than one candidate row,
+including duplicates for the same project, produces `site_assignment_conflict`
+once per affected project with the employee, date and total candidate count.
+The preview omits time totals and the CSV digest while any issue remains. CSV
+download and attached source evidence at calculation or approval are rechecked
+and refused on conflict. Ambiguous assignments do not also produce a misleading
+missing-attendance issue; missing employment evidence is reported separately.
+Use the references to review the assignment records. Source review does not
+select or change an assignment. See the [SO-01 local verification receipt](HR_COMPLETION_LEDGER.md#garr-67-so-01-local-execution-2026-11-28).
 
 The payroll preparer can also export reconciled leave inputs for an explicit
 roster. Every included approved request must match its original leave ledger
@@ -955,6 +1168,59 @@ read-only; the workflow does not infer attendance, reopen a project, or bypass
 an unavailable reviewer. Unresolved employment dates, conflicting project/date
 assignments, duplicate entries, or missing source evidence require HR
 reconciliation.
+
+Historical correction remains restricted to the original recorder; MEP review
+remains restricted to the reviewer frozen on that submission, with current
+project membership and account eligibility still required. There is no approved
+historical reassignment policy in the checked local record. An unavailable
+recorder/reviewer does not authorize a peer or HR to take over, and the existing
+pending/returned record and earlier decisions must be retained. A normal owner
+correction starts a fresh review revision; prior approvals do not approve it.
+If no eligible project reviewer can be resolved for that correction, the page
+shows the existing `APPROVER_NOT_CONFIGURED` explanation and retains the prior
+revision. HR should retain the entry reference, project/work date, current
+revision and exception privately for policy/assignment review. See the
+[SO-02 missing policy decisions](BUSINESS-ROLE-DECISIONS.md#so-02-policy-gate-28-november-2026)
+and [local synthetic verification](HR_COMPLETION_LEDGER.md#garr-68-so-02-local-execution-2026-11-28).
+
+### Locked attendance and SO-03 diagnostics
+
+Site submission, correction and staged review retain the shared payroll-period
+lock and attendance-period guard. A locked timesheet, non-open payroll period
+or approved run covering the work date rejects the write with the existing
+`409 APP_ERROR`. The current correction form displays that conflict and retains
+its inputs; the earlier attendance revision and review history remain intact.
+Payroll closure records a separate `HrPayrollClosure` receipt while retaining
+the locked period. Neither an approved run nor that receipt authorizes an
+attendance edit. No supported operation to reopen or recover a locked but
+unclosed period was found in the inspected API, services or CLI; retain the lock.
+
+An already-authorized restricted operator can select only the attendance-lock
+projection from the existing read-only report:
+
+```bash
+python scripts/report_legacy_site_workflows.py --category locked_site_attendance
+```
+
+Each issue contains the attendance UUID, project/work date, record revision,
+blocker kind/UUID and affected period UUID/bounds where a payroll period exists.
+A timesheet-only blocker uses its actual date bounds and a null payroll-period
+UUID. Multiple blockers produce separate links. An approved run with a closure
+receipt is identified as `closed_payroll_run`; legacy `status=closed` periods
+are also covered. The projection contains no hours, monetary values, names,
+policy contents or calculated consequences. It uses the report's existing
+repeatable-read, read-only transaction, streamed results and statement timeout.
+`--category` is repeatable; omitting it retains all report categories.
+Production inspection still requires separately authorized operator access and
+the existing `--i-understand` acknowledgement; none was exercised for this slice.
+
+SO-03 remains **`BLOCKED_POLICY`**. Evidence-linked attendance/payroll correction,
+recovery, Finance execution and replacement statements require the actual
+approved HR-03/04 and CFG-10 contracts; an opaque evidence reference or a
+synthetic test is not that approval. The existing proposal/independent-decision
+service is retained without new activation or payroll grants. See the
+[missing decisions](BUSINESS-ROLE-DECISIONS.md#so-03-policy-gate-28-november-2026)
+and [bounded local checks](HR_COMPLETION_LEDGER.md#garr-69-so-03-local-execution-2026-11-28).
 
 ## Workforce roster
 

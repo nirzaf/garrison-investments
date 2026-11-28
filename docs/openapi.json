@@ -11844,6 +11844,27 @@
         "title": "HrDocumentVersionResponse",
         "type": "object"
       },
+      "HrEmployeeDataQualityCounts": {
+        "properties": {
+          "employment_start_unverified": {
+            "default": 0,
+            "title": "Employment Start Unverified",
+            "type": "integer"
+          },
+          "future_birth_date": {
+            "default": 0,
+            "title": "Future Birth Date",
+            "type": "integer"
+          },
+          "missing_birth_date": {
+            "default": 0,
+            "title": "Missing Birth Date",
+            "type": "integer"
+          }
+        },
+        "title": "HrEmployeeDataQualityCounts",
+        "type": "object"
+      },
       "HrEmployeeDataQualityIssue": {
         "properties": {
           "employee_code": {
@@ -11888,6 +11909,9 @@
       },
       "HrEmployeeDataQualityPage": {
         "properties": {
+          "issue_counts": {
+            "$ref": "#/components/schemas/HrEmployeeDataQualityCounts"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/HrEmployeeDataQualityIssue"
@@ -17987,6 +18011,180 @@
           "password"
         ],
         "title": "LoginRequest",
+        "type": "object"
+      },
+      "ManagerAccountReviewItem": {
+        "properties": {
+          "account_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Role"
+          },
+          "employee_code": {
+            "title": "Employee Code",
+            "type": "string"
+          },
+          "employee_id": {
+            "format": "uuid",
+            "title": "Employee Id",
+            "type": "string"
+          },
+          "issue_codes": {
+            "items": {
+              "enum": [
+                "manager_missing",
+                "manager_ineligible",
+                "reporting_cycle",
+                "account_unlinked",
+                "account_inactive",
+                "account_role_ineligible",
+                "account_identity_mismatch",
+                "manager_account_unlinked",
+                "manager_account_inactive",
+                "manager_account_role_ineligible",
+                "manager_account_identity_mismatch",
+                "reviewer_conflict"
+              ],
+              "type": "string"
+            },
+            "title": "Issue Codes",
+            "type": "array"
+          },
+          "manager_account_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Account Role"
+          },
+          "manager_employee_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Employee Id"
+          },
+          "manager_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager User Id"
+          },
+          "pending_maker_conflicts": {
+            "title": "Pending Maker Conflicts",
+            "type": "integer"
+          },
+          "record_revision": {
+            "title": "Record Revision",
+            "type": "integer"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "employee_id",
+          "employee_code",
+          "record_revision",
+          "user_id",
+          "account_role",
+          "manager_employee_id",
+          "manager_user_id",
+          "manager_account_role",
+          "pending_maker_conflicts",
+          "issue_codes"
+        ],
+        "title": "ManagerAccountReviewItem",
+        "type": "object"
+      },
+      "ManagerAccountReviewPage": {
+        "properties": {
+          "issue_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "manager_missing",
+                "manager_ineligible",
+                "reporting_cycle",
+                "account_unlinked",
+                "account_inactive",
+                "account_role_ineligible",
+                "account_identity_mismatch",
+                "manager_account_unlinked",
+                "manager_account_inactive",
+                "manager_account_role_ineligible",
+                "manager_account_identity_mismatch",
+                "reviewer_conflict"
+              ]
+            },
+            "title": "Issue Counts",
+            "type": "object"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ManagerAccountReviewItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unresolved": {
+            "title": "Unresolved",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "unresolved",
+          "issue_counts",
+          "limit",
+          "offset"
+        ],
+        "title": "ManagerAccountReviewPage",
         "type": "object"
       },
       "ManagerReviewDecisionRequest": {
@@ -52215,6 +52413,92 @@
           }
         ],
         "summary": "Render Letter",
+        "tags": [
+          "HR & Workforce"
+        ]
+      }
+    },
+    "/api/v1/hr/manager-account-review": {
+      "get": {
+        "operationId": "review_manager_accounts_api_v1_hr_manager_account_review_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "employee_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Employee Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerAccountReviewPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AppErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Review Manager Accounts Api V1 Hr Manager Account Review Get"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Review Manager Accounts",
         "tags": [
           "HR & Workforce"
         ]

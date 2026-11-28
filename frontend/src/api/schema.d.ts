@@ -2417,6 +2417,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hr/manager-account-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Review Manager Accounts */
+        get: operations["review_manager_accounts_api_v1_hr_manager_account_review_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/hr/me": {
         parameters: {
             query?: never;
@@ -11320,6 +11337,24 @@ export interface components {
             /** Version Number */
             version_number: number;
         };
+        /** HrEmployeeDataQualityCounts */
+        HrEmployeeDataQualityCounts: {
+            /**
+             * Employment Start Unverified
+             * @default 0
+             */
+            employment_start_unverified: number;
+            /**
+             * Future Birth Date
+             * @default 0
+             */
+            future_birth_date: number;
+            /**
+             * Missing Birth Date
+             * @default 0
+             */
+            missing_birth_date: number;
+        };
         /** HrEmployeeDataQualityIssue */
         HrEmployeeDataQualityIssue: {
             /** Employee Code */
@@ -11338,6 +11373,7 @@ export interface components {
         };
         /** HrEmployeeDataQualityPage */
         HrEmployeeDataQualityPage: {
+            issue_counts?: components["schemas"]["HrEmployeeDataQualityCounts"];
             /** Items */
             items: components["schemas"]["HrEmployeeDataQualityIssue"][];
             /** Limit */
@@ -13495,6 +13531,49 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+        };
+        /** ManagerAccountReviewItem */
+        ManagerAccountReviewItem: {
+            /** Account Role */
+            account_role: string | null;
+            /** Employee Code */
+            employee_code: string;
+            /**
+             * Employee Id
+             * Format: uuid
+             */
+            employee_id: string;
+            /** Issue Codes */
+            issue_codes: ("manager_missing" | "manager_ineligible" | "reporting_cycle" | "account_unlinked" | "account_inactive" | "account_role_ineligible" | "account_identity_mismatch" | "manager_account_unlinked" | "manager_account_inactive" | "manager_account_role_ineligible" | "manager_account_identity_mismatch" | "reviewer_conflict")[];
+            /** Manager Account Role */
+            manager_account_role: string | null;
+            /** Manager Employee Id */
+            manager_employee_id: string | null;
+            /** Manager User Id */
+            manager_user_id: string | null;
+            /** Pending Maker Conflicts */
+            pending_maker_conflicts: number;
+            /** Record Revision */
+            record_revision: number;
+            /** User Id */
+            user_id: string | null;
+        };
+        /** ManagerAccountReviewPage */
+        ManagerAccountReviewPage: {
+            /** Issue Counts */
+            issue_counts: {
+                [key: string]: number;
+            };
+            /** Items */
+            items: components["schemas"]["ManagerAccountReviewItem"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+            /** Unresolved */
+            unresolved: number;
         };
         /** ManagerReviewDecisionRequest */
         ManagerReviewDecisionRequest: {
@@ -27650,6 +27729,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LetterRenderResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    review_manager_accounts_api_v1_hr_manager_account_review_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                employee_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagerAccountReviewPage"];
                 };
             };
             /** @description Invalid request */

@@ -51,12 +51,12 @@ export function HRLeavePolicies({
   }
 
   return (
-    <details className="border-t border-theme-border pt-3 text-sm">
+    <details className="min-w-0 border-t border-theme-border pt-3 text-sm">
       <summary>Leave policy proposals</summary>
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       <form
-        className="mt-2 grid gap-2"
+        className="mt-2 grid grid-cols-1 gap-2"
         onSubmit={(event) => {
           event.preventDefault();
           const form = event.currentTarget;
@@ -108,7 +108,7 @@ export function HRLeavePolicies({
         </label>
         <label>
           Policy leave type{' '}
-          <select name="type" required>
+          <select className="w-full min-w-0" name="type" required>
             {leaveTypes.map((type) => (
               <option key={type.id} value={type.id}>
                 {type.name}{type.is_active ? '' : ' (policy setup required)'}
@@ -118,7 +118,7 @@ export function HRLeavePolicies({
         </label>
         <label>
           Garrisons managed entitlement profile
-          <select name="profile" defaultValue="">
+          <select className="w-full min-w-0" name="profile" defaultValue="">
             <option value="">Existing generic policy rules</option>
             <option value="garrisons_annual_v1">Annual leave (14 days from service year 3)</option>
             <option value="garrisons_casual_v1">Casual leave (0.5 days per completed month)</option>
@@ -231,6 +231,47 @@ export function HRLeavePolicies({
               ? 'Partial periods prorated by eligible calendar days'
               : 'Full periods only'}
           </p>
+          {policy.entitlement_rules && (
+            <p className="[overflow-wrap:anywhere]">
+              Rule source / revision: {policy.entitlement_rules.source_reference}
+            </p>
+          )}
+          {policy.entitlement_rules?.profile === 'garrisons_annual_v1' && (
+            <div className="max-w-full overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <caption className="text-left font-semibold">
+                  Second-year annual entitlement brackets
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">From (MM-DD)</th>
+                    <th scope="col">Through (MM-DD, inclusive)</th>
+                    <th scope="col">Days</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {policy.entitlement_rules.second_year_brackets.map((bracket, index) => (
+                    <tr key={index}>
+                      <td>
+                        {String(bracket.from_month).padStart(2, '0')}-
+                        {String(bracket.from_day).padStart(2, '0')}
+                      </td>
+                      <td>
+                        {String(bracket.through_month).padStart(2, '0')}-
+                        {String(bracket.through_day).padStart(2, '0')}
+                      </td>
+                      <td>{bracket.days}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="text-xs text-theme-text-muted">
+                A range ending before it starts continues through year-end.
+                Seven-day block basis: {policy.entitlement_rules.seven_day_block_basis ===
+                  'calendar_days' ? 'calendar days' : 'chargeable workdays'}.
+              </p>
+            </div>
+          )}
           {policy.rejection_reason && <p>Rejection reason: {policy.rejection_reason}</p>}
           {policy.status === 'draft' && policy.created_by_id && policy.created_by_id !== userId && (
             <>

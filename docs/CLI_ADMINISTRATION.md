@@ -43,6 +43,60 @@ For automation, provide an already issued short-lived bearer through `GARRISON_A
 
 Each command has `--help` and `--json`. Capabilities lists commands, argument requirements, permissions, execution scope, preview support and whether approval is required. Project membership labels are project context. Company permissions come from the user's account role.
 
+### Restricted legacy evidence diagnostics
+
+An already-authorized database operator can select SO-04 from the existing
+read-only report, from `backend/` with that environment's established Python:
+
+```bash
+python scripts/report_legacy_site_workflows.py --category unclassified_evidence
+```
+
+This is a restricted database diagnostic, not a `garrisonctl` command or a new
+portal grant. The existing production acknowledgement does not supply business
+authorization. Real inspection/review/application remains blocked by
+[CFG-14 and SO-04](BUSINESS-ROLE-DECISIONS.md#so-04-review-gate-28-november-2026).
+Keep its JSONL in the authorized internal workspace; do not paste real output
+into Git, public artifacts or ordinary logs.
+
+Each row retains only `finding`, evidence type/UUID, project UUID, owning entity
+type/UUID, creation time and disposition. Document-version rows identify their
+parent document; document-attached media now resolves that parent's project.
+No names, file/object paths, thumbnails, signed URLs, content, captions or
+uploader/account identifiers are added. The report uses the existing streamed,
+repeatable-read, read-only transaction and 30-second statement timeout.
+
+| Disposition | Meaning |
+| --- | --- |
+| `manual_classification_review` | Active unclassified evidence, including a version-only finding under a classified parent. A separately authorized independent content review is still required. |
+| `financial_restriction_review` | A current parent, canonical contract/invoice type or any retained version imposes a financial restriction. Preserve that restriction; this is not permission to downgrade or apply a classification. |
+| `historical_only` | The evidence or document parent is soft-deleted. Retain the finding as history and exclude it from the active review queue. A retained version continues to restrict its parent's reads even when the version is deleted. |
+
+The same report includes retained financial versions whose parent label is less
+restrictive. An unclassified parent is reported once; otherwise its unclassified
+versions remain individually referenced. These labels are diagnostic output,
+not persisted review decisions or inferred content classifications.
+
+The located review routes remain `PATCH /api/v1/documents/{document_id}/classification`
+and `PATCH /api/v1/photos/{photo_id}/classification`. Their existing request
+contains `classification` (`operational` or `financial`), `expected_classification`,
+`expected_updated_at` and a nonblank `reason` of 3–500 characters. An authorized
+director must first inspect the exact current evidence and all retained versions,
+verify current scope/eligibility and uploader independence, then use fresh state.
+The API checks the parent/photo uploader; this slice does not establish separate
+reviewer independence for every version uploader or prove manual content review.
+It adds no review route or reviewer assignment.
+
+Repeating an operational parent classification does not clear a retained
+unclassified version: the existing route returns
+`409 EVIDENCE_CLASSIFICATION_ALREADY_REVIEWED`. Keep that finding unresolved;
+do not change versions directly or infer a financial disposition to clear it.
+If an operational copy is required, it must be a separately uploaded, redacted
+file with its own independent content review. Preserve the original bytes,
+classifications and history; no automated redaction or replacement is authorized.
+See the [confidentiality rules](ROLES_AND_PERMISSIONS.md#evidence-classification-and-confidentiality)
+and [local verification receipt](HR_COMPLETION_LEDGER.md#garr-70-so-04-local-execution-2026-11-28).
+
 ### Workforce administration
 
 Use the existing portal session with the HR permissions assigned to your account.
@@ -59,7 +113,7 @@ subcommand's `--help`.
 
 | Prefix | Registered subcommands | Access boundary |
 | --- | --- | --- |
-| `hr employees` | `list`, `get`, `create`, `update`, `transition`, `link-account` | HR read, manage or sensitive permissions for employee actions. Linking uses `users:manage`. |
+| `hr employees` | `list`, `get`, `manager-account-review`, `create`, `update`, `transition`, `link-account` | HR read, manage or sensitive permissions for employee actions. Manager/account review requires sensitive employee access. Linking uses `users:manage`. |
 | `hr departments`, `hr positions` | `list`, `create` | Employee read or manage permission. |
 | `hr access-requests` | `list`, `create`, `decide` | Request stage and actor determine HR versus director access. |
 | `hr attendance` | `list`, `import`, `correction` | Attendance recording permission. |
@@ -288,9 +342,18 @@ For managed balance reconciliation, use
 to inspect the server-computed plan. Apply it with the same arguments through
 `hr leave baseline apply ... --dry-run`, then repeat with
 `--apply --expect PLAN_SHA256`. The CLI binds apply to the signed-in actor and
-the reviewed preview digest and reads back the committed receipt. Keep source
-documents and private roster values in their approved restricted storage; pass
-only the approved reference required by the endpoint.
+the reviewed preview digest. It reads back the committed receipt and
+`GET /hr/leave/balances/{employee_id}` for the exact employee, type and year.
+Missing, duplicate, foreign or inconsistent balance results fail verification;
+an accepted apply with unavailable readback is reported as unverified.
+Repeat `--recognized-due-date YYYY-MM-DD` for each credit already represented
+in the reviewed source. Those due dates are not credited again. Use verified
+employee UUIDs and the current business date; names and email addresses are
+not identity selectors. A receipt replay requires its original reviewing actor.
+Keep source documents and private roster values in their approved restricted
+storage; pass only the approved reference required by the endpoint. Missing HR
+source approval or application authority keeps actual reconciliation blocked;
+the command does not infer opening balances from policy entitlements.
 
 Use `hr leave policy propose --file POLICY.json --dry-run` to preview a
 dated proposal. The JSON uses the leave policy creation contract, including
@@ -765,6 +828,53 @@ type. Review the source ledger and reconcile any missing accrual before
 applying with `--apply --expect PLAN_SHA256`. Posting closes that source
 year. A subsequent dry run shows the existing receipt.
 
+### Manager and account reconciliation
+
+For an authorized HR-only review, use the bounded, read-only command:
+
+```bash
+python -m scripts.garrisonctl hr employees manager-account-review \
+  --employee-id "$EMPLOYEE_ID" --limit 25 --offset 0 --json
+```
+
+Omit `--employee-id` to page through current employees. `total`, `unresolved`
+and `issue_counts` cover the complete selected population, including when a page
+is empty, in the same database snapshot as its items. Issues cover missing or
+ineligible managers, cycles, missing/inactive/deleted accounts, unsupported
+roles, work-email identity mismatches and pending leave maker/subject conflicts.
+The mapping includes current account roles and employee revisions without
+emails, names, employment dates, leave details or compensation. Keep mapping
+output restricted to HR; only sanitized counts belong in shared evidence.
+There is no apply mode. A clear report is a technical observation, not approval.
+
+After separately authorized changes, HR can read the mapping again and inspect
+`hr leave requests list --employee-id ID --status submitted` for `approval_route`,
+`route_status` and `allowed_actions`. The linked supervisor uses
+`hr leave reviews list` for the scheduling-only queue. Current eligibility and
+maker/subject independence still control the final decision. Use the existing
+`users show --user-id ID`, `roles list` and `roles permissions --role KEY` for
+separately authorized account/role readback. None of these reads grants a role
+or project membership. Final leave approval does not require nominating an
+advisory reviewer or enabling the advisory flag.
+
+The existing `hr employees update` plan is actor/revision-bound; manager edits
+now require the requested manager in the subsequent employee GET. A revision
+increase alone cannot verify a mapping. `hr employees link-account` checks the
+returned employee/user receipt, including malformed or foreign receipts. Its
+director actor does not acquire HR directory-read permission; persisted mapping
+readback belongs to the separately authorized HR review above. An uncertain
+receipt reports exit 6 with unknown change status; inspect current state before
+retrying. Existing API identity, active-account, role and duplicate-link checks
+remain authoritative.
+
+For CFG-07, no real roster or application authority was supplied or used.
+Collection/reconciliation remains `BLOCKED_POLICY` pending a versioned
+HR-approved private source, verified identity mapping and named HR review;
+application remains `BLOCKED_AUTHORIZATION` pending explicit operator authority.
+Use existing employee updates, independently reviewed employment changes and
+account handoff operations after those gates. See the
+[local execution record](HR_COMPLETION_LEDGER.md#garr-57-cfg-07-local-execution-2026-11-28).
+
 ### Inspect identities, roles and projects
 
 ```bash
@@ -1107,3 +1217,41 @@ JSON writes one envelope to stdout with `format_version`, `command`, `environmen
 | 7 | Reconciliation found differences |
 
 Agents start with `capabilities --json`, confirm the target and caller with `auth whoami`, then inspect the needed records and prepare a dry run. Production writes require the user's explicit authorization. Keep the returned request ID for audit follow-up. If an access change needs reversing, plan a new authorized change against the current state. For binary rollback after changing access, retain the additive access revision migration and coordinate session invalidation because older binaries did not enforce the access revision claim.
+
+## Restricted material reconciliation (SO-06)
+
+Use the existing database diagnostic from `backend/`, only with separately
+authorized database access. The GARR-72 execution used disposable synthetic
+PostgreSQL 19; it supplies no live access or activation authority.
+
+```bash
+python scripts/report_legacy_site_workflows.py \
+  --category legacy_material_request \
+  --category incomplete_material_valuation \
+  --category current_material_stock_activity
+```
+
+The existing production `--i-understand` acknowledgement is still required in
+that environment and does not grant authorization. Keep real JSONL and its
+reviewed dispositions in restricted evidence, outside Git and ordinary logs.
+The streamed report retains its read-only, repeatable-read transaction,
+30-second timeout, UUID/revision/quantity projection and category names.
+
+`incomplete_material_valuation` also flags a current revision whose frozen stage
+list is missing or invalid, including a missing current submission. A known
+line cost or subtotal does not replace that evidence. Valid frozen stage lists
+are evaluated as stored; current thresholds do not rewrite their history.
+
+| Disposition | Review meaning; no action is authorized by this label |
+| --- | --- |
+| `historical_only` | Retain cancelled records without reservations and consistently fully issued records. Do not retrofit valuation, stages or approvals. |
+| `eligible_for_resubmission` | No issued/reserved quantities and a state supported by existing correction/resubmission. Recheck owner, project, actor and revision through that service after reviewed disposition. |
+| `requires_reservation_release` | Preserve the reservation pending explicit authorized disposition. Use an existing supported cancellation/replacement only where applicable. Cancelled records with residual reservations need manual review; repeating cancellation does not release them. |
+| `requires_unissued_remainder_replacement` | A partially issued request needs the existing unissued-remainder replacement path after reviewed authorization. Preserve issued quantities and prior approvals; never amend its issued lines. |
+| `manual_reconciliation` | Pending decisions, inconsistent issued quantities/status or otherwise unsupported corrections remain unresolved. Do not force a state transition. |
+| `current_fulfillment` | The unchanged stock-activity report records current activity, without deciding a repair. Combine it with the other findings by request UUID. |
+
+One request may appear in several categories: category counts are not distinct
+request counts. No cost, financial amount, stock mutation or release operation
+is added to the report. Threshold activation and real review/application remain
+blocked by [CFG-11, OPS-03/04 and operator authorization](BUSINESS-ROLE-DECISIONS.md#so-06-activation-and-disposition-gate-28-november-2026).

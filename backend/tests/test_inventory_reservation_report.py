@@ -195,7 +195,7 @@ async def test_legacy_site_report_preserves_request_accounting(
     await report_legacy_site_workflows()
     rows = [json.loads(row) for row in capsys.readouterr().out.splitlines()]
     finding = next(row for row in rows if row["id"] == str(request_id))
-    assert finding["disposition"] == "requires_reservation_release"
+    assert finding["disposition"] == "requires_unissued_remainder_replacement"
     assert Decimal(finding["issued_quantity"]) == Decimal(2)
     async with AsyncSessionLocal() as session:
         assert (await session.execute(statement)).one() == before
@@ -235,7 +235,7 @@ async def test_legacy_report_flags_unknown_material_valuation_without_mutating_i
         and row.get("id") == str(request.id)
     )
     assert finding["approval_stages"] == []
-    assert finding["disposition"] == "valuation_review_required"
+    assert finding["disposition"] == "eligible_for_resubmission"
     async with AsyncSessionLocal() as session:
         stored = await session.get(MaterialRequest, request.id)
         assert stored is not None

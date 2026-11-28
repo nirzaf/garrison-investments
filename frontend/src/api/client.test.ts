@@ -111,6 +111,59 @@ describe('API client authentication and retries', () => {
     expect(adapter).not.toHaveBeenCalled();
   });
 
+  it.each(['/dashboard/birthdays', '/dashboard/anniversaries'])(
+    'discards a late %s response after switching accounts',
+    async (path) => {
+      startBrowserSession(scope, 'account-a');
+      let release!: () => void;
+      let started!: () => void;
+      const delayed = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const requested = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      const adapter = vi.fn(async (config: InternalAxiosRequestConfig) => {
+        const departing = config.headers.Authorization === 'Bearer account-a';
+        if (departing) {
+          started();
+          await delayed;
+        }
+        return response(config, 200, {
+          items: [
+            {
+              name: departing ? 'Synthetic prior account' : 'Synthetic current account',
+              day: 1,
+              month: 3
+            }
+          ],
+          total: 1,
+          offset: 0,
+          limit: 25
+        });
+      });
+      apiClient.defaults.adapter = adapter;
+
+      const pending = apiClient.get(path);
+      const discarded = expect(pending).rejects.toMatchObject({ code: AxiosError.ERR_CANCELED });
+      await requested;
+      startBrowserSession(
+        { ...scope, ownerUserId: 'owner-b', generation: 'session-b' },
+        'account-b'
+      );
+      release();
+      await discarded;
+      expect(adapter.mock.calls[0][0].signal?.aborted).toBe(true);
+      expect((await apiClient.get(path)).data.items).toEqual([
+        { name: 'Synthetic current account', day: 1, month: 3 }
+      ]);
+      expect(adapter.mock.calls.map(([config]) => config.headers.Authorization)).toEqual([
+        'Bearer account-a',
+        'Bearer account-b'
+      ]);
+    }
+  );
+
   it('does not retry a payment write when the server response is lost', async () => {
     const adapter = vi.fn(async (config: InternalAxiosRequestConfig) => {
       throw new AxiosError('Connection lost', AxiosError.ERR_NETWORK, config);

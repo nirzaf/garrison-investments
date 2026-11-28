@@ -97,6 +97,17 @@ evidence requires manual review. An already issued signed URL remains usable
 until its configured expiry; new unauthorized URLs are denied. D04's business
 confirmation about company and private document scope remains pending.
 
+Retained document versions, including soft-deleted versions, can only make the
+parent's effective classification more restrictive; the stored parent label is
+not sufficient to authorize a read. The same restriction covers document media
+and history references. SO-04's [restricted evidence diagnostic](CLI_ADMINISTRATION.md#restricted-legacy-evidence-diagnostics)
+retains deleted findings as history and flags version-only financial restrictions
+without reclassifying anything. An operational copy must be a separately
+uploaded redacted file with its own independent content review; never replace
+the original or infer a safe classification from its name, MIME type, photo kind
+or an actor's role. Actual review/application remains blocked by
+[CFG-14 and SO-04 decisions](BUSINESS-ROLE-DECISIONS.md#so-04-review-gate-28-november-2026).
+
 ## Permission matrix
 
 | Permission | MD | OD | Group PM | MEP PM | QS | Senior Site Supervisor | Site Supervisor | HR Manager | Administrative Executive | HR Executive |

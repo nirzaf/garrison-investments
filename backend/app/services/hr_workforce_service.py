@@ -8,7 +8,7 @@ from pathlib import Path
 from string import Formatter
 from typing import Any, Literal, cast
 from uuid import UUID, uuid4
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import UploadFile
 from minio import Minio
@@ -2519,6 +2519,14 @@ class HrWorkforceService:
         if payload.project_id is not None and payload.is_default:
             raise AppException("A project calendar cannot be the company default.", status_code=422)
 
+    @staticmethod
+    def _valid_calendar_timezone(timezone: str | None) -> bool:
+        try:
+            ZoneInfo(timezone or "")
+        except (ZoneInfoNotFoundError, ValueError):
+            return False
+        return True
+
     async def _save_work_calendar(
         self, calendar: HrWorkCalendar, actor: User, action: str, *, reason: str | None = None
     ) -> HrWorkCalendar:
@@ -2585,6 +2593,10 @@ class HrWorkforceService:
             raise PermissionDeniedException("Only an HR Manager may review or publish calendars.")
         calendar = await self._require_work_calendar(calendar_id, for_update=True)
         self._check_calendar_revision(calendar, payload.expected_revision)
+        if payload.action != "return_to_draft" and not self._valid_calendar_timezone(
+            calendar.timezone
+        ):
+            raise AppException("Set a valid IANA timezone before calendar review.", status_code=422)
         start, end = calendar.effective_from, calendar.effective_to
         if payload.action == "submit" and calendar.status == "draft":
             if start is None or end is None or not calendar.timezone:
@@ -3001,6 +3013,13 @@ class HrWorkforceService:
             )
         if calendar is None:
             return WorkScheduleResponse(work_date=work_date)
+        if not self._valid_calendar_timezone(calendar.timezone):
+            raise AppException(
+                f"No published work calendar with a valid timezone covers {work_date.isoformat()}. "
+                "Contact HR.",
+                status_code=409,
+                error_code="LEAVE_SCHEDULE_MISSING",
+            )
         holiday = await self.session.scalar(
             select(HrHoliday).where(
                 HrHoliday.calendar_id == calendar.id, HrHoliday.holiday_date == work_date
@@ -3853,7 +3872,13 @@ class HrWorkforceService:
         ):
             return [], 0
 
-        required = [row for row in rows if row.policy_required]
+        policies = await self._approved_leave_policies_for_dates(
+            [row.id for row in rows], coverage_start, coverage_end
+        )
+        managed_ids = {
+            policy.leave_type_id for policy in policies if policy.entitlement_rules is not None
+        }
+        required = [row for row in rows if row.policy_required or row.id in managed_ids]
         if not required:
             return rows, len(rows)
 
@@ -3868,49 +3893,31 @@ class HrWorkforceService:
         except AppException:
             category = None
             category_resolved = False
-        policies = (
-            list(
-                await self.session.scalars(
-                    select(HrLeavePolicy).where(
-                        HrLeavePolicy.leave_type_id.in_([row.id for row in required]),
-                        HrLeavePolicy.status == "approved",
-                        HrLeavePolicy.is_active.is_(True),
-                        HrLeavePolicy.approved_at.is_not(None),
-                        HrLeavePolicy.effective_from <= coverage_end,
-                        HrLeavePolicy.effective_to >= coverage_start,
-                        or_(
-                            HrLeavePolicy.employment_category.is_(None),
-                            HrLeavePolicy.employment_category == category,
-                        ),
-                    ).order_by(HrLeavePolicy.employment_category.is_(None), HrLeavePolicy.id)
-                )
-            )
-            if category_resolved
-            else []
-        )
+        if not category_resolved:
+            required_ids = {row.id for row in required}
+            rows = [row for row in rows if row.id not in required_ids]
+            return rows, len(rows)
 
         policies_by_type: dict[UUID, list[HrLeavePolicy]] = {}
         for policy in policies:
-            policies_by_type.setdefault(policy.leave_type_id, []).append(policy)
+            if policy.employment_category in {None, category}:
+                policies_by_type.setdefault(policy.leave_type_id, []).append(policy)
         covered_ids: set[UUID] = set()
-        for leave_type in required:
+        for leave_type in rows:
             type_policies = policies_by_type.get(leave_type.id, [])
-            if not type_policies:
-                continue
-            covered_every_date = True
-            for offset in range(coverage_days):
-                covered_date = coverage_start + timedelta(days=offset)
-                if not any(
-                    policy.effective_from is not None
-                    and policy.effective_to is not None
-                    and policy.effective_from <= covered_date <= policy.effective_to
-                    for policy in type_policies
-                ):
-                    covered_every_date = False
-                    break
-            if covered_every_date:
+            if not leave_type.policy_required and not any(
+                policy.entitlement_rules is not None for policy in type_policies
+            ):
                 covered_ids.add(leave_type.id)
-        rows = [row for row in rows if not row.policy_required or row.id in covered_ids]
+                continue
+            try:
+                self._configured_leave_policies_for_dates(
+                    leave_type, type_policies, coverage_start, coverage_end
+                )
+            except AppException:
+                continue
+            covered_ids.add(leave_type.id)
+        rows = [row for row in rows if row.id in covered_ids]
         return rows, len(rows)
 
     async def create_leave_policy(
@@ -4005,24 +4012,10 @@ class HrWorkforceService:
         if payload.decision == "approved":
             rules = policy.entitlement_rules
             if rules is not None:
-                profile = rules.get("profile") if isinstance(rules, dict) else None
-                expected = (
-                    (Decimal("14.00"), "annual")
-                    if profile == "garrisons_annual_v1"
-                    else (Decimal("7.00"), "monthly")
-                    if profile == "garrisons_casual_v1"
-                    else None
-                )
-                if (
-                    expected is None
-                    or policy.annual_entitlement_days != expected[0]
-                    or policy.accrual_frequency != expected[1]
-                    or policy.prorate_by_calendar_day
-                    or policy.max_carry_forward_days != 0
-                    or not policy.expire_excess_on_rollover
-                    or policy.allow_negative_balance
-                    or not leave_type.is_paid
-                ):
+                # Recheck the stored profile under the leave-type decision lock;
+                # validating the original proposal does not validate a legacy draft.
+                _validate_managed_policy(policy)
+                if not leave_type.is_paid:
                     raise AppException(
                         "The managed leave policy configuration is incomplete.",
                         status_code=409,
@@ -4146,12 +4139,17 @@ class HrWorkforceService:
         str | None,
         HrLeaveEntitlementBaseline | None,
     ]:
+        ensure_permission(actor, PERMISSION_HR_LEAVE_APPROVE)
+        if not actor.is_active or actor.deleted_at is not None:
+            raise PermissionDeniedException(PERMISSION_HR_LEAVE_APPROVE)
         employee_query = select(HrEmployee).where(
             HrEmployee.id == payload.employee_id,
             HrEmployee.deleted_at.is_(None),
         )
         if lock:
-            employee_query = employee_query.with_for_update()
+            employee_query = employee_query.with_for_update().execution_options(
+                populate_existing=True
+            )
         employee = await self.session.scalar(employee_query)
         if employee is None:
             raise NotFoundException("Employee")
@@ -4172,7 +4170,7 @@ class HrWorkforceService:
             HrLeaveType.is_paid.is_(True),
         )
         if lock:
-            type_query = type_query.with_for_update()
+            type_query = type_query.with_for_update().execution_options(populate_existing=True)
         leave_type = await self.session.scalar(type_query)
         if leave_type is None:
             raise NotFoundException("Active paid leave type")
@@ -4185,25 +4183,23 @@ class HrWorkforceService:
                 status_code=409,
                 error_code="LEAVE_ACCRUAL_EMPLOYMENT_PERIOD",
             )
-        category = await _managed_category_at(self.session, employee, start)
+        category = await _managed_category_at(
+            self.session, employee, max(start, service_start)
+        )
         policy = await _policy_for_period(
             self.session, payload.leave_type_id, category, start, end
         )
-        rules = policy.entitlement_rules or {}
-        profile = rules.get("profile")
-        if profile not in {"garrisons_annual_v1", "garrisons_casual_v1"}:
-            raise AppException(
-                "An approved managed leave policy is required for baseline reconciliation.",
-                status_code=409,
-                error_code="LEAVE_POLICY_CONFIGURATION_INCOMPLETE",
-            )
         if lock:
             locked_policy = await self.session.scalar(
                 select(HrLeavePolicy).where(HrLeavePolicy.id == policy.id).with_for_update()
+                .execution_options(populate_existing=True)
             )
             if locked_policy is None:
                 raise NotFoundException("Leave policy")
             policy = locked_policy
+        _validate_managed_policy(policy)
+        rules = policy.entitlement_rules or {}
+        profile = rules.get("profile")
 
         possible_due_dates: set[date] = set()
         if profile == "garrisons_annual_v1":
@@ -4441,7 +4437,7 @@ class HrWorkforceService:
             payload, actor, lock=True
         )
         if saved is not None:
-            if saved.plan_digest != payload.expected_digest:
+            if saved.reviewed_by_id != actor.id or saved.plan_digest != payload.expected_digest:
                 raise AppException(
                     "The baseline was already applied from a different review. Refresh the record.",
                     status_code=409,
@@ -4713,7 +4709,9 @@ class HrWorkforceService:
         start, end = date(year, 1, 1), date(year, 12, 31)
         try:
             service_start = await _managed_service_start(self.session, employee)
-            category = await _managed_category_at(self.session, employee, start)
+            category = await _managed_category_at(
+                self.session, employee, max(start, service_start)
+            )
         except AppException:
             return "unverified", None
         try:
@@ -4793,7 +4791,9 @@ class HrWorkforceService:
             return "not_applicable"
         try:
             service_start = await _managed_service_start(self.session, employee)
-            category = await _managed_category_at(self.session, employee, start)
+            category = await _managed_category_at(
+                self.session, employee, max(start, service_start)
+            )
             policy = await _policy_for_period(
                 self.session, leave_type_id, category, start, end
             )
@@ -4817,43 +4817,40 @@ class HrWorkforceService:
             )
         )
         basis = (policy.entitlement_rules or {}).get("seven_day_block_basis")
+        if basis not in {"calendar_days", "chargeable_workdays"}:
+            return "unverified"
         taken_request_ids = set(
             await self.session.scalars(
-                select(HrLeaveLedger.reference_request_id).where(
+                select(HrLeaveLedger.reference_request_id)
+                .join(HrLeaveRequest, HrLeaveRequest.id == HrLeaveLedger.reference_request_id)
+                .where(
                     HrLeaveLedger.reference_request_id.in_([row.id for row in requests]),
+                    HrLeaveLedger.employee_id == employee.id,
+                    HrLeaveLedger.leave_type_id == leave_type_id,
+                    HrLeaveLedger.leave_year == year,
+                    HrLeaveLedger.days_delta == -HrLeaveRequest.days_requested,
                     HrLeaveLedger.entry_type == "taken",
                 )
             )
         ) if requests else set()
         unverified = False
-        if basis == "calendar_days":
-            merged: list[tuple[date, date, set[UUID]]] = []
-            for request in requests:
-                if request.is_half_day:
-                    continue
-                if merged and request.start_date <= merged[-1][1] + timedelta(days=1):
-                    group_start, group_end, group_requests = merged[-1]
-                    merged[-1] = (
-                        group_start,
-                        max(group_end, request.end_date),
-                        group_requests | {request.id},
-                    )
-                else:
-                    merged.append((request.start_date, request.end_date, {request.id}))
-            qualifying = next(
-                (item for item in merged if (item[1] - item[0]).days + 1 >= 7), None
-            )
-            if qualifying is not None:
-                if qualifying[1] >= business_today():
-                    return "scheduled"
-                return (
-                    "taken"
-                    if qualifying[2].issubset(taken_request_ids)
-                    else "unverified"
-                )
-        elif basis == "chargeable_workdays":
-            grouped: list[tuple[date, date, set[date], set[UUID]]] = []
-            for request in requests:
+        gap_evidence: dict[tuple[date, date], bool | None] = {}
+
+        async def qualifying_ends(rows: list[HrLeaveRequest]) -> list[date]:
+            nonlocal unverified
+            if basis == "calendar_days":
+                merged: list[tuple[date, date]] = []
+                for request in rows:
+                    if request.is_half_day:
+                        continue
+                    if merged and request.start_date <= merged[-1][1] + timedelta(days=1):
+                        merged[-1] = (merged[-1][0], max(merged[-1][1], request.end_date))
+                    else:
+                        merged.append((request.start_date, request.end_date))
+                return [last for first, last in merged if (last - first).days + 1 >= 7]
+
+            grouped: list[tuple[date, date, set[date]]] = []
+            for request in rows:
                 if request.is_half_day:
                     continue
                 if request.scheduled_work_dates is None:
@@ -4864,37 +4861,43 @@ class HrWorkforceService:
                 if grouped and request.start_date > grouped[-1][1] + timedelta(days=1):
                     gap_start = grouped[-1][1] + timedelta(days=1)
                     gap_end = request.start_date - timedelta(days=1)
-                    try:
-                        gap_workdays = await self._leave_work_dates(
-                            employee, gap_start, (gap_end - gap_start).days + 1
-                        )
-                        merge_gap = not gap_workdays
-                    except AppException:
+                    gap = (gap_start, gap_end)
+                    if gap not in gap_evidence:
+                        try:
+                            gap_workdays = await self._leave_work_dates(
+                                employee, gap_start, (gap_end - gap_start).days + 1
+                            )
+                            gap_evidence[gap] = not gap_workdays
+                        except AppException:
+                            gap_evidence[gap] = None
+                    if gap_evidence[gap] is None:
                         unverified = True
+                    merge_gap = gap_evidence[gap] is True
                 if grouped and (
                     request.start_date <= grouped[-1][1] + timedelta(days=1) or merge_gap
                 ):
-                    group_start, group_end, group_days, group_requests = grouped[-1]
+                    group_start, group_end, group_days = grouped[-1]
                     grouped[-1] = (
-                        group_start,
-                        max(group_end, request.end_date),
-                        group_days | request_days,
-                        group_requests | {request.id},
+                        group_start, max(group_end, request.end_date), group_days | request_days,
                     )
                 else:
-                    grouped.append(
-                        (request.start_date, request.end_date, request_days, {request.id})
-                    )
-            qualifying_workdays = next(
-                (item for item in grouped if len(item[2]) >= 7), None
-            )
-            if qualifying_workdays is not None:
-                if qualifying_workdays[1] >= business_today():
-                    return "scheduled"
+                    grouped.append((request.start_date, request.end_date, request_days))
+            return [last for _, last, days in grouped if len(days) >= 7]
+
+        today = business_today()
+        completed = [
+            request for request in requests
+            if request.end_date < today and request.id in taken_request_ids
+        ]
+        # One independently evidenced block satisfies the annual obligation.
+        # Adjacent legacy or future requests cannot undo an already taken block.
+        if await qualifying_ends(completed):
+            return "taken"
+        if completed != requests:
+            qualifying = await qualifying_ends(requests)
+            if qualifying:
                 return (
-                    "taken"
-                    if qualifying_workdays[3].issubset(taken_request_ids)
-                    else "unverified"
+                    "scheduled" if any(last >= today for last in qualifying) else "unverified"
                 )
         if unverified:
             return "unverified"
@@ -5019,6 +5022,7 @@ class HrWorkforceService:
             select(
                 schedule.c.work_date,
                 HrWorkCalendar.work_days_json,
+                HrWorkCalendar.timezone,
                 HrHoliday.id,
                 schedule.c.shift_count,
             )
@@ -5032,7 +5036,7 @@ class HrWorkforceService:
             .order_by(schedule.c.work_date)
         )
         workdays = []
-        for day, work_days, holiday_id, matched_shift_count in rows:
+        for day, work_days, timezone, holiday_id, matched_shift_count in rows:
             if matched_shift_count > 1:
                 raise AppException(
                     f"More than one effective shift matches {day.isoformat()}. "
@@ -5040,9 +5044,10 @@ class HrWorkforceService:
                     status_code=409,
                     error_code="LEAVE_SCHEDULE_AMBIGUOUS",
                 )
-            if work_days is None:
+            if work_days is None or not self._valid_calendar_timezone(timezone):
                 raise AppException(
-                    f"No published work calendar covers {day.isoformat()}. Contact HR.",
+                    f"No published work calendar with a valid timezone covers {day.isoformat()}. "
+                    "Contact HR.",
                     status_code=409,
                     error_code="LEAVE_SCHEDULE_MISSING",
                 )
@@ -5091,27 +5096,47 @@ class HrWorkforceService:
         start: date,
         end: date,
     ) -> list[HrLeavePolicy]:
-        if not leave_type.policy_required:
+        policies = await self._approved_leave_policies_for_dates([leave_type.id], start, end)
+        if not leave_type.policy_required and not any(
+            policy.entitlement_rules is not None for policy in policies
+        ):
             return []
         category = await _eligible_category(self.session, employee, start, end)
-        policies = list(
+        policies = [
+            policy for policy in policies if policy.employment_category in {None, category}
+        ]
+        # A legacy flag cannot bypass an effective managed profile. Preserve
+        # generic behavior when that profile belongs to another category.
+        if not leave_type.policy_required and not any(
+            policy.entitlement_rules is not None for policy in policies
+        ):
+            return []
+        return self._configured_leave_policies_for_dates(leave_type, policies, start, end)
+
+    async def _approved_leave_policies_for_dates(
+        self, leave_type_ids: list[UUID], start: date, end: date
+    ) -> list[HrLeavePolicy]:
+        if not leave_type_ids:
+            return []
+        return list(
             await self.session.scalars(
                 select(HrLeavePolicy)
                 .where(
-                    HrLeavePolicy.leave_type_id == leave_type.id,
+                    HrLeavePolicy.leave_type_id.in_(leave_type_ids),
                     HrLeavePolicy.status == "approved",
                     HrLeavePolicy.is_active.is_(True),
                     HrLeavePolicy.approved_at.is_not(None),
                     HrLeavePolicy.effective_from <= end,
                     HrLeavePolicy.effective_to >= start,
-                    or_(
-                        HrLeavePolicy.employment_category == category,
-                        HrLeavePolicy.employment_category.is_(None),
-                    ),
                 )
                 .order_by(HrLeavePolicy.employment_category.is_(None), HrLeavePolicy.id)
             )
         )
+
+    @staticmethod
+    def _configured_leave_policies_for_dates(
+        leave_type: HrLeaveType, policies: list[HrLeavePolicy], start: date, end: date
+    ) -> list[HrLeavePolicy]:
         # A leave request may cross adjacent reviewed policy windows. Require
         # approved coverage for every date, while preserving category-specific
         # policy precedence and allowing the request to be checked at decision.
@@ -5134,6 +5159,17 @@ class HrWorkforceService:
             # The query orders category-specific policy before the generic
             # fallback, matching _policy_for_period's existing precedence.
             effective_policies[matching[0].id] = matching[0]
+        for policy in effective_policies.values():
+            if policy.entitlement_rules is not None:
+                # Validate the selected managed rule; a generic fallback must
+                # not conceal an incomplete profile in a higher-priority row.
+                _validate_managed_policy(policy)
+                if not leave_type.is_paid:
+                    raise AppException(
+                        "The managed leave policy configuration is incomplete.",
+                        status_code=409,
+                        error_code="LEAVE_POLICY_CONFIGURATION_INCOMPLETE",
+                    )
         return list(effective_policies.values())
 
     async def _resolve_leave_route(

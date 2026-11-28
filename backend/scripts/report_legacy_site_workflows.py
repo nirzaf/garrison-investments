@@ -1,4 +1,4 @@
-"""Report material requests and site attendance missing staged submission evidence."""
+"""Read-only restricted diagnostics for legacy site workflows and attendance locks."""
 
 import argparse
 import asyncio
@@ -20,11 +20,23 @@ MATERIAL_REQUESTS = text("""
            COALESCE(SUM(l.issued_quantity), 0) AS issued_quantity,
            'engineer_and_gpm_submission_decisions' AS missing_evidence,
            CASE
-               WHEN r.status IN ('issued', 'cancelled') THEN 'historical_only'
+               WHEN bool_or(l.issued_quantity > l.quantity) THEN 'manual_reconciliation'
+               WHEN r.status = 'cancelled' AND COALESCE(SUM(l.reserved_quantity), 0) = 0
+                   THEN 'historical_only'
+               WHEN r.status = 'issued' THEN
+                   CASE WHEN COALESCE(SUM(l.reserved_quantity), 0) = 0
+                              AND COUNT(l.id) > 0 AND bool_and(l.issued_quantity = l.quantity)
+                        THEN 'historical_only' ELSE 'manual_reconciliation' END
+               WHEN SUM(l.issued_quantity) > 0 AND bool_or(l.issued_quantity < l.quantity)
+                    AND r.status IN (
+                      'approved', 'reserved', 'partially_reserved', 'partially_issued'
+                    )
+                   THEN 'requires_unissued_remainder_replacement'
                WHEN COALESCE(SUM(l.reserved_quantity), 0) > 0
                    THEN 'requires_reservation_release'
                WHEN COALESCE(SUM(l.issued_quantity), 0) > 0 THEN 'manual_reconciliation'
-               WHEN r.status IN ('approved', 'requested') THEN 'eligible_for_resubmission'
+               WHEN r.status IN ('approved', 'requested', 'returned', 'rejected')
+                   THEN 'eligible_for_resubmission'
                ELSE 'manual_reconciliation'
            END AS disposition
     FROM material_requests r
@@ -40,11 +52,24 @@ INCOMPLETE_MATERIAL_VALUATION = text("""
            COALESCE(SUM(l.reserved_quantity), 0) AS reserved_quantity,
            COALESCE(SUM(l.issued_quantity), 0) AS issued_quantity,
            CASE
+             WHEN bool_or(l.issued_quantity > l.quantity) THEN 'manual_reconciliation'
+             WHEN r.status = 'cancelled' AND COALESCE(SUM(l.reserved_quantity), 0) = 0
+               THEN 'historical_only'
+             WHEN r.status = 'issued' THEN
+               CASE WHEN COALESCE(SUM(l.reserved_quantity), 0) = 0
+                          AND COUNT(l.id) > 0 AND bool_and(l.issued_quantity = l.quantity)
+                    THEN 'historical_only' ELSE 'manual_reconciliation' END
+             WHEN SUM(l.issued_quantity) > 0 AND bool_or(l.issued_quantity < l.quantity)
+                  AND r.status IN ('approved', 'reserved', 'partially_reserved', 'partially_issued')
+               THEN 'requires_unissued_remainder_replacement'
              WHEN COALESCE(SUM(l.reserved_quantity), 0) > 0
                THEN 'requires_reservation_release'
              WHEN COALESCE(SUM(l.issued_quantity), 0) > 0
                THEN 'manual_reconciliation'
-             ELSE 'valuation_review_required'
+             WHEN r.status IN ('approved', 'returned', 'rejected')
+                  OR (r.status = 'requested' AND r.submission_revision IS NULL)
+               THEN 'eligible_for_resubmission'
+             ELSE 'manual_reconciliation'
            END AS disposition
     FROM material_requests r
     LEFT JOIN material_request_submissions s
@@ -54,6 +79,12 @@ INCOMPLETE_MATERIAL_VALUATION = text("""
       AND (
         s.requirements->>'valuation_status' = 'incomplete'
         OR s.requirements->>'valuation_complete' = 'false'
+        OR (r.submission_revision IS NOT NULL AND NOT COALESCE(
+          -- Preserve the integer stage types required by frozen_material_stages.
+          (s.requirements->'approval_stages')::text IN (
+            '[1, 2]', '[1, 2, 3]', '[1, 2, 4]', '[1, 2, 3, 4]'
+          ), false
+        ))
         OR EXISTS (
           SELECT 1 FROM material_request_lines missing
           WHERE missing.request_id = r.id AND missing.deleted_at IS NULL
@@ -179,23 +210,73 @@ HISTORICAL_ATTENDANCE_ELIGIBILITY = text("""
     ORDER BY work_date, id
 """)
 
+LOCKED_SITE_ATTENDANCE = text("""
+    WITH blocked_inputs AS (
+      SELECT t.employee_id, 'locked_timesheet' AS blocker, t.id AS blocked_record_id,
+             NULL::uuid AS payroll_period_id, t.period_start, t.period_end
+      FROM hr_timesheets t
+      WHERE t.status = 'locked'
+      UNION ALL
+      SELECT NULL::uuid,
+             CASE WHEN p.status = 'closed' THEN 'closed_payroll_period'
+                  ELSE 'locked_payroll_period' END,
+             p.id, p.id, p.period_start, p.period_end
+      FROM hr_payroll_periods p
+      WHERE p.status <> 'open'
+      UNION ALL
+      SELECT NULL::uuid,
+             CASE WHEN c.run_id IS NULL THEN 'approved_run' ELSE 'closed_payroll_run' END,
+             r.id, p.id, p.period_start, p.period_end
+      FROM hr_payroll_runs r
+      JOIN hr_payroll_periods p ON p.id = r.payroll_period_id
+      LEFT JOIN hr_payroll_closures c ON c.run_id = r.id
+      WHERE r.status = 'approved'
+    )
+    SELECT a.id, a.project_id, a.work_date, a.record_revision AS revision,
+           b.blocker, b.blocked_record_id, b.payroll_period_id,
+           b.period_start, b.period_end, 'blocked_policy' AS disposition
+    FROM hr_attendance_entries a
+    JOIN blocked_inputs b
+      ON a.work_date BETWEEN b.period_start AND b.period_end
+     AND (b.employee_id IS NULL OR b.employee_id = a.employee_id)
+    WHERE a.source = 'site' AND a.project_id IS NOT NULL
+    ORDER BY a.work_date, a.id, b.blocker, b.blocked_record_id
+""")
+
 UNCLASSIFIED_EVIDENCE = text("""
+    WITH financial_documents AS (
+      SELECT id FROM documents
+      WHERE classification = 'financial'
+         OR lower(trim(document_type)) IN ('contract', 'invoice')
+      UNION
+      SELECT document_id FROM document_versions WHERE classification = 'financial'
+    )
     SELECT 'document' AS evidence_type, d.id AS evidence_id, d.project_id,
            NULL::varchar AS entity_type, NULL::uuid AS entity_id,
-           d.created_at, 'manual_classification_review' AS disposition
+           d.created_at,
+           CASE WHEN d.deleted_at IS NOT NULL THEN 'historical_only'
+                WHEN f.id IS NOT NULL THEN 'financial_restriction_review'
+                ELSE 'manual_classification_review' END AS disposition
     FROM documents d
+    LEFT JOIN financial_documents f ON f.id = d.id
     WHERE d.classification = 'unclassified'
     UNION ALL
     SELECT 'document_version' AS evidence_type, v.id AS evidence_id,
            d.project_id, 'document'::varchar AS entity_type, d.id AS entity_id,
-           v.created_at, 'manual_classification_review' AS disposition
+           v.created_at,
+           CASE WHEN d.deleted_at IS NOT NULL OR v.deleted_at IS NOT NULL
+                  THEN 'historical_only'
+                WHEN f.id IS NOT NULL THEN 'financial_restriction_review'
+                ELSE 'manual_classification_review' END AS disposition
     FROM document_versions v
     JOIN documents d ON d.id = v.document_id
-    WHERE v.classification = 'unclassified'
-      AND d.classification != 'unclassified'
+    LEFT JOIN financial_documents f ON f.id = d.id
+    WHERE (v.classification = 'unclassified' AND d.classification != 'unclassified')
+       OR (v.classification = 'financial' AND d.classification != 'financial')
     UNION ALL
     SELECT 'photo' AS evidence_type, p.id AS evidence_id,
            CASE p.entity_type
+             WHEN 'document' THEN d.project_id
              WHEN 'daily_report' THEN
                (SELECT r.project_id FROM daily_reports r WHERE r.id = p.entity_id)
              WHEN 'supervisor_update' THEN
@@ -207,28 +288,42 @@ UNCLASSIFIED_EVIDENCE = text("""
              ELSE NULL
            END AS project_id,
            p.entity_type, p.entity_id, p.created_at,
-           'manual_classification_review' AS disposition
+           CASE WHEN p.deleted_at IS NOT NULL OR d.deleted_at IS NOT NULL
+                  THEN 'historical_only'
+                WHEN f.id IS NOT NULL THEN 'financial_restriction_review'
+                ELSE 'manual_classification_review' END AS disposition
     FROM photos p
+    LEFT JOIN documents d ON p.entity_type = 'document' AND d.id = p.entity_id
+    LEFT JOIN financial_documents f ON f.id = d.id
     WHERE p.classification = 'unclassified'
     ORDER BY evidence_type, evidence_id
 """)
 
 
-async def report() -> None:
+REPORT_QUERIES = (
+    ("legacy_material_request", MATERIAL_REQUESTS),
+    ("incomplete_material_valuation", INCOMPLETE_MATERIAL_VALUATION),
+    ("current_material_stock_activity", CURRENT_STOCK_ACTIVITY),
+    ("legacy_site_attendance", SITE_ATTENDANCE),
+    ("historical_attendance_eligibility", HISTORICAL_ATTENDANCE_ELIGIBILITY),
+    ("locked_site_attendance", LOCKED_SITE_ATTENDANCE),
+    ("unclassified_evidence", UNCLASSIFIED_EVIDENCE),
+)
+
+
+async def report(*, categories: list[str] | None = None) -> None:
+    selected = set(categories) if categories is not None else {name for name, _ in REPORT_QUERIES}
+    if selected.difference(name for name, _ in REPORT_QUERIES):
+        raise ValueError("Unknown diagnostic category")
     try:
         async with AsyncSessionLocal() as session:
             await session.execute(
                 text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             )
             await session.execute(text("SET LOCAL statement_timeout = '30s'"))
-            for category, query in (
-                ("legacy_material_request", MATERIAL_REQUESTS),
-                ("incomplete_material_valuation", INCOMPLETE_MATERIAL_VALUATION),
-                ("current_material_stock_activity", CURRENT_STOCK_ACTIVITY),
-                ("legacy_site_attendance", SITE_ATTENDANCE),
-                ("historical_attendance_eligibility", HISTORICAL_ATTENDANCE_ELIGIBILITY),
-                ("unclassified_evidence", UNCLASSIFIED_EVIDENCE),
-            ):
+            for category, query in REPORT_QUERIES:
+                if category not in selected:
+                    continue
                 async for row in await session.stream(query):
                     print(json.dumps({"finding": category, **row._mapping}, default=str))
     finally:
@@ -238,10 +333,16 @@ async def report() -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--i-understand", action="store_true")
+    parser.add_argument(
+        "--category",
+        action="append",
+        choices=[name for name, _ in REPORT_QUERIES],
+        help="Limit output to this category; repeat to select several. Defaults to all.",
+    )
     args = parser.parse_args()
     if get_settings().app_env.lower() == "production" and not args.i_understand:
         parser.error("Authorized production operators must pass --i-understand.")
-    asyncio.run(report())
+    asyncio.run(report(categories=args.category))
 
 
 if __name__ == "__main__":

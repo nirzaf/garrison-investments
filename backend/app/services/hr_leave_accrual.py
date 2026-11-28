@@ -559,6 +559,18 @@ async def _managed_service_start(session: AsyncSession, employee: HrEmployee) ->
         if len(active) != 1 or active[0].started_on is None:
             raise _incomplete_employment_period()
         start = active[0].started_on
+        if start != employee.join_date:
+            raise _incomplete_employment_period()
+        for index, period in enumerate(periods):
+            if period.started_on is None or (
+                period.ended_on is not None and period.ended_on < period.started_on
+            ):
+                raise _incomplete_employment_period()
+            if index:
+                previous_end = periods[index - 1].ended_on
+                # Period ends are inclusive: rehire must follow the prior last day.
+                if previous_end is None or previous_end >= period.started_on:
+                    raise _incomplete_employment_period()
     elif employee.join_date is not None:
         start = employee.join_date
     else:
@@ -634,7 +646,7 @@ async def _plan_managed_leave_accrual(
         )
     profile = rules.get("profile")
     service_start = await _managed_service_start(session, employee)
-    category = await _managed_category_at(session, employee, start)
+    category = await _managed_category_at(session, employee, max(start, service_start))
     if category != employee.employment_category:
         policy = await _policy_for_period(
             session, payload.leave_type_id, category, start, end
@@ -691,7 +703,7 @@ async def _plan_managed_leave_accrual(
     if days > 0 and due_date is not None and due_date < service_start:
         raise _incomplete_employment_period()
     if due_date is not None:
-        due_category = await _managed_category_at(session, employee, due_date)
+        due_category = await _managed_category_at(session, employee, max(due_date, service_start))
         if due_category != category:
             policy = await _policy_for_period(
                 session, payload.leave_type_id, due_category, start, end

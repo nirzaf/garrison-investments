@@ -51,6 +51,7 @@ from app.schemas.hr import (
     InterviewUpdateRequest,
     LeaveDateEvidenceCreate,
     LeaveDateEvidenceDecision,
+    ManagerAccountReviewPage,
     OffboardingCustodyRequest,
     OfferCreateRequest,
     OfferDecisionRequest,
@@ -166,6 +167,20 @@ def _employees_get(args: argparse.Namespace, ctx: Context) -> Any:
     return ctx.request("GET", f"{HR}/employees/{args.employee_id}")
 
 
+def _manager_account_review(args: argparse.Namespace, ctx: Context) -> dict[str, Any]:
+    require_preview_permission(ctx, PERM_SENSITIVE)
+    if not 1 <= args.limit <= 100 or args.offset < 0:
+        raise CLIError("Use a review limit of 1–100 and a nonnegative offset.")
+    result = ctx.request(
+        "GET", f"{HR}/manager-account-review",
+        params=query(args, "limit", "offset", "employee_id"),
+    )
+    try:
+        return ManagerAccountReviewPage.model_validate(result).model_dump(mode="json")
+    except ValidationError:
+        raise CLIError("The API returned an invalid manager/account review.", CONFLICT) from None
+
+
 def _employees_create(args: argparse.Namespace, ctx: Context) -> Result:
     require_preview_permission(ctx, PERM_MANAGE)
     payload: dict[str, Any] = {
@@ -251,7 +266,14 @@ def _employees_update(args: argparse.Namespace, ctx: Context) -> Result:
     return verified(
         ctx,
         lambda: ctx.request("GET", f"{HR}/employees/{args.employee_id}"),
-        lambda row: int(row.get("record_revision", 0)) > args.expected_revision,
+        lambda row: int(row.get("record_revision", 0)) > args.expected_revision
+        and (
+            "manager_employee_id" not in fields
+            or (
+                row.get("id") == args.employee_id
+                and row.get("manager_employee_id") == fields["manager_employee_id"]
+            )
+        ),
     )
 
 
@@ -489,15 +511,33 @@ def _apply_leave_baseline(args: argparse.Namespace, ctx: Context) -> Result:
     )
     if saved.get("receipt_id") is None:
         raise CLIError("The API response did not identify the committed baseline receipt.", FAILED)
+
+    def readback() -> dict[str, Any]:
+        receipt = ctx.request("POST", preview_path, json=payload)
+        balances = ctx.request(
+            "GET", f"{HR}/leave/balances/{args.employee_id}", params={"leave_year": args.year}
+        )
+        matches = [
+            row for row in balances.get("items", [])
+            if row.get("leave_type_id") == args.leave_type_id and row.get("leave_year") == args.year
+        ]
+        balance_days = (
+            matches[0].get("balance_days")
+            if balances.get("employee_id") == args.employee_id and len(matches) == 1 else None
+        )
+        return {**receipt, "balance_days": balance_days}
+
     return verified(
         ctx,
-        lambda: ctx.request("POST", preview_path, json=payload),
+        readback,
         lambda row: (
             row.get("receipt_id") == saved.get("receipt_id")
             and row.get("employee_id") == args.employee_id
             and row.get("leave_type_id") == args.leave_type_id
             and row.get("year") == args.year
             and row.get("verified_balance") == saved.get("verified_balance")
+            and isinstance(row.get("balance_days"), str)
+            and row["balance_days"] == row.get("current_balance")
         ),
     )
 
@@ -1086,6 +1126,15 @@ def _link_employee(args: argparse.Namespace, ctx: Context) -> Result:
     linked = ctx.request(
         "POST", f"{HR}/employees/{args.employee_id}/link-account", json=payload, write=True
     )
+    if (
+        not isinstance(linked, dict)
+        or linked.get("id") != args.employee_id
+        or linked.get("user_id") != args.user_id
+    ):
+        raise CLIError(
+            "The API accepted the operation, but its account-link receipt differed.",
+            FAILED, changed=None, data={"verification": "mismatch"},
+        )
     return Result(linked, changed=True)
 
 
@@ -5247,6 +5296,13 @@ def register(registry: Registry) -> None:
 
     p = registry.add("hr employees get", _employees_get, permission=PERM_READ)
     p.add_argument("--employee-id", type=uuid_arg, required=True)
+
+    p = registry.add(
+        "hr employees manager-account-review",
+        _manager_account_review, permission=PERM_SENSITIVE,
+    )
+    p.add_argument("--employee-id", type=uuid_arg)
+    page(p)
 
     p = registry.add(
         "hr employees create",

@@ -254,6 +254,13 @@ async def test_material_director_threshold_settings_reject_invalid_values(monkey
     monkeypatch.setenv("MATERIAL_OPERATIONS_APPROVAL_THRESHOLD", "")
     monkeypatch.setenv("MATERIAL_MD_APPROVAL_THRESHOLD", "")
     assert Settings().material_operations_approval_threshold is None
+    assert Settings().material_md_approval_threshold is None
+    monkeypatch.delenv("MATERIAL_OPERATIONS_APPROVAL_THRESHOLD")
+    monkeypatch.delenv("MATERIAL_MD_APPROVAL_THRESHOLD")
+    monkeypatch.setitem(Settings.model_config, "env_file", None)
+    defaults = Settings()
+    assert defaults.material_operations_approval_threshold is None
+    assert defaults.material_md_approval_threshold is None
     with pytest.raises(ValidationError):
         Settings(material_operations_approval_threshold=Decimal("-1"))
     with pytest.raises(ValidationError):
@@ -265,3 +272,44 @@ async def test_material_director_threshold_settings_reject_invalid_values(monkey
     monkeypatch.setattr("app.services.approval_service.get_settings", lambda: policy)
     assert required_material_stages(None) == (1, 2, 3)
     assert required_material_stages(Decimal("0")) == (1, 2)
+
+
+@pytest.mark.parametrize(
+    "operations,md,total,expected",
+    [
+        (None, None, "999999999999.99", (1, 2)),
+        (None, None, None, (1, 2)),
+        ("12.34", None, "12.33", (1, 2)),
+        ("12.34", None, "12.34", (1, 2, 3)),
+        ("12.34", None, "12.35", (1, 2, 3)),
+        ("12.34", None, None, (1, 2, 3)),
+        (None, "45.67", "45.66", (1, 2)),
+        (None, "45.67", "45.67", (1, 2, 4)),
+        (None, "45.67", "45.68", (1, 2, 4)),
+        (None, "45.67", None, (1, 2, 4)),
+        ("12.34", "45.67", "12.33", (1, 2)),
+        ("12.34", "45.67", "12.34", (1, 2, 3)),
+        ("12.34", "45.67", "12.35", (1, 2, 3)),
+        ("12.34", "45.67", "45.66", (1, 2, 3)),
+        ("12.34", "45.67", "45.67", (1, 2, 3, 4)),
+        ("12.34", "45.67", "45.68", (1, 2, 3, 4)),
+        ("12.34", "45.67", None, (1, 2, 3, 4)),
+        ("0", "0", "0", (1, 2, 3, 4)),
+    ],
+)
+async def test_material_director_threshold_boundaries_are_independent(
+    monkeypatch, operations, md, total, expected
+) -> None:
+    """CFG-11: these amounts are synthetic fixtures, never approved policy values."""
+    from app.config import Settings
+    from app.services.approval_service import required_material_stages
+
+    monkeypatch.setitem(Settings.model_config, "env_file", None)
+    policy = Settings(
+        material_operations_approval_threshold=operations,
+        material_md_approval_threshold=md,
+        # The historical generic setting must not control either director stage.
+        material_approval_threshold=Decimal("0"),
+    )
+    monkeypatch.setattr("app.services.approval_service.get_settings", lambda: policy)
+    assert required_material_stages(Decimal(total) if total is not None else None) == expected

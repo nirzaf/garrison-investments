@@ -172,8 +172,11 @@ def test_supervisor_leave_review_cli_uses_current_scoped_revision_without_hr_gra
     assert len(writes) == 1
 
 
+@pytest.mark.parametrize("readback_case", [
+    "ok", "mismatch", "missing", "duplicate", "foreign_employee", "foreign_year", "unavailable",
+])
 def test_leave_baseline_cli_binds_apply_to_preview_and_reads_back_receipt(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, readback_case: str,
 ) -> None:
     monkeypatch.setenv("GARRISON_API_BASE_URL", "https://portal.example.invalid")
     monkeypatch.setenv("GARRISON_ACCESS_TOKEN", "synthetic-token")
@@ -181,13 +184,33 @@ def test_leave_baseline_cli_binds_apply_to_preview_and_reads_back_receipt(
     operator, employee, leave_type = (str(uuid4()) for _ in range(3))
     digest, receipt = "a" * 64, str(uuid4())
     applied = False
+    balance_reads = 0
 
     def request_handler(request: httpx.Request) -> httpx.Response:
-        nonlocal applied
+        nonlocal applied, balance_reads
         if request.url.path == "/api/v1/auth/me":
             return httpx.Response(
                 200, json={"id": operator, "permissions": ["hr:leave:approve"]}
             )
+        if request.url.path == f"/api/v1/hr/leave/balances/{employee}":
+            assert applied and request.method == "GET"
+            assert request.url.params["leave_year"] == "2026"
+            balance_reads += 1
+            if readback_case == "unavailable":
+                return httpx.Response(503, json={"detail": "Synthetic readback unavailable"})
+            item = {
+                "leave_type_id": leave_type, "leave_year": 2026,
+                "balance_days": "1.00" if readback_case == "mismatch" else "2.00",
+            }
+            if readback_case == "foreign_year":
+                item["leave_year"] = 2025
+            items = [] if readback_case == "missing" else [item]
+            if readback_case == "duplicate":
+                items.append(item.copy())
+            return httpx.Response(200, json={
+                "employee_id": str(uuid4()) if readback_case == "foreign_employee" else employee,
+                "items": items,
+            })
         if request.url.path == "/api/v1/hr/leave/entitlement-baseline/preview":
             return httpx.Response(
                 200,
@@ -196,9 +219,9 @@ def test_leave_baseline_cli_binds_apply_to_preview_and_reads_back_receipt(
                     "leave_type_id": leave_type,
                     "year": 2026,
                     "as_of_date": "2026-11-26",
-                    "current_balance": "1.00",
-                    "verified_balance": "5.00",
-                    "adjustment_days": "4.00",
+                    "current_balance": "2.00" if applied else "3.00",
+                    "verified_balance": "2.00",
+                    "adjustment_days": "-1.00",
                     "recognized_due_dates": [],
                     "supporting_reference": "ROSTER-REVIEW-1",
                     "digest": digest,
@@ -217,9 +240,9 @@ def test_leave_baseline_cli_binds_apply_to_preview_and_reads_back_receipt(
                 "leave_type_id": leave_type,
                 "year": 2026,
                 "as_of_date": "2026-11-26",
-                "current_balance": "1.00",
-                "verified_balance": "5.00",
-                "adjustment_days": "4.00",
+                "current_balance": "3.00",
+                "verified_balance": "2.00",
+                "adjustment_days": "-1.00",
                 "recognized_due_dates": [],
                 "supporting_reference": "ROSTER-REVIEW-1",
                 "digest": digest,
@@ -241,7 +264,7 @@ def test_leave_baseline_cli_binds_apply_to_preview_and_reads_back_receipt(
         "--as-of-date",
         "2026-11-26",
         "--verified-balance",
-        "5.00",
+        "2.00",
         "--supporting-reference",
         "ROSTER-REVIEW-1",
     ]
@@ -258,9 +281,18 @@ def test_leave_baseline_cli_binds_apply_to_preview_and_reads_back_receipt(
 
     code, preview = invoke("--dry-run")
     assert code == 0 and preview["outcome"] == "preview" and not applied
+    assert balance_reads == 0
     code, result = invoke("--apply", "--expect", preview["data"]["plan_sha256"])
-    assert code == 0 and result["changed"] and applied
-    assert result["data"]["receipt_id"] == receipt
+    assert applied and balance_reads == 1
+    if readback_case == "ok":
+        assert code == 0 and result["changed"]
+        assert result["data"]["receipt_id"] == receipt
+        assert result["data"]["balance_days"] == "2.00"
+    else:
+        assert code != 0 and result["changed"] is None
+        assert result["data"]["verification"] == (
+            "unavailable" if readback_case == "unavailable" else "mismatch"
+        )
 
 
 @pytest.mark.parametrize(

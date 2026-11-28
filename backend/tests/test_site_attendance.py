@@ -1,12 +1,15 @@
 import asyncio
-from datetime import UTC, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import select
 
 from app.database import AsyncSessionLocal, engine
+from app.models.activity_log import ActivityLog
 from app.models.hr import (
+    HrAttendanceEntry,
     HrEmployee,
     HrEmploymentPeriod,
     HrHoliday,
@@ -18,10 +21,14 @@ from app.models.hr import (
     HrTimesheet,
     HrWorkCalendar,
 )
+from app.models.notification import Notification
+from app.models.project import Project
 from app.models.project_member import ProjectMember
+from app.models.user import User
 from app.services.hr_payroll_time import reconcile_payroll_time_inputs
 from app.utils.security import utc_now
 from app.utils.time import business_today
+from tests.test_hr import hr_fernet_env as hr_fernet_env
 from tests.test_inventory import (
     create_project,
     create_test_client,
@@ -714,6 +721,357 @@ async def test_payroll_time_preview_blocks_duplicate_and_cross_project_roster_ob
         assert csv_content is None
 
 
+@pytest.mark.parametrize(
+    ("roster_rows", "shift_rows", "unknown_employment", "expected_projects", "candidate_count"),
+    [
+        pytest.param([(0, False), (1, False)], [], False, [0, 1], 2, id="roster-projects"),
+        pytest.param([(0, False), (0, False)], [], False, [0], 2, id="roster-duplicates"),
+        pytest.param(
+            [(1, False), (0, False), (0, False)], [], False, [0, 1], 3,
+            id="roster-duplicates-and-projects",
+        ),
+        pytest.param([], [(0, 0, None), (1, -1, 0)], False, [0, 1], 2, id="shift-projects"),
+        pytest.param([], [(0, 0, None), (0, -1, 0)], False, [0], 2, id="shift-duplicates"),
+        pytest.param(
+            [(0, False)], [(0, 0, None), (1, -1, 0)], False, [0], None,
+            id="roster-overrides-conflicting-shifts",
+        ),
+        pytest.param(
+            [(0, True)], [(1, 0, None)], False, [1], None,
+            id="cancelled-roster-falls-back-to-open-ended-shift",
+        ),
+        pytest.param(
+            [(0, False), (0, True)], [(1, 0, None)], False, [0], None,
+            id="cancelled-duplicate-is-ignored",
+        ),
+        pytest.param([], [(0, 0, 0)], False, [0], None, id="inclusive-shift-boundaries"),
+        pytest.param(
+            [], [(0, -2, -1), (1, 1, None), (None, 0, None)], False, [], None,
+            id="expired-future-and-nonproject-shifts",
+        ),
+        pytest.param([], [], False, [], None, id="no-assignment"),
+        pytest.param(
+            [(0, False), (1, False)], [], True, [0, 1], 2,
+            id="employment-evidence-reported-separately",
+        ),
+    ],
+)
+async def test_payroll_assignment_contract_through_preview_and_download(
+    monkeypatch, roster_rows, shift_rows, unknown_employment, expected_projects, candidate_count,
+) -> None:
+    """SO-01 uses the same historical candidates as site attendance, before deduplication."""
+    import hashlib
+
+    from app.services.hr_site_attendance_service import HrSiteAttendanceService
+    from app.utils.permissions import PERMISSION_HR_PAYROLL_PREPARE, ROLE_PERMISSIONS
+
+    await skip_if_database_unavailable()
+    monkeypatch.setitem(
+        ROLE_PERMISSIONS, "administrative_executive",
+        ROLE_PERMISSIONS["administrative_executive"] | {PERMISSION_HR_PAYROLL_PREPARE},
+    )
+    preparer, password = await create_user("administrative_executive")
+    manager, _ = await create_user("group_project_manager")
+    engineer, _ = await create_user("mep_project_manager")
+    projects = [await create_project(manager, engineer), await create_project(manager, engineer)]
+    day = business_today() - timedelta(days=12)
+    async with AsyncSessionLocal.begin() as session:
+        employee = HrEmployee(
+            employee_code=f"SO01-{uuid4().hex[:8]}", first_name="Synthetic", last_name="SO01",
+            full_name="Synthetic SO01", employment_status="terminated",
+            join_date=None if unknown_employment else day - timedelta(days=30),
+            termination_date=day,
+        )
+        calendar = HrWorkCalendar(
+            code=f"SO01-{uuid4().hex[:8]}", name="Synthetic SO01 calendar",
+            timezone="Asia/Qatar", status="published", published_at=utc_now(),
+            effective_from=day - timedelta(days=30), effective_to=day,
+        )
+        period = HrPayrollPeriod(
+            period_code=f"SO01-{uuid4().hex[:8]}", period_start=day, period_end=day, pay_date=day,
+        )
+        session.add_all([employee, calendar, period])
+        await session.flush()
+        session.add(HrTimesheet(
+            employee_id=employee.id, period_start=day, period_end=day, status="locked",
+            regular_hours=Decimal("8.00"), approved_at=utc_now(),
+        ))
+        for project_index, cancelled in roster_rows:
+            session.add(HrRosterAllocation(
+                id=uuid4(), employee_id=employee.id, project_id=projects[project_index].id,
+                calendar_id=calendar.id, employee_name=employee.full_name,
+                project_name="Synthetic SO01 project", work_date=day, timezone="Asia/Qatar",
+                starts_at=datetime.combine(day, time(7), tzinfo=UTC),
+                ends_at=datetime.combine(day, time(15), tzinfo=UTC),
+                planned_hours=Decimal("8.00"), cancelled_at=utc_now() if cancelled else None,
+                cancelled_by_id=preparer.id if cancelled else None,
+                cancellation_reason="Synthetic reviewed cancellation" if cancelled else None,
+            ))
+        for project_index, starts, ends in shift_rows:
+            session.add(HrShiftAssignment(
+                employee_id=employee.id, calendar_id=calendar.id,
+                project_id=None if project_index is None else projects[project_index].id,
+                shift_name="Synthetic SO01", effective_from=day + timedelta(days=starts),
+                effective_to=None if ends is None else day + timedelta(days=ends),
+                start_time=time(7), end_time=time(15),
+            ))
+        await session.flush()
+        # Guard the existing common contract without replacing either resolver.
+        for index, project in enumerate(projects):
+            assigned, conflict = HrSiteAttendanceService._project_assignment_state(project.id, day)
+            state = (await session.execute(
+                select(assigned, conflict).select_from(HrEmployee).where(
+                    HrEmployee.id == employee.id
+                )
+            )).one()
+            assert state == (
+                index in expected_projects and candidate_count is None,
+                index in expected_projects and candidate_count is not None,
+            )
+
+    async with create_test_client() as client:
+        headers = {"Authorization": f"Bearer {await login_for_token(client, preparer, password)}"}
+        inputs = f"/api/v1/hr/payroll/periods/{period.id}/time-inputs"
+        roster = {"employee_ids": [str(employee.id)]}
+        response = await client.post(f"{inputs}/preview", headers=headers, json=roster)
+        assert response.status_code == 200, response.text
+        assert response.headers["cache-control"] == "no-store"
+        data = response.json()
+        project_ids = sorted(str(projects[index].id) for index in expected_projects)
+        expected_code = "site_assignment_conflict" if candidate_count else "missing_site_attendance"
+        issues = [issue for issue in data["issues"] if issue["code"] == expected_code]
+        assert [issue["project_id"] for issue in issues] == project_ids
+        assert all(issue["employee_id"] == str(employee.id) for issue in data["issues"])
+        assert all(issue["work_date"] == day.isoformat() for issue in data["issues"])
+        assert all(issue["candidate_count"] == candidate_count for issue in issues)
+        expected_codes = {expected_code} if project_ids else set()
+        if unknown_employment:
+            expected_codes.add("site_employment_eligibility_unresolved")
+            assert sorted(
+                issue["project_id"] for issue in data["issues"]
+                if issue["code"] == "site_employment_eligibility_unresolved"
+            ) == project_ids
+        assert {issue["code"] for issue in data["issues"]} == expected_codes
+        if expected_codes:
+            assert (data["csv_sha256"], data["regular_hours"], data["overtime_hours"]) == (
+                None, None, None,
+            )
+            assert (await client.post(
+                f"{inputs}.csv", headers=headers,
+                json={**roster, "expected_csv_sha256": "0" * 64},
+            )).status_code == 409
+        else:
+            assert (data["regular_hours"], data["overtime_hours"]) == ("8.00", "0.00")
+            exported = await client.post(
+                f"{inputs}.csv", headers=headers,
+                json={**roster, "expected_csv_sha256": data["csv_sha256"]},
+            )
+            assert exported.status_code == 200
+            assert hashlib.sha256(exported.content).hexdigest() == data["csv_sha256"]
+
+
+async def test_assignment_conflict_rechecks_csv_and_payroll_source_binding(monkeypatch) -> None:
+    from app.models.hr import (
+        HrAttendanceEntry,
+        HrCompensationTerm,
+        HrEmploymentHistory,
+        HrPayrollLine,
+        HrPayrollPolicy,
+        HrPayrollRun,
+        HrSiteAttendanceSubmission,
+    )
+    from app.services.hr_crypto import encrypt_hr_value
+    from app.utils.permissions import (
+        PERMISSION_HR_PAYROLL_APPROVE,
+        PERMISSION_HR_PAYROLL_PREPARE,
+        PERMISSION_HR_PAYROLL_SENSITIVE,
+        ROLE_PERMISSIONS,
+    )
+
+    await skip_if_database_unavailable()
+    monkeypatch.setitem(
+        ROLE_PERMISSIONS, "hr_manager", ROLE_PERMISSIONS["hr_manager"] | {
+            PERMISSION_HR_PAYROLL_PREPARE, PERMISSION_HR_PAYROLL_APPROVE,
+            PERMISSION_HR_PAYROLL_SENSITIVE,
+        },
+    )
+    maker, password = await create_user("hr_manager")
+    checker, checker_password = await create_user("hr_manager")
+    supervisor, _ = await create_user("site_supervisor")
+    engineer, _ = await create_user("mep_project_manager")
+    project = await create_project(maker, engineer)
+    # Approved payroll periods block overlapping runs across the entire company.
+    # Keep this synthetic period separate from other modules' payroll fixtures.
+    period_start, period_end = date(1999, 1, 1), date(1999, 1, 31)
+    outside_period = period_end + timedelta(days=1)
+    day = date(1999, 1, 4)
+    async with AsyncSessionLocal.begin() as session:
+        employee = HrEmployee(
+            employee_code=f"SO01-BIND-{uuid4().hex[:8]}", first_name="Synthetic",
+            last_name="SO01", full_name="Synthetic SO01", employment_status="active",
+            join_date=period_start,
+        )
+        calendar = HrWorkCalendar(
+            code=f"SO01-BIND-{uuid4().hex[:8]}", name="Synthetic SO01 binding",
+            timezone="Asia/Qatar", status="published", published_at=utc_now(),
+            effective_from=period_start, effective_to=period_end,
+        )
+        period = HrPayrollPeriod(
+            period_code=f"SO01-BIND-{uuid4().hex[:8]}", period_start=period_start,
+            period_end=period_end, pay_date=outside_period,
+        )
+        policy = HrPayrollPolicy(
+            code=f"SO01-BIND-{uuid4().hex[:8]}", name="Synthetic SO01 fixture policy",
+            rules_json={
+                "calculation_basis": "base_salary_only", "pay_frequency": "monthly",
+                "currency": "LKR", "rounding": "half_up", "employee_deduction_rate": "0",
+            },
+            is_approved=True, approved_by_id=maker.id, second_approved_by_id=checker.id,
+            approved_at=utc_now(),
+        )
+        session.add_all([employee, calendar, period, policy])
+        await session.flush()
+        sheet = HrTimesheet(
+            employee_id=employee.id, period_start=day, period_end=day, status="locked",
+            regular_hours=Decimal("8.00"), approved_at=utc_now(),
+        )
+        entry = HrAttendanceEntry(
+            employee_id=employee.id, project_id=project.id, work_date=day,
+            attendance_status="present", status="approved", source="site",
+            calendar_id=calendar.id, scheduled_workday=True, worked_hours=Decimal("8.00"),
+            approved_by_id=checker.id, approved_at=utc_now(), site_submission_revision=2,
+        )
+        run = HrPayrollRun(
+            payroll_period_id=period.id, policy_id=policy.id, prepared_by_id=maker.id,
+        )
+        session.add_all([sheet, entry, run, HrEmploymentHistory(
+            employee_id=employee.id, change_type="created", effective_date=period.period_start,
+            new_snapshot={"employment_status": "active", "employment_category": "permanent"},
+            actor_user_id=maker.id,
+        ), HrCompensationTerm(
+            employee_id=employee.id, effective_from=period.period_start,
+            base_salary_encrypted=encrypt_hr_value("100.00"), base_salary_masked="***",
+            approved_by_id=checker.id, proposed_by_id=maker.id, approved_at=utc_now(),
+        ), HrShiftAssignment(
+            employee_id=employee.id, project_id=project.id, calendar_id=calendar.id,
+            shift_name="Synthetic SO01", effective_from=day, effective_to=day,
+            start_time=time(7), end_time=time(15),
+        )])
+        await session.flush()
+        for revision in (1, 2):
+            session.add(HrSiteAttendanceSubmission(
+                entry_id=entry.id, submission_revision=revision, submitted_by=supervisor.id,
+                engineer_id=engineer.id, engineer_decision="approved",
+                engineer_decided_at=utc_now(),
+                hr_id=checker.id, hr_decision="approved", hr_decided_at=utc_now(),
+                requirements={"overtime_hours": "0.00"},
+            ))
+
+    async with create_test_client() as client:
+        maker_headers = {
+            "Authorization": f"Bearer {await login_for_token(client, maker, password)}",
+        }
+        checker_headers = {
+            "Authorization": f"Bearer {await login_for_token(client, checker, checker_password)}",
+        }
+        root = f"/api/v1/hr/payroll/periods/{period.id}"
+        roster = {"employee_ids": [str(employee.id)]}
+        sources = {}
+        for kind in ("time", "leave"):
+            preview = await client.post(f"{root}/{kind}-inputs/preview", headers=maker_headers,
+                                        json=roster)
+            assert preview.status_code == 200, preview.text
+            assert preview.json()["issues"] == []
+            sources[f"{kind}_sha256"] = preview.json()["csv_sha256"]
+        time_download = f"{root}/time-inputs.csv"
+        download_payload = {**roster, "expected_csv_sha256": sources["time_sha256"]}
+        assert (await client.post(time_download, headers=maker_headers,
+                                  json=download_payload)).status_code == 200
+
+        # An earlier approved submission cannot approve the current revision.
+        async with AsyncSessionLocal.begin() as session:
+            stored_entry = await session.get(HrAttendanceEntry, entry.id)
+            assert stored_entry is not None
+            stored_entry.site_submission_revision = 3
+        pending = await client.post(
+            f"{root}/time-inputs/preview", headers=maker_headers, json=roster,
+        )
+        assert {issue["code"] for issue in pending.json()["issues"]} == {"pending_attendance"}
+        assert pending.json()["csv_sha256"] is None
+        async with AsyncSessionLocal.begin() as session:
+            stored_entry = await session.get(HrAttendanceEntry, entry.id)
+            assert stored_entry is not None
+            stored_entry.site_submission_revision = 2
+            extra = HrShiftAssignment(
+                employee_id=employee.id, project_id=project.id, calendar_id=calendar.id,
+                shift_name="Synthetic SO01 duplicate", effective_from=day, effective_to=day,
+                start_time=time(7), end_time=time(15),
+            )
+            session.add(extra)
+
+        conflicting = await client.post(f"{root}/time-inputs/preview", headers=maker_headers,
+                                        json=roster)
+        assert conflicting.json()["issues"] == [{
+            "employee_id": str(employee.id), "project_id": str(project.id),
+            "work_date": day.isoformat(), "record_id": None, "candidate_count": 2,
+            "code": "site_assignment_conflict",
+        }]
+        assert all(conflicting.json()[key] is None for key in (
+            "csv_sha256", "regular_hours", "overtime_hours",
+        ))
+        assert (await client.post(time_download, headers=maker_headers,
+                                  json=download_payload)).status_code == 409
+        run_path = f"/api/v1/hr/payroll/runs/{run.id}"
+        bound = {**roster, "source_evidence": sources}
+        rejected = await client.post(f"{run_path}/calculate", headers=maker_headers, json=bound)
+        assert rejected.status_code == 409, rejected.text
+        assert "Refresh time and leave reconciliation" in rejected.json()["detail"]
+        async with AsyncSessionLocal.begin() as session:
+            stored_run = await session.get(HrPayrollRun, run.id)
+            assert stored_run is not None
+            assert stored_run.status == "draft" and stored_run.snapshot_encrypted is None
+            assert await session.scalar(select(HrPayrollLine.id).where(
+                HrPayrollLine.payroll_run_id == run.id,
+            )) is None
+            duplicate = await session.get(HrShiftAssignment, extra.id)
+            assert duplicate is not None
+            duplicate.effective_from = outside_period
+            duplicate.effective_to = None
+
+        calculated = await client.post(f"{run_path}/calculate", headers=maker_headers, json=bound)
+        assert calculated.status_code == 200, calculated.text
+        digest = calculated.json()["snapshot_digest"]
+        async with AsyncSessionLocal.begin() as session:
+            duplicate = await session.get(HrShiftAssignment, extra.id)
+            assert duplicate is not None
+            duplicate.effective_from = day
+            duplicate.effective_to = day
+        denied = await client.post(f"{run_path}/approve", headers=checker_headers,
+                                   json={"expected_snapshot_digest": digest})
+        assert denied.status_code == 409, denied.text
+        assert denied.json()["error_code"] == "PAYROLL_SOURCES_CHANGED"
+        retained = await client.get(f"{run_path}/snapshot", headers=checker_headers)
+        assert retained.json()["status"] == "calculated"
+        assert retained.json()["digest"] == digest
+
+        # A revised locked timesheet also invalidates a formerly valid CSV digest.
+        async with AsyncSessionLocal.begin() as session:
+            duplicate = await session.get(HrShiftAssignment, extra.id)
+            assert duplicate is not None
+            duplicate.effective_from = outside_period
+            duplicate.effective_to = None
+            stored_sheet = await session.get(HrTimesheet, sheet.id)
+            assert stored_sheet is not None
+            stored_sheet.record_revision += 1
+        assert (await client.post(time_download, headers=maker_headers,
+                                  json=download_payload)).status_code == 409
+        refreshed = await client.post(f"{root}/time-inputs/preview", headers=maker_headers,
+                                      json=roster)
+        assert refreshed.json()["issues"] == []
+        assert refreshed.json()["csv_sha256"] != sources["time_sha256"]
+        assert refreshed.json()["regular_hours"] == "8.00"
+
+
 async def test_historical_site_attendance_uses_evidence_and_preserves_period_locks() -> None:
     await skip_if_database_unavailable()
     from app.models.project import Project
@@ -946,3 +1304,408 @@ async def test_historical_site_attendance_uses_evidence_and_preserves_period_loc
         )
         assert locked.status_code == 409
         assert "locked timesheet period" in locked.json()["detail"]
+
+
+@pytest.fixture
+async def so02_historical_site():
+    """Only synthetic accounts and dated evidence; no substitution policy or grants."""
+    await skip_if_database_unavailable()
+    accounts = {
+        name: await create_user(role)
+        for name, role in (
+            ("recorder", "site_supervisor"),
+            ("engineer", "mep_project_manager"),
+            ("hr", "hr_manager"),
+            ("peer_recorder", "site_supervisor"),
+            ("peer_engineer", "mep_project_manager"),
+            ("subject", "hr_manager"),
+            ("foreign_engineer", "mep_project_manager"),
+        )
+    }
+    manager, _ = await create_user("group_project_manager")
+    project = await create_project(manager, accounts["engineer"][0])
+    await create_project(manager, accounts["foreign_engineer"][0])
+    day = business_today() - timedelta(days=14)
+    async with AsyncSessionLocal.begin() as session:
+        stored_project = await session.get(Project, project.id)
+        assert stored_project is not None
+        stored_project.status = "completed"
+        calendar = HrWorkCalendar(
+            code=f"SO02-{uuid4().hex[:8]}",
+            name="Synthetic historical schedule",
+            project_id=project.id,
+            timezone="Asia/Qatar",
+            status="published",
+            published_at=utc_now(),
+            effective_from=day,
+            effective_to=day,
+        )
+        employee = HrEmployee(
+            employee_code=f"SO02-{uuid4().hex[:8]}",
+            first_name="Synthetic",
+            last_name="Historical Worker",
+            full_name="Synthetic Historical Worker",
+            employment_status="active",
+            join_date=day - timedelta(days=30),
+            user_id=accounts["subject"][0].id,
+        )
+        session.add_all([calendar, employee])
+        session.add_all(
+            ProjectMember(project_id=project.id, user_id=accounts[name][0].id)
+            for name in ("recorder", "peer_recorder", "peer_engineer")
+        )
+        await session.flush()
+        session.add(
+            HrShiftAssignment(
+                employee_id=employee.id,
+                calendar_id=calendar.id,
+                project_id=project.id,
+                shift_name="Synthetic dated site assignment",
+                effective_from=day,
+                effective_to=day,
+                start_time=time(7),
+                end_time=time(16),
+            )
+        )
+    body = {
+        "employee_id": str(employee.id),
+        "project_id": str(project.id),
+        "work_date": day.isoformat(),
+        "attendance_status": "present",
+        "worked_hours": "8.00",
+        "overtime_hours": "0.00",
+        "historical_remediation": True,
+        "historical_reason": "Verified synthetic dated register.",
+    }
+    async with create_test_client() as client:
+        headers = {
+            name: {"Authorization": f"Bearer {await login_for_token(client, user, password)}"}
+            for name, (user, password) in accounts.items()
+        }
+        created = await client.post(
+            "/api/v1/hr/site-attendance", json=body, headers=headers["recorder"]
+        )
+        assert created.status_code == 201, created.text
+        assert created.json()["submission"]["engineer_id"] == str(accounts["engineer"][0].id)
+        yield client, body, accounts, headers, created.json()
+
+
+async def _so02_receipts(client, entry_id, headers):
+    history = await client.get(f"/api/v1/hr/site-attendance/{entry_id}/history", headers=headers)
+    assert history.status_code == 200, history.text
+    async with AsyncSessionLocal() as session:
+        audit = list(
+            await session.scalars(
+                select(ActivityLog.id)
+                .where(
+                    ActivityLog.entity_id == UUID(entry_id),
+                    ActivityLog.action.like("hr.site_attendance.%"),
+                    ActivityLog.deleted_at.is_(None),
+                )
+                .order_by(ActivityLog.id)
+            )
+        )
+        notifications = list(
+            await session.scalars(
+                select(Notification.id)
+                .where(Notification.reference_id == UUID(entry_id))
+                .order_by(Notification.id)
+            )
+        )
+        entry = await session.get(HrAttendanceEntry, UUID(entry_id))
+        assert entry is not None
+        state = (
+            entry.recorded_by_id,
+            entry.status,
+            entry.record_revision,
+            entry.site_submission_revision,
+            entry.approved_by_id,
+            entry.approved_at,
+        )
+    return history.json(), audit, notifications, state
+
+
+async def test_so02_historical_successor_retains_decisions_and_rejects_stale_review(
+    so02_historical_site,
+) -> None:
+    client, body, accounts, headers, entry = so02_historical_site
+    path = f"/api/v1/hr/site-attendance/{entry['id']}"
+    for stage, actor in (("engineer", "engineer"), ("hr", "hr")):
+        response = await client.post(
+            f"{path}/decision",
+            headers=headers[actor],
+            json={
+                "expected_revision": entry["record_revision"],
+                "stage": stage,
+                "decision": "approved",
+            },
+        )
+        assert response.status_code == 200, response.text
+        entry = response.json()
+    before = await _so02_receipts(client, entry["id"], headers["hr"])
+    correction = {
+        **body,
+        "expected_revision": entry["record_revision"],
+        "correction_reason": "Correct synthetic hours against the original register.",
+        "worked_hours": "7.00",
+    }
+    stale = await client.post(
+        f"{path}/correction",
+        headers=headers["recorder"],
+        json={
+            **correction,
+            "expected_revision": entry["record_revision"] - 1,
+        },
+    )
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["error_code"] == "REVISION_CONFLICT"
+    assert await _so02_receipts(client, entry["id"], headers["hr"]) == before
+    corrected = await client.post(
+        f"{path}/correction", headers=headers["recorder"], json=correction
+    )
+    assert corrected.status_code == 200, corrected.text
+    successor = corrected.json()
+    assert successor["stage"] == "pending_engineer"
+    assert successor["submission"]["submission_revision"] == 2
+    assert successor["submission"]["submitted_by"] == str(accounts["recorder"][0].id)
+    for key in (
+        "engineer_decision",
+        "engineer_decided_at",
+        "hr_id",
+        "hr_decision",
+        "hr_decided_at",
+    ):
+        assert successor["submission"][key] is None
+    retained = await _so02_receipts(client, entry["id"], headers["hr"])
+    assert retained[0][1:] == before[0]
+    assert retained[3][0] == before[3][0]
+    for stage, revision, actor in (
+        ("engineer", entry["record_revision"], "engineer"),
+        ("hr", successor["record_revision"], "hr"),
+    ):
+        denied = await client.post(
+            f"{path}/decision",
+            headers=headers[actor],
+            json={
+                "expected_revision": revision,
+                "stage": stage,
+                "decision": "approved",
+            },
+        )
+        assert denied.status_code == 409, denied.text
+        assert await _so02_receipts(client, entry["id"], headers["hr"]) == retained
+    for stage, actor in (("engineer", "engineer"), ("hr", "hr")):
+        response = await client.post(
+            f"{path}/decision",
+            headers=headers[actor],
+            json={
+                "expected_revision": successor["record_revision"],
+                "stage": stage,
+                "decision": "approved",
+            },
+        )
+        assert response.status_code == 200, response.text
+        successor = response.json()
+    assert successor["stage"] == "approved"
+    assert (await _so02_receipts(client, entry["id"], headers["hr"]))[0][1:] == before[0]
+
+
+@pytest.mark.parametrize("unavailable_actor", ["recorder", "engineer"])
+@pytest.mark.parametrize("unavailable_state", ["inactive", "unassigned"])
+async def test_so02_unavailable_original_actor_retains_history_without_transfer(
+    so02_historical_site,
+    unavailable_actor: str,
+    unavailable_state: str,
+) -> None:
+    client, body, accounts, headers, entry = so02_historical_site
+    path = f"/api/v1/hr/site-attendance/{entry['id']}"
+    if unavailable_actor == "recorder":
+        returned = await client.post(
+            f"{path}/decision",
+            headers=headers["engineer"],
+            json={
+                "expected_revision": entry["record_revision"],
+                "stage": "engineer",
+                "decision": "returned",
+                "comments": "Recheck synthetic source hours.",
+            },
+        )
+        assert returned.status_code == 200, returned.text
+        entry = returned.json()
+    before = await _so02_receipts(client, entry["id"], headers["hr"])
+    async with AsyncSessionLocal.begin() as session:
+        actor_id = accounts[unavailable_actor][0].id
+        if unavailable_state == "inactive":
+            actor = await session.get(User, actor_id)
+            assert actor is not None
+            actor.is_active = False
+        else:
+            membership = await session.scalar(
+                select(ProjectMember).where(
+                    ProjectMember.project_id == UUID(body["project_id"]),
+                    ProjectMember.user_id == actor_id,
+                )
+            )
+            assert membership is not None
+            membership.deleted_at = utc_now()
+    action = "correction" if unavailable_actor == "recorder" else "decision"
+    payload = (
+        {
+            **body,
+            "expected_revision": entry["record_revision"],
+            "correction_reason": "Recheck the synthetic historical source.",
+        }
+        if unavailable_actor == "recorder"
+        else {
+            "expected_revision": entry["record_revision"],
+            "stage": "engineer",
+            "decision": "approved",
+        }
+    )
+    blocked = await client.post(
+        f"{path}/{action}", headers=headers[unavailable_actor], json=payload
+    )
+    expected = (
+        401
+        if unavailable_state == "inactive"
+        else (403 if unavailable_actor == "recorder" else 404)
+    )
+    assert blocked.status_code == expected, blocked.text
+    peer = await client.post(
+        f"{path}/{action}", headers=headers[f"peer_{unavailable_actor}"], json=payload
+    )
+    assert peer.status_code == (404 if unavailable_actor == "recorder" else 403), peer.text
+    if unavailable_actor == "engineer":
+        premature_hr = await client.post(
+            f"{path}/decision",
+            headers=headers["hr"],
+            json={
+                "expected_revision": entry["record_revision"],
+                "stage": "hr",
+                "decision": "approved",
+            },
+        )
+        assert premature_hr.status_code == 409, premature_hr.text
+        assert entry["stage"] == "pending_engineer"
+    assert await _so02_receipts(client, entry["id"], headers["hr"]) == before
+
+
+@pytest.mark.parametrize("actor_name", ["recorder", "engineer", "subject", "foreign_engineer"])
+async def test_so02_historical_review_preserves_scope_and_independence(
+    so02_historical_site,
+    actor_name: str,
+) -> None:
+    client, _, accounts, headers, entry = so02_historical_site
+    path = f"/api/v1/hr/site-attendance/{entry['id']}"
+    reviewed = await client.post(
+        f"{path}/decision",
+        headers=headers["engineer"],
+        json={
+            "expected_revision": entry["record_revision"],
+            "stage": "engineer",
+            "decision": "approved",
+        },
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    entry = reviewed.json()
+    before = await _so02_receipts(client, entry["id"], headers["hr"])
+    # Synthetic role transitions keep maker/prior-stage identity; they grant no reassignment.
+    if actor_name in {"recorder", "engineer"}:
+        async with AsyncSessionLocal.begin() as session:
+            actor = await session.get(User, accounts[actor_name][0].id)
+            assert actor is not None
+            actor.role = "hr_manager"
+    stage = "engineer" if actor_name == "foreign_engineer" else "hr"
+    denied = await client.post(
+        f"{path}/decision",
+        headers=headers[actor_name],
+        json={
+            "expected_revision": entry["record_revision"],
+            "stage": stage,
+            "decision": "approved",
+        },
+    )
+    assert denied.status_code == (404 if actor_name == "foreign_engineer" else 403), denied.text
+    if actor_name == "foreign_engineer":
+        hidden = await client.get(f"{path}/history", headers=headers[actor_name])
+        assert hidden.status_code == 404, hidden.text
+    assert await _so02_receipts(client, entry["id"], headers["hr"]) == before
+
+
+async def test_so02_historical_correction_without_configured_reviewer_is_atomic(
+    so02_historical_site,
+) -> None:
+    client, body, accounts, headers, entry = so02_historical_site
+    path = f"/api/v1/hr/site-attendance/{entry['id']}"
+    returned = await client.post(
+        f"{path}/decision",
+        headers=headers["engineer"],
+        json={
+            "expected_revision": entry["record_revision"],
+            "stage": "engineer",
+            "decision": "returned",
+            "comments": "Recheck the synthetic source register.",
+        },
+    )
+    assert returned.status_code == 200, returned.text
+    entry = returned.json()
+    before = await _so02_receipts(client, entry["id"], headers["hr"])
+    async with AsyncSessionLocal.begin() as session:
+        for name in ("engineer", "peer_engineer"):
+            actor = await session.get(User, accounts[name][0].id)
+            assert actor is not None
+            actor.is_active = False
+    failed = await client.post(
+        f"{path}/correction",
+        headers=headers["recorder"],
+        json={
+            **body,
+            "expected_revision": entry["record_revision"],
+            "correction_reason": "Correct using the verified synthetic register.",
+        },
+    )
+    assert failed.status_code == 409, failed.text
+    assert failed.json()["error_code"] == "APPROVER_NOT_CONFIGURED"
+    assert await _so02_receipts(client, entry["id"], headers["hr"]) == before
+
+
+@pytest.mark.parametrize("boundary", ["cancelled", "deleted", "employment", "assignment"])
+async def test_so02_historical_review_rechecks_project_and_work_date_evidence(
+    so02_historical_site,
+    boundary: str,
+) -> None:
+    client, body, _, headers, entry = so02_historical_site
+    before = await _so02_receipts(client, entry["id"], headers["hr"])
+    day = date.fromisoformat(body["work_date"])
+    async with AsyncSessionLocal.begin() as session:
+        if boundary in {"cancelled", "deleted"}:
+            project = await session.get(Project, UUID(body["project_id"]))
+            assert project is not None
+            if boundary == "cancelled":
+                project.status = "cancelled"
+            else:
+                project.deleted_at = utc_now()
+        elif boundary == "employment":
+            employee = await session.get(HrEmployee, UUID(body["employee_id"]))
+            assert employee is not None
+            employee.join_date = day + timedelta(days=1)
+        else:
+            shift = await session.scalar(
+                select(HrShiftAssignment).where(
+                    HrShiftAssignment.employee_id == UUID(body["employee_id"])
+                )
+            )
+            assert shift is not None
+            shift.effective_from = day + timedelta(days=1)
+            shift.effective_to = day + timedelta(days=1)
+    denied = await client.post(
+        f"/api/v1/hr/site-attendance/{entry['id']}/decision",
+        headers=headers["engineer"],
+        json={
+            "expected_revision": entry["record_revision"],
+            "stage": "engineer",
+            "decision": "approved",
+        },
+    )
+    assert denied.status_code == 404, denied.text
+    assert await _so02_receipts(client, entry["id"], headers["hr"]) == before

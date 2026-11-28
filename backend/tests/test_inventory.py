@@ -1238,6 +1238,13 @@ async def test_registration_requires_evidence_and_confirms_one_receipt() -> None
         ("1000", None, None, (1, 2, 3), "unknown-operations"),
         (None, "5000", None, (1, 2, 4), "unknown-md"),
         ("1000", "5000", None, (1, 2, 3, 4), "unknown"),
+        (None, None, "10000", (1, 2), "frozen-default"),
+        (None, "5000", "5000", (1, 2, 4), "frozen-md"),
+        ("1000", "5000", "5000", (1, 2, 3, 4), "frozen-all"),
+        (None, None, None, (1, 2), "unknown-frozen-default"),
+        ("1000", None, None, (1, 2, 3), "unknown-frozen-operations"),
+        (None, "5000", None, (1, 2, 4), "unknown-frozen-md"),
+        ("1000", "5000", None, (1, 2, 3, 4), "unknown-frozen-all"),
     ],
     ids=[
         "default",
@@ -1255,6 +1262,13 @@ async def test_registration_requires_evidence_and_confirms_one_receipt() -> None
         "unknown-operations",
         "unknown-md",
         "unknown-valuation",
+        "frozen-default",
+        "frozen-md",
+        "frozen-all",
+        "unknown-frozen-default",
+        "unknown-frozen-operations",
+        "unknown-frozen-md",
+        "unknown-frozen-all",
     ],
 )
 async def test_material_director_stage_sequence(
@@ -1345,12 +1359,15 @@ async def test_material_director_stage_sequence(
         )
         assert created.status_code == 201, created.text
         request_id = created.json()["id"]
-        if scenario.startswith("unknown"):
+        if scenario.startswith("unknown") or "frozen" in scenario:
             history = await client.get(
                 f"/api/v1/inventory/requests/{request_id}/submissions", headers=headers
             )
             assert history.status_code == 200, history.text
-            frozen = history.json()["submissions"][0]["requirements"]
+            initial_submission = history.json()["submissions"][0]
+            assert initial_submission["requirements"]["approval_stages"] == list(stages)
+        if scenario.startswith("unknown"):
+            frozen = initial_submission["requirements"]
             assert frozen["valuation_complete"] is False
             assert frozen["valuation_status"] == "incomplete"
             assert frozen["approval_stages"] == list(stages)
@@ -1373,9 +1390,17 @@ async def test_material_director_stage_sequence(
                 stored_request = await session.get(MaterialRequest, UUID(request_id))
                 assert stored_request is not None
                 assert stored_request.total_estimated_cost == Decimal("1.25")
-        if scenario == "frozen":
+        if "frozen" in scenario:
+            # Synthetic changes exercise adding, removing and swapping director stages.
+            next_operations, next_md, next_stages = {
+                (1, 2): ("0", "0", (1, 2, 3, 4)),
+                (1, 2, 3): (None, "0", (1, 2, 4)),
+                (1, 2, 4): ("0", None, (1, 2, 3)),
+                (1, 2, 3, 4): (None, None, (1, 2)),
+            }[stages]
             policy = Settings(
-                material_operations_approval_threshold=None, material_md_approval_threshold=None
+                material_operations_approval_threshold=next_operations,
+                material_md_approval_threshold=next_md,
             )
         tokens = {
             1: await login_for_token(client, engineer, engineer_password),
@@ -1456,6 +1481,49 @@ async def test_material_director_stage_sequence(
             "/api/v1/inventory/requests", headers=headers, params={"request_id": request_id}
         )
         assert final.json()[0]["status"] == "approved"
+        if "frozen" in scenario:
+            completed_history = await client.get(
+                f"/api/v1/inventory/requests/{request_id}/submissions", headers=headers
+            )
+            assert completed_history.status_code == 200, completed_history.text
+            completed = completed_history.json()
+            assert completed["submissions"] == [initial_submission]
+            assert [row["step_order"] for row in completed["decisions"]] == list(stages)
+            assert all(row["status"] == "approved" for row in completed["decisions"])
+            corrected = await client.post(
+                f"/api/v1/inventory/requests/{request_id}/resubmit",
+                json={
+                    **payload,
+                    "expected_revision": final.json()[0]["revision"],
+                    "reason": "Synthetic correction under changed fixture thresholds",
+                },
+                headers=owner_headers,
+            )
+            assert corrected.status_code == 200, corrected.text
+            assert corrected.json()["submission_revision"] == 2
+            for stage in next_stages:
+                await approve_material_stage(client, tokens[stage], request_id, stage, revision=2)
+            revised_history = await client.get(
+                f"/api/v1/inventory/requests/{request_id}/submissions", headers=headers
+            )
+            assert revised_history.status_code == 200, revised_history.text
+            revised = revised_history.json()
+            submissions = {row["submission_revision"]: row for row in revised["submissions"]}
+            assert submissions[1] == initial_submission
+            assert submissions[2]["requirements"]["approval_stages"] == list(next_stages)
+            assert submissions[2]["requirements"]["valuation_status"] == (
+                "incomplete" if cost is None else "complete"
+            )
+            assert [
+                row for row in revised["decisions"] if row["submission_revision"] == 1
+            ] == completed["decisions"]
+            current_decisions = [
+                row for row in revised["decisions"] if row["submission_revision"] == 2
+            ]
+            assert [row["step_order"] for row in current_decisions] == list(next_stages)
+            assert all(row["status"] == "approved" for row in current_decisions)
+            if cost is None:
+                assert all(row["amount"] is None for row in revised["decisions"])
         if scenario.startswith("unknown"):
             from sqlalchemy import select
 
@@ -1463,16 +1531,18 @@ async def test_material_director_stage_sequence(
 
             async with AsyncSessionLocal() as session:
                 decisions = await session.scalars(
-                    select(Approval).where(
+                    select(Approval)
+                    .where(
                         Approval.request_type == "material_request",
                         Approval.request_id == UUID(request_id),
                         Approval.submission_revision == 1,
                     )
+                    .order_by(Approval.step_order)
                 )
                 rows = list(decisions)
                 assert [row.step_order for row in rows] == list(stages)
                 assert all(row.amount is None for row in rows)
-        if stages == (1, 2, 3, 4):
+        if stages == (1, 2, 3, 4) and "frozen" not in scenario:
             from sqlalchemy import select
 
             from app.models.approval import Approval

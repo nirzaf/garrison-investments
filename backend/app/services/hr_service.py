@@ -4,9 +4,13 @@ from datetime import date, timedelta
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import case, func, or_, select, text
+from sqlalchemy import and_, any_, case, false, func, or_, select, text, true
+from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.sql.selectable import CTE
 
 from app.models.hr import (
     HrAccessRequest,
@@ -51,8 +55,12 @@ from app.schemas.hr import (
     EmploymentChangeResponse,
     EmploymentPeriodMissingStart,
     EmploymentPeriodMissingStartPage,
+    HrEmployeeDataQualityCounts,
     HrEmployeeDataQualityIssue,
     HrEmployeeDataQualityPage,
+    ManagerAccountIssueCode,
+    ManagerAccountReviewItem,
+    ManagerAccountReviewPage,
     OnboardingCaseResponse,
     OrgChartNode,
     OrgChartResponse,
@@ -305,6 +313,32 @@ class HrService(HrWorkforceService):
                 error_code="HEADCOUNT_LIMIT_EXCEEDED",
             )
 
+    @staticmethod
+    def _reporting_chains(root_id: UUID | None = None) -> CTE:
+        """Follow reporting edges in SQL; terminate on a repeated node, never a depth cutoff."""
+        query = select(
+            HrEmployee.id.label("root_id"), HrEmployee.id,
+            HrEmployee.manager_employee_id,
+            array([HrEmployee.id]).label("path"), false().label("is_cycle"),
+        )
+        if root_id is not None:
+            query = query.where(HrEmployee.id == root_id)
+        else:
+            query = query.where(
+                HrEmployee.deleted_at.is_(None),
+                HrEmployee.employment_status.in_(ACTIVE_ASSIGNMENT_EMPLOYMENT),
+            )
+        chain = query.cte("reporting_chain", recursive=True)
+        ancestor = aliased(HrEmployee)
+        return chain.union_all(
+            select(
+                chain.c.root_id, ancestor.id, ancestor.manager_employee_id,
+                chain.c.path + array([ancestor.id]),
+                ancestor.id == any_(chain.c.path),
+            ).join(ancestor, ancestor.id == chain.c.manager_employee_id)
+            .where(~chain.c.is_cycle)
+        )
+
     async def _validate_manager_assignment(
         self, employee_id: UUID | None, manager_employee_id: UUID | None
     ) -> None:
@@ -317,24 +351,16 @@ class HrService(HrWorkforceService):
                 error_code="MANAGER_CYCLE_DETECTED",
             )
         mgr = await self._require_employee(manager_employee_id)
-        if employee_id is None:
-            return
-        visited: set[UUID] = {employee_id}
-        cursor: UUID | None = mgr.id
-        steps = 0
-        while cursor is not None and steps < 200:
-            if cursor in visited:
-                raise AppException(
-                    "Reporting hierarchy cycle detected.",
-                    status_code=422,
-                    error_code="MANAGER_CYCLE_DETECTED",
-                )
-            visited.add(cursor)
-            next_mgr = await self.session.scalar(
-                select(HrEmployee.manager_employee_id).where(HrEmployee.id == cursor)
+        chain = self._reporting_chains(mgr.id)
+        cycle: ColumnElement[bool] = chain.c.is_cycle
+        if employee_id is not None:
+            cycle = or_(cycle, chain.c.id == employee_id)
+        if await self.session.scalar(select(select(chain.c.id).where(cycle).exists())):
+            raise AppException(
+                "Reporting hierarchy cycle detected.",
+                status_code=422,
+                error_code="MANAGER_CYCLE_DETECTED",
             )
-            cursor = next_mgr
-            steps += 1
 
     def _employee_snapshot(self, emp: HrEmployee) -> dict[str, object]:
         return {
@@ -545,6 +571,113 @@ class HrService(HrWorkforceService):
     async def get_employee_detail(self, employee_id: UUID) -> EmployeeDetailResponse:
         emp = await self._require_employee(employee_id)
         return await self._serialize_employee_detail(emp)
+
+    async def review_manager_accounts(
+        self, limit: int, offset: int, actor: User, *, employee_id: UUID | None = None
+    ) -> ManagerAccountReviewPage:
+        ensure_permission(actor, PERMISSION_HR_EMPLOYEES_SENSITIVE)
+        if not actor.is_active or actor.deleted_at is not None:
+            raise PermissionDeniedException(PERMISSION_HR_EMPLOYEES_SENSITIVE)
+        manager = aliased(HrEmployee)
+        account, manager_account = aliased(User), aliased(User)
+        chain = self._reporting_chains(employee_id)
+        cycle_roots = select(chain.c.root_id).where(chain.c.is_cycle)
+        valid_manager = and_(
+            manager.id.is_not(None), manager.id != HrEmployee.id,
+            manager.deleted_at.is_(None),
+            manager.employment_status.in_(ACTIVE_ASSIGNMENT_EMPLOYMENT),
+        )
+        maker_conflicts = select(func.count(HrLeaveRequest.id)).where(
+            HrLeaveRequest.employee_id == HrEmployee.id,
+            HrLeaveRequest.status == "submitted",
+            HrLeaveRequest.requested_by_id == manager.user_id,
+        ).correlate(HrEmployee, manager).scalar_subquery()
+        # Only facts from existing links are inspected. No email matching creates a link,
+        # no role is nominated, and this report is never an authorization to apply a mapping.
+        issues: dict[ManagerAccountIssueCode, ColumnElement[bool]] = {
+            "manager_missing": HrEmployee.manager_employee_id.is_(None),
+            "manager_ineligible": and_(
+                HrEmployee.manager_employee_id.is_not(None), ~valid_manager,
+            ),
+            "reporting_cycle": HrEmployee.id.in_(cycle_roots),
+            "account_unlinked": HrEmployee.user_id.is_(None),
+            "account_inactive": and_(HrEmployee.user_id.is_not(None), or_(
+                account.id.is_(None), account.is_active.is_(False), account.deleted_at.is_not(None),
+            )),
+            "account_role_ineligible": and_(
+                account.id.is_not(None), account.role.notin_(BUSINESS_ROLES),
+            ),
+            "account_identity_mismatch": and_(account.id.is_not(None), or_(
+                HrEmployee.work_email.is_(None),
+                func.lower(HrEmployee.work_email).is_distinct_from(func.lower(account.email)),
+            )),
+            "manager_account_unlinked": and_(valid_manager, manager.user_id.is_(None)),
+            "manager_account_inactive": and_(
+                valid_manager, manager.user_id.is_not(None), or_(
+                    manager_account.id.is_(None), manager_account.is_active.is_(False),
+                    manager_account.deleted_at.is_not(None),
+                ),
+            ),
+            "manager_account_role_ineligible": and_(
+                valid_manager, manager_account.id.is_not(None),
+                manager_account.role.notin_(BUSINESS_ROLES),
+            ),
+            "manager_account_identity_mismatch": and_(
+                valid_manager, manager_account.id.is_not(None), or_(
+                    manager.work_email.is_(None),
+                    func.lower(manager.work_email).is_distinct_from(func.lower(manager_account.email)),
+                ),
+            ),
+            "reviewer_conflict": or_(
+                and_(manager.user_id.is_not(None), manager.user_id == HrEmployee.user_id),
+                maker_conflicts > 0,
+            ),
+        }
+        query = select(
+            HrEmployee.id.label("employee_id"), HrEmployee.employee_code,
+            HrEmployee.record_revision, HrEmployee.user_id,
+            account.role.label("account_role"), HrEmployee.manager_employee_id,
+            manager.user_id.label("manager_user_id"),
+            manager_account.role.label("manager_account_role"),
+            maker_conflicts.label("pending_maker_conflicts"),
+            *(func.coalesce(value, False).label(code) for code, value in issues.items()),
+        ).select_from(HrEmployee).outerjoin(
+            manager, manager.id == HrEmployee.manager_employee_id,
+        ).outerjoin(account, account.id == HrEmployee.user_id).outerjoin(
+            manager_account, manager_account.id == manager.user_id,
+        ).where(
+            HrEmployee.deleted_at.is_(None),
+            HrEmployee.employment_status.in_(ACTIVE_ASSIGNMENT_EMPLOYMENT),
+        )
+        if employee_id is not None:
+            query = query.where(HrEmployee.id == employee_id)
+        findings = query.cte("manager_account_findings")
+        counts = select(
+            func.count().label("total"),
+            func.count().filter(or_(*(findings.c[code] for code in issues))).label("unresolved"),
+            *(func.count().filter(findings.c[code]).label(f"count_{code}") for code in issues),
+        ).select_from(findings).subquery()
+        page = select(findings).order_by(
+            findings.c.employee_code, findings.c.employee_id,
+        ).offset(offset).limit(limit).subquery()
+        # Counts and the bounded page share one database statement/snapshot, including
+        # an empty page. No employee-by-employee account or ancestry queries are issued.
+        rows = (await self.session.execute(
+            select(counts, page).select_from(counts.outerjoin(page, true()))
+            .order_by(page.c.employee_code, page.c.employee_id)
+        )).mappings().all()
+        return ManagerAccountReviewPage(
+            items=[ManagerAccountReviewItem(
+                **{
+                    key: row[key] for key in ManagerAccountReviewItem.model_fields
+                    if key != "issue_codes"
+                },
+                issue_codes=[code for code in issues if row[code]],
+            ) for row in rows if row["employee_id"] is not None],
+            total=rows[0]["total"], unresolved=rows[0]["unresolved"],
+            issue_counts={code: rows[0][f"count_{code}"] for code in issues},
+            limit=limit, offset=offset,
+        )
 
     async def set_employee_manager_review(
         self, employee_id: UUID, payload: EmployeeManagerReviewRequest, actor: User
@@ -821,8 +954,10 @@ class HrService(HrWorkforceService):
         )
 
     async def list_employee_data_quality_issues(
-        self, limit: int, offset: int
+        self, limit: int, offset: int, actor: User
     ) -> HrEmployeeDataQualityPage:
+        ensure_permission(actor, PERMISSION_HR_EMPLOYEES_SENSITIVE)
+        today = business_today()
         period_summary = (
             select(
                 HrEmploymentPeriod.employee_id.label("employee_id"),
@@ -836,28 +971,67 @@ class HrService(HrWorkforceService):
                         else_=None,
                     )
                 ).label("open_period_start"),
+                func.max(HrEmploymentPeriod.started_on).label("latest_period_start"),
+                func.max(HrEmploymentPeriod.ended_on).label("latest_period_end"),
+                func.count().filter(
+                    or_(
+                        HrEmploymentPeriod.started_on.is_(None),
+                        HrEmploymentPeriod.started_on > today,
+                    )
+                ).label("unverified_period_count"),
             )
             .group_by(HrEmploymentPeriod.employee_id)
             .subquery()
         )
         period_count = func.coalesce(period_summary.c.period_count, 0)
         open_period_count = func.coalesce(period_summary.c.open_period_count, 0)
-        employment_unverified = or_(
-            (period_count > 0)
-            & or_(
-                open_period_count != 1,
-                period_summary.c.open_period_start.is_(None),
-                period_summary.c.open_period_start > business_today(),
-            ),
-            (period_count == 0)
-            & or_(HrEmployee.join_date.is_(None), HrEmployee.join_date > business_today()),
+        earlier = aliased(HrEmploymentPeriod)
+        later = aliased(HrEmploymentPeriod)
+        overlapping_history = (
+            select(earlier.id)
+            .join(later, later.employee_id == earlier.employee_id)
+            .where(
+                earlier.employee_id == HrEmployee.id,
+                earlier.id != later.id,
+                earlier.started_on <= later.started_on,
+                or_(earlier.ended_on.is_(None), earlier.ended_on >= later.started_on),
+            )
+            .exists()
         )
+        separated = HrEmployee.employment_status.in_({"resigned", "terminated", "archived"})
+        employment_unverified = or_(
+            HrEmployee.join_date.is_(None),
+            HrEmployee.join_date > today,
+            HrEmployee.termination_date < HrEmployee.join_date,
+            func.coalesce(period_summary.c.unverified_period_count, 0) > 0,
+            overlapping_history,
+            (period_count > 0) & case(
+                (
+                    separated,
+                    or_(
+                        open_period_count != 0,
+                        HrEmployee.termination_date.is_(None),
+                        period_summary.c.latest_period_start.is_distinct_from(HrEmployee.join_date),
+                        period_summary.c.latest_period_end.is_distinct_from(
+                            HrEmployee.termination_date
+                        ),
+                    ),
+                ),
+                else_=or_(
+                    open_period_count != 1,
+                    period_summary.c.open_period_start.is_distinct_from(HrEmployee.join_date),
+                ),
+            ),
+        )
+        missing_birth_date = HrEmployeePrivate.date_of_birth.is_(None)
+        future_birth_date = func.coalesce(HrEmployeePrivate.date_of_birth > today, False)
         query = (
             select(
                 HrEmployee.id,
                 HrEmployee.employee_code,
                 HrEmployee.full_name,
-                HrEmployeePrivate.date_of_birth,
+                missing_birth_date.label("missing_birth_date"),
+                future_birth_date.label("future_birth_date"),
                 employment_unverified.label("employment_unverified"),
             )
             .select_from(HrEmployee)
@@ -866,18 +1040,23 @@ class HrService(HrWorkforceService):
             .where(
                 HrEmployee.deleted_at.is_(None),
                 or_(
-                    HrEmployeePrivate.date_of_birth.is_(None),
-                    HrEmployeePrivate.date_of_birth > business_today(),
+                    missing_birth_date,
+                    future_birth_date,
                     employment_unverified,
                 ),
             )
         )
-        total = int(
-            await self.session.scalar(
-                select(func.count()).select_from(query.subquery())
+        findings = query.subquery()
+        counts = (
+            await self.session.execute(
+                select(
+                    func.count(),
+                    func.count().filter(findings.c.missing_birth_date),
+                    func.count().filter(findings.c.future_birth_date),
+                    func.count().filter(findings.c.employment_unverified),
+                ).select_from(findings)
             )
-            or 0
-        )
+        ).one()
         rows = (
             await self.session.execute(
                 query.order_by(HrEmployee.employee_code, HrEmployee.id)
@@ -886,7 +1065,14 @@ class HrService(HrWorkforceService):
             )
         ).all()
         items = []
-        for employee_id, employee_code, full_name, dob, employment_issue in rows:
+        for (
+            employee_id,
+            employee_code,
+            full_name,
+            missing_dob,
+            future_dob,
+            employment_issue,
+        ) in rows:
             codes: list[
                 Literal[
                     "missing_birth_date",
@@ -894,9 +1080,9 @@ class HrService(HrWorkforceService):
                     "employment_start_unverified",
                 ]
             ] = []
-            if dob is None:
+            if missing_dob:
                 codes.append("missing_birth_date")
-            elif dob > business_today():
+            elif future_dob:
                 codes.append("future_birth_date")
             if employment_issue:
                 codes.append("employment_start_unverified")
@@ -912,7 +1098,12 @@ class HrService(HrWorkforceService):
                 )
             )
         return HrEmployeeDataQualityPage(
-            items=items, total=total, offset=offset, limit=limit
+            items=items, total=counts[0], offset=offset, limit=limit,
+            issue_counts=HrEmployeeDataQualityCounts(
+                missing_birth_date=counts[1],
+                future_birth_date=counts[2],
+                employment_start_unverified=counts[3],
+            ),
         )
 
     async def _check_rehire(
@@ -1630,6 +1821,8 @@ class HrService(HrWorkforceService):
     ) -> EmployeeSensitiveResponse:
         employee = await self._require_employee(employee_id, for_update=True)
         self._verify_profile_revision(employee, payload.expected_revision)
+        if payload.date_of_birth is not None and payload.date_of_birth > business_today():
+            raise AppException("The birth date cannot be in the future.", status_code=422)
         updates = payload.model_dump(exclude_unset=True, exclude={"expected_revision"})
         if not updates:
             raise AppException("Supply at least one profile field.", status_code=422)
