@@ -423,6 +423,15 @@ export async function flushPhotoQueue(force = false): Promise<void> {
   return result;
 }
 
+export async function flushAfterQueueWrite(scope: OfflineScope): Promise<void> {
+  if (sameScope(currentFlush?.scope, scope)) {
+    await currentFlush?.result.catch(() => {});
+  }
+  if (navigator.onLine && sameScope(getBrowserSession()?.scope, scope)) {
+    await flushPhotoQueue();
+  }
+}
+
 function claimQueuedPhoto(
   scope: OfflineScope,
   id: string,

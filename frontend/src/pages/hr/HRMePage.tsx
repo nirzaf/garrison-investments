@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import {
   cancelMyLeaveRequest,
@@ -57,9 +58,37 @@ const selfRecordLabels: Record<SelfRecordResource, string> = {
   serviceRequests: 'HR service requests'
 };
 
+const selfServiceSections = [
+  ['overview', 'Overview'],
+  ['leave', 'Leave'],
+  ['attendance', 'Attendance'],
+  ['documents', 'Documents'],
+  ['requests', 'Requests'],
+  ['development', 'Development']
+] as const;
+
+const sectionResources = {
+  overview: [],
+  leave: ['balances', 'leaveTypes', 'leaveRequests'],
+  attendance: ['attendance'],
+  documents: ['documents'],
+  requests: ['serviceRequests'],
+  development: []
+} satisfies Record<(typeof selfServiceSections)[number][0], SelfRecordResource[]>;
+
 export function HRMePage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const [params, setParams] = useSearchParams();
+  const section = selfServiceSections.find(([key]) => key === params.get('tab'))?.[0] ?? 'overview';
+  function selectSection(next: typeof section) {
+    if (next === section) return;
+    setParams((current) => {
+      const updated = new URLSearchParams(current);
+      updated.set('tab', next);
+      return updated;
+    });
+  }
   const [profile, setProfile] = useState<EmployeeSelfRecord | null>(null);
   const [notLinked, setNotLinked] = useState(false);
   const [balances, setBalances] = useState<LeaveBalanceItem[]>([]);
@@ -119,7 +148,8 @@ export function HRMePage() {
     ],
     queryFn: () => getMyLeaveUnits(leaveDates),
     enabled: Boolean(
-      profile?.employee.id &&
+      section === 'leave' &&
+        profile?.employee.id &&
         leaveTypeId &&
         leaveStart &&
         leaveEnd &&
@@ -254,25 +284,35 @@ export function HRMePage() {
       setLoading(false);
     }
 
-    await Promise.all([
-      loadRecord('balances', getMyLeaveBalances, (result) => setBalances(result.items)),
-      loadRecord('leaveRequests', listMyLeaveRequests, (result) => setLeaveRequests(result.items)),
-      loadRecord('attendance', listMyAttendance, (result) => setAttendance(result.items)),
-      loadRecord('documents', listMyHrDocuments, (result) => setDocuments(result.items)),
-      loadRecord('serviceRequests', listMyServiceRequests, (result) =>
-        setServiceRequests(result.items)
-      )
-    ]);
-  }, [acceptContactSnapshot, loadRecord]);
+  }, [acceptContactSnapshot]);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
 
   useEffect(() => {
-    if (!profile?.employee.id) return;
+    if (!profile?.employee.id || section !== 'leave') return;
     void loadLeaveTypes(leaveStart || undefined, leaveEnd || undefined);
-  }, [leaveEnd, leaveStart, leaveTypeRefreshVersion, loadLeaveTypes, profile?.employee.id]);
+  }, [leaveEnd, leaveStart, leaveTypeRefreshVersion, loadLeaveTypes, profile?.employee.id, section]);
+
+  useEffect(() => {
+    if (!profile?.employee.id) return;
+    switch (section) {
+      case 'leave':
+        void loadRecord('balances', getMyLeaveBalances, (result) => setBalances(result.items));
+        void loadRecord('leaveRequests', listMyLeaveRequests, (result) => setLeaveRequests(result.items));
+        break;
+      case 'attendance':
+        void loadRecord('attendance', listMyAttendance, (result) => setAttendance(result.items));
+        break;
+      case 'documents':
+        void loadRecord('documents', listMyHrDocuments, (result) => setDocuments(result.items));
+        break;
+      case 'requests':
+        void loadRecord('serviceRequests', listMyServiceRequests, (result) => setServiceRequests(result.items));
+        break;
+    }
+  }, [leaveTypeRefreshVersion, loadRecord, profile?.employee.id, section]);
 
   async function handleSaveContact(e: FormEvent) {
     e.preventDefault();
@@ -486,6 +526,20 @@ export function HRMePage() {
         </p>
       </div>
 
+      <nav aria-label="HR self-service sections" className="flex flex-wrap gap-2">
+        {selfServiceSections.map(([key, label]) => (
+          <button
+            aria-pressed={section === key}
+            className="min-h-11 rounded-md border border-theme-border px-3 text-sm font-medium aria-pressed:border-theme-link aria-pressed:text-theme-link"
+            key={key}
+            onClick={() => selectSection(key)}
+            type="button"
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+
       {notice ? (
         <div className="rounded-md border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-4 py-2 text-sm text-[var(--status-success-text)]">
           {notice}
@@ -499,33 +553,33 @@ export function HRMePage() {
           {error}
         </div>
       ) : null}
-      {Object.values(recordLoading).some(Boolean) && (
+      {sectionResources[section].some((resource) => recordLoading[resource]) && (
         <p role="status" className="text-sm text-theme-text-muted">
           Loading HR records…
         </p>
       )}
-      {Object.entries(recordErrors).map(([resource, message]) =>
-        message ? (
+      {sectionResources[section].map((resource) =>
+        recordErrors[resource] ? (
           <div
             key={resource}
             role="alert"
             className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--status-error-border)] bg-[var(--status-error-bg)] px-4 py-2 text-sm text-[var(--status-error-text)]"
           >
             <span>
-              {selfRecordLabels[resource as SelfRecordResource]}: {message}
+              {selfRecordLabels[resource]}: {recordErrors[resource]}
             </span>
             <button
               className="font-semibold underline"
               type="button"
-              onClick={() => void retryRecord(resource as SelfRecordResource)}
+              onClick={() => void retryRecord(resource)}
             >
-              Retry {selfRecordLabels[resource as SelfRecordResource]}
+              Retry {selfRecordLabels[resource]}
             </button>
           </div>
         ) : null
       )}
 
-      <section className="rounded-lg border border-theme-border bg-theme-card p-5 shadow-xs">
+      <section hidden={section !== 'overview'} className="rounded-lg border border-theme-border bg-theme-card p-5 shadow-xs">
         <h3 className="text-base font-semibold text-theme-text-primary">
           Personal Contact & Emergency Details
         </h3>
@@ -608,11 +662,15 @@ export function HRMePage() {
         </form>
       </section>
 
-      <HRMeWorkflowPanel />
-      <HRMyTraining />
-      <HRPerformanceReviews />
+      {section === 'overview' && <HRMeWorkflowPanel />}
+      {section === 'development' && (
+        <section className="space-y-5">
+          <HRMyTraining />
+          <HRPerformanceReviews />
+        </section>
+      )}
 
-      <section className="grid gap-6 lg:grid-cols-2">
+      <section hidden={section !== 'leave'}>
         <div className="rounded-lg border border-theme-border bg-theme-card p-5 shadow-xs">
           <h3 className="text-base font-semibold text-theme-text-primary">My Leave Balances</h3>
           <div className="mt-3 space-y-2 text-sm">
@@ -885,10 +943,11 @@ export function HRMePage() {
             )}
           </div>
         </div>
+      </section>
 
+      <section hidden={section !== 'documents'}>
         <div className="rounded-lg border border-theme-border bg-theme-card p-5 shadow-xs space-y-5">
-          <HRLetterRecords />
-          <HRPayslips />
+          {section === 'documents' && <><HRLetterRecords /><HRPayslips /></>}
           <div>
             <h3 className="text-base font-semibold text-theme-text-primary">My HR Documents</h3>
             <div className="mt-2 space-y-2 text-sm">
@@ -918,8 +977,12 @@ export function HRMePage() {
             </div>
           </div>
 
-          <HRMyPolicies />
+          {section === 'documents' && <HRMyPolicies />}
+        </div>
+      </section>
 
+      <section hidden={section !== 'attendance'}>
+        <div className="rounded-lg border border-theme-border bg-theme-card p-5 shadow-xs">
           <div>
             <h3 className="text-base font-semibold text-theme-text-primary">Recent Attendance</h3>
             <details className="mt-2 text-sm">
@@ -993,7 +1056,7 @@ export function HRMePage() {
         </div>
       </section>
 
-      <section className="grid gap-6 lg:grid-cols-2">
+      <section hidden={section !== 'requests'}>
         <div className="rounded-lg border border-theme-border bg-theme-card p-5 shadow-xs">
           <h3 className="text-base font-semibold text-theme-text-primary">HR Service Requests</h3>
           <form className="mt-3 space-y-3" onSubmit={(e) => void handleSubmitServiceReq(e)}>

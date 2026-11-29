@@ -66,6 +66,15 @@ const fileRules = (await import(
 )) as typeof import('../../public/report-file-sync.js');
 
 describe('queued report file rules shared with the worker', () => {
+  it('keeps a background sync pending only for recoverable report or photo failures', () => {
+    expect(fileRules.hasRetryableReportWork([{ syncState: 'retry', attempts: 1 }], [])).toBe(true);
+    expect(fileRules.hasRetryableReportWork(undefined, [{ status: 'failed', attempts: 3 }])).toBe(true);
+    expect(fileRules.hasRetryableReportWork(
+      [{ syncState: 'conflict' }, { syncState: 'retry', attempts: 4 }],
+      [{ status: 'blocked' }, { status: 'suspended' }, { status: 'failed', attempts: 4 }]
+    )).toBe(false);
+  });
+
   it('accepts JPEG bytes at 10 MiB and rejects one extra byte', async () => {
     const boundary = new Uint8Array(10 * 1024 * 1024);
     boundary.set([0xff, 0xd8, 0xff]);

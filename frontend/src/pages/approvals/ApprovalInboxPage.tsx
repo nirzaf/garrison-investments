@@ -42,7 +42,7 @@ function delegateOptionPrompt(loading: boolean, total: number) {
 
 export function ApprovalInboxPage() {
   const { user } = useAuth();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const canApprove = user?.permissions?.includes('reports:approve') ?? false;
   const requestedTab =
     !canApprove || searchParams.get('tab') === 'outbox'
@@ -75,7 +75,12 @@ export function ApprovalInboxPage() {
   const [delegateLoadingByApproval, setDelegateLoadingByApproval] = useState<
     Record<string, boolean>
   >({});
-  const [tab, setTab] = useState<'reports' | 'workflow' | 'outbox'>(requestedTab);
+  const tab = requestedTab;
+  const setTab = (next: 'reports' | 'workflow' | 'outbox') => {
+    const params = new URLSearchParams(searchParams);
+    params.set('tab', next);
+    setSearchParams(params);
+  };
   const [statusFilter, setStatusFilter] = useState('open');
   const [offset, setOffset] = useState(0);
   const [total, setTotal] = useState(0);
@@ -206,10 +211,6 @@ export function ApprovalInboxPage() {
   useEffect(() => {
     void loadReports();
   }, [loadReports]);
-
-  useEffect(() => {
-    setTab(requestedTab);
-  }, [requestedTab]);
 
   useEffect(() => {
     if (tab === 'reports' || !focusedApprovalId) return;

@@ -354,7 +354,7 @@ test('analytics preserves labelled results and filters through a failed refresh'
   });
   const account = seed('managing_director');
   const headers = await signIn(page, account);
-  await expect(page.getByRole('heading', { name: 'Launch Operations' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
   expect(chartRequests).toBe(0);
   const project = await page.request.get(`/api/v1/projects/${account.projectId}`, { headers });
   expect(project.ok()).toBe(true);

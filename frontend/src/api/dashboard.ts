@@ -5,8 +5,8 @@ export type DashboardSummary = components['schemas']['DashboardSummaryResponse']
 export type BirthdayPage = components['schemas']['BirthdayPageResponse'];
 export type AnniversaryPage = components['schemas']['AnniversaryPageResponse'];
 
-export async function getDashboardSummary(): Promise<DashboardSummary> {
-  const response = await apiClient.get<DashboardSummary>('/dashboard/summary');
+export async function getDashboardSummary(signal?: AbortSignal): Promise<DashboardSummary> {
+  const response = await apiClient.get<DashboardSummary>('/dashboard/summary', { signal });
   return response.data;
 }
 

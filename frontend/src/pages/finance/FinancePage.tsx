@@ -17,11 +17,13 @@ import {
   type PaymentCreatePayload
 } from '../../api/finance';
 import { businessDate } from '../../businessDate';
+import { DataState } from '../../components/shared/DataState';
 import { useAuth } from '../../context/useAuth';
 import { FinancePicker } from './FinancePicker';
 import { InvoiceForm } from './InvoiceForm';
 
 const pageSize = 25;
+const invoiceIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const actionClass = 'rounded-md border border-theme-border px-3 py-2 text-sm disabled:opacity-50';
 const submitClass =
   'rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-50';
@@ -37,14 +39,15 @@ export function FinancePage() {
   const policy = useBusinessPolicy();
   const currency = policy.data?.business_currency;
   const [params, setParams] = useSearchParams();
-  const invoiceId = params.get('invoiceId');
+  const requestedInvoiceId = params.get('invoiceId');
+  const invoiceId = requestedInvoiceId && invoiceIdPattern.test(requestedInvoiceId) ? requestedInvoiceId : null;
   const [projectId, setProjectId] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(0);
   const [creating, setCreating] = useState(false);
   const queryClient = useQueryClient();
   const invoices = useQuery({
-    queryKey: ['invoices', 'list', projectId, status, page],
+    queryKey: ['invoices', 'list', user?.id, projectId, status, page],
     queryFn: () =>
       listInvoices({
         project_id: projectId || undefined,
@@ -55,15 +58,17 @@ export function FinancePage() {
     placeholderData: keepPreviousData
   });
   const budget = useQuery({
-    queryKey: ['finance', 'budget', projectId],
+    queryKey: ['finance', 'budget', projectId, user?.id],
     queryFn: () => getBudgetSummary(projectId),
     enabled: Boolean(projectId)
   });
   const detail = useQuery({
-    queryKey: ['invoice-detail', invoiceId],
+    queryKey: ['invoice-detail', invoiceId, user?.id],
     queryFn: () => getInvoice(invoiceId!),
     enabled: Boolean(invoiceId)
   });
+  const detailStatus = isAxiosError(detail.error) ? detail.error.response?.status : undefined;
+  const detailDenied = detailStatus === 403 || detailStatus === 404;
 
   function focus(id?: string) {
     setParams((current) => {
@@ -75,7 +80,7 @@ export function FinancePage() {
   }
 
   function refresh(invoice: InvoiceRecord) {
-    queryClient.setQueryData(['invoice-detail', invoice.id], invoice);
+    queryClient.setQueryData(['invoice-detail', invoice.id, user?.id], invoice);
     void queryClient.invalidateQueries({ queryKey: ['invoices'] });
     void queryClient.invalidateQueries({ queryKey: ['approvals'] });
     void queryClient.invalidateQueries({ queryKey: ['finance', 'budget', invoice.project_id] });
@@ -173,6 +178,10 @@ export function FinancePage() {
           </div>
         )}
       </div>
+      {requestedInvoiceId && !invoiceId && (
+        <DataState status="notFound"
+          action={<button type="button" className={actionClass} onClick={() => focus()}>Back to invoices</button>} />
+      )}
       {invoiceId && (
         <div
           className="rounded-lg border border-theme-border bg-theme-card p-4"
@@ -180,14 +189,15 @@ export function FinancePage() {
           role="region"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-semibold">{detail.data?.invoice_number ?? 'Invoice details'}</h3>
+            <h3 className="font-semibold">{(!detailDenied && detail.data?.invoice_number) || 'Invoice details'}</h3>
             <button type="button" className={actionClass} onClick={() => focus()}>
               Close invoice details
             </button>
           </div>
           {detail.isPending && <p role="status">Loading invoice…</p>}
           {detail.isFetching && detail.data && <p role="status">Refreshing invoice details…</p>}
-          {detail.isError && (
+          {detailDenied && <DataState status={detailStatus === 403 ? 'forbidden' : 'notFound'} />}
+          {detail.isError && !detailDenied && (
             <p role="alert">
               {formatApiError(detail.error, 'Unable to open invoice.')}{' '}
               <button type="button" className="underline" onClick={() => void detail.refetch()}>
@@ -195,10 +205,10 @@ export function FinancePage() {
               </button>
             </p>
           )}
-          {detail.isError && detail.data && (
+          {detail.isError && !detailDenied && detail.data && (
             <p className="text-sm">Showing the last loaded invoice details.</p>
           )}
-          {detail.data && (
+          {!detailDenied && detail.data && (
             <InvoiceDetails
               currency={currency}
               timeZone={policy.data?.business_timezone}

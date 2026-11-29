@@ -1,3 +1,5 @@
+import { Button } from '../../components/shared/Button';
+import { Dialog } from '../../components/shared/Dialog';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 
 import {
@@ -46,6 +48,8 @@ export function UserManagementPage() {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
+  const [deactivateTarget, setDeactivateTarget] = useState<UserRecord | null>(null);
+  const [deactivationError, setDeactivationError] = useState<string | null>(null);
   const [deactivatingUserId, setDeactivatingUserId] = useState<string | null>(null);
   const [roleEdit, setRoleEdit] = useState<{ userId: string; role: string } | null>(null);
   const [isSavingRole, setIsSavingRole] = useState(false);
@@ -117,15 +121,14 @@ export function UserManagementPage() {
 
   async function handleDeactivate(user: UserRecord) {
     if (deactivatingUserId) return;
-    const confirmed = window.confirm(`Deactivate ${user.full_name}?`);
-    if (!confirmed) return;
-    setError(null);
+    setDeactivationError(null);
     setDeactivatingUserId(user.id);
     try {
       await deactivateUser(user.id, user.updated_at);
+      setDeactivateTarget(null);
       await loadUsers();
     } catch (failure) {
-      setError(formatApiError(failure, 'Unable to deactivate user.'));
+      setDeactivationError(formatApiError(failure, 'Unable to deactivate user.'));
     } finally {
       setDeactivatingUserId(null);
     }
@@ -405,7 +408,7 @@ export function UserManagementPage() {
                         <button
                           className="text-sm font-medium text-[var(--status-error-text)] hover:opacity-80"
                           disabled={deactivatingUserId !== null}
-                          onClick={() => void handleDeactivate(user)}
+                          onClick={() => { setDeactivationError(null); setDeactivateTarget(user); }}
                           type="button"
                         >
                           {deactivatingUserId === user.id ? 'Deactivating…' : 'Deactivate'}
@@ -420,16 +423,25 @@ export function UserManagementPage() {
         </div>
       </section>
 
+      {deactivateTarget && <Dialog open title={`Deactivate ${deactivateTarget.full_name}?`}
+        busy={Boolean(deactivatingUserId)} onClose={() => setDeactivateTarget(null)}>
+        {deactivationError && <p className="alert-error mb-4 rounded-lg p-3" role="alert">{deactivationError}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button autoFocus disabled={Boolean(deactivatingUserId)} onClick={() => setDeactivateTarget(null)}>Cancel</Button>
+          <Button variant="destructive" loading={Boolean(deactivatingUserId)}
+            onClick={() => void handleDeactivate(deactivateTarget)}>Deactivate</Button>
+        </div>
+      </Dialog>}
       {resetTarget ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-sm rounded-lg border border-theme-border bg-theme-card p-6 shadow-lg">
-            <h2 className="mb-1 text-base font-semibold text-theme-text-primary">Reset password</h2>
+        <Dialog open title="Reset password" busy={isResetting} onClose={() => setResetTarget(null)}>
             <p className="mb-4 text-sm text-theme-text-secondary">
               Set a new temporary password for <strong>{resetTarget.full_name}</strong>. They will
               be required to change it on next sign-in.
             </p>
             <form onSubmit={(e) => void handleResetPassword(e)}>
+              <label htmlFor="temporary-password" className="mb-1 block text-sm">New temporary password</label>
               <input
+                id="temporary-password"
                 autoComplete="new-password"
                 autoFocus
                 className="mb-3 w-full rounded-md border border-theme-border bg-theme-input px-3 py-2 text-sm text-theme-text-primary placeholder-theme-text-muted focus:outline-hidden focus:ring-2 focus:ring-brand-500"
@@ -462,8 +474,7 @@ export function UserManagementPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </Dialog>
       ) : null}
     </div>
   );

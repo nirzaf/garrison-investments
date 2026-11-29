@@ -80,6 +80,7 @@ test('minimal project setup recovers validation, persists a renamed milestone, a
   const project = (await createdResponse.json()) as { id: string };
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   const detail = page.getByRole('region', { name: 'Project details', exact: true });
+  await detail.getByRole('button', { name: 'BOQ', exact: true }).click();
   await expect(detail.getByText('No BOQ items added yet.')).toBeVisible();
   await detail.getByRole('button', { name: 'Add BOQ Item', exact: true }).click();
   await detail.getByLabel('Item code', { exact: true }).fill('LATER-001');
@@ -101,7 +102,7 @@ test('minimal project setup recovers validation, persists a renamed milestone, a
     'Renamed site preparation'
   );
   await page.reload();
-  await page.getByRole('button', { name, exact: true }).click();
+  await expect(page).toHaveURL(/view=boq/);
   const boq = page.getByRole('table', { name: 'Bill of quantities' });
   await expect(boq.getByRole('row').filter({ hasText: 'LATER-001' })).toContainText(
     'Renamed site preparation'
@@ -155,12 +156,14 @@ test('project teams and task dates persist through reload at narrow and desktop 
   await page.getByRole('button', { name: 'Create project', exact: true }).click();
   const project = (await (await created).json()) as { id: string; revision: number };
   const detail = page.getByRole('region', { name: 'Project details', exact: true });
+  await detail.getByRole('button', { name: 'BOQ', exact: true }).click();
   const boq = detail.getByRole('table', { name: 'Bill of quantities' });
   await expect(boq.getByRole('row')).toHaveCount(7);
   await expect(boq.getByRole('row').filter({ hasText: 'Work item 5' })).toContainText('Finishes');
   await expect(boq.getByRole('row').filter({ hasText: 'Work item 5' })).toContainText('5.08');
 
   const projectUrl = `/api/v1/projects/${project.id}`;
+  await detail.getByRole('button', { name: 'Overview', exact: true }).click();
   const secondEditor = await browser.newPage({ baseURL });
   try {
     await signIn(secondEditor, seedAdministrator());
@@ -311,7 +314,8 @@ test('project teams and task dates persist through reload at narrow and desktop 
   await expect(dependency.locator('option:checked')).toHaveText('Prepare site');
 
   await page.reload();
-  await page.getByRole('button', { name, exact: true }).click();
+  await expect(page).toHaveURL(/view=timeline/);
+  await detail.getByRole('button', { name: 'Overview', exact: true }).click();
   await expect(detail.getByText('Site office', { exact: true })).toBeVisible();
   await detail.getByRole('button', { name: 'Team', exact: true }).click();
   await expect(detail.getByText('Site engineer', { exact: false })).toBeVisible();

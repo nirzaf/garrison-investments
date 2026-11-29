@@ -15,6 +15,10 @@ export function uploadRetry(
   force: boolean,
   now?: number
 ): { attempts: number; retryAfter: number };
+export function hasRetryableReportWork(
+  drafts: { syncState?: string; attempts?: number }[] | undefined,
+  files: { status: string; attempts?: number }[]
+): boolean;
 export function sameUploadIntent(left: UploadIntent | undefined, right: UploadIntent): boolean;
 export function commitUploadReceipt(
   tx: IDBTransaction,

@@ -1,3 +1,4 @@
+import { ROLE_LABELS } from '../../components/layout/roleLabels';
 import { BookOpen, Check, Minus } from 'lucide-react';
 import { useState } from 'react';
 
@@ -7,18 +8,6 @@ import { useAuth } from '../../context/useAuth';
 import rolePermissions from './rolePermissions.json';
 
 const PERMISSIONS = rolePermissions.permissions;
-const ROLE_LABELS: Record<string, string> = {
-  managing_director: 'Managing Director',
-  operations_director: 'Operations Director',
-  group_project_manager: 'Group Project Manager',
-  mep_project_manager: 'MEP Project Manager',
-  quantity_surveyor: 'Quantity Surveyor',
-  senior_site_supervisor: 'Senior Site Supervisor',
-  site_supervisor: 'Site Supervisor',
-  hr_manager: 'HR Manager',
-  hr_executive_reader: 'HR Executive',
-  administrative_executive: 'Administrative Executive'
-};
 const PERMISSION_LABELS: Record<string, string> = {
   'users:manage': 'Manage users',
   'users:read': 'Read users',

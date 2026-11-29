@@ -1,97 +1,100 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { flushPhotoQueue, listenForSyncMessages } from '../../api/offlineQueue';
 
-export function OfflineIndicator() {
-  const [isConnected, setIsConnected] = useState(() => navigator.onLine);
-  const [reason, setReason] = useState<'offline' | 'server'>(() =>
-    navigator.onLine ? 'server' : 'offline'
+type Connection = 'checking' | 'connected' | 'offline' | 'server_unavailable';
+
+const messages: Record<Connection, string> = {
+  checking: 'Checking connection…',
+  connected: '',
+  offline: 'Offline — eligible drafts can be saved on this device',
+  server_unavailable: 'Portal temporarily unavailable'
+};
+
+export function OfflineIndicator({ scope }: { scope?: string }) {
+  const [connection, setConnection] = useState<Connection>(() =>
+    typeof navigator === 'undefined' || navigator.onLine ? 'checking' : 'offline'
   );
-  const failuresRef = useRef(0);
-  const connectedRef = useRef(isConnected);
-  connectedRef.current = isConnected;
 
   useEffect(() => {
-    const setConnected = (connected: boolean, nextReason?: 'offline' | 'server') => {
-      if (connected === connectedRef.current) {
-        if (!connected && nextReason) setReason(nextReason);
-        return;
-      }
-      setIsConnected(connected);
-      if (!connected) {
-        if (nextReason) setReason(nextReason);
-        return;
-      }
-      void flushPhotoQueue().catch(() => {});
+    let state: Connection = navigator.onLine ? 'checking' : 'offline';
+    let probe: AbortController | undefined;
+    let failures = 0;
+    setConnection(state);
+
+    const transition = (next: Connection) => {
+      if (state === next) return;
+      state = next;
+      setConnection(next);
+      if (next === 'connected') void flushPhotoQueue().catch(() => {});
     };
 
-    const probeHealth = async () => {
-      const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 3_000);
+    const abortProbe = () => {
+      const previous = probe;
+      probe = undefined;
+      previous?.abort();
+    };
+
+    const check = async () => {
+      if (probe || !navigator.onLine || document.visibilityState !== 'visible') return;
+      const current = new AbortController();
+      probe = current;
+      const timer = window.setTimeout(() => current.abort(), 3_000);
       try {
-        const response = await fetch('/health', {
-          method: 'GET',
-          cache: 'no-store',
-          signal: controller.signal
-        });
-        failuresRef.current = 0;
-        if (response.ok) {
-          setConnected(true);
-        } else {
-          setConnected(navigator.onLine);
-        }
+        const response = await fetch('/health/readiness', { cache: 'no-store', signal: current.signal });
+        const body: unknown = response.ok ? await response.json().catch(() => null) : null;
+        if (probe !== current) return;
+        if (current.signal.aborted) throw new Error('Readiness timed out');
+        failures = 0;
+        transition(body && typeof body === 'object' && 'status' in body && body.status === 'ready'
+          ? 'connected' : 'server_unavailable');
       } catch {
-        failuresRef.current += 1;
-        if (failuresRef.current >= 2) {
-          setConnected(false, navigator.onLine ? 'server' : 'offline');
-        }
+        if (probe !== current) return;
+        failures += 1;
+        if (state !== 'connected' || failures >= 2) transition('server_unavailable');
       } finally {
-        window.clearTimeout(timeout);
+        window.clearTimeout(timer);
+        if (probe === current) probe = undefined;
       }
     };
 
-    const handleOnline = () => {
-      failuresRef.current = 0;
-      setConnected(true);
-      void probeHealth();
+    const online = () => {
+      failures = 0;
+      transition('checking');
+      void check();
     };
-    const handleOffline = () => setConnected(false, 'offline');
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-
-    const cleanupSync = listenForSyncMessages();
-    if (navigator.onLine) void flushPhotoQueue().catch(() => {});
-    void probeHealth();
-    const interval = window.setInterval(() => void probeHealth(), 15_000);
-
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void probeHealth();
-      }
+    const offline = () => {
+      abortProbe();
+      transition('offline');
     };
-    document.addEventListener('visibilitychange', handleVisibility);
+    const visibility = () => {
+      if (document.visibilityState === 'visible') void check();
+      else abortProbe();
+    };
+    const unsubscribe = listenForSyncMessages();
+    window.addEventListener('online', online);
+    window.addEventListener('offline', offline);
+    document.addEventListener('visibilitychange', visibility);
+    const interval = window.setInterval(() => void check(), 15_000);
+    void check();
 
     return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-      cleanupSync();
+      abortProbe();
+      unsubscribe();
       window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', online);
+      window.removeEventListener('offline', offline);
+      document.removeEventListener('visibilitychange', visibility);
     };
-  }, []);
-
-  if (isConnected) {
-    return null;
-  }
-
-  const message =
-    reason === 'offline'
-      ? 'Connection lost. Some drafts and selected uploads may be saved locally.'
-      : 'Server unreachable. Some drafts and selected uploads may be saved locally.';
+  }, [scope]);
 
   return (
-    <div className="alert-warning border-b border-[var(--status-warning-border)] px-4 py-2 text-center text-sm font-medium">
-      {message}
+    <div role="status">
+      {connection !== 'connected' && (
+        <p className={`border-b px-4 py-2 text-center text-sm font-medium ${connection === 'checking'
+          ? 'alert-info border-theme-status-info-border' : 'alert-warning border-theme-status-warning-border'}`}>
+          {messages[connection]}
+        </p>
+      )}
     </div>
   );
 }

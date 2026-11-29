@@ -37,3 +37,5 @@ Start with the [project README](../README.md) for implemented features, roles, r
 2. Check the executable sources in the table before relying on a behavioral, permission, schema, or deployment claim. API types describe the wire contract. Service checks describe which user can perform an action. Migrations describe what a deployed database enforces.
 3. Update the guide that owns the topic when behavior changes. Link to it from other pages. Keep setup and test commands in the root README, and keep deployment and recovery procedures in the operations runbook.
 4. Check paths, heading links, and diagrams after moving content. Record real deployment and UAT evidence through the runbook. The historical review and generated [knowledge graph report](../graphify-out/GRAPH_REPORT.md) are reference snapshots.
+
+[UI and workflow refinement](UI_UX_REFINEMENT.md)

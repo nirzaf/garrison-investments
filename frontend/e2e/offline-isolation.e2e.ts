@@ -45,7 +45,8 @@ async function signIn(page: Page, account: TestAccount): Promise<string> {
 }
 
 async function signOut(page: Page, roleLabel = 'Managing Director') {
-  await page.getByRole('button', { name: `Browser Test ${roleLabel}` }).click();
+  await page.getByRole('button', { name: 'Account menu', exact: true })
+    .filter({ hasText: `Browser Test ${roleLabel}` }).click();
   page.once('dialog', async (dialog) => {
     expect(dialog.message()).toContain('Unsynced work will be lost.');
     await dialog.accept();
@@ -324,6 +325,10 @@ test('standalone worker uploads only files owned by its verified account', async
   await cdp.send('ServiceWorker.enable');
   const registration = await registrationId;
   await nextTab.close();
+  const uploaded = context.waitForEvent('response', {
+    predicate: (response) => new URL(response.url()).pathname === '/api/v1/photos/upload' &&
+      response.request().method() === 'POST'
+  });
   await context.setOffline(false);
   await cdp.send('ServiceWorker.dispatchSyncEvent', {
     origin,
@@ -331,6 +336,7 @@ test('standalone worker uploads only files owned by its verified account', async
     tag: 'flush-photo-queue',
     lastChance: false
   });
+  expect((await uploaded).status()).toBe(201);
 
   await expect
     .poll(async () => {

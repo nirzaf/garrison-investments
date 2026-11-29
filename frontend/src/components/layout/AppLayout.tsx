@@ -1,160 +1,100 @@
 import {
   Bell,
   BookOpen,
-  BriefcaseBusiness,
-  Camera,
   ChevronDown,
-  Cloud,
-  ClipboardList,
-  FileText,
-  Home,
-  Import,
-  LineChart,
-  ListChecks,
   Menu,
-  Package,
-  Receipt,
   ShieldCheck,
-  Truck,
-  UserCog,
   UserRound,
-  X
+  PanelLeftClose,
+  PanelLeftOpen
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
-import { useEffect } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, Suspense } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 
-import { getUnreadCount } from '../../api/notifications';
+import { useQuery } from '@tanstack/react-query';
+import { getBrowserSession } from '../../api/browserSession';
+import { getUnreadCount, notificationQueryKey } from '../../api/notifications';
 import { useAuth } from '../../context/useAuth';
 import { ErrorBoundary } from '../shared/ErrorBoundary';
 import { FeedbackButton } from '../shared/FeedbackButton';
 import { OfflineIndicator } from '../shared/OfflineIndicator';
 import { StatusBadge } from '../shared/StatusBadge';
-import navigationPolicy from './portalNavigation.json';
-
-type NavItem = {
-  label: string;
-  to: string;
-  id: keyof typeof navigationPolicy;
-  icon: typeof Home;
-  mobile?: boolean;
-};
-
-const navItems: NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', to: '/dashboard', icon: Home, mobile: true },
-  {
-    id: 'projects',
-    label: 'Projects',
-    to: '/projects',
-    icon: BriefcaseBusiness,
-    mobile: true
-  },
-  {
-    id: 'reports',
-    label: 'Reports',
-    to: '/reports',
-    icon: ClipboardList,
-    mobile: true
-  },
-  {
-    id: 'supervisor-updates',
-    label: 'Supervisor updates',
-    to: '/reports/supervisor-update',
-    icon: ClipboardList
-  },
-  {
-    id: 'materials',
-    label: 'Materials',
-    to: '/materials',
-    icon: Package,
-    mobile: true
-  },
-  { id: 'suppliers', label: 'Suppliers', to: '/suppliers', icon: Truck },
-  { id: 'finance', label: 'Finance', to: '/finance', icon: Receipt },
-  { id: 'analytics', label: 'Analytics', to: '/analytics', icon: LineChart },
-  { id: 'documents', label: 'Documents', to: '/documents', icon: FileText },
-  { id: 'quotations', label: 'Quotations', to: '/quotations', icon: FileText },
-  { id: 'hr-workforce', label: 'HR & Workforce', to: '/hr', icon: BriefcaseBusiness },
-  { id: 'employee-relations', label: 'Employee relations', to: '/hr/cases', icon: BriefcaseBusiness },
-  { id: 'my-hr', label: 'My HR', to: '/me/hr', icon: UserRound },
-  { id: 'photos', label: 'Photos', to: '/photos', icon: Camera },
-  { id: 'approvals', label: 'Approvals', to: '/approvals', icon: ShieldCheck },
-  { id: 'security', label: 'Security', to: '/security', icon: ShieldCheck },
-  { id: 'launch-readiness', label: 'Launch readiness', to: '/delivery', icon: Cloud },
-  { id: 'roles', label: 'Roles & Permissions', to: '/roles', icon: BookOpen },
-  { id: 'manual', label: 'User Manual', to: '/manual', icon: BookOpen },
-  { id: 'audit', label: 'Audit', to: '/admin/audit-logs', icon: ListChecks },
-  { id: 'imports', label: 'Imports', to: '/admin/imports', icon: Import },
-  { id: 'users', label: 'Users', to: '/admin/users', icon: UserCog },
-];
-
-function canAccess(item: NavItem, permissions: string[], role: string) {
-  const { any_permissions, excluded_roles } = navigationPolicy[item.id];
-  return !excluded_roles.some((excludedRole) => excludedRole === role)
-    && (any_permissions.length === 0 || any_permissions.some((permission) => permissions.includes(permission)));
-}
-
-function labelFromPath(pathname: string) {
-  if (pathname.startsWith('/reports')) {
-    return 'Reports';
-  }
-  if (pathname === '/manual') {
-    return 'User Manual';
-  }
-  const current = navItems.find(
-    (item) => pathname === item.to || pathname.startsWith(`${item.to}/`)
-  );
-  return current?.label ?? 'Dashboard';
-}
+import { loginNavigationId, navigationGroups, preferredNavigation, resolveScreen, safeReturnPath, visibleNavigation, type NavItem } from './navigation';
+import { ROLE_LABELS } from './roleLabels';
+import { Drawer } from '../shared/Drawer';
+import { DataState } from '../shared/DataState';
 
 export function AppLayout() {
   const { isAuthenticated, isLoading, logout, user } = useAuth();
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [sidebarLocation, setSidebarLocation] = useState<string>();
+  const [collapsedFor, setCollapsedFor] = useState<string>();
+  const accountButton = useRef<HTMLButtonElement>(null);
+  const accountMenu = useRef<HTMLDivElement>(null);
+  const [hadAuthenticatedSession, setHadAuthenticatedSession] = useState(isAuthenticated);
+  const accountMenuId = useId();
+  const [accountMenuLocation, setAccountMenuLocation] = useState<string>();
   const [signOutError, setSignOutError] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const location = useLocation();
-
-  const visibleNavItems = useMemo(
-    () =>
-      navItems
-        .filter((item) => canAccess(item, user?.permissions ?? [], user?.role ?? ''))
-        .map((item) =>
-          item.id === 'reports'
-            ? {
-                ...item,
-                to:
-                  ['senior_site_supervisor', 'site_supervisor'].includes(user?.role ?? '')
-                    ? '/reports/supervisor-update'
-                    : '/reports/daily'
-              }
-            : item
-        ),
-    [user?.permissions, user?.role]
-  );
-  const mobileNavItems = visibleNavItems.filter((item) => item.mobile).slice(0, 4);
-  const screenTitle = labelFromPath(location.pathname);
+  const identity = `${user?.id}:${user?.role}:${getBrowserSession()?.scope.generation ?? ''}`;
+  const sidebarKey = `${identity}:${location.key}`;
+  const isSidebarOpen = sidebarLocation === sidebarKey;
+  const isUserMenuOpen = accountMenuLocation === sidebarKey;
+  const collapsed = Boolean(user && collapsedFor === identity);
+  const showSidebar = () => setSidebarLocation(sidebarKey);
+  const closeSidebar = () => setSidebarLocation(undefined);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
-    let active = true;
-    const loadCount = () => {
-      void getUnreadCount()
-        .then((count) => {
-          if (active) setUnreadCount(count);
-        })
-        .catch(() => {
-          if (active) setUnreadCount(0);
-        });
+    if (isAuthenticated) setHadAuthenticatedSession(true);
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (!isUserMenuOpen) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setAccountMenuLocation(undefined);
+      accountButton.current?.focus();
     };
-    loadCount();
-    const interval = window.setInterval(loadCount, 60_000);
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !accountMenu.current?.contains(event.target)) {
+        setAccountMenuLocation(undefined);
+      }
+    };
+    document.addEventListener('keydown', dismiss);
+    document.addEventListener('pointerdown', outside);
     return () => {
-      active = false;
-      window.clearInterval(interval);
+      document.removeEventListener('keydown', dismiss);
+      document.removeEventListener('pointerdown', outside);
     };
-  }, [isAuthenticated, location.pathname]);
+  }, [isUserMenuOpen]);
+
+  useEffect(() => {
+    if (!isSidebarOpen) return;
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    const closeOnDesktop = () => { if (desktop.matches) setSidebarLocation(undefined); };
+    desktop.addEventListener('change', closeOnDesktop);
+    closeOnDesktop();
+    return () => desktop.removeEventListener('change', closeOnDesktop);
+  }, [isSidebarOpen]);
+
+
+  const visibleNavItems = useMemo(
+    () => visibleNavigation(user?.permissions ?? [], user?.role ?? ''),
+    [user?.permissions, user?.role]
+  );
+  const mobileNavItems = [
+    ...visibleNavItems.filter((item) => item.id === 'dashboard'),
+    ...preferredNavigation(user?.role ?? '', visibleNavItems).slice(0, 2)
+  ];
+  const { title: screenTitle, group } = resolveScreen(location.pathname);
+
+  const unread = useQuery({
+    queryKey: [...notificationQueryKey(user?.id), 'unread'],
+    queryFn: ({ signal }) => getUnreadCount(signal),
+    enabled: isAuthenticated && Boolean(user?.id),
+    refetchInterval: 60_000
+  });
+  const unreadCount = unread.isError ? 0 : unread.data ?? 0;
 
   if (isLoading) {
     return (
@@ -165,66 +105,53 @@ export function AppLayout() {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" replace state={hadAuthenticatedSession
+      ? undefined : { returnTo: safeReturnPath(location.pathname + location.search), loginNavigationId }} />;
   }
 
   return (
-    <div className="min-h-screen bg-theme-main text-theme-text-primary lg:grid lg:grid-cols-[256px_1fr]">
+    <div className={`min-h-screen bg-theme-main text-theme-text-primary lg:grid ${collapsed
+      ? 'lg:grid-cols-[72px_minmax(0,1fr)]' : 'lg:grid-cols-[256px_minmax(0,1fr)]'}`}>
+      <a className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-theme-card focus:p-3 focus:text-theme-link"
+        href="#portal-content">Skip to main content</a>
       <aside className="sticky top-0 hidden h-screen overflow-y-auto border-r border-theme-border bg-theme-sidebar lg:block">
-        <ShellBrand />
-        <SidebarNav items={visibleNavItems} />
+        <ShellBrand collapsed={collapsed} />
+        <button type="button" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-expanded={!collapsed} className="mx-3 mt-2 grid size-11 place-items-center rounded-lg hover:bg-theme-card-elevated"
+          onClick={() => setCollapsedFor(collapsed ? undefined : identity)}>
+          {collapsed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}
+        </button>
+        <SidebarNav key={identity} items={visibleNavItems} collapsed={collapsed} />
       </aside>
 
-      {isSidebarOpen ? (
-        <div className="fixed inset-0 z-40 lg:hidden">
-          <button
-            aria-label="Close navigation"
-            className="absolute inset-0 bg-black/40"
-            onClick={() => setIsSidebarOpen(false)}
-            type="button"
-          />
-          <aside className="relative h-full w-72 overflow-y-auto border-r border-theme-border bg-theme-sidebar shadow-xl">
-            <div className="flex items-center justify-between border-b border-theme-border pr-3">
-              <ShellBrand />
-              <button
-                aria-label="Close navigation"
-                className="rounded-md p-2 text-theme-text-secondary hover:bg-theme-card-elevated"
-                onClick={() => setIsSidebarOpen(false)}
-                type="button"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <SidebarNav items={visibleNavItems} onNavigate={() => setIsSidebarOpen(false)} />
-          </aside>
-        </div>
-      ) : null}
+      <Drawer key={sidebarKey} open={isSidebarOpen} title="Navigation" onClose={closeSidebar}>
+        <SidebarNav items={visibleNavItems} onNavigate={closeSidebar} />
+      </Drawer>
 
-      <div className="min-w-0 pb-20 lg:pb-0">
+      <div className="min-w-0 pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0">
         <header className="sticky top-0 z-30 border-b border-theme-border bg-theme-sidebar/95 backdrop-blur">
           <div className="flex min-h-16 items-center justify-between gap-3 px-4 py-3 lg:px-8">
             <div className="flex min-w-0 items-center gap-3">
               <button
                 aria-label="Open navigation"
-                className="rounded-md border border-theme-border p-2 text-theme-text-secondary lg:hidden"
-                onClick={() => setIsSidebarOpen(true)}
+                className="grid size-11 shrink-0 place-items-center rounded-lg border border-theme-border-control lg:hidden"
+                onClick={showSidebar}
                 type="button"
               >
                 <Menu className="h-5 w-5" />
               </button>
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-theme-text-muted">Portal / {screenTitle}</p>
-                <h1 className="truncate text-lg font-semibold text-theme-text-primary">
-                  {screenTitle}
-                </h1>
-              </div>
+              <nav aria-label="Breadcrumb" className="min-w-0 text-sm text-theme-text-secondary">
+                <Link className="text-theme-link" to="/dashboard">Portal</Link>
+                {group && <span className="hidden sm:inline"> / {group}</span>}
+                <span aria-current="page"> / {screenTitle}</span>
+              </nav>
             </div>
 
             <div className="flex items-center gap-2">
               <FeedbackButton key={user?.id} screen={screenTitle} />
               <Link
-                aria-label="Notifications"
-                className="relative rounded-md border border-theme-border p-2 text-theme-text-secondary hover:bg-theme-card-elevated"
+                aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
+                className="relative grid size-11 place-items-center rounded-lg border border-theme-border-control text-theme-text-secondary hover:bg-theme-card-elevated"
                 to="/notifications"
               >
                 <Bell className="h-5 w-5" />
@@ -234,17 +161,21 @@ export function AppLayout() {
                   </span>
                 ) : null}
               </Link>
-              <div className="relative">
+              <div className="relative" ref={accountMenu}>
                 <button
-                  className="flex min-h-10 items-center gap-2 rounded-md border border-theme-border px-3 py-2 text-left text-sm hover:bg-theme-card-elevated"
-                  onClick={() => setIsUserMenuOpen((value) => !value)}
+                  ref={accountButton}
+                  aria-label="Account menu"
+                  aria-expanded={isUserMenuOpen}
+                  aria-controls={isUserMenuOpen ? accountMenuId : undefined}
+                  className="flex min-h-11 min-w-11 items-center gap-2 rounded-md border border-theme-border-control px-3 py-2 text-left text-sm hover:bg-theme-card-elevated"
+                  onClick={() => setAccountMenuLocation(isUserMenuOpen ? undefined : sidebarKey)}
                   type="button"
                 >
                   <span className="hidden max-w-40 truncate sm:inline">{user?.full_name}</span>
                   <ChevronDown className="h-4 w-4 text-theme-text-muted" />
                 </button>
                 {isUserMenuOpen ? (
-                  <div className="absolute right-0 mt-2 w-64 rounded-lg border border-theme-border bg-theme-card p-2 shadow-lg">
+                  <div id={accountMenuId} className="absolute right-0 mt-2 w-64 rounded-lg border border-theme-border bg-theme-card p-2 shadow-lg">
                     <div className="border-b border-theme-border px-3 py-2">
                       <p className="truncate text-sm font-semibold text-theme-text-primary">
                         {user?.full_name}
@@ -252,13 +183,13 @@ export function AppLayout() {
                       <p className="truncate text-xs text-theme-text-muted">{user?.email}</p>
                       <div className="mt-2">
                         <StatusBadge tone="info">
-                          {user?.role.replace('_', ' ') ?? 'user'}
+                          {(user?.role && ROLE_LABELS[user.role]) ?? 'User'}
                         </StatusBadge>
                       </div>
                     </div>
                     <Link
                       className="mt-2 flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-theme-text-secondary hover:bg-theme-card-elevated"
-                      onClick={() => setIsUserMenuOpen(false)}
+                      onClick={() => setAccountMenuLocation(undefined)}
                       to="/profile"
                     >
                       <UserRound className="h-4 w-4" />
@@ -266,15 +197,15 @@ export function AppLayout() {
                     </Link>
                     <Link
                       className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-theme-text-secondary hover:bg-theme-card-elevated"
-                      onClick={() => setIsUserMenuOpen(false)}
+                      onClick={() => setAccountMenuLocation(undefined)}
                       to="/change-password"
                     >
                       <ShieldCheck className="h-4 w-4" />
-                      Security
+                      Change password
                     </Link>
                     <Link
                       className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-theme-text-secondary hover:bg-theme-card-elevated"
-                      onClick={() => setIsUserMenuOpen(false)}
+                      onClick={() => setAccountMenuLocation(undefined)}
                       to="/manual"
                     >
                       <BookOpen className="h-4 w-4" />
@@ -304,29 +235,33 @@ export function AppLayout() {
               </div>
             </div>
           </div>
-          <OfflineIndicator />
+          <OfflineIndicator scope={identity} />
         </header>
 
-        <main className="px-4 py-6 lg:px-8">
-          <ErrorBoundary>
-            <Outlet />
+        <main id="portal-content" data-portal-focus tabIndex={-1} className="px-4 py-6 lg:px-6">
+          <ErrorBoundary key={`${identity}:${location.pathname}`}>
+            <Suspense fallback={<DataState status="loading" />}><Outlet /></Suspense>
           </ErrorBoundary>
         </main>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-theme-border bg-theme-sidebar lg:hidden">
+      <nav aria-label="Quick navigation" style={{ gridTemplateColumns: `repeat(${mobileNavItems.length + 1}, minmax(0, 1fr))` }} className="fixed inset-x-0 bottom-0 z-30 grid border-t border-theme-border bg-theme-sidebar pb-[env(safe-area-inset-bottom)] lg:hidden">
         {mobileNavItems.map((item) => (
           <MobileNavLink key={item.to} item={item} />
         ))}
+        <button type="button" onClick={showSidebar} aria-haspopup="dialog" className="flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-medium">
+          <Menu className="size-5" aria-hidden="true" /> More
+        </button>
       </nav>
     </div>
   );
 }
 
-function ShellBrand() {
+function ShellBrand({ collapsed }: { collapsed: boolean }) {
   return (
     <Link
-      className="flex items-center gap-3 border-b border-theme-border px-5 py-4 hover:bg-theme-card-elevated"
+      className="flex items-center gap-3 border-b border-theme-border px-3 py-4 hover:bg-theme-card-elevated"
+      aria-label="Garrisons Construction Internal Portal"
       to="/dashboard"
     >
       <img
@@ -334,8 +269,8 @@ function ShellBrand() {
         className="h-11 w-11 rounded-md border border-theme-border object-cover"
         src="/brand/logo-mark.png"
       />
-      <span className="min-w-0">
-        <span className="block text-sm font-semibold text-brand-600">Garrisons</span>
+      <span className={collapsed ? "sr-only" : "min-w-0"}>
+        <span className="block text-sm font-semibold text-theme-link">Garrisons</span>
         <span className="block truncate text-xs text-theme-text-muted">
           Construction Internal Portal
         </span>
@@ -344,27 +279,42 @@ function ShellBrand() {
   );
 }
 
-function SidebarNav({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => void }) {
+function SidebarNav({ items, collapsed, onNavigate }: { items: NavItem[]; collapsed?: boolean; onNavigate?: () => void }) {
+  const { pathname } = useLocation();
+  const activeGroup = resolveScreen(pathname).group;
+  const [hidden, setHidden] = useState<Record<string, string>>({});
+  const groupId = useId();
+  const itemLink = (item: NavItem) => {
+    const Icon = item.icon;
+    const active = pathname === item.to || (item.id === 'hr-workforce' && pathname === '/hr/employees');
+    return (
+      <Link key={item.id} to={item.to} onClick={onNavigate}
+        aria-current={active ? 'page' : undefined} title={collapsed ? item.label : undefined}
+        className={`flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium md:min-h-10 ${active
+          ? 'bg-theme-nav-active text-theme-nav-active-text'
+          : 'text-theme-text-secondary hover:bg-theme-card-elevated'}`}>
+        <Icon className="size-5 shrink-0" aria-hidden="true" />
+        <span className={collapsed ? 'sr-only' : undefined}>{item.label}</span>
+      </Link>
+    );
+  };
   return (
-    <nav className="space-y-1 px-3 py-4">
-      {items.map((item) => {
-        const Icon = item.icon;
+    <nav aria-label="Portal navigation" className="space-y-2 p-3">
+      {items.filter((item) => item.id === 'dashboard').map(itemLink)}
+      {navigationGroups.map(([group, ids], index) => {
+        const links = ids.flatMap((id) => items.filter((item) => item.id === id));
+        if (!links.length) return null;
+        const id = `${groupId}-${index}`;
+        const expanded = collapsed || hidden[group] !== (group === activeGroup ? pathname : '*');
         return (
-          <NavLink
-            className={({ isActive }) =>
-              `flex min-h-10 items-center gap-3 rounded-md px-3 py-2 text-sm font-medium ${
-                isActive
-                  ? 'bg-brand-50 text-brand-600'
-                  : 'text-theme-text-secondary hover:bg-theme-card-elevated'
-              }`
-            }
-            key={item.to}
-            onClick={onNavigate}
-            to={item.to}
-          >
-            <Icon className="h-5 w-5" />
-            {item.label}
-          </NavLink>
+          <div key={group}>
+            {!collapsed && <button type="button" aria-expanded={expanded} aria-controls={id}
+              className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-2 text-xs font-semibold text-theme-text-muted md:min-h-10"
+              onClick={() => setHidden((previous) => ({ ...previous, [group]: expanded ? group === activeGroup ? pathname : '*' : '' }))}>
+              {group}<ChevronDown size={14} aria-hidden="true" />
+            </button>}
+            <div id={id} hidden={!expanded}>{links.map(itemLink)}</div>
+          </div>
         );
       })}
     </nav>
@@ -377,13 +327,13 @@ function MobileNavLink({ item }: { item: NavItem }) {
     <NavLink
       className={({ isActive }) =>
         `flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-medium ${
-          isActive ? 'text-brand-600' : 'text-theme-text-secondary'
+          isActive ? 'bg-theme-nav-active text-theme-nav-active-text' : 'text-theme-text-secondary'
         }`
       }
       to={item.to}
     >
       <Icon className="h-5 w-5" />
-      <span>{item.label}</span>
+      <span className="text-center">{item.id === "dashboard" ? "Home" : item.label}</span>
     </NavLink>
   );
 }

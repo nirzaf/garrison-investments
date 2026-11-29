@@ -7,16 +7,20 @@ export type UnreadCountResponse = components['schemas']['UnreadCountResponse'];
 
 export async function listNotifications(
   limit = 100,
-  offset = 0
+  offset = 0,
+  signal?: AbortSignal
 ): Promise<NotificationListResponse> {
   const response = await apiClient.get<NotificationListResponse>('/notifications', {
-    params: { limit, offset }
+    params: { limit, offset },
+    signal
   });
   return response.data;
 }
 
-export async function getUnreadCount(): Promise<number> {
-  const response = await apiClient.get<UnreadCountResponse>('/notifications/unread-count');
+export const notificationQueryKey = (accountId: string | undefined) => ['notifications', accountId] as const;
+
+export async function getUnreadCount(signal?: AbortSignal): Promise<number> {
+  const response = await apiClient.get<UnreadCountResponse>('/notifications/unread-count', { signal });
   return response.data.unread_count;
 }
 

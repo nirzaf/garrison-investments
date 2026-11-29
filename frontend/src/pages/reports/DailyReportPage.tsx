@@ -1,3 +1,4 @@
+import { WorkflowTimeline } from '../../components/shared/WorkflowTimeline';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Check, Plus, Save, Send, Trash2 } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -9,6 +10,7 @@ import { formatApiError } from '../../api/errors';
 import { MAX_REPORT_PHOTOS, PDF_IMAGE_ACCEPT, REPORT_PHOTO_ACCEPT } from '../../api/fileValidation';
 import {
   clearReportDraft,
+  flushAfterQueueWrite,
   flushPhotoQueue,
   getReportDraft,
   getQueuedUploadIssues,
@@ -905,6 +907,7 @@ export function DailyReportPage() {
           if (saved) queuedFilesCount += 1;
         }
         if (!queuedFilesCount || !sameScope(getBrowserSession()?.scope, scope)) return;
+        void flushAfterQueueWrite(scope).catch(() => {});
         await registerBackgroundSync();
         setQueuedUploads(await queuedPhotoCount(scope));
         setQueuedDraftPhotos(await queuedDraftPhotoCount(scope, localDraftId));
@@ -1014,6 +1017,17 @@ export function DailyReportPage() {
                     <p className="mt-1 text-sm text-theme-text-secondary">
                       {report.approval_history.length} workflow events recorded.
                     </p>
+                    {report.approval_history.length > 0 && (
+                      <details className="mt-2">
+                        <summary className="min-h-11 py-2 text-sm font-medium text-theme-link">Show workflow history</summary>
+                        <WorkflowTimeline events={report.approval_history.map((event) => ({
+                          id: event.id,
+                          stage: event.decision.replace(/_/g, ' '),
+                          time: event.decided_at,
+                          comment: event.comments
+                        }))} />
+                      </details>
+                    )}
                   </div>
                 </div>
 
@@ -1642,7 +1656,7 @@ export function DailyReportPage() {
             ) : null}
           </section>
 
-          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+          <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 flex flex-wrap gap-3 rounded-lg border border-theme-border bg-theme-card p-3 sm:justify-end lg:static lg:border-0 lg:bg-transparent lg:p-0">
             <button
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-theme-border px-4 py-2 text-sm font-semibold text-theme-text-secondary hover:bg-theme-main disabled:opacity-60"
               disabled={isSaving || uploadPending}

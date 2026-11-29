@@ -3,8 +3,12 @@ import { Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import { getAuditLogs } from '../../api/audit';
+import { DataTable } from '../../components/shared/DataTable';
+import { DataState } from '../../components/shared/DataState';
 import { EmptyState } from '../../components/shared/EmptyState';
+import { Pagination } from '../../components/shared/Pagination';
 import { StatusBadge } from '../../components/shared/StatusBadge';
+import { useAuth } from '../../context/useAuth';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
 
 const actionOptions = [
@@ -20,30 +24,36 @@ const actionOptions = [
 ];
 
 const entityOptions = ['', 'users', 'projects', 'daily_reports', 'documents', 'photos'];
+const pageSize = 50;
 
 function readableAction(action: string) {
   return action.split('_').join(' ').split('.').join(' / ');
 }
 
 export function AuditLogPage() {
+  const { user } = useAuth();
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedSearch(search);
+  const searchReady = search.trim() === debouncedSearch;
   const [action, setAction] = useState('');
   const [entityType, setEntityType] = useState('');
+  const [offset, setOffset] = useState(0);
 
   const filters = useMemo(
     () => ({
       search: debouncedSearch || undefined,
       action: action || undefined,
       entity_type: entityType || undefined,
-      limit: 100
+      limit: pageSize,
+      offset
     }),
-    [action, entityType, debouncedSearch]
+    [action, entityType, debouncedSearch, offset]
   );
 
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ['audit-logs', filters],
-    queryFn: () => getAuditLogs(filters)
+  const { data, isPending, isError, isFetching, refetch } = useQuery({
+    queryKey: ['audit-logs', user?.id, filters],
+    queryFn: ({ signal }) => getAuditLogs(filters, signal),
+    enabled: searchReady
   });
 
   return (
@@ -64,7 +74,7 @@ export function AuditLogPage() {
             <Search className="h-4 w-4 text-theme-text-muted" />
             <input
               className="min-h-10 flex-1 border-0 bg-transparent text-sm text-theme-text-primary outline-hidden"
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => { setOffset(0); setSearch(event.target.value); }}
               placeholder="Action, entity, comment"
               value={search}
             />
@@ -74,7 +84,7 @@ export function AuditLogPage() {
           Action
           <select
             className="min-h-10 w-full rounded-md border border-theme-border bg-theme-card px-3 text-sm text-theme-text-primary"
-            onChange={(event) => setAction(event.target.value)}
+            onChange={(event) => { setOffset(0); setAction(event.target.value); }}
             value={action}
           >
             {actionOptions.map((option) => (
@@ -88,7 +98,7 @@ export function AuditLogPage() {
           Entity
           <select
             className="min-h-10 w-full rounded-md border border-theme-border bg-theme-card px-3 text-sm text-theme-text-primary"
-            onChange={(event) => setEntityType(event.target.value)}
+            onChange={(event) => { setOffset(0); setEntityType(event.target.value); }}
             value={entityType}
           >
             {entityOptions.map((option) => (
@@ -101,53 +111,40 @@ export function AuditLogPage() {
       </div>
 
       <div className="overflow-hidden rounded-lg border border-theme-border bg-theme-card">
-        {isLoading ? (
-          <p className="p-4 text-sm text-theme-text-secondary">Loading audit logs</p>
+        {isPending || !searchReady ? (
+          <DataState status="loading" />
         ) : isError ? (
-          <p className="p-4 text-sm text-[var(--status-error-text)]">Unable to load audit logs.</p>
+          <DataState status="error" message="Unable to load audit logs." retry={() => void refetch()} />
         ) : data && data.items.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-theme-border text-sm">
-              <thead className="bg-theme-main text-left text-xs uppercase tracking-wide text-theme-text-muted">
-                <tr>
-                  <th className="px-4 py-3">Time</th>
-                  <th className="px-4 py-3">Action</th>
-                  <th className="px-4 py-3">Entity</th>
-                  <th className="px-4 py-3">Actor</th>
-                  <th className="px-4 py-3">Context</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-theme-border">
-                {data.items.map((log) => (
-                  <tr key={log.id}>
-                    <td className="whitespace-nowrap px-4 py-3 text-theme-text-secondary">
-                      {new Date(log.created_at).toLocaleString()}
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge tone="info">{readableAction(log.action)}</StatusBadge>
-                    </td>
-                    <td className="px-4 py-3 text-theme-text-secondary">
-                      <p>{log.entity_type ?? '-'}</p>
-                      <p className="max-w-48 truncate text-xs text-theme-text-muted">
-                        {log.entity_id ?? ''}
-                      </p>
-                    </td>
-                    <td className="max-w-48 truncate px-4 py-3 text-theme-text-secondary">
-                      {log.user_id ?? 'System'}
-                    </td>
-                    <td className="px-4 py-3 text-theme-text-secondary">
-                      <p>{log.comments ?? '-'}</p>
-                      <p className="max-w-md truncate text-xs text-theme-text-muted">
-                        {log.ip_address ?? ''} {log.user_agent ? `· ${log.user_agent}` : ''}
-                      </p>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable label="Audit log results" rows={data.items} rowKey={(log) => log.id}
+            columns={[
+              { name: 'Time', cell: (log) => new Date(log.created_at).toLocaleString() },
+              { name: 'Action', cell: (log) => <StatusBadge tone="info">{readableAction(log.action)}</StatusBadge> },
+              { name: 'Entity', cell: (log) => <>{log.entity_type ?? '—'}<p className="break-all">{log.entity_id}</p></> },
+              { name: 'Actor', cell: (log) => <span className="break-all">{log.user_id ?? 'System'}</span> },
+              { name: 'Context', cell: (log) => <>
+                <p className="break-words">{log.comments ?? '—'}</p>
+                <p className="break-all text-xs text-theme-text-muted">
+                  {log.ip_address ?? ''} {log.user_agent ? `· ${log.user_agent}` : ''}
+                </p>
+              </> }
+            ]}
+            mobileCard={(log) => <div className="space-y-2 text-sm">
+              <StatusBadge tone="info">{readableAction(log.action)}</StatusBadge>
+              <p>{new Date(log.created_at).toLocaleString()}</p>
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 break-words">
+                <dt>Entity</dt><dd>{log.entity_type ?? '—'} {log.entity_id}</dd>
+                <dt>Actor</dt><dd>{log.user_id ?? 'System'}</dd>
+                <dt>Context</dt><dd>{log.comments ?? '—'}<p>{log.ip_address ?? ''} {log.user_agent}</p></dd>
+              </dl>
+            </div>}
+          />
         ) : (
           <EmptyState title="No audit logs found" description="Adjust the filters and try again." />
+        )}
+        {data && searchReady && (
+          <Pagination label="Audit log pages" offset={offset} limit={pageSize} total={data.total}
+            pending={isFetching} onOffsetChange={setOffset} />
         )}
       </div>
     </section>

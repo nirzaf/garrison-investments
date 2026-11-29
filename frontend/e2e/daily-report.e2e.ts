@@ -88,9 +88,14 @@ test('offline report photos and verified supervisor evidence survive rejection a
   await supervisorPage.getByLabel('Quantity unit').fill('m²');
   await supervisorPage.getByLabel('Required notes').fill('Inspect again before concrete.');
   await supervisorPage.getByLabel('Evidence classification').selectOption('operational');
+  const supervisorUpload = supervisorPage.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/v1/photos/upload' &&
+      response.request().method() === 'POST'
+  );
   await supervisorPage.getByLabel(/Drop photos here or tap to use camera/).setInputFiles({
     name: 'supervisor-evidence.jpg', mimeType: 'image/jpeg', buffer: photo
   });
+  expect((await supervisorUpload).status()).toBe(201);
   await expect(supervisorPage.getByRole('listitem').filter({ hasText: 'supervisor-evidence.jpg' }))
     .toBeVisible();
   await supervisorPage.getByRole('button', { name: 'Submit update' }).click();
@@ -254,7 +259,7 @@ test('offline report photos and verified supervisor evidence survive rejection a
     });
   }
   await omitLinkedReport(reviewer);
-  await reviewer.getByRole('link', { name: 'Notifications', exact: true }).click();
+  await reviewer.getByRole('link', { name: /^Notifications(?:, \d+ unread)?$/ }).click();
   const reviewNotice = reviewer.getByRole('article').filter({
     hasText: `${number} is ready for approval.`
   });
@@ -324,7 +329,7 @@ test('offline report photos and verified supervisor evidence survive rejection a
   const approved = await getReports();
   expect(approved.items[0].status).toBe('approved');
   await omitLinkedReport(page);
-  await page.getByRole('link', { name: 'Notifications', exact: true }).click();
+  await page.getByRole('link', { name: /^Notifications(?:, \d+ unread)?$/ }).click();
   const decisionNotice = page.getByRole('article').filter({
     hasText: `${number} has been approved.`
   });

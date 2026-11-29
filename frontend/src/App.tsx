@@ -1,35 +1,37 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 
+import { RouteUnavailable } from './components/shared/RouteUnavailable';
 import { AppLayout } from './components/layout/AppLayout';
 import { RequirePermission } from './components/layout/RequirePermission';
 import { useAuth } from './context/useAuth';
-import { AnalyticsPage } from './pages/analytics/AnalyticsPage';
-import { AuditLogPage } from './pages/admin/AuditLogPage';
-import { ImportPage } from './pages/admin/ImportPage';
 import { ChangePasswordPage } from './pages/auth/ChangePasswordPage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { PasswordResetPage } from './pages/auth/PasswordResetPage';
-import { UserManagementPage } from './pages/admin/UserManagementPage';
-import { ApprovalInboxPage } from './pages/approvals/ApprovalInboxPage';
 import { DashboardPage } from './pages/dashboard/DashboardPage';
-import { SiteAttendancePage } from './pages/hr/SiteAttendancePage';
 import { siteAttendanceRoles } from './api/siteAttendance';
-import { DeliveryPlanPage } from './pages/delivery/DeliveryPlanPage';
-import { DocumentsPage } from './pages/documents/DocumentsPage';
-import { FinancePage } from './pages/finance/FinancePage';
-import { InventoryPage } from './pages/inventory/InventoryPage';
-import { NotificationsPage } from './pages/notifications/NotificationsPage';
-import { PhotosPage } from './pages/photos/PhotosPage';
-import { ProfilePage } from './pages/profile/ProfilePage';
-import { ProjectListPage } from './pages/projects/ProjectListPage';
-import { RolesPermissionsPage } from './pages/roles/RolesPermissionsPage';
 import { DailyReportPage } from './pages/reports/DailyReportPage';
 import { SupervisorUpdatePage } from './pages/reports/SupervisorUpdatePage';
 import { SupervisorReviewPage } from './pages/reports/SupervisorReviewPage';
-import { SecurityPage } from './pages/security/SecurityPage';
-import { SuppliersPage } from './pages/suppliers/SuppliersPage';
-import { ManualPage } from './pages/manual/ManualPage';
+
+const AnalyticsPage = lazy(() => import('./pages/analytics/AnalyticsPage').then((module) => ({ default: module.AnalyticsPage })));
+const AuditLogPage = lazy(() => import('./pages/admin/AuditLogPage').then((module) => ({ default: module.AuditLogPage })));
+const ImportPage = lazy(() => import('./pages/admin/ImportPage').then((module) => ({ default: module.ImportPage })));
+const UserManagementPage = lazy(() => import('./pages/admin/UserManagementPage').then((module) => ({ default: module.UserManagementPage })));
+const ApprovalInboxPage = lazy(() => import('./pages/approvals/ApprovalInboxPage').then((module) => ({ default: module.ApprovalInboxPage })));
+const SiteAttendancePage = lazy(() => import('./pages/hr/SiteAttendancePage').then((module) => ({ default: module.SiteAttendancePage })));
+const DeliveryPlanPage = lazy(() => import('./pages/delivery/DeliveryPlanPage').then((module) => ({ default: module.DeliveryPlanPage })));
+const DocumentsPage = lazy(() => import('./pages/documents/DocumentsPage').then((module) => ({ default: module.DocumentsPage })));
+const FinancePage = lazy(() => import('./pages/finance/FinancePage').then((module) => ({ default: module.FinancePage })));
+const InventoryPage = lazy(() => import('./pages/inventory/InventoryPage').then((module) => ({ default: module.InventoryPage })));
+const NotificationsPage = lazy(() => import('./pages/notifications/NotificationsPage').then((module) => ({ default: module.NotificationsPage })));
+const PhotosPage = lazy(() => import('./pages/photos/PhotosPage').then((module) => ({ default: module.PhotosPage })));
+const ProfilePage = lazy(() => import('./pages/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })));
+const ProjectListPage = lazy(() => import('./pages/projects/ProjectListPage').then((module) => ({ default: module.ProjectListPage })));
+const RolesPermissionsPage = lazy(() => import('./pages/roles/RolesPermissionsPage').then((module) => ({ default: module.RolesPermissionsPage })));
+const SecurityPage = lazy(() => import('./pages/security/SecurityPage').then((module) => ({ default: module.SecurityPage })));
+const SuppliersPage = lazy(() => import('./pages/suppliers/SuppliersPage').then((module) => ({ default: module.SuppliersPage })));
+const ManualPage = lazy(() => import('./pages/manual/ManualPage').then((module) => ({ default: module.ManualPage })));
 
 const QuotationsPage = lazy(() => import('./pages/quotations/QuotationsPage'));
 
@@ -77,7 +79,7 @@ function SupervisorUpdatesRoute() {
 
 function SiteAttendanceRoute() {
   const { user } = useAuth();
-  if (!user || !siteAttendanceRoles.has(user.role)) return <Navigate to="/dashboard" replace />;
+  if (!user || !siteAttendanceRoles.has(user.role)) return <RouteUnavailable status="forbidden" />;
   return <SiteAttendancePage />;
 }
 
@@ -243,7 +245,7 @@ export function App() {
         <Route path="/notifications" element={<NotificationsPage />} />
         <Route path="/manual" element={<ManualPage />} />
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        <Route path="*" element={<RouteUnavailable status="notFound" />} />
       </Route>
     </Routes>
   );

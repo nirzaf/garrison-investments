@@ -1,6 +1,10 @@
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { FilterBar } from '../../components/shared/FilterBar';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
+import { DataTable } from '../../components/shared/DataTable';
+import { Pagination } from '../../components/shared/Pagination';
 import { formatApiError } from '../../api/errors';
 import { listProjects } from '../../api/projects';
 import { useAuth } from '../../context/useAuth';
@@ -10,6 +14,7 @@ import { ProjectDetailPanel } from './ProjectDetailPanel';
 import { ProjectInput, ProjectSelect, projectActionClass } from './ProjectFields';
 
 const pageSize = 25;
+const projectIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
 export function ProjectListPage() {
   const { user } = useAuth();
@@ -24,18 +29,48 @@ export function ProjectListPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const [creating, setCreating] = useState(false);
-  const [projectId, setProjectId] = useState('');
+  const [params, setParams] = useSearchParams();
+  const requestedProject = params.get('projectId') ?? '';
+  const projectId = projectIdPattern.test(requestedProject) ? requestedProject : '';
+  const projectFormOpen = useRef(false);
+  const lastProject = useRef('');
+  const listRegion = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (projectId) {
+      lastProject.current = projectId;
+    } else if (lastProject.current) {
+      const controls = listRegion.current?.querySelectorAll<HTMLButtonElement>('[data-project]');
+      const control = Array.from(controls ?? []).find(
+        (button) => button.dataset.project === lastProject.current && button.getClientRects().length
+      );
+      (control ?? listRegion.current)?.focus();
+      lastProject.current = '';
+    }
+  }, [projectId]);
+
+  function setProjectId(id: string) {
+    if (id === projectId) return;
+    if (projectFormOpen.current && !window.confirm('Close the current project and discard unsaved edits?')) return;
+    projectFormOpen.current = false;
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (id) next.set('projectId', id);
+      else next.delete('projectId');
+      next.delete('view');
+      return next;
+    });
+  }
   const debouncedSearch = useDebouncedSearch(search);
   const list = useQuery({
-    queryKey: ['projects', 'page', status, debouncedSearch, page],
+    queryKey: ['projects', 'page', user?.id, status, debouncedSearch, page],
     queryFn: () =>
       listProjects({
         status: status || undefined,
         search: debouncedSearch || undefined,
         offset: page * pageSize,
         limit: pageSize
-      }),
-    placeholderData: keepPreviousData
+      })
   });
 
   return (
@@ -65,8 +100,9 @@ export function ProjectListPage() {
         />
       )}
       {createdNotice && <p role="status">{createdNotice}</p>}
-      <section className="overflow-hidden rounded-lg border border-theme-border bg-theme-card">
-        <div className="grid gap-3 border-b border-theme-border p-4 sm:grid-cols-2">
+      <section ref={listRegion} tabIndex={-1} aria-label="Project register"
+        className="overflow-hidden rounded-lg border border-theme-border bg-theme-card">
+        <FilterBar label="Project filters">
           <ProjectInput
             label="Search projects"
             type="search"
@@ -92,7 +128,7 @@ export function ProjectListPage() {
             <option value="completed">Completed</option>
             <option value="cancelled">Cancelled</option>
           </ProjectSelect>
-        </div>
+        </FilterBar>
         {list.isPending && (
           <p className="p-4" role="status">
             Loading projects…
@@ -110,81 +146,55 @@ export function ProjectListPage() {
             </button>
           </div>
         )}
-        {list.data && (
+        {list.data && !list.isError && (
           <>
             {list.isFetching && (
               <p className="p-4 text-sm" role="status">
                 Updating project results…
               </p>
             )}
-            {list.isError && <p className="px-4 text-sm">Showing the last loaded results.</p>}
             {list.data.items.length ? (
-              <div className="overflow-x-auto">
-                <table className="min-w-full text-left text-sm">
-                  <thead className="bg-theme-main text-theme-text-secondary">
-                    <tr>
-                      {['Project', 'Client', 'Deadline', 'Progress', 'Status'].map((heading) => (
-                        <th scope="col" key={heading} className="p-3">
-                          {heading}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-theme-border">
-                    {list.data.items.map((project) => (
-                      <tr key={project.id}>
-                        <td className="p-3">
-                          <button
-                            className="text-left font-semibold text-brand-600 hover:underline"
-                            type="button"
-                            onClick={() => setProjectId(project.id)}
-                          >
-                            {project.name}
-                          </button>
-                          <p className="text-xs text-theme-text-secondary">{project.code}</p>
-                        </td>
-                        <td className="p-3">{project.client_name || '—'}</td>
-                        <td className="p-3">{project.target_end_date}</td>
-                        <td className="p-3">{project.progress_percentage}%</td>
-                        <td className="p-3 capitalize">{project.status.replace(/_/g, ' ')}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable label="Projects" rows={list.data.items} rowKey={(project) => project.id}
+                columns={[
+                  { name: 'Project', cell: (project) => <>
+                    <button type="button" data-project={project.id} className="min-h-11 text-left font-semibold text-theme-link hover:underline"
+                      onClick={() => setProjectId(project.id)}>{project.name}</button>
+                    <p className="text-xs text-theme-text-secondary">{project.code}</p>
+                  </> },
+                  { name: 'Client', cell: (project) => project.client_name || '—' },
+                  { name: 'Deadline', cell: (project) => project.target_end_date },
+                  { name: 'Progress', numeric: true, cell: (project) => `${project.progress_percentage}%` },
+                  { name: 'Status', cell: (project) => project.status.replace(/_/g, ' ') }
+                ]}
+                mobileCard={(project) => <>
+                  <button type="button" data-project={project.id} className="min-h-11 break-words text-left font-semibold text-theme-link hover:underline"
+                    onClick={() => setProjectId(project.id)}>{project.name}</button>
+                  <p className="text-sm text-theme-text-secondary">{project.code} · {project.client_name || '—'}</p>
+                  <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
+                    <dt>Deadline</dt><dd>{project.target_end_date}</dd>
+                    <dt>Progress</dt><dd className="tabular-nums">{project.progress_percentage}%</dd>
+                    <dt>Status</dt><dd className="capitalize">{project.status.replace(/_/g, ' ')}</dd>
+                  </dl>
+                </>}
+              />
             ) : (
               <p className="p-4 text-sm">No projects match these filters.</p>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-theme-border p-3 text-sm">
-              <span>{list.data.total} projects</span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  className={projectActionClass}
-                  disabled={page === 0 || list.isFetching}
-                  onClick={() => setPage(page - 1)}
-                >
-                  Previous page
-                </button>
-                <button
-                  type="button"
-                  className={projectActionClass}
-                  disabled={(page + 1) * pageSize >= list.data.total || list.isFetching}
-                  onClick={() => setPage(page + 1)}
-                >
-                  Next page
-                </button>
-              </div>
-            </div>
+            <Pagination label="Project pages" offset={page * pageSize} limit={pageSize}
+              total={list.data.total} pending={list.isFetching} onOffsetChange={(offset) => setPage(offset / pageSize)} />
           </>
         )}
       </section>
+      {requestedProject && !projectId && (
+        <p role="alert" className="alert-error rounded-lg p-4">This project link is invalid.</p>
+      )}
       {projectId && (
         <ProjectDetailPanel
           key={projectId}
           projectId={projectId}
           canManage={canManage}
           onClose={() => setProjectId('')}
+          formOpenRef={projectFormOpen}
         />
       )}
     </div>

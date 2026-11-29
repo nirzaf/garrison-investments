@@ -210,7 +210,7 @@ test('optional PDF validation and account switching keep quotation data scoped',
   await context.setOffline(false);
 
   await fillQuotation(page, 'Unsaved previous account');
-  await page.getByRole('button', { name: /Browser Test Group Project Manager/ }).click();
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);
@@ -220,13 +220,21 @@ test('optional PDF validation and account switching keep quotation data scoped',
   await expect(page.getByLabel('Quotation number', { exact: true })).toHaveCount(0);
   expect((await request.get(`${endpoint}/${record.id}`, { headers: other })).status()).toBe(404);
 
-  await page.getByRole('button', { name: /Browser Test Mep Project Manager/i }).click();
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);
   const denied = await signIn(page, 'site_supervisor');
   await expect(page.getByRole('link', { name: 'Quotations', exact: true })).toHaveCount(0);
+  const quotationRequests: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.startsWith(endpoint)) {
+      quotationRequests.push(request.url());
+    }
+  });
   await page.goto('/quotations');
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL(/\/quotations$/);
+  await expect(page.getByRole('heading', { name: 'Access denied' })).toBeVisible();
+  expect(quotationRequests).toEqual([]);
   expect((await request.get(endpoint, { headers: denied })).status()).toBe(403);
 });

@@ -1,16 +1,23 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 
 import { OfflineStorageUpgradeBlockedError } from '../../api/offlineDb';
+import { loginNavigationId, safeReturnPath } from '../../components/layout/navigation';
+import { Button } from '../../components/shared/Button';
+import { FormField } from '../../components/shared/FormField';
 import { useAuth } from '../../context/useAuth';
 
 export function LoginPage() {
   const { isAuthenticated, login, verifyOtp } = useAuth();
-  const navigate = useNavigate();
   const location = useLocation();
+  const returnState = location.state as { returnTo?: unknown; loginNavigationId?: string } | null;
+  const returnTo = safeReturnPath(
+    returnState?.loginNavigationId === loginNavigationId ? returnState.returnTo : undefined
+  );
   const successNotice = (location.state as { notice?: string } | null)?.notice ?? null;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [otp, setOtp] = useState('');
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [devOtp, setDevOtp] = useState<string | null | undefined>(null);
@@ -29,7 +36,7 @@ export function LoginPage() {
   }, [challengeId]);
 
   if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to={returnTo} replace />;
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -40,11 +47,11 @@ export function LoginPage() {
       if (!challengeId) {
         const challenge = await login(email, password);
         setPassword('');
+        setShowPassword(false);
         setChallengeId(challenge.challengeId);
         setDevOtp(challenge.devOtp);
       } else {
         await verifyOtp(challengeId, otp);
-        navigate('/dashboard', { replace: true });
       }
     } catch (failure) {
       if (failure instanceof OfflineStorageUpgradeBlockedError) {
@@ -84,27 +91,33 @@ export function LoginPage() {
             />
           </label>
           {!challengeId ? (
-            <label className="block">
-              <span className="text-sm font-medium text-theme-text-secondary">Password</span>
+            <div>
+              <label htmlFor="login-password" className="text-sm font-medium text-theme-text-secondary">Password</label>
+              <div className="mt-1 flex items-start gap-2">
               <input
-                className="mt-1 w-full rounded-md border border-theme-border bg-theme-card px-3 py-2 text-sm text-theme-text-primary"
+                id="login-password"
+                className="form-field min-w-0"
                 disabled={isSubmitting}
                 autoComplete="current-password"
                 onChange={(event) => setPassword(event.target.value)}
                 placeholder="Password"
                 ref={passwordInput}
                 required
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 value={password}
               />
-            </label>
+              <Button aria-controls="login-password" aria-pressed={showPassword}
+                aria-label="Show password" disabled={isSubmitting}
+                onClick={() => setShowPassword((value) => !value)}>
+                {showPassword ? 'Hide' : 'Show'}
+              </Button>
+              </div>
+            </div>
           ) : (
-            <label className="block">
-              <span className="text-sm font-medium text-theme-text-secondary">
-                Verification code
-              </span>
-              <input
-                className="mt-1 w-full rounded-md border border-theme-border bg-theme-card px-3 py-2 text-sm tracking-widest text-theme-text-primary"
+            <FormField label="Verification code" required>
+              {(control) => <input
+                {...control}
+                className="form-field tracking-widest"
                 disabled={isSubmitting}
                 autoComplete="one-time-code"
                 inputMode="numeric"
@@ -115,8 +128,8 @@ export function LoginPage() {
                 ref={codeInput}
                 required
                 value={otp}
-              />
-            </label>
+              />}
+            </FormField>
           )}
           {devOtp ? (
             <p className="alert-warning rounded-md border border-[var(--status-warning-border)] px-3 py-2 text-sm">
@@ -133,13 +146,15 @@ export function LoginPage() {
               {error}
             </p>
           ) : null}
-          <button
-            className="w-full rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-70"
-            disabled={isSubmitting}
+          <Button
+            className="w-full"
+            variant="primary"
+            loading={isSubmitting}
             type="submit"
           >
             {challengeId ? 'Verify and sign in' : 'Continue'}
-          </button>
+          </Button>
+          {isSubmitting && <p role="status" className="text-sm">{challengeId ? 'Verifying…' : 'Signing in…'}</p>}
         </form>
         {challengeId ? (
           <button

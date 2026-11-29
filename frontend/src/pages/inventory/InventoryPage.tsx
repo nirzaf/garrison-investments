@@ -34,12 +34,24 @@ import { MaterialRequestForm, MaterialRequestReview } from './MaterialRequestCon
 
 const inventoryPageSize = 20;
 const movementPageSize = 8;
+const inventoryViews = [
+  ['stock', 'Stock'], ['requests', 'Requests'], ['registrations', 'Registrations'],
+  ['assets', 'Assets'], ['movements', 'Movements']
+] as const;
+
 type MovementForm = 'receipt' | 'movement';
 type MovementAttempt = { form: MovementForm; payload: MovementCreatePayload; key: string };
 
 export function InventoryPage() {
   const { user } = useAuth();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const view = inventoryViews.find(([key]) => key === searchParams.get('view'))?.[0];
+  useEffect(() => {
+    if (!view) return;
+    const destination = document.getElementById(`inventory-${view}`);
+    destination?.focus({ preventScroll: true });
+    destination?.scrollIntoView({ block: 'start' });
+  }, [view]);
   const focusedRequestId = searchParams.get('materialRequestId');
   const queryClient = useQueryClient();
   const [pickedItem, setPickedItem] = useState<InventoryItemRecord>();
@@ -218,16 +230,35 @@ export function InventoryPage() {
           <p className="text-sm font-medium text-brand-600">Materials</p>
           <h2 className="text-2xl font-semibold text-theme-text-primary">Inventory And Stores</h2>
         </div>
-        <StatusBadge tone={lowStock.data && lowStock.data.length > 0 ? 'warning' : 'success'}>
-          {`${lowStock.data?.length ?? 0} low stock`}
+        <StatusBadge tone={!lowStock.data || lowStock.isError ? 'neutral' : lowStock.data.length > 0 ? 'warning' : 'success'}>
+          {lowStock.isPending ? 'Checking stock…' : lowStock.isError || !lowStock.data
+            ? 'Stock status unavailable' : `${lowStock.data.length} low stock`}
         </StatusBadge>
       </div>
 
+      <nav aria-label="Materials sections" className="flex flex-wrap gap-2">
+        {inventoryViews.map(([key, label]) => (
+          <button key={key} type="button" className="button-secondary"
+            aria-pressed={view === key} onClick={() => {
+              if (view === key) {
+                const destination = document.getElementById(`inventory-${key}`);
+                destination?.focus({ preventScroll: true });
+                destination?.scrollIntoView({ block: 'start' });
+              } else {
+                const next = new URLSearchParams(searchParams);
+                next.set('view', key);
+                setSearchParams(next);
+              }
+            }}>{label}</button>
+        ))}
+      </nav>
+      <div id="inventory-registrations" tabIndex={-1} className="scroll-mt-28">
       <InventoryRegistrationPanel
         items={items.data ?? []}
         locations={locations.data ?? []}
         refreshStock={refreshInventory}
       />
+      </div>
 
       {canManageInventory ? (
         <div className="grid gap-4 lg:grid-cols-2">
@@ -333,7 +364,7 @@ export function InventoryPage() {
       <div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
         <div className="rounded-lg border border-theme-border bg-theme-card">
           <div className="border-b border-theme-border px-4 py-3">
-            <h3 className="text-base font-semibold text-theme-text-primary">Inventory items</h3>
+            <h3 id="inventory-stock" tabIndex={-1} className="scroll-mt-28 text-base font-semibold text-theme-text-primary">Inventory items</h3>
             <input
               aria-label="Search inventory"
               className="form-field mt-2"
@@ -648,7 +679,7 @@ export function InventoryPage() {
 
         <div className="rounded-lg border border-theme-border bg-theme-card">
           <div className="border-b border-theme-border px-4 py-3">
-            <h3 className="text-base font-semibold text-theme-text-primary">Request lifecycle</h3>
+            <h3 id="inventory-requests" tabIndex={-1} className="scroll-mt-28 text-base font-semibold text-theme-text-primary">Request lifecycle</h3>
           </div>
           {visibleRequests.length ? (
             <div className="divide-y divide-theme-border">
@@ -724,7 +755,7 @@ export function InventoryPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="rounded-lg border border-theme-border bg-theme-card">
           <div className="border-b border-theme-border px-4 py-3">
-            <h3 className="text-base font-semibold text-theme-text-primary">
+            <h3 id="inventory-assets" tabIndex={-1} className="scroll-mt-28 text-base font-semibold text-theme-text-primary">
               Current tool locations
             </h3>
           </div>
@@ -756,7 +787,7 @@ export function InventoryPage() {
 
         <div className="rounded-lg border border-theme-border bg-theme-card">
           <div className="border-b border-theme-border px-4 py-3">
-            <h3 className="text-base font-semibold text-theme-text-primary">Recent movements</h3>
+            <h3 id="inventory-movements" tabIndex={-1} className="scroll-mt-28 text-base font-semibold text-theme-text-primary">Recent movements</h3>
           </div>
           {movements.data?.items.length ? (
             <div className="divide-y divide-theme-border">

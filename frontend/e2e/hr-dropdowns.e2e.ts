@@ -339,8 +339,8 @@ test('one workspace option failure does not block other options and retry restor
       response.status() === 200
   );
   await page.getByRole('link', { name: 'HR & Workforce', exact: true }).click();
-  await initialPositions;
   await page.getByRole('button', { name: 'Directory & Org' }).click();
+  await initialPositions;
   await expect(page.getByText(/Employee Directory/)).toBeVisible();
   await page.getByLabel('Search employees').fill(`EMP-${suffix}`);
   const employeeRow = page.getByRole('row').filter({ hasText: `EMP-${suffix}` });
@@ -669,14 +669,18 @@ test('My HR leave options load when the separate attendance request fails', asyn
     });
 
     await employeePage.getByRole('link', { name: 'My HR', exact: true }).click();
+    await employeePage.getByRole('navigation', { name: 'HR self-service sections' })
+      .getByRole('button', { name: 'Leave', exact: true }).click();
     const leaveSelect = employeePage.getByLabel('Leave type');
     await expect(leaveSelect.locator('option').first()).toHaveText('Loading leave types…');
     await expect(leaveSelect.locator('option', { hasText: `Dropdown Leave ${suffix}` })).toHaveCount(1);
+    await leaveSelect.selectOption(leaveType.id);
+    await expect(leaveSelect).toHaveValue(leaveType.id);
+    await employeePage.getByRole('navigation', { name: 'HR self-service sections' })
+      .getByRole('button', { name: 'Attendance', exact: true }).click();
     await expect(
       employeePage.locator('[role="alert"]').filter({ hasText: 'Attendance' })
     ).toBeVisible();
-    await leaveSelect.selectOption(leaveType.id);
-    await expect(leaveSelect).toHaveValue(leaveType.id);
 
     attendanceFailed = false;
     await employeePage.getByRole('button', { name: 'Retry Attendance', exact: true }).click();
@@ -684,6 +688,8 @@ test('My HR leave options load when the separate attendance request fails', asyn
       employeePage.locator('[role="alert"]').filter({ hasText: 'Attendance' })
     ).toHaveCount(0);
     await expect(employeePage.getByRole('heading', { name: 'My HR Profile' })).toBeVisible();
+    await employeePage.getByRole('navigation', { name: 'HR self-service sections' })
+      .getByRole('button', { name: 'Leave', exact: true }).click();
     await expect(leaveSelect).toHaveValue(leaveType.id);
 
     await employeePage.setViewportSize({ width: 390, height: 844 });
@@ -1024,12 +1030,12 @@ test('LM-12 HR is read-only on supervisor leave and employee sees own final resu
     await expect(row).not.toContainText('Pending manager recommendation');
     await row.getByText('Historical manager advisory', { exact: true }).click();
     await expect(row).toContainText('support');
-    await page.getByRole('button', { name: /^Browser Test Hr Manager/ }).click();
+    await page.getByRole('button', { name: 'Account menu', exact: true }).click();
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await expect(page).toHaveURL(/\/login$/);
     await signIn(page, workerAccount);
-    await page.goto('/me/hr');
+    await page.goto('/me/hr?tab=leave');
     await expect(page.getByText('Final result: rejected', { exact: false })).toBeVisible();
     await expect(page.getByText('Synthetic LM-12 final rejection', { exact: true })).toBeVisible();
     await expect(page.getByText('Final decision by Browser Test Group Project Manager', { exact: false })).toHaveCount(0);
@@ -1324,11 +1330,11 @@ test('CE-02 real celebration cards preserve summary and paginate on desktop and 
         fullPage: true
       });
       // Exercise client navigation so this also checks remounting the cards.
-      await page.getByRole('link', { name: 'Notifications', exact: true }).first().click();
+      await page.getByRole('link', { name: /^Notifications(?:, \d+ unread)?$/ }).first().click();
       await expect(
         page.getByRole('heading', { name: 'Notification History', exact: true })
       ).toBeVisible();
-      await page.getByRole('link', { name: 'Dashboard', exact: true }).last().click();
+      await page.getByRole('link', { name: viewport.width < 1024 ? 'Home' : 'Dashboard', exact: true }).click();
       await expect(page.getByRole('region', { name: celebrationTitles.birthdays })).toContainText(
         'CE02'
       );
@@ -1455,7 +1461,7 @@ test('CE-02 account switching clears celebration data and keeps it out of offlin
     .getByRole('button', { name: 'Next' })
     .click();
   await nextRequest;
-  await page.getByRole('button', { name: /Browser Test Group Project Manager/ }).click();
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderToString } from 'react-dom/server';
+import { renderToReadableStream } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -58,7 +58,8 @@ vi.mock('./api/inventory', () => ({
   uploadSupplierTdsDocument: vi.fn()
 }));
 
-vi.mock('./api/notifications', () => ({
+vi.mock('./api/notifications', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./api/notifications')>()),
   getUnreadCount: vi.fn(async () => 0)
 }));
 
@@ -94,7 +95,7 @@ beforeAll(() => {
   });
 });
 
-function renderApp({
+async function renderApp({
   route,
   permissions = [],
   isAuthenticated = true,
@@ -133,7 +134,7 @@ function renderApp({
       : null
   };
 
-  return renderToString(
+  const stream = await renderToReadableStream(
     <QueryClientProvider client={queryClient}>
       <AuthContext.Provider value={authValue}>
         <MemoryRouter initialEntries={[route]}>
@@ -142,29 +143,31 @@ function renderApp({
       </AuthContext.Provider>
     </QueryClientProvider>
   );
+  await stream.allReady;
+  return new Response(stream).text();
 }
 
 describe('App route smoke tests', () => {
-  it('renders analytics route for management users', () => {
-    const html = renderApp({ route: '/analytics', permissions: ['dashboard:company'] });
+  it('renders analytics route for management users', async () => {
+    const html = await renderApp({ route: '/analytics', permissions: ['dashboard:company'] });
 
     expect(html).toContain('Analytics And Exports');
   });
 
-  it('renders inventory route for materials users', () => {
-    const html = renderApp({ route: '/materials', permissions: ['inventory:view'] });
+  it('renders inventory route for materials users', async () => {
+    const html = await renderApp({ route: '/materials', permissions: ['inventory:view'] });
 
     expect(html).toContain('Inventory And Stores');
   });
 
-  it('renders suppliers route for supplier managers', () => {
-    const html = renderApp({ route: '/suppliers', permissions: ['suppliers:manage'] });
+  it('renders suppliers route for supplier managers', async () => {
+    const html = await renderApp({ route: '/suppliers', permissions: ['suppliers:manage'] });
 
     expect(html).toContain('Suppliers And Compliance');
   });
 
-  it('keeps priced project creation director-only even when project managers can manage projects', () => {
-    const projectManager = renderApp({
+  it('keeps priced project creation director-only even when project managers can manage projects', async () => {
+    const projectManager = await renderApp({
       route: '/projects',
       role: 'group_project_manager',
       permissions: ['projects:manage', 'projects:read']
@@ -172,14 +175,14 @@ describe('App route smoke tests', () => {
     expect(projectManager).toContain('Projects');
     expect(projectManager).not.toContain('New project');
 
-    const mep = renderApp({
+    const mep = await renderApp({
       route: '/projects',
       role: 'mep_project_manager',
       permissions: ['projects:manage', 'projects:read']
     });
     expect(mep).toContain('New project');
 
-    const director = renderApp({
+    const director = await renderApp({
       route: '/projects',
       role: 'managing_director',
       permissions: ['projects:manage', 'projects:read']
@@ -187,26 +190,26 @@ describe('App route smoke tests', () => {
     expect(director).toContain('New project');
   });
 
-  it('renders import route for admins', () => {
-    const html = renderApp({ route: '/admin/imports', permissions: ['users:manage'] });
+  it('renders import route for admins', async () => {
+    const html = await renderApp({ route: '/admin/imports', permissions: ['users:manage'] });
 
     expect(html).toContain('Data Imports');
   });
 
-  it('renders photos route for report viewers', () => {
-    const html = renderApp({ route: '/photos', permissions: ['reports:view'] });
+  it('renders photos route for report viewers', async () => {
+    const html = await renderApp({ route: '/photos', permissions: ['reports:view'] });
 
     expect(html).toContain('Photos and attachments');
   });
 
-  it('renders security route for audit users', () => {
-    const html = renderApp({ route: '/security', permissions: ['audit:view'] });
+  it('renders security route for audit users', async () => {
+    const html = await renderApp({ route: '/security', permissions: ['audit:view'] });
 
     expect(html).toContain('Security And Audit');
   });
 
-  it('renders launch readiness at the existing delivery route for management users', () => {
-    const html = renderApp({ route: '/delivery', permissions: ['dashboard:company'] });
+  it('renders launch readiness at the existing delivery route for management users', async () => {
+    const html = await renderApp({ route: '/delivery', permissions: ['dashboard:company'] });
 
     expect(html).toContain('Launch readiness');
     expect(html).toContain('operations guide');
@@ -222,35 +225,35 @@ describe('App route smoke tests', () => {
     expect(html).toContain('Desktop Chrome, including degraded-network checks.');
   });
 
-  it('renders profile route for signed-in users', () => {
-    const html = renderApp({ route: '/profile' });
+  it('renders profile route for signed-in users', async () => {
+    const html = await renderApp({ route: '/profile' });
 
     expect(html).toContain('Profile');
     expect(html).toContain('MGR-001');
     expect(html).toContain('Contact an administrator to correct your account details.');
   });
 
-  it('makes the approval outbox available without the approval permission', () => {
-    const html = renderApp({ route: '/approvals', permissions: ['inventory:view'] });
+  it('makes the approval outbox available without the approval permission', async () => {
+    const html = await renderApp({ route: '/approvals', permissions: ['inventory:view'] });
 
     expect(html).toContain('My submitted requests');
     expect(html).not.toContain('Report approvals');
   });
 
-  it('redirects unauthenticated users to login for protected routes', () => {
-    const html = renderApp({ route: '/materials', isAuthenticated: false });
+  it('redirects unauthenticated users to login for protected routes', async () => {
+    const html = await renderApp({ route: '/materials', isAuthenticated: false });
 
     expect(html).toContain('data-navigate-to="/login"');
   });
 
-  it('redirects users without required permission to dashboard', () => {
-    const html = renderApp({ route: '/suppliers', permissions: ['inventory:view'] });
+  it('shows access denied without mounting the protected route', async () => {
+    const html = await renderApp({ route: '/suppliers', permissions: ['inventory:view'] });
 
-    expect(html).toContain('data-navigate-to="/dashboard"');
+    expect(html).toContain('Access denied');
   });
 
-  it('opens the scoped review for QS and reserves the update editor for supervisors', () => {
-    const quantitySurveyor = renderApp({
+  it('opens the scoped review for QS and reserves the update editor for supervisors', async () => {
+    const quantitySurveyor = await renderApp({
       route: '/reports/supervisor-update',
       role: 'quantity_surveyor',
       permissions: ['reports:submit']
@@ -258,14 +261,14 @@ describe('App route smoke tests', () => {
     expect(quantitySurveyor).toContain('Supervisor site updates');
     expect(quantitySurveyor).not.toContain('Supervisor Site Update');
 
-    const hrManager = renderApp({
+    const hrManager = await renderApp({
       route: '/reports/supervisor-update',
       role: 'hr_manager',
       permissions: ['hr:employees:read', 'hr:reports:view']
     });
-    expect(hrManager).toContain('data-navigate-to="/dashboard"');
+    expect(hrManager).toContain('Access denied');
 
-    const siteSupervisor = renderApp({
+    const siteSupervisor = await renderApp({
       route: '/reports/supervisor-update',
       role: 'site_supervisor',
       permissions: ['reports:submit']
@@ -273,26 +276,26 @@ describe('App route smoke tests', () => {
     expect(siteSupervisor).toContain('Supervisor Site Update');
   });
 
-  it('opens the HR workspace only for HR staff and account administrators', () => {
-    const hrManager = renderApp({
+  it('opens the HR workspace only for HR staff and account administrators', async () => {
+    const hrManager = await renderApp({
       route: '/hr',
       role: 'hr_manager',
       permissions: ['hr:employees:read', 'hr:reports:view']
     });
-    expect(hrManager).toContain('Loading HR workspace');
-    const director = renderApp({
+    expect(hrManager).toContain('HR &amp; Workforce Hub');
+    const director = await renderApp({
       route: '/hr',
       role: 'managing_director',
       permissions: ['users:manage']
     });
-    expect(director).toContain('Loading HR workspace');
+    expect(director).toContain('HR &amp; Workforce Hub');
 
-    const supervisor = renderApp({
+    const supervisor = await renderApp({
       route: '/hr',
       role: 'site_supervisor',
       permissions: ['reports:submit']
     });
-    expect(supervisor).toContain('data-navigate-to="/dashboard"');
+    expect(supervisor).toContain('Access denied');
     expect(supervisor).not.toContain('Loading HR workspace');
   });
 });
