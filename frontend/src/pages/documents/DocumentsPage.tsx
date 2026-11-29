@@ -1,5 +1,6 @@
+import { Dialog } from '../../components/shared/Dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Check, Download, Eye, FileUp, Search, X } from 'lucide-react';
+import { AlertTriangle, Check, Download, Eye, FileUp, Search } from 'lucide-react';
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
@@ -671,51 +672,24 @@ export function DocumentsPage() {
       ) : null}
 
       {preview ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
-          <div
-            aria-label={preview.title}
-            aria-modal="true"
-            className="relative max-h-[90vh] w-full max-w-4xl rounded-lg bg-theme-card shadow-xl"
-            role="dialog"
-          >
-            <div className="flex items-center justify-between border-b border-theme-border px-4 py-3">
-              <h3 className="text-sm font-semibold text-theme-text-primary truncate">
-                {preview.title}
-              </h3>
-              <div className="flex shrink-0 items-center gap-2">
-                <button
-                  className="form-button"
-                  disabled={previewPending}
-                  onClick={() => void openPreview(preview.documentId, preview.versionId, preview.title)}
-                  type="button"
-                >
-                  {previewPending ? 'Refreshing…' : 'Refresh preview'}
-                </button>
-                <button
-                  aria-label="Close preview"
-                  className="rounded-md p-1 text-theme-text-muted hover:bg-theme-card-elevated"
-                  onClick={() => {
-                    previewRequest.current += 1;
-                    setPreview(null);
-                    setPreviewPending(false);
-                    setPreviewError(null);
-                  }}
-                  type="button"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-            </div>
-            {previewError ? <Alert tone="error" message={previewError} /> : (
-              <iframe className="h-[80vh] w-full" src={preview.url} title={preview.title} />
-            )}
-          </div>
-        </div>
+        <Dialog open title={preview.title} closeLabel="Close preview" placement="right" onClose={() => {
+          previewRequest.current += 1;
+          setPreview(null);
+          setPreviewPending(false);
+          setPreviewError(null);
+        }}>
+          <button className="form-button mb-3" disabled={previewPending}
+            onClick={() => void openPreview(preview.documentId, preview.versionId, preview.title)} type="button">
+            {previewPending ? 'Refreshing…' : 'Refresh preview'}
+          </button>
+          {previewError ? <Alert tone="error" message={previewError} /> : (
+            <iframe className="h-[75dvh] w-full" src={preview.url} title={preview.title} />
+          )}
+        </Dialog>
       ) : null}
       {classificationTarget ? (
-        <div aria-labelledby="classification-title" aria-modal="true" className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" role="dialog">
+        <Dialog open title={`Review ${classificationTarget.title}`} busy={pending} onClose={() => setClassificationTarget(null)}>
           <form className="w-full max-w-lg space-y-4 rounded-lg bg-theme-card p-5" onSubmit={reviewClassification}>
-            <h3 className="font-semibold" id="classification-title">Review {classificationTarget.title}</h3>
             <p className="text-sm text-theme-text-secondary">Unclassified files stay restricted until an independent reviewer records their classification.</p>
             <label className="block space-y-1 text-sm">
               <span>Classification</span>
@@ -734,7 +708,7 @@ export function DocumentsPage() {
               <button className="form-field" disabled={pending || classificationReason.trim().length < 3} type="submit">Save review</button>
             </div>
           </form>
-        </div>
+        </Dialog>
       ) : null}
     </div>
   );

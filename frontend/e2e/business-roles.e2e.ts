@@ -3616,7 +3616,7 @@ test('HR withdraws an application with a retention decision and cancels its inte
   await expect(card).toContainText(`Retain until review on ${reviewDate}`);
   await expect(card).toContainText('SYNTHETIC-RETENTION-1');
   await expect(card).toContainText('Candidate requested withdrawal.');
-  await page.getByRole('link', { name: 'Notifications', exact: true }).click();
+  await page.getByRole('link', { name: /^Notifications(?:, \d+ unread)?$/ }).click();
   await expect(page.getByText('Recruitment interview invitation', { exact: true })).toBeVisible();
   await expect(page.getByText('Recruitment interview cancelled', { exact: true })).toBeVisible();
   await expect(page.getByText(`Synthetic ${marker}`, { exact: false })).toHaveCount(0);

@@ -1,3 +1,4 @@
+import { Dialog } from '../../components/shared/Dialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
@@ -215,9 +216,8 @@ export function PhotosPage() {
       ) : null}
 
       {pendingDecision ? (
-        <div aria-labelledby="remove-file-title" aria-modal="true" className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" role="dialog">
+        <Dialog open title={`Remove ${pendingDecision.original_name}?`} busy={updateMedia.isPending} onClose={() => { setPendingDecision(null); setError(''); }}>
           <form className="w-full max-w-md space-y-4 rounded-lg bg-theme-card p-5" onSubmit={confirmDecision}>
-            <h3 className="font-semibold" id="remove-file-title">Remove {pendingDecision.original_name}?</h3>
             <p className="text-sm text-theme-text-secondary">
               This removes the file from its editable draft record. Submitted or finalized evidence cannot be removed through this page.
             </p>
@@ -226,18 +226,17 @@ export function PhotosPage() {
             </p>
             {error ? <p className="alert-error p-2" role="alert">{error}</p> : null}
             <div className="flex gap-2">
-              <button className="form-field" disabled={updateMedia.isPending} onClick={() => { setPendingDecision(null); setError(''); }} type="button">Cancel</button>
+              <button autoFocus className="form-field" disabled={updateMedia.isPending} onClick={() => { setPendingDecision(null); setError(''); }} type="button">Cancel</button>
               <button className="form-field" disabled={updateMedia.isPending} type="submit">
                 Remove file
               </button>
             </div>
           </form>
-        </div>
+        </Dialog>
       ) : null}
       {classificationTarget ? (
-        <div aria-labelledby="photo-classification-title" aria-modal="true" className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" role="dialog">
+        <Dialog open title={`Review ${classificationTarget.original_name ?? 'evidence'}`} busy={classificationPending} onClose={() => setClassificationTarget(null)}>
           <form className="w-full max-w-lg space-y-4 rounded-lg bg-theme-card p-5" onSubmit={reviewClassification}>
-            <h3 className="font-semibold" id="photo-classification-title">Review {classificationTarget.original_name ?? 'evidence'}</h3>
             <p className="text-sm text-theme-text-secondary">The original, metadata and previews remain restricted until classification is reviewed.</p>
             <label className="block space-y-1 text-sm">
               <span>Classification</span>
@@ -256,7 +255,7 @@ export function PhotosPage() {
               <button className="form-field" disabled={classificationPending || classificationReason.trim().length < 3} type="submit">Save review</button>
             </div>
           </form>
-        </div>
+        </Dialog>
       ) : null}
     </section>
   );

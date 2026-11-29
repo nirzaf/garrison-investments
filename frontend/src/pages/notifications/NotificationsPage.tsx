@@ -1,13 +1,17 @@
 import { Bell, BellOff, Check, CheckCheck } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '../../context/useAuth';
+import { formatApiError } from '../../api/errors';
+import { PageHeader } from '../../components/shared/PageHeader';
 import { Link } from 'react-router-dom';
 
 import {
   listNotifications,
+  notificationQueryKey,
   markAllNotificationsRead,
   markNotificationRead,
   muteNotification,
-  type NotificationRecord,
   unmuteNotification
 } from '../../api/notifications';
 import { EmptyState } from '../../components/shared/EmptyState';
@@ -17,49 +21,40 @@ import { isNotificationActionable, notificationWorkflowLink } from './workflowLi
 const PAGE_SIZE = 100;
 
 export function NotificationsPage() {
-  const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
-  const [total, setTotal] = useState(0);
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
   const [offset, setOffset] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const loadNotifications = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const response = await listNotifications(PAGE_SIZE, offset);
-      setNotifications(response.items);
-      setTotal(response.total);
-    } catch {
-      setError('Unable to load notifications.');
-    } finally {
-      setIsLoading(false);
+  const inFlight = useRef(false);
+  const [notice, setNotice] = useState<string>();
+  const key = notificationQueryKey(user?.id);
+  const list = useQuery({
+    queryKey: [...key, 'list', offset],
+    queryFn: ({ signal }) => listNotifications(PAGE_SIZE, offset, signal),
+    enabled: Boolean(user?.id)
+  });
+  const notifications = list.isError ? [] : list.data?.items ?? [];
+  const total = list.isError ? 0 : list.data?.total ?? 0;
+  const isLoading = list.isPending;
+  const change = useMutation({
+    networkMode: 'always',
+    retry: false,
+    gcTime: 0,
+    mutationFn: async (action: () => Promise<unknown>) => { await action(); },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: key });
+      setNotice('Notification settings updated.');
     }
-  }, [offset]);
-
-  useEffect(() => {
-    void loadNotifications();
-  }, [loadNotifications]);
-
-  async function markAllRead() {
-    await markAllNotificationsRead();
-    await loadNotifications();
-  }
-
-  async function markRead(notification: NotificationRecord) {
-    if (notification.is_read) return;
-    await markNotificationRead(notification.id);
-    await loadNotifications();
-  }
-
-  async function toggleMute(notification: NotificationRecord) {
-    if (notification.muted) {
-      await unmuteNotification(notification.id);
-    } else {
-      await muteNotification(notification.id);
-    }
-    await loadNotifications();
-  }
+  });
+  const error = change.isError
+    ? formatApiError(change.error, 'Unable to update notifications.')
+    : list.isError ? formatApiError(list.error, 'Unable to load notifications.') : null;
+  const loadNotifications = list.refetch;
+  const mutate = (action: () => Promise<unknown>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setNotice(undefined);
+    change.mutate(action, { onSettled: () => { inFlight.current = false; } });
+  };
 
   function refreshNotifications() {
     if (offset === 0) {
@@ -72,10 +67,7 @@ export function NotificationsPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-        <div>
-          <p className="text-sm font-medium text-brand-600">Notifications</p>
-          <h2 className="text-2xl font-semibold text-theme-text-primary">Notification History</h2>
-        </div>
+        <PageHeader title="Notification History" />
         <div className="flex flex-wrap gap-2">
           <button
             className="inline-flex min-h-10 items-center justify-center rounded-md border border-theme-border px-3 py-2 text-sm font-semibold text-theme-text-secondary hover:bg-theme-card-elevated"
@@ -87,8 +79,8 @@ export function NotificationsPage() {
           </button>
           <button
             className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md border border-theme-border px-3 py-2 text-sm font-semibold text-theme-text-secondary hover:bg-theme-card-elevated"
-            disabled={isLoading}
-            onClick={() => void markAllRead()}
+            disabled={isLoading || change.isPending}
+            onClick={() => mutate(markAllNotificationsRead)}
             type="button"
           >
             <CheckCheck className="h-4 w-4" />
@@ -97,8 +89,9 @@ export function NotificationsPage() {
         </div>
       </div>
 
+      {notice && <p role="status" className="alert-success rounded-lg p-3 text-sm">{notice}</p>}
       {error ? (
-        <div className="alert-error flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-sm">
+        <div role="alert" className="alert-error flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-sm">
           <p>{error}</p>
           <button className="font-semibold underline" onClick={refreshNotifications} type="button">
             Retry
@@ -110,7 +103,7 @@ export function NotificationsPage() {
         <p className="text-sm text-theme-text-secondary" role="status">
           Loading notifications…
         </p>
-      ) : notifications.length === 0 ? (
+      ) : list.isError ? null : notifications.length === 0 ? (
         <EmptyState
           description="Workflow alerts, approvals, and reminders will appear here."
           title="No notifications"
@@ -125,7 +118,7 @@ export function NotificationsPage() {
                 className="w-full rounded-lg border border-theme-border bg-theme-card p-4 text-left shadow-xs hover:bg-theme-card-elevated"
                 key={notification.id}
               >
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-theme-text-primary">
                       {notification.title}
@@ -169,8 +162,9 @@ export function NotificationsPage() {
                     {!notification.is_read ? (
                       <button
                         aria-label="Mark notification read"
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-theme-border text-theme-text-secondary hover:bg-theme-card-elevated"
-                        onClick={() => void markRead(notification)}
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-theme-border text-theme-text-secondary hover:bg-theme-card-elevated"
+                        disabled={change.isPending}
+                        onClick={() => mutate(() => markNotificationRead(notification.id))}
                         type="button"
                       >
                         <Check className="h-4 w-4" />
@@ -178,8 +172,9 @@ export function NotificationsPage() {
                     ) : null}
                     <button
                       aria-label={notification.muted ? 'Unmute notification' : 'Mute notification'}
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-theme-border text-theme-text-secondary hover:bg-theme-card-elevated"
-                      onClick={() => void toggleMute(notification)}
+                      className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-theme-border text-theme-text-secondary hover:bg-theme-card-elevated"
+                      disabled={change.isPending}
+                      onClick={() => mutate(() => notification.muted ? unmuteNotification(notification.id) : muteNotification(notification.id))}
                       type="button"
                     >
                       {notification.muted ? (

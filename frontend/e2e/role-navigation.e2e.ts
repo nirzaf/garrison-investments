@@ -9,8 +9,7 @@ const commonLinks = {
   'My HR': '/me/hr',
   Dashboard: '/dashboard',
   Approvals: '/approvals',
-  'Roles & Permissions': '/roles',
-  'User Manual': '/manual'
+  'Roles & Permissions': '/roles'
 };
 const guardedLinks = {
   'HR & Workforce': '/hr',
@@ -209,10 +208,10 @@ function seedAccount(role: string) {
   return JSON.parse(browserFixture('seed', '--role', role)) as { email: string; password: string };
 }
 
-async function signIn(page: Page, role: string) {
+async function signIn(page: Page, role: string, initialPath = '/login') {
   const account = seedAccount(role);
 
-  await page.goto('/login');
+  await page.goto(initialPath);
   await page.getByLabel('Email', { exact: true }).fill(account.email);
   await page.getByLabel('Password', { exact: true }).fill(account.password);
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -294,12 +293,70 @@ test('an expired login code requires a new challenge before a session is restore
 });
 
 async function sidebar(page: Page) {
-  const nav = page.getByRole('complementary').getByRole('navigation');
   const menu = page.getByRole('button', { name: 'Open navigation' });
+  const nav = page.getByRole('navigation', { name: 'Portal navigation' });
   if ((await menu.isVisible()) && !(await nav.isVisible())) await menu.click();
   await expect(nav).toBeVisible();
   return nav;
 }
+
+test('mobile navigation contains focus and restores it on Escape', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await signIn(page, 'site_supervisor');
+  const more = page.getByRole('button', { name: 'More', exact: true });
+  await page.keyboard.press('Tab');
+  await more.focus();
+  const outline = await more.evaluate((button) => getComputedStyle(button).outlineWidth);
+  expect(outline).toBe('2px');
+  await page.keyboard.press('Enter');
+  const drawer = page.getByRole('dialog', { name: 'Navigation' });
+  await expect(drawer).toBeVisible();
+  await page.keyboard.press('Tab');
+  expect(await drawer.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(more).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await page.setViewportSize({ width: 768, height: 1024 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(768);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+  await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1440);
+});
+
+test('invalid portal readiness stays unavailable until a confirmed recovery', async ({ page, context }) => {
+  let ready = false;
+  await page.route('**/health/readiness', (route) =>
+    route.fulfill({ status: 200, json: { status: ready ? 'ready' : 'not_ready' } }));
+  await signIn(page, 'managing_director');
+  await expect(page.getByText('Portal temporarily unavailable', { exact: true })).toBeVisible();
+  ready = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.getByText('Portal temporarily unavailable', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Checking connection…', { exact: true })).toHaveCount(0);
+  await context.setOffline(true);
+  await expect(page.getByText('Offline — eligible drafts can be saved on this device')).toBeVisible();
+  await context.setOffline(false);
+  await expect(page.getByText('Offline — eligible drafts can be saved on this device')).toHaveCount(0);
+});
+
+test('OTP sign-in returns to an authorized internal destination', async ({ page }) => {
+  await signIn(page, 'managing_director', '/notifications?token=discard');
+  await expect(page).toHaveURL('/notifications');
+  await expect(page.getByRole('heading', { name: 'Notification History' })).toBeVisible();
+});
+
+test('OTP return to a denied destination never loads its protected data', async ({ page }) => {
+  const protectedRequests: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.startsWith('/api/v1/finance/')) protectedRequests.push(request.url());
+  });
+  await signIn(page, 'site_supervisor', '/finance');
+  await expect(page).toHaveURL('/finance');
+  await expect(page.getByRole('heading', { name: 'Access denied' })).toBeVisible();
+  expect(protectedRequests).toHaveLength(0);
+});
 
 for (const roleCase of cases) {
   test(`${roleCase.label} navigation, manual and action gates match its role`, async ({
@@ -329,9 +386,18 @@ for (const roleCase of cases) {
     ]);
 
     const nav = await sidebar(page);
+    const hasAttendance = [
+      'managing_director', 'operations_director', 'group_project_manager', 'mep_project_manager',
+      'senior_site_supervisor', 'site_supervisor', 'hr_manager'
+    ].includes(roleCase.role);
     await expect(nav.getByRole('link')).toHaveCount(
-      Object.keys(commonLinks).length + roleCase.links.length
+      Object.keys(commonLinks).length + roleCase.links.length + Number(hasAttendance)
     );
+    if (hasAttendance) {
+      await expect(nav.getByRole('link', { name: 'Site attendance', exact: true })).toHaveAttribute('href', '/hr/site-attendance');
+    } else {
+      await expect(nav.getByRole('link', { name: 'Site attendance', exact: true })).toHaveCount(0);
+    }
     for (const [label, path] of Object.entries(commonLinks)) {
       await expect(nav.getByRole('link', { name: label, exact: true })).toHaveAttribute(
         'href',
@@ -349,7 +415,10 @@ for (const roleCase of cases) {
       );
     }
 
-    await nav.getByRole('link', { name: 'User Manual', exact: true }).click();
+    const drawer = page.getByRole('dialog', { name: 'Navigation' });
+    if (await drawer.isVisible()) await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByRole('link', { name: 'User Manual', exact: true }).click();
     await expect(
       page.getByRole('heading', { name: `${roleCase.label} Manual`, exact: true })
     ).toBeVisible();
@@ -384,8 +453,15 @@ for (const roleCase of cases) {
         headers: { Authorization: `Bearer ${token}` }
       });
       expect(denied.status()).toBe(403);
+      const protectedReads: string[] = [];
+      const capture = (request: import('@playwright/test').Request) => {
+        if (new URL(request.url()).pathname === roleCase.denied?.api) protectedReads.push(request.url());
+      };
+      page.on('request', capture);
       await page.goto(roleCase.denied.route);
-      await expect(page).toHaveURL(roleCase.denied.landing ?? '/dashboard');
+      await expect(page.getByRole('heading', { name: 'Access denied' })).toBeVisible();
+      page.off('request', capture);
+      expect(protectedReads).toHaveLength(0);
     }
 
     await page.goto('/delivery');
@@ -394,7 +470,7 @@ for (const roleCase of cases) {
         page.getByRole('heading', { name: 'Launch readiness', exact: true, level: 2 })
       ).toBeVisible();
     } else {
-      await expect(page).toHaveURL('/dashboard');
+      await expect(page.getByRole('heading', { name: 'Access denied' })).toBeVisible();
     }
   });
 }

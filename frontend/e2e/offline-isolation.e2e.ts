@@ -45,7 +45,8 @@ async function signIn(page: Page, account: TestAccount): Promise<string> {
 }
 
 async function signOut(page: Page, roleLabel = 'Managing Director') {
-  await page.getByRole('button', { name: `Browser Test ${roleLabel}` }).click();
+  await page.getByRole('button', { name: 'Account menu', exact: true })
+    .filter({ hasText: `Browser Test ${roleLabel}` }).click();
   page.once('dialog', async (dialog) => {
     expect(dialog.message()).toContain('Unsynced work will be lost.');
     await dialog.accept();

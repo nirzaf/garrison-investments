@@ -1,5 +1,7 @@
+import { MetricCard } from '../../components/shared/MetricCard';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import { Link } from 'react-router-dom';
 
 import {
@@ -7,7 +9,9 @@ import {
   getUpcomingAnniversaries,
   getUpcomingBirthdays
 } from '../../api/dashboard';
-import { siteAttendanceRoles } from '../../api/siteAttendance';
+import { preferredNavigation, visibleNavigation } from '../../components/layout/navigation';
+import { DataState } from '../../components/shared/DataState';
+import { PageHeader } from '../../components/shared/PageHeader';
 import { useAuth } from '../../context/useAuth';
 import { EmptyState } from '../../components/shared/EmptyState';
 
@@ -31,62 +35,68 @@ export function DashboardPage() {
     refetchInterval: 300_000,
     retry: 1
   });
-  const { data, isLoading } = useQuery({
-    queryKey: ['dashboard-summary'],
-    queryFn: getDashboardSummary,
+  const summary = useQuery({
+    queryKey: ['dashboard-summary', user?.id, user?.role],
+    queryFn: ({ signal }) => getDashboardSummary(signal),
+    enabled: Boolean(user?.id),
     refetchInterval: 180_000,
-    retry: 1
+    retry: (count, error) => count < 1 && !accessDenied(error)
   });
+  const denied = accessDenied(summary.error);
+  const data = denied ? undefined : summary.data;
+  const visible = visibleNavigation(user?.permissions ?? [], user?.role ?? '');
+  const quickActions = preferredNavigation(user?.role ?? '', visible).slice(0, 4);
+  const destination = (id: string) => visible.find((item) => item.id === id)?.to;
+  const reportDestination = destination('reports');
+  const metrics = data && (
+    <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
+      <MetricCard label="Active projects" value={data.active_projects} to={destination('projects')} />
+      <MetricCard label="Pending reports" value={data.pending_reports} to={destination('reports')} />
+      <MetricCard label="Approved reports" value={data.approved_reports} to={destination('reports')} />
+      <MetricCard label="Pending documents" value={data.pending_documents} to={destination('documents')} />
+      <MetricCard label="Unread alerts" value={data.unread_notifications} to="/notifications" />
+    </div>
+  );
 
   return (
-    <section className="space-y-8">
-      <div className="max-w-3xl">
-        <p className="text-sm font-medium text-brand-600">Operational overview</p>
-        <h2 className="mt-2 text-2xl font-semibold tracking-normal text-theme-text-primary sm:text-3xl">
-          Launch Operations
-        </h2>
-        <p className="mt-3 text-base leading-7 text-theme-text-secondary">
-          Review pending approvals, recent reports, active projects, and unread workflow alerts.
-        </p>
+    <section className="space-y-7">
+      <PageHeader title="Operations overview" />
+      <div className="grid gap-4 md:grid-cols-2">
+        <section className="rounded-lg border border-theme-border bg-theme-card p-4">
+          <h2 className="mb-3 font-semibold">My work</h2>
+          <div className="flex flex-wrap gap-2">
+            {destination('approvals') && <Link className="button-secondary" to="/approvals">Open approvals</Link>}
+            {reportDestination && <Link className="button-secondary" to={reportDestination}>Open reports</Link>}
+            <Link className="button-secondary" to="/notifications">Open notifications</Link>
+          </div>
+        </section>
+        <section className="rounded-lg border border-theme-border bg-theme-card p-4">
+          <h2 className="mb-3 font-semibold">Quick actions</h2>
+          <div className="flex flex-wrap gap-2">
+            {quickActions.map((item) => <Link className="button-secondary" key={item.id} to={item.to}>
+              {item.id === 'reports' ? item.to.endsWith('/daily') ? 'Open daily reports' : 'Open site updates'
+                : `Open ${item.label.toLowerCase()}`}
+            </Link>)}
+          </div>
+        </section>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-        <StatusPanel
-          label="Active projects"
-          value={isLoading ? '...' : (data?.active_projects ?? 0)}
-        />
-        <StatusPanel
-          label="Pending reports"
-          value={isLoading ? '...' : (data?.pending_reports ?? 0)}
-        />
-        <StatusPanel
-          label="Approved reports"
-          value={isLoading ? '...' : (data?.approved_reports ?? 0)}
-        />
-        <StatusPanel
-          label="Pending documents"
-          value={isLoading ? '...' : (data?.pending_documents ?? 0)}
-        />
-        <StatusPanel
-          label="Unread alerts"
-          value={isLoading ? '...' : (data?.unread_notifications ?? 0)}
-        />
-      </div>
-
-      {user && siteAttendanceRoles.has(user.role) && (
-        <Link className="text-brand-600 underline" to="/hr/site-attendance">Site attendance</Link>
-      )}
+      {denied ? <DataState status="forbidden" />
+        : summary.isPending ? <DataState status={summary.fetchStatus === 'paused' ? 'offline' : 'loading'} />
+        : summary.isError && data ? <DataState status="stale" updatedAt={summary.dataUpdatedAt} retry={() => void summary.refetch()}>{metrics}</DataState>
+        : summary.isError ? <DataState status="error" message="Could not load the operations overview." retry={() => void summary.refetch()} />
+        : <DataState status={summary.isFetching ? 'refreshing' : 'ready'}>{metrics}</DataState>}
 
       {data?.site_operations && (
         <section className="space-y-3">
           <h3 className="font-semibold">Site workflow status</h3>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <StatusPanel label="Confirmed site updates" value={data.site_operations.confirmed_progress} />
-            <StatusPanel label="Site updates awaiting review" value={data.site_operations.progress_awaiting_review} />
-            <StatusPanel label="Material requests awaiting review" value={data.site_operations.material_requests_awaiting_review} />
-            <StatusPanel label="Registrations awaiting engineer review" value={data.site_operations.registrations_awaiting_review} />
-            <StatusPanel label="Confirmed inventory registrations" value={data.site_operations.confirmed_registrations} />
-            <StatusPanel label="Confirmed site workers present today" value={data.site_operations.confirmed_present_today} />
+            <MetricCard label="Confirmed site updates" value={data.site_operations.confirmed_progress} />
+            <MetricCard label="Site updates awaiting review" value={data.site_operations.progress_awaiting_review} />
+            <MetricCard label="Material requests awaiting review" value={data.site_operations.material_requests_awaiting_review} />
+            <MetricCard label="Registrations awaiting engineer review" value={data.site_operations.registrations_awaiting_review} />
+            <MetricCard label="Confirmed inventory registrations" value={data.site_operations.confirmed_registrations} />
+            <MetricCard label="Confirmed site workers present today" value={data.site_operations.confirmed_present_today} />
           </div>
         </section>
       )}
@@ -135,12 +145,12 @@ export function DashboardPage() {
             ))}
           </div>
         </section>
-      ) : (
+      ) : data ? (
         <EmptyState
           description="Operational activity will appear after reports or approvals are created."
           title="No recent activity"
         />
-      )}
+      ) : null}
     </section>
   );
 }
@@ -153,7 +163,7 @@ function formatDayMonth(month: number, day: number): string {
 
 type CelebrationCardProps<T> = {
   title: string;
-  query: { isPending: boolean; isError: boolean; refetch: () => Promise<unknown> };
+  query: { isPending: boolean; isError: boolean; error: unknown; refetch: () => Promise<unknown> };
   offset: number;
   setOffset: (offset: number) => void;
   items: T[];
@@ -178,8 +188,8 @@ function CelebrationCard<T>({
       {!query.isPending && !query.isError && items.length === 0 && (
         <p className="mt-3 text-sm text-theme-text-secondary">No upcoming dates.</p>
       )}
-      {items.length > 0 && <ul className="mt-2 divide-y divide-theme-border">{items.map(renderItem)}</ul>}
-      {(offset > 0 || offset + pageSize < total) && (
+      {!accessDenied(query.error) && items.length > 0 && <ul className="mt-2 divide-y divide-theme-border">{items.map(renderItem)}</ul>}
+      {!accessDenied(query.error) && (offset > 0 || offset + pageSize < total) && (
         <nav aria-label={`${title} pages`} className="mt-3 flex items-center justify-between text-sm">
           <button type="button" className="text-brand-600 underline" disabled={offset === 0}
             onClick={() => setOffset(Math.max(0, offset - pageSize))}>Previous</button>
@@ -192,11 +202,6 @@ function CelebrationCard<T>({
   );
 }
 
-function StatusPanel({ label, value }: { label: string; value: number | string }) {
-  return (
-    <div className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">
-      <p className="text-sm font-medium text-theme-text-muted">{label}</p>
-      <p className="mt-2 text-xl font-semibold text-theme-text-primary">{value}</p>
-    </div>
-  );
+function accessDenied(error: unknown) {
+  return isAxiosError(error) && [401, 403].includes(error.response?.status ?? 0);
 }

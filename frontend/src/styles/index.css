@@ -12,7 +12,7 @@
 
   input::placeholder,
   textarea::placeholder {
-    color: var(--color-gray-400);
+    color: var(--text-muted);
   }
 
   button:not(:disabled),
@@ -28,7 +28,14 @@
   --bg-card-elevated: #f9fafb;
   --text-primary: #111820;
   --text-secondary: #4b5563;
-  --text-muted: #7a8490;
+  --text-muted: #5d6975;
+  --bg-input: var(--bg-card);
+  --text-link: #0f766e;
+  --border-control: #818b97;
+  --focus-ring: var(--text-link);
+  --bg-nav-active: #e6f4f1;
+  --text-nav-active: #0b5f59;
+  color-scheme: light;
   --brand-primary: #0f766e;
   --brand-primary-hover: #0b5f59;
   --border: #d8dee4;
@@ -67,7 +74,12 @@
   --bg-card-elevated: #1d2630;
   --text-primary: #e5e9ed;
   --text-secondary: #a7b0ba;
-  --text-muted: #6f7a86;
+  --text-muted: #9aa7b4;
+  --text-link: #5eead4;
+  --border-control: #667480;
+  --bg-nav-active: #213d39;
+  --text-nav-active: #8cead9;
+  color-scheme: dark;
   --brand-primary: #0f766e;
   --brand-primary-hover: #14a085;
   --border: #2a333d;
@@ -92,22 +104,40 @@ body {
   margin: 0;
 }
 
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.portal-dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+
 @layer components {
   .form-field {
-    @apply w-full rounded-md border px-3 py-2 text-sm outline-hidden transition;
-    border-color: var(--border);
+    @apply min-h-11 w-full rounded-lg border px-3 py-2 text-sm transition md:min-h-10;
+    border-color: var(--border-control);
     color: var(--text-primary);
-    background: var(--bg-card);
+    background: var(--bg-input);
   }
 
   .form-field:focus {
-    border-color: var(--brand-primary);
+    border-color: var(--focus-ring);
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-primary) 10%, transparent);
   }
 
   .form-field:disabled {
     background: var(--bg-card-elevated);
     color: var(--text-muted);
+  }
+
+  .form-button {
+    @apply inline-flex min-h-11 items-center justify-center rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60 md:min-h-10;
+  }
+
+  .button-secondary {
+    @apply inline-flex min-h-11 items-center justify-center rounded-lg border px-4 py-2 text-sm font-semibold hover:bg-theme-card-elevated disabled:opacity-60 md:min-h-10;
+    border-color: var(--border-control);
   }
 
   .alert-success {

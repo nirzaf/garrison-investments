@@ -1,3 +1,5 @@
+import { Button } from '../../components/shared/Button';
+import { Dialog } from '../../components/shared/Dialog';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AlertTriangle, Check, ClipboardList, Image, Paperclip, Save, Send } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -36,7 +38,7 @@ import {
 } from '../../api/supervisorUpdates';
 import { businessDate } from '../../businessDate';
 import { EmptyState } from '../../components/shared/EmptyState';
-import { FileDropZone } from '../../components/shared/FileDropZone';
+import { FileUpload } from '../../components/shared/FileUpload';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import {
   EvidenceClassificationField,
@@ -148,6 +150,10 @@ export function SupervisorUpdatePage() {
   const [savedDraft, setSavedDraft] = useState<SupervisorUpdateRecord | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [correctionTarget, setCorrectionTarget] = useState<SupervisorUpdateRecord | null>(null);
+  const [correctionReason, setCorrectionReason] = useState('');
+  const [correctionError, setCorrectionError] = useState('');
+
   const [lastAutosavedAt, setLastAutosavedAt] = useState<string | null>(null);
   const [uploadedFiles, setUploadedFiles] = useState<PhotoRecord[]>([]);
   const [evidenceClassification, setEvidenceClassification] = useState<EvidenceClassification | ''>('');
@@ -576,7 +582,7 @@ export function SupervisorUpdatePage() {
                   <Image className="h-4 w-4" />
                   <span>Upload photos</span>
                 </div>
-                <FileDropZone
+                <FileUpload
                   accept={REPORT_PHOTO_ACCEPT}
                   capture="environment"
                   disabled={isSaving}
@@ -591,7 +597,7 @@ export function SupervisorUpdatePage() {
                   <Paperclip className="h-4 w-4" />
                   <span>Upload attachments</span>
                 </div>
-                <FileDropZone
+                <FileUpload
                   accept={PDF_IMAGE_ACCEPT}
                   disabled={isSaving}
                   hint="PDF, JPEG or PNG, up to 10 MiB per file."
@@ -665,7 +671,7 @@ export function SupervisorUpdatePage() {
             ) : null}
           </div>
 
-          <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+          <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 mt-5 flex flex-wrap gap-3 rounded-lg border border-theme-border bg-theme-card p-3 sm:justify-end lg:static lg:border-0 lg:bg-transparent lg:p-0">
             <button
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-theme-border px-4 py-2 text-sm font-semibold text-theme-text-secondary hover:bg-theme-main disabled:opacity-60"
               disabled={isSaving}
@@ -737,20 +743,11 @@ export function SupervisorUpdatePage() {
                 )}
                 {update.previous_id && <p className="text-sm">Correction of {update.previous_id}</p>}
                 {update.status === 'verified' && update.supervisor_id === user?.id && (
-                  <button type="button" disabled={isSaving} className="form-button" onClick={async () => {
-                    const reason = window.prompt('Reason for correcting confirmed progress')?.trim();
-                    if (!reason) return;
-                    setIsSaving(true);
-                    try {
-                      const corrected = await correctVerifiedSupervisorUpdate(update, reason, scope ?? undefined);
-                      await resumeDraft(corrected);
-                      await loadUpdates(update.project_id);
-                    } catch (cause) {
-                      setError(formatApiError(cause, 'Unable to start the correction.'));
-                    } finally {
-                      setIsSaving(false);
-                    }
-                  }}>Correct confirmed progress</button>
+                  <Button disabled={isSaving} onClick={() => {
+                    setCorrectionTarget(update);
+                    setCorrectionReason('');
+                    setCorrectionError('');
+                  }}>Correct confirmed progress</Button>
                 )}
                 {(['draft', 'returned', 'rejected'].includes(update.status) ||
                   (update.status === 'submitted' && update.submission_revision == null)) &&
@@ -769,6 +766,36 @@ export function SupervisorUpdatePage() {
           </div>
         )}
       </aside>
+      {correctionTarget && (
+        <Dialog open title="Correct confirmed progress" busy={isSaving}
+          onClose={() => setCorrectionTarget(null)}>
+          <form className="space-y-4" onSubmit={(event) => {
+            event.preventDefault();
+            const target = correctionTarget;
+            const reason = correctionReason.trim();
+            if (isSaving || !reason || target.supervisor_id !== user?.id || target.status !== 'verified') return;
+            setIsSaving(true);
+            setCorrectionError('');
+            void correctVerifiedSupervisorUpdate(target, reason, scope ?? undefined)
+              .then(async (corrected) => {
+                setCorrectionTarget(null);
+                await resumeDraft(corrected);
+                await loadUpdates(target.project_id);
+              })
+              .catch((cause) => setCorrectionError(formatApiError(cause, 'Unable to start the correction.')))
+              .finally(() => setIsSaving(false));
+          }}>
+            <label className="block text-sm" htmlFor="progress-correction-reason">Reason for correcting confirmed progress</label>
+            <textarea id="progress-correction-reason" className="form-field min-h-24" required
+              disabled={isSaving} value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} />
+            {correctionError && <p className="alert-error rounded-lg p-3" role="alert">{correctionError}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button autoFocus disabled={isSaving} onClick={() => setCorrectionTarget(null)}>Cancel</Button>
+              <Button variant="primary" type="submit" loading={isSaving} disabled={!correctionReason.trim()}>Start correction</Button>
+            </div>
+          </form>
+        </Dialog>
+      )}
     </div>
   );
 }

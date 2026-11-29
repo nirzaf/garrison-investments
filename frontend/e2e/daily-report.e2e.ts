@@ -254,7 +254,7 @@ test('offline report photos and verified supervisor evidence survive rejection a
     });
   }
   await omitLinkedReport(reviewer);
-  await reviewer.getByRole('link', { name: 'Notifications', exact: true }).click();
+  await reviewer.getByRole('link', { name: /^Notifications(?:, \d+ unread)?$/ }).click();
   const reviewNotice = reviewer.getByRole('article').filter({
     hasText: `${number} is ready for approval.`
   });
@@ -324,7 +324,7 @@ test('offline report photos and verified supervisor evidence survive rejection a
   const approved = await getReports();
   expect(approved.items[0].status).toBe('approved');
   await omitLinkedReport(page);
-  await page.getByRole('link', { name: 'Notifications', exact: true }).click();
+  await page.getByRole('link', { name: /^Notifications(?:, \d+ unread)?$/ }).click();
   const decisionNotice = page.getByRole('article').filter({
     hasText: `${number} has been approved.`
   });

@@ -1,6 +1,9 @@
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { FilterBar } from '../../components/shared/FilterBar';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
+import { DataTable } from '../../components/shared/DataTable';
+import { Pagination } from '../../components/shared/Pagination';
 import { formatApiError } from '../../api/errors';
 import { listProjects } from '../../api/projects';
 import { useAuth } from '../../context/useAuth';
@@ -27,15 +30,14 @@ export function ProjectListPage() {
   const [projectId, setProjectId] = useState('');
   const debouncedSearch = useDebouncedSearch(search);
   const list = useQuery({
-    queryKey: ['projects', 'page', status, debouncedSearch, page],
+    queryKey: ['projects', 'page', user?.id, status, debouncedSearch, page],
     queryFn: () =>
       listProjects({
         status: status || undefined,
         search: debouncedSearch || undefined,
         offset: page * pageSize,
         limit: pageSize
-      }),
-    placeholderData: keepPreviousData
+      })
   });
 
   return (
@@ -66,7 +68,7 @@ export function ProjectListPage() {
       )}
       {createdNotice && <p role="status">{createdNotice}</p>}
       <section className="overflow-hidden rounded-lg border border-theme-border bg-theme-card">
-        <div className="grid gap-3 border-b border-theme-border p-4 sm:grid-cols-2">
+        <FilterBar label="Project filters">
           <ProjectInput
             label="Search projects"
             type="search"
@@ -92,7 +94,7 @@ export function ProjectListPage() {
             <option value="completed">Completed</option>
             <option value="cancelled">Cancelled</option>
           </ProjectSelect>
-        </div>
+        </FilterBar>
         {list.isPending && (
           <p className="p-4" role="status">
             Loading projects…
@@ -110,72 +112,42 @@ export function ProjectListPage() {
             </button>
           </div>
         )}
-        {list.data && (
+        {list.data && !list.isError && (
           <>
             {list.isFetching && (
               <p className="p-4 text-sm" role="status">
                 Updating project results…
               </p>
             )}
-            {list.isError && <p className="px-4 text-sm">Showing the last loaded results.</p>}
             {list.data.items.length ? (
-              <div className="overflow-x-auto">
-                <table className="min-w-full text-left text-sm">
-                  <thead className="bg-theme-main text-theme-text-secondary">
-                    <tr>
-                      {['Project', 'Client', 'Deadline', 'Progress', 'Status'].map((heading) => (
-                        <th scope="col" key={heading} className="p-3">
-                          {heading}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-theme-border">
-                    {list.data.items.map((project) => (
-                      <tr key={project.id}>
-                        <td className="p-3">
-                          <button
-                            className="text-left font-semibold text-brand-600 hover:underline"
-                            type="button"
-                            onClick={() => setProjectId(project.id)}
-                          >
-                            {project.name}
-                          </button>
-                          <p className="text-xs text-theme-text-secondary">{project.code}</p>
-                        </td>
-                        <td className="p-3">{project.client_name || '—'}</td>
-                        <td className="p-3">{project.target_end_date}</td>
-                        <td className="p-3">{project.progress_percentage}%</td>
-                        <td className="p-3 capitalize">{project.status.replace(/_/g, ' ')}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable label="Projects" rows={list.data.items} rowKey={(project) => project.id}
+                columns={[
+                  { name: 'Project', cell: (project) => <>
+                    <button type="button" className="min-h-11 text-left font-semibold text-theme-link hover:underline"
+                      onClick={() => setProjectId(project.id)}>{project.name}</button>
+                    <p className="text-xs text-theme-text-secondary">{project.code}</p>
+                  </> },
+                  { name: 'Client', cell: (project) => project.client_name || '—' },
+                  { name: 'Deadline', cell: (project) => project.target_end_date },
+                  { name: 'Progress', numeric: true, cell: (project) => `${project.progress_percentage}%` },
+                  { name: 'Status', cell: (project) => project.status.replace(/_/g, ' ') }
+                ]}
+                mobileCard={(project) => <>
+                  <button type="button" className="min-h-11 break-words text-left font-semibold text-theme-link hover:underline"
+                    onClick={() => setProjectId(project.id)}>{project.name}</button>
+                  <p className="text-sm text-theme-text-secondary">{project.code} · {project.client_name || '—'}</p>
+                  <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
+                    <dt>Deadline</dt><dd>{project.target_end_date}</dd>
+                    <dt>Progress</dt><dd className="tabular-nums">{project.progress_percentage}%</dd>
+                    <dt>Status</dt><dd className="capitalize">{project.status.replace(/_/g, ' ')}</dd>
+                  </dl>
+                </>}
+              />
             ) : (
               <p className="p-4 text-sm">No projects match these filters.</p>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-theme-border p-3 text-sm">
-              <span>{list.data.total} projects</span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  className={projectActionClass}
-                  disabled={page === 0 || list.isFetching}
-                  onClick={() => setPage(page - 1)}
-                >
-                  Previous page
-                </button>
-                <button
-                  type="button"
-                  className={projectActionClass}
-                  disabled={(page + 1) * pageSize >= list.data.total || list.isFetching}
-                  onClick={() => setPage(page + 1)}
-                >
-                  Next page
-                </button>
-              </div>
-            </div>
+            <Pagination label="Project pages" offset={page * pageSize} limit={pageSize}
+              total={list.data.total} pending={list.isFetching} onOffsetChange={(offset) => setPage(offset / pageSize)} />
           </>
         )}
       </section>

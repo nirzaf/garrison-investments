@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChangeEvent, FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 
@@ -133,6 +133,16 @@ const coreResourceLabels: Record<CoreResource, string> = {
   offboarding: 'Offboarding cases'
 };
 
+const tabResources: Partial<Record<HrTab, CoreResource[]>> = {
+  directory: ['departments', 'positions', 'employees'],
+  access: ['employees', 'accessRequests'],
+  recruitment: ['employees', 'requisitions'],
+  documents: ['documents', 'compliance'],
+  attendance: ['employees'],
+  leave: ['employees', 'leaveTypes'],
+  operations: ['employees', 'policies', 'offboarding']
+};
+
 function OrgBranch({ node }: { node: OrgChartNode }) {
   return (
     <li className="space-y-1">
@@ -167,11 +177,43 @@ export function HRWorkspacePage() {
   const perms = user?.permissions ?? [];
   const hasPerm = (p: string) => perms.includes(p);
 
-  const [tab, setTab] = useState<HrTab>(hasPerm('hr:employees:read') ? 'overview' : 'access');
+  const tabs: { key: HrTab; label: string; visible: boolean }[] = [
+    { key: 'overview', label: 'Overview', visible: hasPerm('hr:reports:view') },
+    { key: 'directory', label: 'Directory & Org', visible: hasPerm('hr:employees:read') },
+    {
+      key: 'access',
+      label: 'Access & Workbook',
+      visible: hasPerm('hr:employees:read') || hasPerm('users:manage')
+    },
+    { key: 'recruitment', label: 'Recruitment', visible: hasPerm('hr:recruitment:manage') },
+    { key: 'documents', label: 'Docs & Compliance', visible: hasPerm('hr:documents:manage') },
+    { key: 'attendance', label: 'Attendance', visible: hasPerm('hr:attendance:record') },
+    { key: 'leave', label: 'Leave', visible: hasPerm('hr:leave:manage') },
+    { key: 'training', label: 'Training', visible: hasPerm('hr:training:manage') },
+    { key: 'performance', label: 'Performance', visible: hasPerm('hr:performance:manage') },
+    {
+      key: 'payroll', label: 'Payroll',
+      visible: hasPerm('hr:payroll:prepare') || hasPerm('hr:payroll:sensitive') || hasPerm('hr:payroll:approve')
+    },
+    {
+      key: 'operations',
+      label: 'Policies & Requests',
+      visible: hasPerm('hr:policy:manage') || hasPerm('hr:requests:process')
+    }
+  ];
+
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab');
+  const visibleTabs = tabs.filter((item) => item.visible);
+  const tab = visibleTabs.find((item) => item.key === requestedTab)?.key ?? visibleTabs[0]?.key;
+  const setTab = (nextTab: HrTab) => setSearchParams({ tab: nextTab });
+
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [coreLoading, setCoreLoading] = useState<Partial<Record<CoreResource, boolean>>>({});
   const [coreErrors, setCoreErrors] = useState<Partial<Record<CoreResource, string>>>({});
+  const coreRequests = useRef<Partial<Record<CoreResource, number>>>({});
+  const automaticLoad = useRef<{ scope: string; search: string; offset: number } | undefined>(undefined);
 
   const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
   const [positions, setPositions] = useState<PositionRecord[]>([]);
@@ -280,17 +322,22 @@ export function HRWorkspacePage() {
   const [ltCode, setLtCode] = useState('');
   const [ltName, setLtName] = useState('');
 
-  const loadCore = useCallback(async () => {
+  const loadCore = useCallback(async (only?: CoreResource) => {
     const load = async <T,>(
       resource: CoreResource,
       request: () => Promise<T>,
       accept: (result: T) => void
     ) => {
+      if (only && only !== resource) return;
+      const version = (coreRequests.current[resource] ?? 0) + 1;
+      coreRequests.current[resource] = version;
       setCoreLoading((current) => ({ ...current, [resource]: true }));
       setCoreErrors((current) => ({ ...current, [resource]: undefined }));
       try {
-        accept(await request());
+        const result = await request();
+        if (coreRequests.current[resource] === version) accept(result);
       } catch (failure) {
+        if (coreRequests.current[resource] !== version) return;
         setCoreErrors((current) => ({
           ...current,
           [resource]: errMsg(
@@ -299,20 +346,27 @@ export function HRWorkspacePage() {
           )
         }));
       } finally {
-        setCoreLoading((current) => ({ ...current, [resource]: false }));
+        if (coreRequests.current[resource] === version) {
+          setCoreLoading((current) => ({ ...current, [resource]: false }));
+        }
       }
     };
 
     const requests: Promise<void>[] = [];
-    if (hasPerm('hr:employees:read')) {
+    const needsEmployees = tab && ['directory', 'access', 'recruitment', 'attendance', 'leave', 'operations'].includes(tab);
+    if (tab === 'directory' && hasPerm('hr:employees:read')) {
       requests.push(
         load('departments', listDepartments, (result) => setDepartments(result.items)),
-        load('positions', listPositions, (result) => setPositions(result.items)),
+        load('positions', listPositions, (result) => setPositions(result.items))
+      );
+    }
+    if (needsEmployees && hasPerm('hr:employees:read')) {
+      requests.push(
         load(
           'employees',
           () => listEmployees({
-            search: employeeSearch || undefined,
-            offset: employeeOffset,
+            search: tab === 'directory' ? employeeSearch || undefined : undefined,
+            offset: tab === 'directory' ? employeeOffset : 0,
             limit: 50
           }),
           (result) => {
@@ -322,34 +376,39 @@ export function HRWorkspacePage() {
         )
       );
     }
-    if (hasPerm('hr:employees:read') || hasPerm('users:manage')) {
+    if (tab === 'access' && (hasPerm('hr:employees:read') || hasPerm('users:manage'))) {
       requests.push(load('accessRequests', listAccessRequests, (result) => setAccessRequests(result.items)));
     }
-    if (hasPerm('hr:compliance:manage')) {
+    if (tab === 'documents' && hasPerm('hr:compliance:manage')) {
       requests.push(load('compliance', () => listExpiringCompliance(60), setCompliance));
     }
-    if (hasPerm('hr:recruitment:manage')) {
+    if (tab === 'recruitment' && hasPerm('hr:recruitment:manage')) {
       requests.push(load('requisitions', listRequisitions, (result) => setRequisitions(result.items)));
     }
-    if (hasPerm('hr:documents:manage')) {
+    if (tab === 'documents' && hasPerm('hr:documents:manage')) {
       requests.push(load('documents', listHrDocuments, (result) => setDocuments(result.items)));
     }
-    if (hasPerm('hr:leave:manage')) {
+    if (tab === 'leave' && hasPerm('hr:leave:manage')) {
       requests.push(load('leaveTypes', listLeaveTypes, (result) => setLeaveTypes(result.items)));
     }
-    if (hasPerm('hr:employees:read')) {
+    if (tab === 'operations' && hasPerm('hr:employees:read')) {
       requests.push(load('policies', listPolicies, (result) => setPolicies(result.items)));
     }
-    if (hasPerm('hr:offboarding:manage')) {
+    if (tab === 'operations' && hasPerm('hr:offboarding:manage')) {
       requests.push(load('offboarding', listOffboardingCases, (result) => setOffboarding(result.items)));
     }
     await Promise.all(requests);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [perms.join('|'), user?.role, employeeSearch, employeeOffset]);
+  }, [perms.join('|'), user?.id, user?.role, tab, employeeSearch, employeeOffset]);
 
+  const resourceScope = JSON.stringify([tab, user?.id, user?.role, perms]);
   useEffect(() => {
-    void loadCore();
-  }, [loadCore]);
+    const previous = automaticLoad.current;
+    const sameScope = previous?.scope === resourceScope;
+    if (previous && sameScope && previous.search === employeeSearch && previous.offset === employeeOffset) return;
+    automaticLoad.current = { scope: resourceScope, search: employeeSearch, offset: employeeOffset };
+    if (!sameScope || tab === 'directory') void loadCore(sameScope ? 'employees' : undefined);
+  }, [loadCore, resourceScope, tab, employeeSearch, employeeOffset]);
 
   async function selectEmployee(empId: string) {
     const selection = ++employeeSelection.current;
@@ -635,31 +694,6 @@ export function HRWorkspacePage() {
     }, fallback, false);
   }
 
-  const tabs: { key: HrTab; label: string; visible: boolean }[] = [
-    { key: 'overview', label: 'Overview', visible: hasPerm('hr:reports:view') },
-    { key: 'directory', label: 'Directory & Org', visible: hasPerm('hr:employees:read') },
-    {
-      key: 'access',
-      label: 'Access & Workbook',
-      visible: hasPerm('hr:employees:read') || hasPerm('users:manage')
-    },
-    { key: 'recruitment', label: 'Recruitment', visible: hasPerm('hr:recruitment:manage') },
-    { key: 'documents', label: 'Docs & Compliance', visible: hasPerm('hr:documents:manage') },
-    { key: 'attendance', label: 'Attendance', visible: hasPerm('hr:attendance:record') },
-    { key: 'leave', label: 'Leave', visible: hasPerm('hr:leave:manage') },
-    { key: 'training', label: 'Training', visible: hasPerm('hr:training:manage') },
-    { key: 'performance', label: 'Performance', visible: hasPerm('hr:performance:manage') },
-    {
-      key: 'payroll', label: 'Payroll',
-      visible: hasPerm('hr:payroll:prepare') || hasPerm('hr:payroll:sensitive') || hasPerm('hr:payroll:approve')
-    },
-    {
-      key: 'operations',
-      label: 'Policies & Requests',
-      visible: hasPerm('hr:policy:manage') || hasPerm('hr:requests:process')
-    }
-  ];
-
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -692,13 +726,13 @@ export function HRWorkspacePage() {
           {error}
         </div>
       ) : null}
-      {Object.values(coreLoading).some(Boolean) && (
+      {tab && tabResources[tab]?.some((resource) => coreLoading[resource]) && (
         <p role="status" className="text-sm text-theme-text-muted">
           Loading HR workspace data…
         </p>
       )}
       {Object.entries(coreErrors).map(([resource, message]) =>
-        message ? (
+        message && tab && tabResources[tab]?.includes(resource as CoreResource) ? (
           <div
             key={resource}
             role="alert"
@@ -710,7 +744,7 @@ export function HRWorkspacePage() {
             <button
               className="font-semibold underline"
               type="button"
-              onClick={() => void loadCore()}
+              onClick={() => void loadCore(resource as CoreResource)}
             >
               Retry HR data
             </button>
@@ -719,9 +753,7 @@ export function HRWorkspacePage() {
       )}
 
       <div className="flex flex-wrap gap-2 border-b border-theme-border pb-3">
-        {tabs
-          .filter((t) => t.visible)
-          .map((t) => (
+        {visibleTabs.map((t) => (
             <button
               className={`rounded-md px-3 py-1.5 text-sm font-medium ${
                 tab === t.key
@@ -729,6 +761,7 @@ export function HRWorkspacePage() {
                   : 'border border-theme-border bg-theme-card text-theme-text-secondary hover:bg-theme-card-elevated'
               }`}
               key={t.key}
+              aria-pressed={tab === t.key}
               onClick={() => setTab(t.key)}
               type="button"
             >

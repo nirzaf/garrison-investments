@@ -1024,7 +1024,7 @@ test('LM-12 HR is read-only on supervisor leave and employee sees own final resu
     await expect(row).not.toContainText('Pending manager recommendation');
     await row.getByText('Historical manager advisory', { exact: true }).click();
     await expect(row).toContainText('support');
-    await page.getByRole('button', { name: /^Browser Test Hr Manager/ }).click();
+    await page.getByRole('button', { name: 'Account menu', exact: true }).click();
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await expect(page).toHaveURL(/\/login$/);
@@ -1324,7 +1324,7 @@ test('CE-02 real celebration cards preserve summary and paginate on desktop and 
         fullPage: true
       });
       // Exercise client navigation so this also checks remounting the cards.
-      await page.getByRole('link', { name: 'Notifications', exact: true }).first().click();
+      await page.getByRole('link', { name: /^Notifications(?:, \d+ unread)?$/ }).first().click();
       await expect(
         page.getByRole('heading', { name: 'Notification History', exact: true })
       ).toBeVisible();
@@ -1455,7 +1455,7 @@ test('CE-02 account switching clears celebration data and keeps it out of offlin
     .getByRole('button', { name: 'Next' })
     .click();
   await nextRequest;
-  await page.getByRole('button', { name: /Browser Test Group Project Manager/ }).click();
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);

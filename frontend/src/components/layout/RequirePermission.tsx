@@ -1,8 +1,7 @@
 import type { ReactElement } from 'react';
 
-import { Navigate } from 'react-router-dom';
-
 import { useAuth } from '../../context/useAuth';
+import { RouteUnavailable } from '../shared/RouteUnavailable';
 
 export function RequirePermission({
   permission,
@@ -15,7 +14,7 @@ export function RequirePermission({
 
   const requiredPermissions = Array.isArray(permission) ? permission : [permission];
   if (!requiredPermissions.some((required) => user?.permissions?.includes(required))) {
-    return <Navigate to="/dashboard" replace />;
+    return <RouteUnavailable status="forbidden" />;
   }
 
   return children;
