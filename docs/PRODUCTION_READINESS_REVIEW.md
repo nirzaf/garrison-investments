@@ -18,7 +18,7 @@ The review covered the portal's browser and API architecture, role and project a
 | Topic | Where to look |
 | --- | --- |
 | Technical deployment, maintenance, and recovery checks | [Operations and deployment guide](OPERATIONS_AND_DEPLOYMENT.md) |
-| Environment-specific configuration and staging acceptance | [Staging deployment](../STAGING_DEPLOYMENT.md) |
+| Environment-specific configuration and staging acceptance | [Staging deployment](archive/STAGING_DEPLOYMENT.md) |
 | API and UI access rules | [Roles and permissions](ROLES_AND_PERMISSIONS.md) |
 | Audit search, container diagnostics, and alerts | [Logging and remote CLI](LOGGING_AND_REMOTE_CLI.md) |
 | Automated checks and development setup | [Project README](../README.md#verification) |

@@ -248,7 +248,7 @@ def test_grafana_database_initializer_is_idempotent_and_fails_fast() -> None:
 
 def test_retired_staging_target_is_not_allowed_or_documented_as_active() -> None:
     vite_config = (ROOT / "frontend/vite.config.ts").read_text()
-    retirement_notice = (ROOT / "STAGING_DEPLOYMENT.md").read_text()
+    retirement_notice = (ROOT / "docs/archive/STAGING_DEPLOYMENT.md").read_text()
     assert "erp.garrisons.lk" not in vite_config
     assert "garrisonstg.seasonenterprise.com" not in vite_config
     assert "not an active deployment or release-acceptance target" in retirement_notice
