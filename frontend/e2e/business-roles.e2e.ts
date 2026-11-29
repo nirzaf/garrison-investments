@@ -51,7 +51,9 @@ const CANONICAL_PERMISSIONS = [
   'suppliers:manage',
   'documents:view',
   'documents:manage',
-  'financial:view'
+  'financial:view',
+  'quotations:view',
+  'quotations:manage'
 ] as const;
 
 interface SeededAccount {
