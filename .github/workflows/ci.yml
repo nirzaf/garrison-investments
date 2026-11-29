@@ -104,7 +104,7 @@ jobs:
         working-directory: backend
         shell: bash
         env:
-          PG_IMAGE: postgres:19.0-alpine3.24@sha256:8b0ff4cdf221f0c53d7fcda681d3b461be725c492cd881c5ec9c0ad25023f188
+          PG_IMAGE: &postgres-test-image postgres:19.0-alpine3.24@sha256:8b0ff4cdf221f0c53d7fcda681d3b461be725c492cd881c5ec9c0ad25023f188
           REDIS_IMAGE: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
           S3_IMAGE: motoserver/moto:5.2.2@sha256:d8ae5edc2bf080e7e4c13f9bd4b29b53ac3b4427e92956318db3dbe23ec43eb7
           BUSINESS_TIMEZONE: Asia/Qatar
@@ -273,7 +273,7 @@ jobs:
         working-directory: backend
     services:
       postgres:
-        image: postgres:19.0-alpine3.24@sha256:8b0ff4cdf221f0c53d7fcda681d3b461be725c492cd881c5ec9c0ad25023f188
+        image: *postgres-test-image
         env:
           POSTGRES_USER: garrison
           POSTGRES_PASSWORD: garrison_dev_password
