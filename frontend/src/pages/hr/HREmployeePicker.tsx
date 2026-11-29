@@ -139,15 +139,15 @@ export function HREmployeePicker({
     Boolean(selectedId) && !visibleItems.some((emp) => emp.id === selectedId);
 
   return (
-    <div className="space-y-1.5">
+    <div className="min-w-0 space-y-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label className="block text-sm font-medium text-theme-text-primary" htmlFor={pickerId}>
           {label}
         </label>
-        <div className="flex items-center gap-1.5">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
           <input
             aria-label={`Search ${label}`}
-            className="min-h-9 rounded border border-theme-border bg-theme-input px-2 py-1 text-xs text-theme-text-primary"
+            className="min-h-9 min-w-0 max-w-full rounded border border-theme-border bg-theme-input px-2 py-1 text-xs text-theme-text-primary"
             disabled={disabled}
             id={searchInputId}
             onChange={(event) => {
@@ -184,7 +184,7 @@ export function HREmployeePicker({
       </div>
 
       <select
-        className={className}
+        className={`min-w-0 max-w-full ${className ?? ""}`}
         disabled={disabled}
         id={pickerId}
         name={name}
