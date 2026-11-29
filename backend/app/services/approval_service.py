@@ -19,7 +19,11 @@ from app.models.project import Project
 from app.models.project_member import ProjectMember
 from app.models.user import User
 from app.repositories.approval_repository import ApprovalRepository
-from app.repositories.user_repository import UserRepository
+from app.repositories.user_repository import (
+    UserRepository,
+    business_user_visibility,
+    is_super_admin_only_account,
+)
 from app.schemas.approvals import ApprovalCreateRequest, ApprovalResponse
 from app.services.audit_service import AuditService
 from app.services.authorization import accessible_project_ids
@@ -581,7 +585,11 @@ class ApprovalService:
         approval = await self._get_actionable(approval_id, actor)
         self._check_submission_revision(approval, expected_submission_revision)
         delegated_to = await self.users.get_by_id(delegated_to_id)
-        if not delegated_to or not delegated_to.is_active:
+        if (
+            not delegated_to
+            or not delegated_to.is_active
+            or is_super_admin_only_account(delegated_to.email)
+        ):
             raise NotFoundException("Delegated approver")
         await self._ensure_delegate_eligible(approval, actor, delegated_to)
         previous_delegate = approval.delegated_to_id
@@ -648,6 +656,7 @@ class ApprovalService:
         await self._ensure_entity_actionable(approval, actor)
         eligible = self._decision_roles(approval)
         query = select(User).where(
+            business_user_visibility(),
             User.role.in_(eligible),
             User.is_active.is_(True),
             User.deleted_at.is_(None),

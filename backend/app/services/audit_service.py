@@ -26,6 +26,7 @@ from app.config import get_settings
 from app.models.activity_log import ActivityLog
 from app.models.user import User
 from app.observability.context import get_log_context
+from app.repositories.user_repository import business_user_visibility
 from app.services.audit_retention_policy import (
     AuditRetentionPolicyError,
     VerifiedAuditRetentionPolicy,
@@ -37,6 +38,16 @@ from app.utils.redaction import redact_payload, redact_text
 from app.utils.security import utc_now
 
 RETENTION_BATCH_SIZE = 1000
+
+
+def business_account_audit_visibility() -> ColumnElement[bool]:
+    return ~select(User.id).where(
+        ~business_user_visibility(),
+        or_(
+            and_(ActivityLog.entity_type == "users", ActivityLog.entity_id == User.id),
+            and_(ActivityLog.user_id == User.id, ActivityLog.action.startswith("auth.")),
+        ),
+    ).exists()
 
 
 class AuditService:
@@ -147,7 +158,9 @@ class AuditService:
         after: tuple[datetime, UUID] | None = None,
         include_total: bool = True,
     ) -> tuple[list[ActivityLog], int]:
-        filters: list[ColumnElement[bool]] = [ActivityLog.deleted_at.is_(None)]
+        filters: list[ColumnElement[bool]] = [
+            ActivityLog.deleted_at.is_(None), business_account_audit_visibility()
+        ]
         if event_type:
             filters.append(ActivityLog.event_type == event_type)
         if severity:

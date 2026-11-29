@@ -12,6 +12,7 @@ from app.api.dependencies import CurrentUser, DbSession, require_permission
 from app.config import get_settings
 from app.models.hr import HrEmployee, HrLeaveRequest, HrLeaveType
 from app.models.user import User
+from app.repositories.user_repository import business_user_visibility
 from app.schemas.hr import (
     AccessRequestCreateRequest,
     AccessRequestDecisionRequest,
@@ -482,7 +483,9 @@ async def _leave_request_list_response(
         )
         if name_ids:
             names = dict((await session.execute(
-                select(User.id, User.full_name).where(User.id.in_(name_ids))
+                select(User.id, User.full_name).where(
+                    User.id.in_(name_ids), business_user_visibility()
+                )
             )).all())
     items: list[LeaveRequestResponse] = []
     for row in rows:

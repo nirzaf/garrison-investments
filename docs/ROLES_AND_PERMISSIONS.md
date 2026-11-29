@@ -50,6 +50,20 @@ People & Access. Paired operators still receive this grant through the
 existing custody workflow. Account changes, session actions, and project
 assignments require their own capabilities.
 
+### Private business accounts
+
+Set `SUPER_ADMIN_ONLY_ACCOUNT_EMAILS` in the private deployment environment to a
+JSON array of exact account email addresses. Matching is case-insensitive. These
+accounts are omitted from business directory results and totals, project member
+lists and manual account pickers. Direct business account lookups and management
+requests return the same response as for a missing account. Authorized Super
+Admin operators can still find these accounts in People & Access. The account
+owner can still sign in and see their own profile. Business workflow summaries
+omit the account's display name when it comes from the account directory.
+Business audit and log views omit account administration and authentication
+events for these accounts. Workflow records, assignments and stored audit
+attribution are retained.
+
 ## View as User
 
 People & Access offers **View as User** for active accounts to operators with

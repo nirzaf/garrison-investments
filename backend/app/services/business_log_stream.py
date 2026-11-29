@@ -18,7 +18,7 @@ from app.models.activity_log import ActivityLog
 from app.models.business_log_stream import BusinessLogStream
 from app.models.user import User
 from app.schemas.audit import AuditLogResponse
-from app.services.audit_service import AuditService
+from app.services.audit_service import AuditService, business_account_audit_visibility
 from app.services.auth_service import AuthService
 from app.utils.exceptions import AppException
 from app.utils.permissions import PERMISSION_AUDIT_VIEW, ensure_permission
@@ -59,7 +59,9 @@ async def admit_business_log_stream(
     if last_event_id is not None:
         occurred_at = await session.scalar(
             select(ActivityLog.created_at).where(
-                ActivityLog.id == last_event_id, ActivityLog.deleted_at.is_(None)
+                ActivityLog.id == last_event_id,
+                ActivityLog.deleted_at.is_(None),
+                business_account_audit_visibility(),
             )
         )
         if occurred_at is None or (created_from is not None and occurred_at < created_from):

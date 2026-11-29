@@ -92,6 +92,7 @@ from app.models.hr import (
 from app.models.notification import Notification
 from app.models.project import Project
 from app.models.user import User
+from app.repositories.user_repository import business_user_visibility
 from app.schemas.hr import (
     ApplicationActivity,
     ApplicationActivityList,
@@ -878,7 +879,7 @@ class HrWorkforceService:
         )
         query = (
             select(ActivityLog.id, stage, User.full_name, ActivityLog.created_at)
-            .outerjoin(User, User.id == ActivityLog.user_id)
+            .outerjoin(User, and_(User.id == ActivityLog.user_id, business_user_visibility()))
             .where(*filters)
             .order_by(ActivityLog.created_at.desc(), ActivityLog.id.desc())
             .limit(limit)
@@ -1048,6 +1049,7 @@ class HrWorkforceService:
     ) -> InterviewerOptions:
         exact_code = func.lower(User.employee_code) == search.lower()
         filters = (
+            business_user_visibility(),
             User.is_active.is_(True),
             User.deleted_at.is_(None),
             or_(exact_code, User.full_name.icontains(search, autoescape=True)),
@@ -1073,13 +1075,14 @@ class HrWorkforceService:
     ) -> None:
         if interview.interviewer_user_id is None:
             return
-        recipient = await self.session.scalar(
-            select(User.id).where(
-                User.id == interview.interviewer_user_id,
-                User.is_active.is_(True),
-                User.deleted_at.is_(None),
-            )
+        query = select(User.id).where(
+            User.id == interview.interviewer_user_id,
+            User.is_active.is_(True),
+            User.deleted_at.is_(None),
         )
+        if require_active:
+            query = query.where(business_user_visibility())
+        recipient = await self.session.scalar(query)
         if recipient is None and require_active:
             raise AppException("Choose an active portal interviewer.", status_code=422)
         if recipient is None or interview.scheduled_at is None:
@@ -7324,6 +7327,7 @@ class HrWorkforceService:
         rows = await self.session.execute(
             select(User.id, User.full_name)
             .where(
+                business_user_visibility(),
                 User.deleted_at.is_(None),
                 User.is_active.is_(True),
                 User.role.in_(roles_with_permission(PERMISSION_HR_REQUESTS_PROCESS)),
@@ -7351,6 +7355,7 @@ class HrWorkforceService:
         assignee = await self.session.scalar(
             select(User)
             .where(
+                business_user_visibility(),
                 User.id == payload.assigned_to_id,
                 User.deleted_at.is_(None),
                 User.is_active.is_(True),

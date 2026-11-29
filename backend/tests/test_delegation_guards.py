@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 
+from app.config import get_settings
 from app.database import AsyncSessionLocal, check_database, engine
 from app.main import create_app
 from app.models.approval import Approval
@@ -315,7 +316,7 @@ async def test_inactive_delegate_is_not_found() -> None:
     assert response.status_code == 404
 
 
-async def test_candidate_list_matches_the_delegation_guard() -> None:
+async def test_candidate_list_matches_the_delegation_guard(monkeypatch: pytest.MonkeyPatch) -> None:
     await skip_if_database_unavailable()
     manager = await create_user("operations_director")
     peer = await create_user("operations_director")
@@ -374,6 +375,15 @@ async def test_candidate_list_matches_the_delegation_guard() -> None:
         )
         accepted = await delegate(token, fresh.id, company_wide.id)
         assert accepted.status_code == 200, accepted.text
+
+    monkeypatch.setattr(
+        get_settings(), "super_admin_only_account_emails", frozenset({managing_director.email})
+    )
+    response = await candidates(token, approval.id, params={"search": managing_director.full_name})
+    assert response.status_code == 200
+    assert response.json() == {"items": [], "total": 0}
+    response = await delegate(token, approval.id, managing_director.id)
+    assert response.status_code == 404
 
 
 async def test_invoice_delegation_candidate_list_is_disabled() -> None:

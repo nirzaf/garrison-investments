@@ -28,7 +28,7 @@ from app.models.project import Project
 from app.models.supplier import Supplier
 from app.models.task_outbox import TaskOutbox
 from app.models.user import User
-from app.repositories.user_repository import UserRepository
+from app.repositories.user_repository import UserRepository, is_super_admin_only_account
 from app.schemas.imports import ImportErrorItem, ImportPreviewResponse, ImportRunResponse
 from app.schemas.inventory import MovementCreateRequest
 from app.services.audit_service import AuditService
@@ -498,6 +498,8 @@ class ImportService:
                     error_code="USER_ROLE_ASSIGNMENT_FORBIDDEN",
                 )
             email = row["email"].strip().lower()
+            if is_super_admin_only_account(email):
+                continue
             existing = await self.session.scalar(
                 select(User).where(User.email == email, User.deleted_at.is_(None))
             )

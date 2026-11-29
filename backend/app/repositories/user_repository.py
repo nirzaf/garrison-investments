@@ -1,12 +1,24 @@
 from uuid import UUID
 
-from sqlalchemy import Select, and_, func, or_, select
+from sqlalchemy import Select, and_, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.config import get_settings
 from app.models.user import User
 from app.utils.permissions import COMPANY_RESOURCE_ROLES
 from app.utils.security import utc_now
+
+
+def is_super_admin_only_account(email: str) -> bool:
+    return email.strip().lower() in get_settings().super_admin_only_account_emails
+
+
+def business_user_visibility() -> ColumnElement[bool]:
+    private_emails = get_settings().super_admin_only_account_emails
+    if not private_emails:
+        return true()
+    return func.lower(func.btrim(User.email)).not_in(sorted(private_emails))
 
 
 class UserRepository:
@@ -79,7 +91,7 @@ class UserRepository:
         limit: int = 100,
         offset: int = 0,
     ) -> tuple[list[User], int]:
-        query = select(User).where(User.deleted_at.is_(None))
+        query = select(User).where(User.deleted_at.is_(None), business_user_visibility())
         query = self._apply_filters(query, active=active, role=role, search=search, email=email)
         count_query = select(func.count()).select_from(query.with_only_columns(User.id).subquery())
         total = await self.session.scalar(count_query)
@@ -97,7 +109,9 @@ class UserRepository:
         if not user_ids:
             return {}
         result = await self.session.execute(
-            select(User.id, User.full_name).where(User.id.in_(user_ids), User.deleted_at.is_(None))
+            select(User.id, User.full_name).where(
+                User.id.in_(user_ids), User.deleted_at.is_(None), business_user_visibility()
+            )
         )
         return {user_id: name for user_id, name in result}
 

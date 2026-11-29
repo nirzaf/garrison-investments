@@ -8,6 +8,8 @@ from app.models.project import Project
 from app.models.project_member import ProjectMember
 from app.models.project_milestone import ProjectMilestone
 from app.models.project_task import ProjectTask
+from app.models.user import User
+from app.repositories.user_repository import business_user_visibility
 
 
 class ProjectRepository:
@@ -69,12 +71,17 @@ class ProjectRepository:
             )
         )
 
-    async def list_members(self, project_id: UUID) -> list[ProjectMember]:
-        result = await self.session.execute(
-            select(ProjectMember)
-            .where(ProjectMember.project_id == project_id, ProjectMember.deleted_at.is_(None))
-            .order_by(ProjectMember.assigned_at.asc())
+    async def list_members(
+        self, project_id: UUID, *, business_directory: bool = False
+    ) -> list[ProjectMember]:
+        query = select(ProjectMember).where(
+            ProjectMember.project_id == project_id, ProjectMember.deleted_at.is_(None)
         )
+        if business_directory:
+            query = query.join(User, User.id == ProjectMember.user_id).where(
+                business_user_visibility()
+            )
+        result = await self.session.execute(query.order_by(ProjectMember.assigned_at.asc()))
         return list(result.scalars().all())
 
     async def list_project_ids_for_user(self, user_id: UUID) -> list[UUID]:

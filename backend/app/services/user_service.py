@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import User
 from app.repositories.auth_repository import AuthRepository
-from app.repositories.user_repository import UserRepository
+from app.repositories.user_repository import UserRepository, is_super_admin_only_account
 from app.schemas.users import AdminPasswordResetRequest, UserCreateRequest, UserUpdateRequest
 from app.services.audit_service import AuditService
 from app.utils.exceptions import AppException, NotFoundException, PermissionDeniedException
@@ -53,7 +53,9 @@ class UserService:
         validate_password_policy(payload.temporary_password)
         target_role = validate_role(payload.role)
         await self._lock_managed_users(actor)
-        if not can_assign_user_role(actor.role, target_role):
+        if is_super_admin_only_account(payload.email) or not can_assign_user_role(
+            actor.role, target_role
+        ):
             raise PermissionDeniedException(PERMISSION_USERS_MANAGE)
         user = User(
             email=payload.email.lower(),
@@ -89,7 +91,7 @@ class UserService:
 
     async def get_user(self, user_id: UUID) -> User:
         user = await self.users.get_by_id(user_id)
-        if not user:
+        if not user or is_super_admin_only_account(user.email):
             raise NotFoundException("User")
         return user
 
@@ -267,7 +269,7 @@ class UserService:
             actor, user_id, include_active_directors=include_active_directors
         )
         user = users.get(user_id)
-        if not user:
+        if not user or is_super_admin_only_account(user.email):
             raise NotFoundException("User")
         if expected_updated_at is not None and user.updated_at != expected_updated_at:
             raise AppException(

@@ -11,6 +11,7 @@ from app.models.supervisor_update import SupervisorUpdate, SupervisorUpdateSubmi
 from app.models.user import User
 from app.repositories.project_repository import ProjectRepository
 from app.repositories.supervisor_update_repository import SupervisorUpdateRepository
+from app.repositories.user_repository import business_user_visibility
 from app.schemas.supervisor_updates import (
     SupervisorUpdateCorrectionRequest,
     SupervisorUpdateCreateRequest,
@@ -62,7 +63,9 @@ class ReportingService:
         names: dict[UUID, str] = {}
         if verifier_ids:
             result = await self.session.execute(
-                select(User.id, User.full_name).where(User.id.in_(verifier_ids))
+                select(User.id, User.full_name).where(
+                    User.id.in_(verifier_ids), business_user_visibility()
+                )
             )
             names = {user_id: full_name for user_id, full_name in result}
         reviewers = (

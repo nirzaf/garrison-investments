@@ -144,6 +144,54 @@ async def test_group_project_manager_can_read_users_but_cannot_manage_users() ->
         assert create_response.status_code == 403
 
 
+async def test_super_admin_only_account_is_hidden_from_business_directory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await skip_if_database_unavailable()
+    private_credentials = await create_user("managing_director")
+    director_credentials = await create_user("managing_director")
+    reader_credentials = await create_user("quantity_surveyor")
+    monkeypatch.setattr(
+        get_settings(), "super_admin_only_account_emails", frozenset({private_credentials[0]})
+    )
+
+    async with create_test_client() as client:
+        private_token = await login_for_token(client, *private_credentials)
+        private_self = await client.get(
+            "/api/v1/auth/me", headers={"Authorization": f"Bearer {private_token}"}
+        )
+        assert private_self.status_code == 200
+        private_id = private_self.json()["id"]
+        for credentials in (director_credentials, reader_credentials):
+            token = await login_for_token(client, *credentials)
+            headers = {"Authorization": f"Bearer {token}"}
+            for params in (
+                {"email": private_credentials[0].upper()},
+                {"search": private_credentials[0]},
+            ):
+                response = await client.get("/api/v1/users", headers=headers, params=params)
+                assert response.status_code == 200
+                assert response.json() == {"items": [], "total": 0}
+            response = await client.get(f"/api/v1/users/{private_id}", headers=headers)
+            assert response.status_code == 404
+
+        director_token = await login_for_token(client, *director_credentials)
+        headers = {"Authorization": f"Bearer {director_token}"}
+        response = await client.get("/api/v1/users", headers=headers)
+        visible_ids = {user["id"] for user in response.json()["items"]}
+        assert private_id not in visible_ids
+        response = await client.patch(
+            f"/api/v1/users/{private_id}", headers=headers, json={"full_name": "Blocked rename"}
+        )
+        assert response.status_code == 404
+        response = await client.delete(
+            f"/api/v1/users/{private_id}",
+            headers=headers,
+            params={"expected_updated_at": utc_now().isoformat()},
+        )
+        assert response.status_code == 404
+
+
 async def test_user_state_preconditions_permissions_and_revocation() -> None:
     await skip_if_database_unavailable()
     admin_credentials = await create_user("managing_director")

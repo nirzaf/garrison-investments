@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.hr import HrAccessRequest, HrEmployee, HrEmploymentHistory
 from app.models.user import User
+from app.repositories.user_repository import business_user_visibility, is_super_admin_only_account
 from app.schemas.hr import (
     WorkbookApplyItem,
     WorkbookApplyRequest,
@@ -287,7 +288,11 @@ async def preview_workbook(
     }
     employees_by_code = {emp.employee_code: emp for emp in existing_employees}
     existing_users = await session.scalars(
-        select(User).where(User.deleted_at.is_(None), func.lower(User.email).in_(emails))
+        select(User).where(
+            User.deleted_at.is_(None),
+            business_user_visibility(),
+            func.lower(User.email).in_(emails),
+        )
     )
     users_by_email = {user.email.lower(): user for user in existing_users}
 
@@ -305,6 +310,7 @@ async def preview_workbook(
         email_raw = row.email_source.strip()
         email_norm = email_raw.lower()
         portal_req = _parse_bool_flag(row.portal_access_required)
+        private_account = is_super_admin_only_account(email_norm)
         role_raw = row.role_to_assign.strip()
         role_norm = role_raw.lower()
 
@@ -357,7 +363,7 @@ async def preview_workbook(
         if matched_emp and matched_emp.user_id is not None:
             status = "already_linked"
             counts["already_linked"] += 1
-        elif not portal_req:
+        elif not portal_req or private_account:
             status = "ready_employee_only_no_portal_access"
             if can_import_employee:
                 counts["ready_employee"] += 1

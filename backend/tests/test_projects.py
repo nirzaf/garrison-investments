@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.database import AsyncSessionLocal, check_database, engine
 from app.main import create_app
 from app.models.activity_log import ActivityLog
@@ -478,6 +479,49 @@ async def test_assigned_engineer_can_read_assigned_project_only() -> None:
             headers={"Authorization": f"Bearer {engineer_token}"},
         )
         assert denied_task_edit.status_code == 403
+
+
+async def test_private_account_is_omitted_from_project_members_without_revoking_access(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await skip_if_database_unavailable()
+    director_credentials = await create_user("operations_director")
+    private_credentials = await create_user("site_supervisor")
+    async with create_test_client() as client:
+        director_token = await login_for_token(client, *director_credentials)
+        private_token = await login_for_token(client, *private_credentials)
+        director_headers = {"Authorization": f"Bearer {director_token}"}
+        private_headers = {"Authorization": f"Bearer {private_token}"}
+        response = await client.post(
+            "/api/v1/projects", json=project_payload(), headers=director_headers
+        )
+        assert response.status_code == 201, response.text
+        project = response.json()
+        project_url = f"/api/v1/projects/{project['id']}"
+        member_url = f"{project_url}/members"
+        private_id = (await client.get("/api/v1/auth/me", headers=private_headers)).json()["id"]
+        response = await client.post(
+            member_url,
+            json={"user_id": private_id, "role_in_project": "site_supervisor"},
+            headers=director_headers,
+        )
+        assert response.status_code == 201
+        monkeypatch.setattr(
+            get_settings(), "super_admin_only_account_emails", frozenset({private_credentials[0]})
+        )
+
+        response = await client.get(member_url, headers=director_headers)
+        assert response.status_code == 200
+        assert private_id not in {member["user_id"] for member in response.json()}
+        response = await client.get(project_url, headers=private_headers)
+        assert response.status_code == 200
+        assert private_id not in {member["user_id"] for member in response.json()["members"]}
+        response = await client.delete(
+            f"{member_url}/{private_id}",
+            params={"expected_revision": project["revision"] + 1},
+            headers=director_headers,
+        )
+        assert response.status_code == 404
 
 
 async def test_revoke_project_member_is_scoped_revision_checked_and_audited() -> None:

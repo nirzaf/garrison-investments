@@ -11,7 +11,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import DBAPIError
 
 from app.api.v1.support import CSRF_COOKIE
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.database import AsyncSessionLocal
 from app.models.auth import AuthRefreshToken, AuthSession
 from app.models.hr import HrDepartment, HrEmployee, HrPosition
@@ -277,7 +277,9 @@ async def test_single_owner_permission_view_projection_without_second_reviewer(
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("isolated_engine_pool", "enabled")
-async def test_directory_authorization_user360_redaction_and_mep_access_explanation() -> None:
+async def test_directory_authorization_user360_redaction_and_mep_access_explanation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Verify V-01, V-02, V-03, V-05, V-06, V-07, V-08."""
     await skip_if_database_unavailable()
     async with (
@@ -299,6 +301,10 @@ async def test_directory_authorization_user360_redaction_and_mep_access_explanat
         )
         dept_id, pos_id, emp_id = uuid4(), uuid4(), uuid4()
         suffix = uuid4().hex[:6]
+        monkeypatch.setattr(
+            get_settings(), "super_admin_only_account_emails",
+            frozenset({f"nuwan.{suffix}@garrisons.lk"}),
+        )
 
         async with AsyncSessionLocal() as db:
             db.add(

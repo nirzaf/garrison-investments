@@ -2,9 +2,12 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from sqlalchemy import select
 
+from app.config import get_settings
 from app.database import AsyncSessionLocal, check_database, engine
 from app.main import create_app
+from app.models.activity_log import ActivityLog
 from app.models.user import User
 from app.repositories.user_repository import UserRepository
 from app.services.audit_service import AuditService
@@ -136,3 +139,56 @@ async def test_authenticated_request_is_recorded_in_audit_log() -> None:
             and log.context_payload.get("path") == "/api/v1/auth/me"
             for log in logs
         )
+
+
+async def test_business_logs_hide_private_account_events_and_keep_stored_history(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await skip_if_database_unavailable()
+    director_email, director_password = await create_user("managing_director")
+    private_email, _ = await create_user("managing_director")
+    request_id = uuid4().hex
+    async with AsyncSessionLocal() as session:
+        users = UserRepository(session)
+        director = await users.get_by_email(director_email)
+        private_user = await users.get_by_email(private_email)
+        assert director is not None and private_user is not None
+        audit = AuditService(session)
+        for account in (director, private_user):
+            await audit.record(
+                action="users.created",
+                user_id=director.id,
+                entity_type="users",
+                entity_id=account.id,
+                request_id=request_id,
+                new_values={"email": account.email},
+            )
+        await audit.record(
+            action="auth.login_succeeded", user_id=private_user.id, request_id=request_id
+        )
+        await session.commit()
+
+    monkeypatch.setattr(
+        get_settings(), "super_admin_only_account_emails", frozenset({private_email})
+    )
+    async with create_test_client() as client:
+        token = await login_for_token(client, director_email, director_password)
+        headers = {"Authorization": f"Bearer {token}"}
+        audit_response = await client.get(
+            "/api/v1/audit-logs", params={"search": private_email}, headers=headers
+        )
+        assert audit_response.status_code == 200
+        assert audit_response.json() == {"items": [], "total": 0}
+        log_response = await client.get(
+            "/api/v1/log-events", params={"request_id": request_id}, headers=headers
+        )
+        assert log_response.status_code == 200
+        assert log_response.json()["total"] == 1
+        assert log_response.json()["items"][0]["new_values"] == {"email": director_email}
+
+    async with AsyncSessionLocal() as session:
+        retained = list(
+            await session.scalars(select(ActivityLog).where(ActivityLog.request_id == request_id))
+        )
+        assert len(retained) == 3
+        assert any(event.new_values == {"email": private_email} for event in retained)

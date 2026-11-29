@@ -1961,11 +1961,7 @@ class HrService(HrWorkforceService):
         self, employee_id: UUID, payload: EmployeeLinkAccountRequest, actor: User
     ) -> EmployeeDetailResponse:
         emp = await self._require_employee(employee_id, for_update=True)
-        target_user = await self.session.scalar(
-            select(User).where(User.id == payload.user_id, User.deleted_at.is_(None))
-        )
-        if target_user is None:
-            raise NotFoundException("User")
+        target_user = await UserService(self.session).get_user(payload.user_id)
         await self._verify_account_link(emp, target_user)
         emp.user_id = target_user.id
         emp.record_revision += 1

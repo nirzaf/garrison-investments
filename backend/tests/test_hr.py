@@ -10702,7 +10702,9 @@ async def test_candidate_correspondence_is_frozen_independent_and_recruitment_sc
 
 
 @pytest.mark.asyncio
-async def test_recruitment_interviewer_lookup_disambiguates_by_employee_code() -> None:
+async def test_recruitment_interviewer_lookup_disambiguates_by_employee_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     await skip_if_database_unavailable()
     _, hr_email, password = await _create_portal_user("hr_manager")
     staff_id, staff_email, _ = await _create_portal_user("quantity_surveyor", password)
@@ -10738,6 +10740,13 @@ async def test_recruitment_interviewer_lookup_disambiguates_by_employee_code() -
             {"id": str(staff_id), "full_name": name, "employee_code": code}
         ]
         assert (await client.get(url, headers=staff, params={"search": code})).status_code == 403
+        monkeypatch.setattr(
+            get_settings(), "super_admin_only_account_emails", frozenset({staff_email})
+        )
+        filtered = await client.get(url, headers=hr, params={"search": name})
+        assert filtered.status_code == 200
+        assert filtered.json()["total"] == 1
+        assert [row["id"] for row in filtered.json()["items"]] == [str(peer_id)]
 
 
 @pytest.mark.asyncio

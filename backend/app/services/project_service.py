@@ -13,7 +13,7 @@ from app.models.project_milestone import ProjectMilestone
 from app.models.project_task import ProjectTask
 from app.models.user import User
 from app.repositories.project_repository import ProjectRepository
-from app.repositories.user_repository import UserRepository
+from app.repositories.user_repository import UserRepository, is_super_admin_only_account
 from app.schemas.projects import (
     BoqItemCreateRequest,
     ProjectCreateRequest,
@@ -111,7 +111,7 @@ class ProjectService:
     async def get_project_detail(self, project_id: UUID, current_user: User):
         ensure_permission(current_user, PERMISSION_PROJECTS_READ)
         project = await self._get_authorized_project(project_id, current_user)
-        members = await self.projects.list_members(project.id)
+        members = await self.projects.list_members(project.id, business_directory=True)
         milestones = await self.projects.list_milestones(project.id)
         boq_items = await self.projects.list_boq_items(project.id)
         return project, members, milestones, boq_items
@@ -293,7 +293,7 @@ class ProjectService:
         )
         users = await self._lock_membership_users(actor, payload.user_id)
         user = users.get(payload.user_id)
-        if not user or not user.is_active:
+        if not user or not user.is_active or is_super_admin_only_account(user.email):
             raise NotFoundException("User")
         member = ProjectMember(
             project_id=project.id,
@@ -329,9 +329,10 @@ class ProjectService:
     ) -> int:
         project = await self._get_editable_project(project_id, actor)
         self._check_revision(project.revision, expected_revision, "PROJECT_REVISION_CONFLICT")
-        await self._lock_membership_users(actor)
+        users = await self._lock_membership_users(actor, user_id)
+        target = users.get(user_id)
         member = await self.projects.get_member(project_id, user_id)
-        if not member:
+        if not member or (target and is_super_admin_only_account(target.email)):
             raise AppException(
                 "Project membership not found.",
                 status_code=404,
@@ -373,7 +374,7 @@ class ProjectService:
 
     async def list_members(self, project_id: UUID, current_user: User) -> list[ProjectMember]:
         project = await self.get_project(project_id, current_user)
-        return await self.projects.list_members(project.id)
+        return await self.projects.list_members(project.id, business_directory=True)
 
     async def list_timeline(self, project_id: UUID, current_user: User):
         ensure_permission(current_user, PERMISSION_PROJECTS_READ)
@@ -539,7 +540,7 @@ class ProjectService:
         owner_id = fields.get("owner_id")
         if owner_id:
             owner = await self.users.get_by_id(owner_id, for_update=True)
-            if not owner or not owner.is_active:
+            if not owner or not owner.is_active or is_super_admin_only_account(owner.email):
                 raise NotFoundException("User")
 
     async def _create_milestones(

@@ -27,6 +27,9 @@ class Settings(BaseSettings, BusinessPolicy):
     frontend_base_url: str | None = None
     super_admin_enabled: bool = False
     super_admin_otp_key: SecretStr | None = None
+    super_admin_only_account_emails: frozenset[EmailStr] = Field(
+        default_factory=frozenset, repr=False
+    )
     support_portal_enabled: bool = False
     support_custody_mode: Literal["paired", "single_owner"] = "paired"
     support_ingress_peer: IPvAnyAddress | None = None
@@ -109,6 +112,13 @@ class Settings(BaseSettings, BusinessPolicy):
 
     material_operations_approval_threshold: Decimal | None = Field(default=None, ge=0)
     material_md_approval_threshold: Decimal | None = Field(default=None, ge=0)
+
+    @field_validator("super_admin_only_account_emails")
+    @classmethod
+    def normalize_super_admin_only_account_emails(
+        cls, emails: frozenset[str]
+    ) -> frozenset[str]:
+        return frozenset(email.lower() for email in emails)
 
     @field_validator(
         "material_operations_approval_threshold", "material_md_approval_threshold", mode="before"
