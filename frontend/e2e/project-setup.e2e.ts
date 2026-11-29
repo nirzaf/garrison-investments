@@ -314,7 +314,8 @@ test('project teams and task dates persist through reload at narrow and desktop 
   await expect(dependency.locator('option:checked')).toHaveText('Prepare site');
 
   await page.reload();
-  await page.getByRole('button', { name, exact: true }).click();
+  await expect(page).toHaveURL(/view=timeline/);
+  await detail.getByRole('button', { name: 'Overview', exact: true }).click();
   await expect(detail.getByText('Site office', { exact: true })).toBeVisible();
   await detail.getByRole('button', { name: 'Team', exact: true }).click();
   await expect(detail.getByText('Site engineer', { exact: false })).toBeVisible();

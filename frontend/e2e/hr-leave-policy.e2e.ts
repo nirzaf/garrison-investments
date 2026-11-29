@@ -121,7 +121,7 @@ for (const width of [1280, 390]) {
       await expect(table.getByRole('row').nth(3)).toHaveText('03-0112-3114.00');
       await expect(review.getByRole('button', { name: 'Approve leave policy' })).toBeVisible();
       await expect(review).toContainText('Seven-day block basis: calendar days');
-      await review.screenshot({ path: `/private/tmp/garr51-cfg01-review-${width}.png` });
+      await review.screenshot({ path: test.info().outputPath(`garr51-cfg01-review-${width}.png`) });
       const layout = await reviewerPage.evaluate(() => ({
         width: window.innerWidth,
         scroll: document.documentElement.scrollWidth

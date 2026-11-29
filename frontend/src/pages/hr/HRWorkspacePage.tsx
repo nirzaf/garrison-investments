@@ -136,6 +136,7 @@ const coreResourceLabels: Record<CoreResource, string> = {
 };
 
 const tabResources: Partial<Record<HrTab, CoreResource[]>> = {
+  overview: ['departments'],
   directory: ['departments', 'positions', 'employees'],
   access: ['employees', 'accessRequests'],
   recruitment: ['employees', 'requisitions'],
@@ -358,9 +359,11 @@ export function HRWorkspacePage() {
 
     const requests: Promise<void>[] = [];
     const needsEmployees = tab && ['directory', 'access', 'recruitment', 'attendance', 'leave', 'operations'].includes(tab);
+    if ((tab === 'overview' || tab === 'directory') && hasPerm('hr:employees:read')) {
+      requests.push(load('departments', listDepartments, (result) => setDepartments(result.items)));
+    }
     if (tab === 'directory' && hasPerm('hr:employees:read')) {
       requests.push(
-        load('departments', listDepartments, (result) => setDepartments(result.items)),
         load('positions', listPositions, (result) => setPositions(result.items))
       );
     }

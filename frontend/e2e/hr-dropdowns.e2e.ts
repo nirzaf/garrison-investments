@@ -339,8 +339,8 @@ test('one workspace option failure does not block other options and retry restor
       response.status() === 200
   );
   await page.getByRole('link', { name: 'HR & Workforce', exact: true }).click();
-  await initialPositions;
   await page.getByRole('button', { name: 'Directory & Org' }).click();
+  await initialPositions;
   await expect(page.getByText(/Employee Directory/)).toBeVisible();
   await page.getByLabel('Search employees').fill(`EMP-${suffix}`);
   const employeeRow = page.getByRole('row').filter({ hasText: `EMP-${suffix}` });
@@ -1334,7 +1334,7 @@ test('CE-02 real celebration cards preserve summary and paginate on desktop and 
       await expect(
         page.getByRole('heading', { name: 'Notification History', exact: true })
       ).toBeVisible();
-      await page.getByRole('link', { name: 'Dashboard', exact: true }).last().click();
+      await page.getByRole('link', { name: viewport.width < 1024 ? 'Home' : 'Dashboard', exact: true }).click();
       await expect(page.getByRole('region', { name: celebrationTitles.birthdays })).toContainText(
         'CE02'
       );

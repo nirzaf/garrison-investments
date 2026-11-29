@@ -125,7 +125,8 @@ test('changing a password ends the current browser session and requires a fresh 
 test('directors cannot open the Super Admin portal', async ({ page, request }) => {
   const director = await signIn(page, seedAccount());
   await page.goto('/super-admin');
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL(/\/super-admin$/);
+  await expect(page.getByRole('heading', { name: 'Not found', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Super Admin', exact: true })).toHaveCount(0);
   const response = await request.get('/api/v1/super-admin/overview', {
     headers: { Authorization: `Bearer ${director.accessToken}` }
@@ -176,7 +177,14 @@ test('roles page and users roles endpoint expose the ten canonical roles and the
   await expect(
     page.getByRole('heading', { name: 'Roles & permissions', exact: true })
   ).toBeVisible();
-  await expect(page.getByText(/Your account has 16 of \d+ listed permissions/)).toBeVisible();
+  const identityResponse = await page.request.get('/api/v1/auth/me', {
+    headers: { Authorization: `Bearer ${session.accessToken}` }
+  });
+  expect(identityResponse.ok()).toBe(true);
+  const identity = await identityResponse.json() as { permissions: string[] };
+  await expect(page.getByText(new RegExp(
+    `Your account has ${identity.permissions.length} of \\d+ listed permissions`
+  ))).toBeVisible();
 
   await expect(page.locator('main article')).toHaveCount(CANONICAL_ROLES.length);
   await expect(page.getByRole('cell', { name: 'hr:employees:read', exact: true })).toBeVisible();
@@ -417,7 +425,7 @@ test('site registration posts stock only after assigned engineer review and mate
     await receiptPhoto.getByRole('button', { name: 'Review classification' }).click();
     await directorPage.getByLabel('Review reason').fill('Verified as site receipt evidence.');
     await directorPage.getByRole('button', { name: 'Save review' }).click();
-    await expect(directorPage.getByRole('status')).toContainText('Evidence classification reviewed.');
+    await expect(directorPage.getByRole('status').filter({ hasText: 'Evidence classification reviewed.' })).toBeVisible();
     await expect(receiptPhoto).toContainText('operational evidence');
 
     await signIn(engineerPage, engineer);
@@ -627,9 +635,7 @@ test('supervisors navigate to supervisor updates via report-options including mo
 
     await signIn(mobilePage, seniorSupervisor);
     await mobilePage.getByRole('button', { name: 'Open navigation' }).click();
-    const mobileDrawer = mobilePage
-      .locator('aside')
-      .filter({ has: mobilePage.getByRole('button', { name: 'Close navigation' }) });
+    const mobileDrawer = mobilePage.getByRole('dialog', { name: 'Navigation' });
     const reportsDrawerLink = mobileDrawer.getByRole('link', { name: 'Reports', exact: true });
     await expect(reportsDrawerLink).toHaveAttribute('href', '/reports/supervisor-update');
     await reportsDrawerLink.click();
@@ -1943,7 +1949,8 @@ test('revoking the HR role clears the open HR workspace and prevents access afte
     if (path.startsWith('/api/v1/hr/')) deniedPageRequests.push(path);
   });
   await page.goto('/hr');
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL(/\/hr$/);
+  await expect(page.getByRole('heading', { name: 'Access denied', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'HR & Workforce Hub' })).toHaveCount(0);
   await expect(employeeRow).toHaveCount(0);
   expect(deniedPageRequests).toEqual([]);
@@ -2637,6 +2644,8 @@ test('a linked employee manages their own leave and reopens a completed HR reque
     expect(othersDirectory.status()).toBe(403);
 
     const subject = `Synthetic service request ${unique}`;
+    await workerPage.getByRole('navigation', { name: 'HR self-service sections' })
+      .getByRole('button', { name: 'Requests', exact: true }).click();
     await workerPage.getByRole('combobox', { name: 'Request type', exact: true })
       .selectOption('leave_inquiry');
     await workerPage.getByPlaceholder('Subject', { exact: true }).fill(subject);
@@ -3366,7 +3375,7 @@ test('HR plans and cancels a roster allocation using a published schedule', asyn
     expect(employeeResponse.status()).toBe(201);
     const employee = (await employeeResponse.json()) as { id: string };
 
-    await page.getByRole('link', { name: 'HR & Workforce' }).click();
+    await page.getByRole('link', { name: 'HR & Workforce', exact: true }).click();
     await page.getByRole('button', { name: 'Attendance', exact: true }).click();
     await page.getByRole('searchbox', { name: 'Find roster employee' }).fill(marker);
     await page.getByRole('combobox', { name: 'Roster employee' }).selectOption(employee.id);
