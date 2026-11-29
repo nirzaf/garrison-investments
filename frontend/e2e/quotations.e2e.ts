@@ -226,7 +226,15 @@ test('optional PDF validation and account switching keep quotation data scoped',
   await expect(page).toHaveURL(/\/login$/);
   const denied = await signIn(page, 'site_supervisor');
   await expect(page.getByRole('link', { name: 'Quotations', exact: true })).toHaveCount(0);
+  const quotationRequests: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.startsWith(endpoint)) {
+      quotationRequests.push(request.url());
+    }
+  });
   await page.goto('/quotations');
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL(/\/quotations$/);
+  await expect(page.getByRole('heading', { name: 'Access denied' })).toBeVisible();
+  expect(quotationRequests).toEqual([]);
   expect((await request.get(endpoint, { headers: denied })).status()).toBe(403);
 });
