@@ -5608,6 +5608,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/quotations/{quotation_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview Quotation */
+        get: operations["preview_quotation_api_v1_quotations__quotation_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports": {
         parameters: {
             query?: never;
@@ -16848,6 +16865,7 @@ export interface components {
         QuotationListResponse: {
             /** Items */
             items: components["schemas"]["QuotationResponse"][];
+            status_counts: components["schemas"]["QuotationStatusCounts"];
             /** Total */
             total: number;
         };
@@ -16909,6 +16927,17 @@ export interface components {
              * Format: uuid
              */
             updated_by_id: string;
+        };
+        /** QuotationStatusCounts */
+        QuotationStatusCounts: {
+            /** Accepted */
+            accepted: number;
+            /** Pending */
+            pending: number;
+            /** Rejected */
+            rejected: number;
+            /** Total */
+            total: number;
         };
         /** QuotationUpdateRequest */
         QuotationUpdateRequest: {
@@ -35392,6 +35421,8 @@ export interface operations {
                 offset?: number;
                 search?: string | null;
                 status?: ("pending" | "accepted" | "rejected") | null;
+                date_from?: string | null;
+                date_to?: string | null;
             };
             header?: never;
             path?: never;
@@ -35587,6 +35618,37 @@ export interface operations {
         };
     };
     download_quotation_api_v1_quotations__quotation_id__download_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quotation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotationDownloadResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_quotation_api_v1_quotations__quotation_id__preview_get: {
         parameters: {
             query?: never;
             header?: never;

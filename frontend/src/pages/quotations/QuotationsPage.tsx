@@ -1,3 +1,4 @@
+import type { AxiosProgressEvent } from 'axios';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
@@ -10,6 +11,7 @@ import {
   createQuotation,
   getQuotation,
   getQuotationDownload,
+  getQuotationPreview,
   listQuotations,
   updateQuotation,
   type Quotation,
@@ -101,6 +103,16 @@ function QuotationRegister({
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<QuotationStatus | ''>('');
   const [offset, setOffset] = useState(0);
+  const [dateDraft, setDateDraft] = useState({ from: '', to: '' });
+  const [dates, setDates] = useState({ from: '', to: '' });
+  const [dateError, setDateError] = useState('');
+  const [preview, setPreview] = useState<{
+    id: string;
+    fileId: string;
+    url: string;
+    expires: number;
+  } | null>(null);
+  const previewRequest = useRef<AbortController | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [notice, setNotice] = useState('');
   const [downloadError, setDownloadError] = useState('');
@@ -112,6 +124,8 @@ function QuotationRegister({
   const filters = {
     search: debouncedSearch || undefined,
     status: status || undefined,
+    date_from: dates.from || undefined,
+    date_to: dates.to || undefined,
     offset,
     limit: PAGE_SIZE
   };
@@ -124,7 +138,57 @@ function QuotationRegister({
   const editorHeading = useRef<HTMLHeadingElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
 
+  useEffect(() => {
+    return () => previewRequest.current?.abort();
+  }, [online, search, status, dates, offset]);
+
+  useEffect(() => {
+    function clearOfflinePreview() {
+      previewRequest.current?.abort();
+      setPreview(null);
+    }
+    window.addEventListener('offline', clearOfflinePreview);
+    return () => window.removeEventListener('offline', clearOfflinePreview);
+  }, []);
+
+  useEffect(() => {
+    if (!preview) return;
+    const timer = window.setTimeout(
+      () => setPreview(null),
+      Math.max(0, preview.expires - Date.now())
+    );
+    return () => window.clearTimeout(timer);
+  }, [preview]);
+
+  function closePreview() {
+    previewRequest.current?.abort();
+    setPreview(null);
+  }
+
+  async function openPreview(record: Quotation) {
+    closePreview();
+    if (!record.attachment) return;
+    const controller = new AbortController();
+    previewRequest.current = controller;
+    setDownloadError('');
+    try {
+      const data = await getQuotationPreview(record.id, controller.signal);
+      if (!controller.signal.aborted) {
+        setPreview({
+          id: record.id,
+          fileId: record.attachment.id,
+          url: data.url,
+          expires: Date.now() + data.expires_in_seconds * 1000
+        });
+      }
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setDownloadError(formatApiError(error, 'Could not prepare this PDF preview.'));
+    }
+  }
+
   function openEditor(value: Editor, opener: HTMLElement) {
+    closePreview();
     returnFocus.current = opener;
     setEditor(value);
     setNotice('');
@@ -144,11 +208,21 @@ function QuotationRegister({
     if (editor?.mode === 'create') {
       setSearch(record.quotation_number);
       setStatus('');
+      setDateDraft({ from: '', to: '' });
+      setDates({ from: '', to: '' });
+      setDateError('');
       setOffset(0);
     }
+    closePreview();
     setNotice(`Saved quotation ${record.quotation_number}.`);
     closeEditor();
-    void cache.invalidateQueries({ queryKey: queryScope });
+    void cache.invalidateQueries({ queryKey: queryScope }).then(() => {
+      if (!offset || editor?.mode === 'create') return;
+      const refreshed = cache.getQueryData<typeof register.data>([...queryScope, filters]);
+      if (refreshed && offset >= refreshed.total) {
+        setOffset((current) => (current === offset ? 0 : current));
+      }
+    });
   }
 
   async function download(id: string) {
@@ -172,6 +246,65 @@ function QuotationRegister({
   }
 
   const result = register.data;
+  const activePreview =
+    online &&
+    preview &&
+    result?.items.some(
+      (record) => record.id === preview.id && record.attachment?.id === preview.fileId
+    )
+      ? preview
+      : null;
+
+  function pdfActions(record: Quotation) {
+    if (!record.attachment) return 'No PDF';
+    return (
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className={BUTTON}
+          aria-label={`Preview PDF for ${record.quotation_number}`}
+          onClick={() => void openPreview(record)}
+        >
+          Preview PDF
+        </button>
+        <button
+          type="button"
+          className={BUTTON}
+          disabled={downloading}
+          aria-label={`Download PDF for ${record.quotation_number}`}
+          title={record.attachment.original_name}
+          onClick={() => void download(record.id)}
+        >
+          Download PDF
+        </button>
+      </div>
+    );
+  }
+
+  function editActions(record: Quotation) {
+    if (!canManage || !record.can_edit) return null;
+    return (
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className={BUTTON}
+          disabled={!!editor}
+          onClick={(event) => openEditor({ mode: 'edit', record }, event.currentTarget)}
+        >
+          Edit
+        </button>
+        <button
+          type="button"
+          className={BUTTON}
+          disabled={!!editor}
+          onClick={(event) => openEditor({ mode: 'attach', record }, event.currentTarget)}
+        >
+          {record.attachment ? 'Replace PDF' : 'Attach PDF'}
+        </button>
+      </div>
+    );
+  }
+
   return (
     <section className="space-y-4">
       {canManage && (
@@ -223,6 +356,7 @@ function QuotationRegister({
                 maxLength={120}
                 className={INPUT}
                 onChange={(event) => {
+                  closePreview();
                   setSearch(event.target.value);
                   setOffset(0);
                 }}
@@ -235,6 +369,7 @@ function QuotationRegister({
                 className={INPUT}
                 value={status}
                 onChange={(event) => {
+                  closePreview();
                   setStatus(event.target.value as typeof status);
                   setOffset(0);
                 }}
@@ -244,6 +379,79 @@ function QuotationRegister({
               </select>
             </label>
           </div>
+          <form
+            className={`${PANEL} flex flex-wrap items-end gap-3`}
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (dateDraft.from && dateDraft.to && dateDraft.from > dateDraft.to) {
+                setDateError('Issued to must be on or after issued from.');
+                return;
+              }
+              setDateError('');
+              closePreview();
+              setDates(dateDraft);
+              setOffset(0);
+            }}
+          >
+            <label>
+              Issued from
+              <input
+                type="date"
+                className={INPUT}
+                value={dateDraft.from}
+                onChange={(event) => setDateDraft({ ...dateDraft, from: event.target.value })}
+              />
+            </label>
+            <label>
+              Issued to
+              <input
+                type="date"
+                className={INPUT}
+                value={dateDraft.to}
+                aria-invalid={!!dateError}
+                onChange={(event) => setDateDraft({ ...dateDraft, to: event.target.value })}
+              />
+            </label>
+            <button type="submit" className={BUTTON}>
+              Apply dates
+            </button>
+            <button
+              type="button"
+              className={BUTTON}
+              onClick={() => {
+                closePreview();
+                setDateDraft({ from: '', to: '' });
+                setDates({ from: '', to: '' });
+                setDateError('');
+                setOffset(0);
+              }}
+            >
+              Clear dates
+            </button>
+            {dateError && <p role="alert">{dateError}</p>}
+          </form>
+          {activePreview && (
+            <div className={PANEL}>
+              <a
+                className="underline"
+                href={activePreview.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                referrerPolicy="no-referrer"
+                onClick={(event) => {
+                  if (Date.now() >= activePreview.expires) {
+                    event.preventDefault();
+                    closePreview();
+                  }
+                }}
+              >
+                Open PDF preview
+              </a>{' '}
+              <button type="button" className={BUTTON} onClick={closePreview}>
+                Close preview
+              </button>
+            </div>
+          )}
           {downloadError && (
             <p role="alert" className="alert-error rounded-md p-3">
               {downloadError}
@@ -260,107 +468,100 @@ function QuotationRegister({
           )}
           {!register.isError && result && (
             <div className={PANEL}>
+              <p className="mb-2 text-sm">Matching search and date filters (all statuses)</p>
+              <dl className="mb-4 grid grid-cols-2 gap-2 md:grid-cols-4">
+                {(['total', 'pending', 'accepted', 'rejected'] as const).map((key) => (
+                  <div key={key} className="rounded-md border border-theme-border p-2">
+                    <dt>{key === 'total' ? 'Total' : STATUSES[key].label}</dt>
+                    <dd className="font-semibold">{result.status_counts[key]}</dd>
+                  </div>
+                ))}
+              </dl>
               {result.items.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead>
-                      <tr className="border-b border-theme-border">
-                        {[
-                          'Quotation number',
-                          'Client',
-                          'Description',
-                          'Issued date',
-                          'Amount',
-                          'Status',
-                          'PDF',
-                          'Actions'
-                        ].map((label) => (
-                          <th scope="col" className="p-2" key={label}>
-                            {label}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {result.items.map((record) => (
-                        <tr key={record.id} className="border-b border-theme-border align-top">
-                          <th scope="row" className="p-2 font-medium">
-                            {record.quotation_number}
-                          </th>
-                          <td className="p-2">{record.client_name}</td>
-                          <td className="p-2 min-w-36">
-                            <details>
-                              <summary className="cursor-pointer">
-                                <span className="inline-block max-w-36 truncate align-bottom">
-                                  {record.description}
-                                </span>
-                              </summary>
-                              <p className="mt-2 max-w-72 whitespace-pre-wrap break-words">
-                                {record.description}
-                              </p>
-                            </details>
-                          </td>
-                          <td className="whitespace-nowrap p-2">
-                            {formatDate(record.quotation_date)}
-                          </td>
-                          <td className="whitespace-nowrap p-2">
-                            {labelledAmount(record.amount, record.currency)}
-                          </td>
-                          <td className="p-2">
-                            <StatusBadge tone={STATUSES[record.status].tone}>
-                              {STATUSES[record.status].label}
-                            </StatusBadge>
-                          </td>
-                          <td className="p-2">
-                            {record.attachment ? (
-                              <button
-                                type="button"
-                                className="underline disabled:opacity-50"
-                                disabled={downloading}
-                                aria-label={`Download PDF for ${record.quotation_number}`}
-                                title={record.attachment.original_name}
-                                onClick={() => void download(record.id)}
-                              >
-                                Download PDF
-                              </button>
-                            ) : (
-                              'No PDF'
-                            )}
-                          </td>
-                          <td className="p-2">
-                            {canManage && record.can_edit && (
-                              <div className="flex flex-wrap gap-2">
-                                <button
-                                  type="button"
-                                  className={BUTTON}
-                                  disabled={!!editor}
-                                  onClick={(event) =>
-                                    openEditor({ mode: 'edit', record }, event.currentTarget)
-                                  }
-                                >
-                                  Edit
-                                </button>
-                                <button
-                                  type="button"
-                                  className={BUTTON}
-                                  disabled={!!editor}
-                                  onClick={(event) =>
-                                    openEditor({ mode: 'attach', record }, event.currentTarget)
-                                  }
-                                >
-                                  {record.attachment ? 'Replace PDF' : 'Attach PDF'}
-                                </button>
-                              </div>
-                            )}
-                          </td>
+                <div>
+                  <ul className="space-y-3 md:hidden">
+                    {result.items.map((record) => (
+                      <li key={record.id} className={`${PANEL} space-y-2 [overflow-wrap:anywhere]`}>
+                        <h2 className="font-semibold">{record.quotation_number}</h2>
+                        <p>{record.client_name}</p>
+                        <details>
+                          <summary>Description</summary>
+                          <p className="whitespace-pre-wrap">{record.description}</p>
+                        </details>
+                        <p>
+                          {formatDate(record.quotation_date)} �{' '}
+                          {labelledAmount(record.amount, record.currency)}
+                        </p>
+                        <StatusBadge tone={STATUSES[record.status].tone}>
+                          {STATUSES[record.status].label}
+                        </StatusBadge>
+                        {record.attachment && <p>{record.attachment.original_name}</p>}
+                        {pdfActions(record)}
+                        {editActions(record)}
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="hidden overflow-x-auto md:block">
+                    <table className="w-full text-left text-sm">
+                      <thead>
+                        <tr className="border-b border-theme-border">
+                          {[
+                            'Quotation number',
+                            'Client',
+                            'Description',
+                            'Issued date',
+                            'Amount',
+                            'Status',
+                            'PDF',
+                            'Actions'
+                          ].map((label) => (
+                            <th scope="col" className="p-2" key={label}>
+                              {label}
+                            </th>
+                          ))}
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {result.items.map((record) => (
+                          <tr key={record.id} className="border-b border-theme-border align-top">
+                            <th scope="row" className="p-2 font-medium">
+                              {record.quotation_number}
+                            </th>
+                            <td className="p-2">{record.client_name}</td>
+                            <td className="p-2 min-w-36">
+                              <details>
+                                <summary className="cursor-pointer">
+                                  <span className="inline-block max-w-36 truncate align-bottom">
+                                    {record.description}
+                                  </span>
+                                </summary>
+                                <p className="mt-2 max-w-72 whitespace-pre-wrap break-words">
+                                  {record.description}
+                                </p>
+                              </details>
+                            </td>
+                            <td className="whitespace-nowrap p-2">
+                              {formatDate(record.quotation_date)}
+                            </td>
+                            <td className="whitespace-nowrap p-2">
+                              {labelledAmount(record.amount, record.currency)}
+                            </td>
+                            <td className="p-2">
+                              <StatusBadge tone={STATUSES[record.status].tone}>
+                                {STATUSES[record.status].label}
+                              </StatusBadge>
+                            </td>
+                            <td className="p-2">{pdfActions(record)}</td>
+                            <td className="p-2">{editActions(record)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               ) : (
                 <p>
-                  {debouncedSearch || status
+                  {debouncedSearch || status || dates.from || dates.to
                     ? 'No quotations match these filters.'
                     : offset
                       ? 'No quotations on this page.'
@@ -373,7 +574,10 @@ function QuotationRegister({
                     type="button"
                     className={BUTTON}
                     disabled={offset === 0}
-                    onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+                    onClick={() => {
+                      closePreview();
+                      setOffset(Math.max(0, offset - PAGE_SIZE));
+                    }}
                   >
                     Previous
                   </button>
@@ -384,7 +588,10 @@ function QuotationRegister({
                     type="button"
                     className={BUTTON}
                     disabled={offset + PAGE_SIZE >= result.total}
-                    onClick={() => setOffset(offset + PAGE_SIZE)}
+                    onClick={() => {
+                      closePreview();
+                      setOffset(offset + PAGE_SIZE);
+                    }}
                   >
                     Next
                   </button>
@@ -417,6 +624,11 @@ function QuotationEditor({
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState(false);
   const [stale, setStale] = useState(false);
+  const [upload, setUpload] = useState<{
+    phase: 'validating' | 'uploading' | 'finishing';
+    percent?: number;
+  } | null>(null);
+  const activeUpload = useRef<AbortSignal | null>(null);
   const [error, setError] = useState('');
   const beginRequest = useRequestSignal();
   const previousRequest = useRef<RequestKey | null>(null);
@@ -440,12 +652,31 @@ function QuotationEditor({
     const signal = beginRequest();
     setPending(true);
     setError('');
+    if (file) {
+      activeUpload.current = signal;
+      setUpload({ phase: 'validating' });
+    }
+    const progress = ({ loaded, total }: AxiosProgressEvent) => {
+      if (signal.aborted || activeUpload.current !== signal) return;
+      const percent =
+        total && Number.isFinite(total) && total > 0
+          ? Math.max(0, Math.min(100, Math.floor((100 * loaded) / total)))
+          : undefined;
+      setUpload({ phase: percent === 100 ? 'finishing' : 'uploading', percent });
+    };
     try {
       if (file) await validateQuotationPdf(file);
       if (signal.aborted) return;
+      if (file) setUpload({ phase: 'uploading' });
       let saved: Quotation;
       if (editor.mode === 'create') {
-        saved = await createQuotation(fields, file, requestKey(JSON.stringify(fields)), signal);
+        saved = await createQuotation(
+          fields,
+          file,
+          requestKey(JSON.stringify(fields)),
+          signal,
+          progress
+        );
       } else if (record && editor.mode === 'edit') {
         saved = await updateQuotation(
           record.id,
@@ -458,7 +689,8 @@ function QuotationEditor({
           record.record_revision,
           file,
           requestKey(`${record.id}:${record.record_revision}`),
-          signal
+          signal,
+          progress
         );
       } else {
         return;
@@ -475,13 +707,29 @@ function QuotationEditor({
             failure,
             !isAxiosError(failure) && failure instanceof Error
               ? failure.message
-              : 'Could not save the quotation. You can retry.'
+              : file && isAxiosError(failure) && !failure.response
+                ? 'Upload interrupted; retry the same submission to check whether it was saved.'
+                : 'Could not save the quotation. You can retry.'
           )
         );
       }
     } finally {
-      if (!signal.aborted) setPending(false);
+      if (!signal.aborted) {
+        setPending(false);
+        setUpload(null);
+        activeUpload.current = null;
+      }
     }
+  }
+
+  function cancelUpload() {
+    beginRequest();
+    activeUpload.current = null;
+    setPending(false);
+    setUpload(null);
+    setError(
+      'Upload canceled. The server may already have saved it. Retry the same submission to check.'
+    );
   }
 
   async function reload() {
@@ -508,6 +756,23 @@ function QuotationEditor({
   const displayedCurrency = record?.currency ?? currency;
   return (
     <form className="space-y-3" onSubmit={(event) => void submit(event)}>
+      {upload && (
+        <div>
+          <p role="status">
+            {upload.phase === 'validating'
+              ? 'Validating PDF�'
+              : upload.phase === 'finishing'
+                ? 'Finishing upload�'
+                : 'Uploading PDF�'}
+          </p>
+          {upload.phase === 'uploading' && (
+            <progress aria-label="PDF upload progress" max={100} value={upload.percent} />
+          )}
+          <button type="button" className={BUTTON} onClick={cancelUpload}>
+            Cancel upload
+          </button>
+        </div>
+      )}
       {error && (
         <p ref={alert} tabIndex={-1} role="alert" className="alert-error rounded-md p-3">
           {error}

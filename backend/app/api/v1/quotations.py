@@ -1,5 +1,7 @@
+import re
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import date
 from typing import Annotated
 from uuid import UUID
 
@@ -127,6 +129,23 @@ def _validate_form[T: BaseModel](
         raise RequestValidationError(issues) from None
 
 
+def _issued_date(value: str | None, field: str) -> date | None:
+    if value is None:
+        return None
+    if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            pass
+    raise _date_error(field, "Use a valid ISO calendar date (YYYY-MM-DD).")
+
+
+def _date_error(field: str, message: str) -> RequestValidationError:
+    return RequestValidationError(
+        [{"loc": ("query", field), "msg": message, "type": "value_error"}]
+    )
+
+
 @router.get("", dependencies=view)
 async def list_quotations(
     session: DbSession,
@@ -136,14 +155,22 @@ async def list_quotations(
     offset: Annotated[int, Query(ge=0, le=2147483647)] = 0,
     search: Annotated[str | None, Query(max_length=120)] = None,
     status: QuotationStatus | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
 ) -> QuotationListResponse:
     response.headers["Cache-Control"] = "no-store"
+    start = _issued_date(date_from, "date_from")
+    end = _issued_date(date_to, "date_to")
+    if start and end and start > end:
+        raise _date_error("date_to", "Issued to must be on or after issued from.")
     return await QuotationService(session).list_quotations(
         actor,
         limit=limit,
         offset=offset,
         search=(search or "").strip(),
         status=status,
+        date_from=start,
+        date_to=end,
     )
 
 
@@ -170,10 +197,10 @@ async def create_quotation(
     async with _multipart(request) as form:
         payload, file = _validate_form(form, QuotationCreateRequest)
         pdf = await read_quotation_pdf(file) if file is not None else None
-    response.headers["Cache-Control"] = "no-store"
-    return await QuotationService(session).create(
-        actor, payload, pdf, request.headers.get("Idempotency-Key")
-    )
+        response.headers["Cache-Control"] = "no-store"
+        return await QuotationService(session).create(
+            actor, payload, pdf, request.headers.get("Idempotency-Key")
+        )
 
 
 @router.patch("/{quotation_id}", dependencies=manage)
@@ -207,10 +234,14 @@ async def attach_quotation_pdf(
         payload, file = _validate_form(form, AttachmentForm, file_required=True)
         assert file is not None  # Required by _validate_form.
         pdf = await read_quotation_pdf(file)
-    response.headers["Cache-Control"] = "no-store"
-    return await service.attach(
-        actor, quotation_id, payload.expected_revision, pdf, request.headers.get("Idempotency-Key")
-    )
+        response.headers["Cache-Control"] = "no-store"
+        return await service.attach(
+            actor,
+            quotation_id,
+            payload.expected_revision,
+            pdf,
+            request.headers.get("Idempotency-Key"),
+        )
 
 
 @router.get("/{quotation_id}/download", dependencies=view)
@@ -219,3 +250,11 @@ async def download_quotation(
 ) -> QuotationDownloadResponse:
     response.headers["Cache-Control"] = "no-store"
     return await QuotationService(session).download(actor, quotation_id)
+
+
+@router.get("/{quotation_id}/preview", dependencies=view)
+async def preview_quotation(
+    quotation_id: UUID, session: DbSession, actor: CurrentUser, response: Response
+) -> QuotationDownloadResponse:
+    response.headers["Cache-Control"] = "no-store"
+    return await QuotationService(session).preview(actor, quotation_id)

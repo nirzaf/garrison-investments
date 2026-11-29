@@ -110,9 +110,17 @@ class QuotationResponse(BaseModel):
         return self.model_copy(update={"attachment": attachment, "can_edit": can_edit})
 
 
+class QuotationStatusCounts(BaseModel):
+    total: int = Field(ge=0)
+    pending: int = Field(ge=0)
+    accepted: int = Field(ge=0)
+    rejected: int = Field(ge=0)
+
+
 class QuotationListResponse(BaseModel):
     items: list[QuotationResponse]
     total: int
+    status_counts: QuotationStatusCounts
 
 
 class QuotationDownloadResponse(BaseModel):

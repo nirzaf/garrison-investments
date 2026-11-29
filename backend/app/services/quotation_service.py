@@ -1,12 +1,12 @@
 import asyncio
 import json
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from hashlib import sha256
-from io import BytesIO
+from typing import BinaryIO
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
@@ -28,6 +28,7 @@ from app.schemas.quotations import (
     QuotationListResponse,
     QuotationResponse,
     QuotationStatus,
+    QuotationStatusCounts,
     QuotationUpdateRequest,
     has_control_characters,
 )
@@ -66,7 +67,8 @@ PDF = "application/pdf"
 @dataclass(frozen=True)
 class QuotationPdf:
     name: str
-    data: bytes
+    stream: BinaryIO
+    size_bytes: int
     digest: str
 
 
@@ -82,16 +84,47 @@ async def read_quotation_pdf(file: UploadFile) -> QuotationPdf:
         raise AppException(
             "Select a valid PDF file.", status_code=422, error_code="QUOTATION_PDF_INVALID"
         )
-    data = await file.read(MAX_DOCUMENT_SIZE + 1)
-    if len(data) > MAX_DOCUMENT_SIZE:
-        raise AppException(
-            "PDF exceeds the 60 MiB limit.", status_code=413, error_code="QUOTATION_PDF_TOO_LARGE"
-        )
-    if not data.startswith(ALLOWED_DOCUMENT_MAGIC[PDF]):
+    return await _settle(asyncio.to_thread(_inspect_pdf, name, file.file))
+
+
+async def _settle[T](operation: Coroutine[object, object, T]) -> T:
+    task = asyncio.create_task(operation)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                continue
+            except Exception:
+                break
+        if not task.cancelled():
+            task.exception()
+        raise
+
+
+def _inspect_pdf(name: str, stream: BinaryIO) -> QuotationPdf:
+    stream.seek(0)
+    size = 0
+    digest = sha256()
+    header = b""
+    while chunk := stream.read(min(1024 * 1024, MAX_DOCUMENT_SIZE + 1 - size)):
+        size += len(chunk)
+        if size > MAX_DOCUMENT_SIZE:
+            raise AppException(
+                "PDF exceeds the 60 MiB limit.",
+                status_code=413,
+                error_code="QUOTATION_PDF_TOO_LARGE",
+            )
+        header += chunk[: max(0, 5 - len(header))]
+        digest.update(chunk)
+    if not header.startswith(ALLOWED_DOCUMENT_MAGIC[PDF]):
         raise AppException(
             "Select a valid PDF file.", status_code=422, error_code="QUOTATION_PDF_INVALID"
         )
-    return QuotationPdf(name, data, sha256(data).hexdigest())
+    stream.seek(0)
+    return QuotationPdf(name, stream, size, digest.hexdigest())
 
 
 def _fingerprint(payload: dict) -> str:
@@ -166,7 +199,15 @@ class QuotationService:
         )
 
     async def list_quotations(
-        self, actor: User, *, limit: int, offset: int, search: str, status: QuotationStatus | None
+        self,
+        actor: User,
+        *,
+        limit: int,
+        offset: int,
+        search: str,
+        status: QuotationStatus | None,
+        date_from: date | None = None,
+        date_to: date | None = None,
     ) -> QuotationListResponse:
         query = self._scope(actor)
         if search:
@@ -176,10 +217,21 @@ class QuotationService:
                     Quotation.client_name.icontains(search, autoescape=True),
                 )
             )
-        if status is not None:
-            query = query.where(Quotation.status == status)
+        if date_from is not None:
+            query = query.where(Quotation.quotation_date >= date_from)
+        if date_to is not None:
+            query = query.where(Quotation.quotation_date <= date_to)
         async with self._transaction():
-            total = await self.session.scalar(select(func.count()).select_from(query.subquery()))
+            base = query.subquery()
+            groups = await self.session.execute(
+                select(base.c.status, func.count()).group_by(base.c.status)
+            )
+            counts = {"pending": 0, "accepted": 0, "rejected": 0}
+            counts.update(dict(groups.all()))
+            status_counts = QuotationStatusCounts(total=sum(counts.values()), **counts)
+            total = counts[status] if status else status_counts.total
+            if status is not None:
+                query = query.where(Quotation.status == status)
             records = (
                 await self.session.scalars(
                     query.order_by(Quotation.quotation_date.desc(), Quotation.id.desc())
@@ -198,7 +250,8 @@ class QuotationService:
                 attachments = {item.quotation_id: item for item in current}
             return QuotationListResponse(
                 items=[self._response(actor, item, attachments.get(item.id)) for item in records],
-                total=total or 0,
+                total=total,
+                status_counts=status_counts,
             )
 
     async def get(self, actor: User, quotation_id: UUID) -> QuotationResponse:
@@ -328,6 +381,11 @@ class QuotationService:
                 return await self._replay_attachment(actor, quotation, existing, digest)
             self._check_revision(quotation, expected_revision)
             current = await self._current(quotation_id)
+            if current and current.sha256 == pdf.digest and current.size_bytes == pdf.size_bytes:
+                raise BusinessRuleException(
+                    "This PDF is already attached. Select a different PDF to replace it.",
+                    error_code="QUOTATION_PDF_UNCHANGED",
+                )
             attachment_id = uuid4()
             winner = await bind(
                 self.session,
@@ -368,6 +426,45 @@ class QuotationService:
         return self._response(actor, quotation, await self._current(quotation.id))
 
     async def download(self, actor: User, quotation_id: UUID) -> QuotationDownloadResponse:
+        return await self._issue_pdf_url(actor, quotation_id, "attachment")
+
+    async def preview(self, actor: User, quotation_id: UUID) -> QuotationDownloadResponse:
+        return await self._issue_pdf_url(actor, quotation_id, "inline")
+
+    async def _require_pdf_object(self, attachment: QuotationAttachment) -> None:
+        def stat():
+            try:
+                return minio_client(self.settings).stat_object(
+                    self.settings.minio_bucket, attachment.storage_path
+                )
+            except S3Error as error:
+                if error.code in {"NoSuchKey", "NoSuchObject"}:
+                    return None
+                raise
+
+        info = await self._storage_call(stat)
+        if info is not None and info.size == attachment.size_bytes and info.content_type == PDF:
+            return
+        code = (
+            "QUOTATION_ATTACHMENT_OBJECT_MISSING"
+            if info is None
+            else "QUOTATION_ATTACHMENT_OBJECT_INVALID"
+        )
+        logger.warning(
+            "quotation_object_unavailable",
+            error_code=code,
+            quotation_id=str(attachment.quotation_id),
+            attachment_id=str(attachment.id),
+        )
+        raise AppException(
+            "The attached PDF is unavailable. Contact support.",
+            status_code=404 if info is None else 503,
+            error_code=code,
+        )
+
+    async def _issue_pdf_url(
+        self, actor: User, quotation_id: UUID, disposition: str
+    ) -> QuotationDownloadResponse:
         async with self._transaction():
             quotation = await self._get(actor, quotation_id)
             attachment = await self._current(quotation_id)
@@ -377,6 +474,7 @@ class QuotationService:
                     status_code=404,
                     error_code="QUOTATION_ATTACHMENT_NOT_FOUND",
                 )
+            await self._require_pdf_object(attachment)
             encoded_name = quote(attachment.original_name, safe="")
             url = await self._storage_call(
                 lambda: minio_signed_url_client(self.settings).presigned_get_object(
@@ -385,8 +483,9 @@ class QuotationService:
                     expires=timedelta(seconds=SIGNED_URL_SECONDS),
                     response_headers={
                         "response-cache-control": "no-store",
+                        "response-content-type": PDF,
                         "response-content-disposition": (
-                            f"attachment; filename*=UTF-8''{encoded_name}"
+                            f"{disposition}; filename*=UTF-8''{encoded_name}"
                         ),
                     },
                 )
@@ -394,7 +493,7 @@ class QuotationService:
             await self._audit(
                 actor,
                 quotation,
-                "download_url_issued",
+                "preview_url_issued" if disposition == "inline" else "download_url_issued",
                 attachment_id=str(attachment.id),
                 attachment_version=attachment.version,
             )
@@ -431,16 +530,7 @@ class QuotationService:
     ) -> QuotationAttachment:
         key = f"quotations/{quotation.id}/v{version}/{uuid4().hex}.pdf"
         uploaded.append(key)
-        upload = asyncio.create_task(self._storage_call(lambda: self._put_pdf(key, pdf.data)))
-        try:
-            await asyncio.shield(upload)
-        except asyncio.CancelledError:
-            # Let the synchronous write settle before deciding whether to remove its object.
-            try:
-                await upload
-            except AppException:
-                pass
-            raise
+        await _settle(self._storage_call(lambda: self._put_pdf(key, pdf)))
         attachment = QuotationAttachment(
             id=attachment_id or uuid4(),
             quotation_id=quotation.id,
@@ -448,7 +538,7 @@ class QuotationService:
             storage_path=key,
             original_name=pdf.name,
             mime_type=PDF,
-            size_bytes=len(pdf.data),
+            size_bytes=pdf.size_bytes,
             sha256=pdf.digest,
             uploaded_by_id=actor.id,
             upload_request_digest=digest,
@@ -464,7 +554,7 @@ class QuotationService:
         )
         return attachment
 
-    def _put_pdf(self, key: str, data: bytes) -> None:
+    def _put_pdf(self, key: str, pdf: QuotationPdf) -> None:
         client = minio_client(self.settings)
         bucket = self.settings.minio_bucket
         if self.settings.app_env.lower() in {"development", "local", "test"}:
@@ -474,7 +564,16 @@ class QuotationService:
                 except S3Error as error:
                     if error.code != "BucketAlreadyOwnedByYou":
                         raise
-        client.put_object(bucket, key, BytesIO(data), len(data), content_type=PDF)
+        pdf.stream.seek(0)
+        client.put_object(
+            bucket,
+            key,
+            pdf.stream,
+            length=pdf.size_bytes,
+            content_type=PDF,
+            part_size=5 * 1024 * 1024,
+            num_parallel_uploads=1,
+        )
 
     async def _storage_call[T](self, operation: Callable[[], T]) -> T:
         try:

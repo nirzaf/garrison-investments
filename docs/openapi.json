@@ -27657,6 +27657,9 @@
             "title": "Items",
             "type": "array"
           },
+          "status_counts": {
+            "$ref": "#/components/schemas/QuotationStatusCounts"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -27664,7 +27667,8 @@
         },
         "required": [
           "items",
-          "total"
+          "total",
+          "status_counts"
         ],
         "title": "QuotationListResponse",
         "type": "object"
@@ -27773,6 +27777,38 @@
           "can_edit"
         ],
         "title": "QuotationResponse",
+        "type": "object"
+      },
+      "QuotationStatusCounts": {
+        "properties": {
+          "accepted": {
+            "minimum": 0.0,
+            "title": "Accepted",
+            "type": "integer"
+          },
+          "pending": {
+            "minimum": 0.0,
+            "title": "Pending",
+            "type": "integer"
+          },
+          "rejected": {
+            "minimum": 0.0,
+            "title": "Rejected",
+            "type": "integer"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "pending",
+          "accepted",
+          "rejected"
+        ],
+        "title": "QuotationStatusCounts",
         "type": "object"
       },
       "QuotationUpdateRequest": {
@@ -68035,6 +68071,38 @@
               ],
               "title": "Status"
             }
+          },
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
           }
         ],
         "responses": {
@@ -68458,6 +68526,62 @@
           }
         ],
         "summary": "Download Quotation",
+        "tags": [
+          "Quotations"
+        ]
+      }
+    },
+    "/api/v1/quotations/{quotation_id}/preview": {
+      "get": {
+        "operationId": "preview_quotation_api_v1_quotations__quotation_id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotationDownloadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AppErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Preview Quotation Api V1 Quotations  Quotation Id  Preview Get"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Quotation",
         "tags": [
           "Quotations"
         ]

@@ -66,6 +66,14 @@ test('owners record, search, edit and replace quotation PDFs, and directors can 
   const row = page.getByRole('row').filter({ hasText: number });
   await expect(row).toContainText('Pending');
   await expect(row).toContainText('No PDF');
+  await expect(page.getByRole('button', { name: /Preview PDF/ })).toHaveCount(0);
+  await page.getByLabel('Issued from').fill('2026-01-01');
+  await page.getByLabel('Issued to').fill('2026-01-01');
+  await page.getByRole('button', { name: 'Apply dates' }).click();
+  await expect(row).toBeVisible();
+  await expect(page.getByText('Matching search and date filters (all statuses)')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear dates' }).click();
+
   await row.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption('accepted');
   await page.getByRole('button', { name: 'Save quotation', exact: true }).click();
@@ -98,6 +106,27 @@ test('owners record, search, edit and replace quotation PDFs, and directors can 
     await directorPage.getByLabel('Search quotations').fill(number);
     const readOnly = directorPage.getByRole('row').filter({ hasText: number });
     await expect(readOnly).toBeVisible();
+    await directorPage.setViewportSize({ width: 375, height: 812 });
+    const card = directorPage.getByRole('listitem').filter({ hasText: number });
+    await expect(card.getByRole('heading', { name: number })).toBeVisible();
+    await expect(card).toContainText('123.45');
+    await expect(card).toContainText('Accepted');
+    expect(
+      await directorPage.evaluate(() => document.documentElement.scrollWidth)
+    ).toBeLessThanOrEqual(375);
+    const preview = card.getByRole('button', { name: /Preview PDF/ });
+    await preview.focus();
+    await directorPage.keyboard.press('Enter');
+    const openPdf = directorPage.getByRole('link', { name: 'Open PDF preview' });
+    await expect(openPdf).toBeVisible();
+    const previewUrl = await openPdf.getAttribute('href');
+    expect(previewUrl).toBeTruthy();
+    const inline = await request.get(previewUrl!);
+    expect(await inline.body()).toEqual(pdf('replacement.pdf').buffer);
+    await directorPage.getByRole('button', { name: 'Close preview' }).click();
+    await expect(openPdf).toHaveCount(0);
+    await directorPage.setViewportSize({ width: 1280, height: 720 });
+
     await expect(readOnly.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
     await expect(directorPage.getByRole('button', { name: 'Add quotation' })).toHaveCount(0);
     const issued = directorPage.waitForResponse(

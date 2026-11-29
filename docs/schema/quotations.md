@@ -21,3 +21,9 @@ Use the [forward beta migration procedure](../OPERATIONS_AND_DEPLOYMENT.md#fast-
 and the [backup and restore procedure](../OPERATIONS_AND_DEPLOYMENT.md#3-operations-backup-restore).
 The migration downgrade drops both tables and is intended for disposable
 rehearsals. Keep real quotation data and PDFs together during recovery.
+
+Uploads are validated and hashed in bounded chunks from the multipart spool,
+then streamed to the existing bucket. Replacement compares the current file
+size and digest. Identical bytes leave the current version and revision as
+they were. Download and preview verify current object availability, size and
+media type before issuing a signed link.

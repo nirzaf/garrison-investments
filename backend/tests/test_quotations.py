@@ -1,7 +1,11 @@
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import timedelta
+from hashlib import sha256
 from io import BytesIO
+from tempfile import SpooledTemporaryFile
+from threading import Event
+from typing import BinaryIO, cast
 from uuid import UUID, uuid4
 
 import httpx
@@ -16,7 +20,7 @@ from app.models.activity_log import ActivityLog
 from app.models.quotation import Quotation, QuotationAttachment
 from app.models.user import User
 from app.schemas.quotations import QuotationCreateRequest
-from app.services.quotation_service import QuotationService, read_quotation_pdf
+from app.services.quotation_service import QuotationPdf, QuotationService, read_quotation_pdf
 from app.services.storage_service import minio_client
 from app.utils.exceptions import AppException
 from app.utils.time import business_today
@@ -172,12 +176,32 @@ async def test_owner_create_update_search_and_replay(client: httpx.AsyncClient, 
         assert result.status_code == 200, result.text
         assert result.json()["total"] == expected
         assert len(result.json()["items"]) == expected
+    today = business_today().isoformat()
+    date_query = {"date_from": today, "date_to": today, "status": "accepted"}
+    visible = await client.get(PATH, params=date_query, headers=owner)
+    assert visible.json() == {
+        "items": [],
+        "total": 0,
+        "status_counts": {"pending": 1, "accepted": 0, "rejected": 0, "total": 1},
+    }
+    for bad_range in (
+        {"date_from": ""},
+        {"date_from": "2026-02-30"},
+        {"date_from": "2026-01-01T00:00:00"},
+        {"date_from": "1900-01-02", "date_to": "1900-01-01"},
+    ):
+        bad = await client.get(PATH, params=bad_range, headers=owner)
+        assert bad.status_code == 422 and bad.json()["error_code"] == "VALIDATION_ERROR"
     wildcard = await client.get(PATH, params={"search": "%_"}, headers=owner)
     assert wildcard.json()["total"] == 1
     escaped = await client.get(PATH, params={"search": "%_z"}, headers=owner)
     assert escaped.json()["total"] == 0
     offset = await client.get(PATH, params={**params, "offset": 1}, headers=owner)
-    assert offset.json() == {"items": [], "total": 1}
+    assert offset.json() == {
+        "items": [],
+        "total": 1,
+        "status_counts": {"total": 1, "pending": 1, "accepted": 0, "rejected": 0},
+    }
 
     async with AsyncSessionLocal() as session:
         await session.execute(
@@ -230,6 +254,18 @@ async def test_pdf_versions_signed_download_and_backup(
     assert (await create(client, owner, fields, pdf=pdf("first.pdf"), key=key)).json() == (
         replaced.json()
     )
+    same_bytes = await client.post(
+        attachment_url,
+        data={"expected_revision": 2},
+        files={"file": ("renamed.pdf", pdf_bytes("current.pdf"), "application/pdf")},
+        headers={**owner, "Idempotency-Key": uuid4().hex},
+    )
+    assert same_bytes.status_code == 409
+    assert same_bytes.json()["error_code"] == "QUOTATION_PDF_UNCHANGED"
+    preview = await client.get(f"{PATH}/{record['id']}/preview", headers=director)
+    assert preview.status_code == 200 and preview.headers["Cache-Control"] == "no-store"
+    assert preview.json()["expires_in_seconds"] == 300
+    assert "inline" in preview.json()["url"]
     signed = await client.get(download_url, headers=director)
     assert signed.status_code == 200 and signed.headers["Cache-Control"] == "no-store"
     assert signed.json()["expires_in_seconds"] == 300
@@ -237,6 +273,9 @@ async def test_pdf_versions_signed_download_and_backup(
         downloaded = await storage.get(signed.json()["url"])
         assert downloaded.status_code == 200, downloaded.text
         assert downloaded.content == pdf_bytes("current.pdf")
+        opened = await storage.get(preview.json()["url"])
+        assert opened.status_code == 200
+        assert opened.content == downloaded.content
     async with AsyncSessionLocal() as session:
         quotation_id = UUID(record["id"])
         versions = (
@@ -249,6 +288,39 @@ async def test_pdf_versions_signed_download_and_backup(
         assert len(versions) == 2
         assert versions[0].storage_path not in signed.json()["url"]
         assert versions[1].storage_path in signed.json()["url"]
+        settings = get_settings()
+        storage_client = minio_client(settings)
+        object_key = versions[1].storage_path
+        await asyncio.to_thread(storage_client.remove_object, settings.minio_bucket, object_key)
+        current_bytes = pdf_bytes("current.pdf")
+        try:
+            missing = await client.get(download_url, headers=director)
+            assert missing.status_code == 404
+            assert missing.json()["error_code"] == "QUOTATION_ATTACHMENT_OBJECT_MISSING"
+            assert "url" not in missing.json()
+            incorrect_bytes = b"%PDF-"
+            await asyncio.to_thread(
+                storage_client.put_object,
+                settings.minio_bucket,
+                object_key,
+                BytesIO(incorrect_bytes),
+                len(incorrect_bytes),
+                content_type="application/pdf",
+            )
+            invalid = await client.get(download_url, headers=director)
+            assert invalid.status_code == 503
+            assert invalid.json()["error_code"] == "QUOTATION_ATTACHMENT_OBJECT_INVALID"
+            assert "url" not in invalid.json()
+        finally:
+            await asyncio.to_thread(
+                storage_client.put_object,
+                settings.minio_bucket,
+                object_key,
+                BytesIO(current_bytes),
+                len(current_bytes),
+                content_type="application/pdf",
+            )
+
         connection = await session.connection()
         inventory = await references(connection, versions[-1].uploaded_at)
         assert {version.storage_path for version in versions} <= inventory
@@ -266,6 +338,7 @@ async def test_pdf_versions_signed_download_and_backup(
             "quotations.created",
             "quotations.attachment_uploaded",
             "quotations.attachment_uploaded",
+            "quotations.preview_url_issued",
             "quotations.download_url_issued",
         ]
         for event in events:
@@ -414,7 +487,7 @@ async def test_pdf_limit_and_cleanup_after_audit_or_commit_failure(
             headers=Headers({"content-type": "application/octet-stream"}),
         )
         if size == 32:
-            assert len((await read_quotation_pdf(upload)).data) == size
+            assert (await read_quotation_pdf(upload)).size_bytes == size
         else:
             with pytest.raises(AppException) as failure:
                 await read_quotation_pdf(upload)
@@ -431,7 +504,7 @@ async def test_pdf_limit_and_cleanup_after_audit_or_commit_failure(
     seen: list[str] = []
     put = QuotationService._put_pdf
 
-    def record_put(self: QuotationService, key: str, data: bytes) -> None:
+    def record_put(self: QuotationService, key: str, data: QuotationPdf) -> None:
         seen.append(key)
         put(self, key, data)
 
@@ -473,20 +546,89 @@ async def test_pdf_limit_and_cleanup_after_audit_or_commit_failure(
                 await QuotationService(session).create(actor, request, document, "ambiguous")
         assert (
             await asyncio.to_thread(bucket.stat_object, settings.minio_bucket, seen[-1])
-        ).size == len(document.data)
+        ).size == document.size_bytes
         actor = await session.scalar(select(User).where(User.email == owner_email))
         assert actor is not None
         replay = await QuotationService(session).create(actor, request, document, "ambiguous")
         assert replay.attachment is not None and replay.attachment.version == 1
 
-        def fail_storage(_service: QuotationService, _key: str, _data: bytes) -> None:
+        def fail_storage(_service: QuotationService, _key: str, _data: QuotationPdf) -> None:
             raise OSError("synthetic object write failure")
 
         with monkeypatch.context() as patch:
             patch.setattr(QuotationService, "_put_pdf", fail_storage)
             with pytest.raises(AppException) as failed:
-                await QuotationService(session).attach(actor, replay.id, 1, document, "failed")
+                await QuotationService(session).attach(
+                    actor,
+                    replay.id,
+                    1,
+                    QuotationPdf("new.pdf", BytesIO(), 1, "different"),
+                    "failed",
+                )
             assert failed.value.error_code == "QUOTATION_STORAGE_UNAVAILABLE"
         actor = await session.scalar(select(User).where(User.email == owner_email))
         assert actor is not None
         assert await QuotationService(session).get(actor, replay.id) == replay
+
+
+async def test_pdf_inspection_is_bounded_at_real_limit() -> None:
+    from app.services.document_service import MAX_DOCUMENT_SIZE
+
+    class BoundedSpool(SpooledTemporaryFile):
+        def read(self, size=-1):
+            assert 0 < size <= 1024 * 1024
+            return super().read(size)
+
+    chunk = b"x" * (1024 * 1024)
+    with BoundedSpool(max_size=1024, mode="w+b") as spool:
+        expected = sha256(b"%PDF-")
+        spool.write(b"%PDF-")
+        for _ in range(59):
+            spool.write(chunk)
+            expected.update(chunk)
+        tail = chunk[:-5]
+        spool.write(tail)
+        expected.update(tail)
+        upload = UploadFile(
+            cast(BinaryIO, spool),
+            filename="boundary.pdf",
+            headers=Headers({"content-type": "application/pdf"}),
+        )
+        result = await read_quotation_pdf(upload)
+        assert result.stream is spool and result.stream.tell() == 0
+        assert result.size_bytes == MAX_DOCUMENT_SIZE and result.digest == expected.hexdigest()
+        spool.seek(0, 2)
+        spool.write(b"x")
+        with pytest.raises(AppException) as error:
+            await read_quotation_pdf(upload)
+        assert error.value.status_code == 413
+
+
+async def test_canceled_inspection_waits_for_borrowed_spool() -> None:
+    entered = Event()
+    release = Event()
+
+    class BlockingSpool(BytesIO):
+        def read(self, size=-1):
+            entered.set()
+            if not release.wait(timeout=5):
+                raise TimeoutError("Test did not release the file reader.")
+            assert not self.closed
+            return super().read(size)
+
+    with BlockingSpool(pdf_bytes()) as stream:
+        file = UploadFile(
+            stream, filename="blocking.pdf", headers=Headers({"content-type": "application/pdf"})
+        )
+        task = asyncio.create_task(read_quotation_pdf(file))
+        try:
+            assert await asyncio.to_thread(entered.wait, 5)
+            task.cancel()
+            await asyncio.sleep(0)
+            assert not task.done()
+            assert not stream.closed
+        finally:
+            release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert stream.closed

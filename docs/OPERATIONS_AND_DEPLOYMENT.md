@@ -326,6 +326,14 @@ A hosted-runner fallback was rejected before job startup on PR #39 (`283713cab3f
 
 The initial verification of runner-restoration commit `6cdccfdac2cdb428d91779e13ce01c6f0a8986f7` exposed a Docker host-port collision: both integration jobs scheduled on `garrison-ci-linux-2` failed before checkout because PostgreSQL could not bind host port 5432, which was already allocated. The job logs confirm those two test suites did not run. The workflow now requests ephemeral ports for PostgreSQL, Redis, and Moto and supplies the resolved ports to the migration and test processes. The exact repair head `3dfc2b0fb3993ca3d4a49c857a772e4396ca5b5a` passed all seven required jobs on the first attempt in PR run `44917734091` (15:10:10–15:27:12 UTC, 17m02s); the first job started three seconds after dispatch. Backend shards took 5m12s and 6m52s, Chrome shards 9m02s and 9m11s, frontend checks 1m03s, backend lint/types 50s, and Compose validation 25s. Backend tests reported 1,300 passed and six environment-gated skips; browser shards reported 82 passed and one intentional `single_owner`-mode skip; Vitest reported 63 passed. The six backend skips were then covered by a separate disposable Docker/PostgreSQL/Nginx run (`RUN_FORWARD097_STACK=1 RUN_SYNTHETIC_MAINTENANCE_NGINX=1 BUSINESS_TIMEZONE=Asia/Qatar pytest -q -rs tests/test_forward097_stack.py tests/test_maintenance_ingress.py`): 15 passed in 2m54s. The `single_owner` browser case was then run separately against disposable PostgreSQL 19, Redis, and Moto services with Google Chrome 158.0.8127.37; migrations from an empty local database succeeded and the focused Playwright case passed (1 passed in 7.6s). This local run supplements the Chrome CI shards but does not replace production migration or restore evidence. The CI run verifies that the corrected CI path works and avoids the observed port collision; one run does not establish a repeatable pipeline speedup. The account restriction still prevents GitHub-hosted fallback, and runner ID 23 remains offline; keep CI isolated from the production runner.
 
+### Quotation upload limits
+
+Nginx allows a 65 MiB request envelope for quotation creation and PDF
+attachment. The API allows up to 60 MiB for the PDF itself. The quotation
+location uses a five-second upstream connect timeout and 180-second upstream
+send and read inactivity timeouts. The browser allows 180 seconds for a
+request that includes a PDF. [Quotation Register](QUOTATIONS.md)
+
 ### Review pipeline time on every release
 
 Compare the exact candidate's Actions run with recent runs that cover the same tests. Record queue time, elapsed CI time, the slowest job and steps, cache hits, and total runner time. Pytest reports its ten longest tests and the browser jobs log individual test durations. Look for independent work to run in parallel, repeated setup, and avoidable rebuilds. Record a measured result after each change and confirm the same required checks and test coverage ran.

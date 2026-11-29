@@ -1,7 +1,10 @@
 # Quotation Register
 
 Open **Quotations** in the portal to record a quotation already issued to a
-client. Search by quotation number or client name and filter by status. Open
+client. Search by quotation number or client name, filter by status, or apply an
+inclusive issued-date range. Either date may be left blank. Counts use the
+current search and date range across all visible statuses. The selected status
+controls which records appear and the pagination total. Open
 a description in the register to read its full text.
 
 ## Access
@@ -36,7 +39,15 @@ If a save or upload response is interrupted, retry the same submission. The
 portal reuses its request key and returns the current record for an exact
 retry. If someone changed the record in the meantime, use **Reload latest
 quotation** after reviewing any unsaved input. Download links expire after
-five minutes. The register requires an online connection.
+five minutes. Select **Preview PDF** and then **Open PDF preview** to open
+the current file in the browser's PDF viewer. If a retained file is reported
+unavailable, contact support so they can recover the exact object. The
+register requires an online connection.
+
+PDF progress measures bytes sent. Wait for the save confirmation. Canceling
+an upload leaves the form and file ready for an exact retry, since the server
+may have saved it. Selecting a PDF with the same bytes as the current file
+leaves the current revision as it was.
 
 The register tracks quotations and client responses. It has no quotation
 generation, approval, posting, deletion or PDF removal workflow.
