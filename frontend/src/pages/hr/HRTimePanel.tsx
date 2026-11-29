@@ -20,15 +20,16 @@ import {
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
 import { HRWorkCalendar } from './HRWorkCalendar';
 import { HRAttendanceImport } from './HRAttendanceImport';
+import { HREmployeePicker } from './HREmployeePicker';
 import { HRRoster } from './HRRoster';
 
 type TimeForm = 'attendance' | 'correction' | 'timesheet' | 'overtime';
 
 export function HRTimePanel({
-  employees,
+  employees = [],
   canReview
 }: {
-  employees: EmployeeDirectoryRecord[];
+  employees?: EmployeeDirectoryRecord[];
   canReview: boolean;
 }) {
   const client = useQueryClient();
@@ -139,17 +140,12 @@ export function HRTimePanel({
             <option value="overtime">Overtime request</option>
           </select>
         </label>
-        <label>
-          Employee{' '}
-          <input name="employee" list="hr-time-employees" className={hrInputClass} required />
-        </label>
-        <datalist id="hr-time-employees">
-          {employees.map((employee) => (
-            <option key={employee.id} value={employee.id}>
-              {employee.full_name}
-            </option>
-          ))}
-        </datalist>
+        <HREmployeePicker
+          className={hrInputClass}
+          label="Employee"
+          name="employee"
+          required
+        />
         <label>
           {kind === 'timesheet' ? 'Period start' : 'Work date'}{' '}
           <input name="date" type="date" className={hrInputClass} required />

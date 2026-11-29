@@ -10,6 +10,7 @@ import {
   type HrSchemas,
   type LeaveTypeRecord
 } from '../../api/hr';
+import { HREmployeePicker } from './HREmployeePicker';
 
 type Input = HrSchemas['LeaveAccrualRequest'] | HrSchemas['LeaveAccrualCatchUpRequest'];
 type Plan = HrSchemas['LeaveAccrualCatchUpResponse'];
@@ -89,10 +90,9 @@ export function LeaveAccrualPlan({
 }
 
 export function HRLeaveAccrual({
-  employees,
   leaveTypes
 }: {
-  employees: EmployeeDirectoryRecord[];
+  employees?: EmployeeDirectoryRecord[];
   leaveTypes: LeaveTypeRecord[];
 }) {
   const [preview, setPreview] = useState<{ input: Input; plan: Plan } | null>(null);
@@ -162,19 +162,7 @@ export function HRLeaveAccrual({
         }}
       >
         <fieldset disabled={pending} className="grid gap-2">
-          <label>
-            Accrual employee{' '}
-            <select name="employee" defaultValue="" required>
-              <option value="" disabled>
-                Select employee
-              </option>
-              {employees.map((employee) => (
-                <option key={employee.id} value={employee.id}>
-                  {employee.employee_code} · {employee.full_name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <HREmployeePicker label="Accrual employee" name="employee" required />
           <label>
             Accrual leave type{' '}
             <select name="leaveType" defaultValue="" required>

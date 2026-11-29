@@ -15,6 +15,7 @@ from app.repositories.auth_repository import AuthRepository
 from app.repositories.user_repository import UserRepository
 from app.services.audit_service import AuditService
 from app.services.email_service import EmailDeliveryError, EmailService
+from app.services.storage_service import attach_auth_session
 from app.utils.exceptions import AppException
 from app.utils.permissions import BUSINESS_ROLES
 from app.utils.recovery_destination import (
@@ -452,6 +453,7 @@ class AuthService:
                 raise AppException(
                     "Invalid or expired session.", status_code=401, error_code="INVALID_TOKEN"
                 )
+        attach_auth_session(user, session_id)
         return user
 
     async def change_password(

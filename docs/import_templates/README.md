@@ -39,3 +39,16 @@ trailing zeroes are accepted when the value fits the field exactly. Imported
 BOQ amounts use the same cent rounding as interactive BOQ entry. Portal
 validation resolves the referenced records and requires a unique active
 supplier for materials and an active destination for opening stock.
+
+## Resource limits and bounded streaming
+
+To bound memory and event-loop latency across web uploads, background Celery
+workers, and `validate_import_sources.py`, the import parser enforces these
+engineering defaults (publish-only limits, not separate client-approved SLAs):
+
+- Maximum raw file size: `30 MiB` (`MAX_IMPORT_FILE_BYTES`, rejected with `IMPORT_FILE_TOO_LARGE` / HTTP 413)
+- Maximum data rows per file (excluding header): `50,000` (`MAX_IMPORT_ROWS`)
+- Maximum UTF-8 byte length per cell: `64 KiB` (`MAX_IMPORT_CELL_BYTES`)
+- Retained validation error details per response/summary: first `1,000` errors (`MAX_IMPORT_RETAINED_ERRORS`) while reporting the full count in `total_error_count` and setting `errors_truncated: true` when exceeded
+- Batched persistence chunk size within one atomic transaction: `500` rows (`IMPORT_BATCH_SIZE`)
+- Concurrency cap per worker process: `2` active parser tasks (`MAX_CONCURRENT_IMPORT_PARSERS`), using `SpooledTemporaryFile` spools and bounded zlib decompression (`_bounded_zlib_decompress`).

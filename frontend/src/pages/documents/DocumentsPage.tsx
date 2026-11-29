@@ -55,6 +55,16 @@ export function DocumentsPage() {
   const [replacementFile, setReplacementFile] = useState<File | null>(null);
   const [pending, setPending] = useState(false);
   const pendingWrite = useRef(false);
+  const uploadAttempt = useRef<{
+    title: string;
+    documentType: string;
+    projectId: string;
+    expiryDate: string;
+    file: File;
+    classification: EvidenceClassification;
+    key: string;
+  } | null>(null);
+  const [ambiguousUploadAttempt, setAmbiguousUploadAttempt] = useState(false);
   const replacementAttempt = useRef<{
     documentId: string; file: File; classification: EvidenceClassification; key: string;
   } | null>(null);
@@ -159,6 +169,7 @@ export function DocumentsPage() {
 
   function submitUpload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pendingWrite.current) return;
     if (!file) {
       setError('Select a document file.');
       return;
@@ -171,16 +182,57 @@ export function DocumentsPage() {
     const effectiveClassification: EvidenceClassification = canonicalFinancial
       ? 'financial'
       : uploadClassification as EvidenceClassification;
+    const candidate = {
+      title,
+      documentType,
+      projectId: uploadProjectId,
+      expiryDate,
+      file,
+      classification: effectiveClassification
+    };
+    const prior = uploadAttempt.current;
+    const matchesPrior = Boolean(
+      prior
+      && prior.title === candidate.title
+      && prior.documentType === candidate.documentType
+      && prior.projectId === candidate.projectId
+      && prior.expiryDate === candidate.expiryDate
+      && prior.file === candidate.file
+      && prior.classification === candidate.classification
+    );
+    if (prior && !matchesPrior && ambiguousUploadAttempt) {
+      setError(
+        'Finish retrying or abandon the previous interrupted upload before changing fields or file.'
+      );
+      return;
+    }
     void saveDocument(async () => {
-      await validateDocumentFile(file);
-      await uploadDocument({
-        title,
-        documentType,
-        projectId: uploadProjectId || undefined,
-        expiryDate: expiryDate || undefined,
-        file,
-        classification: effectiveClassification
-      });
+      await validateDocumentFile(candidate.file);
+      const attempt = prior && matchesPrior
+        ? prior
+        : { ...candidate, key: crypto.randomUUID() };
+      uploadAttempt.current = attempt;
+      try {
+        await uploadDocument({
+          title: attempt.title,
+          documentType: attempt.documentType,
+          projectId: attempt.projectId || undefined,
+          expiryDate: attempt.expiryDate || undefined,
+          file: attempt.file,
+          classification: attempt.classification,
+          idempotencyKey: attempt.key
+        });
+      } catch (failure) {
+        const status = (failure as { response?: { status?: number } })?.response?.status;
+        if (!status || status >= 500) {
+          setAmbiguousUploadAttempt(true);
+        } else {
+          setAmbiguousUploadAttempt(false);
+        }
+        throw failure;
+      }
+      uploadAttempt.current = null;
+      setAmbiguousUploadAttempt(false);
       setTitle('');
       setExpiryDate('');
       setFile(null);
@@ -189,6 +241,13 @@ export function DocumentsPage() {
       setNotice('Document uploaded for approval.');
       setPage(0);
     }, 'Unable to upload document.');
+  }
+
+  function abandonUploadAttempt() {
+    uploadAttempt.current = null;
+    setAmbiguousUploadAttempt(false);
+    setError(null);
+    setNotice('Previous interrupted upload attempt cleared.');
   }
 
   function submitReplacement(event: FormEvent<HTMLFormElement>) {
@@ -464,6 +523,16 @@ export function DocumentsPage() {
             <FileUp className="h-4 w-4" />
             Upload
           </button>
+          {ambiguousUploadAttempt ? (
+            <button
+              className="inline-flex min-h-10 items-center justify-center rounded-md border border-theme-border px-3 py-2 text-sm font-medium text-theme-text-primary"
+              disabled={pending}
+              onClick={abandonUploadAttempt}
+              type="button"
+            >
+              Abandon previous attempt
+            </button>
+          ) : null}
         </form>
       ) : null}
 

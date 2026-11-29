@@ -52,6 +52,12 @@ A dash in the default column means the database has no server default. Applicati
 | [`document_versions`](document_versions.md) | Version-specific object-storage keys, file metadata, and approval status. |
 | [`photos`](photos.md) | Classified original media and generated renditions for reports, updates, and other supported entities. |
 
+### Upload idempotency, verification, and error keys
+
+- **Preflight and transaction isolation:** Upload and rendition preparation (header/magic-byte checks, SHA-256 hashing, Pillow image variant generation, and object `PUT`s via a per-event-loop bounded semaphore `STORAGE_CONCURRENCY_LIMIT = 4`) runs outside any open database transaction after releasing read preflight; final mutations re-verify the reloaded actor/session and entity revisions inside one transaction.
+- **Upload replay namespaces:** `documents.create` (optional `Idempotency-Key` header on `POST /api/v1/documents`, conflict key `DOCUMENT_CREATE_KEY_CONFLICT` 409), existing document version / photo upload namespaces, and `suppliers.tds.upload` (optional `Idempotency-Key` header + `expected_revision` form field on `POST /api/v1/suppliers/{id}/tds`). First-party frontend callers always supply `expected_revision` + `Idempotency-Key` for supplier TDS uploads (`SUPPLIER_UPLOAD_REVISION_REQUIRED` 422 when omitted on keyed requests; `SUPPLIER_UPLOAD_KEY_CONFLICT` 409 on payload mismatch; legacy unkeyed requests without `Idempotency-Key` remain compatible). Historical supplier TDS object keys remain retained across replacements and failed compensations.
+- **Verified download signing:** Signed URL endpoints (`documents`, `photos`, `suppliers` TDS, `finance` invoice attachments) verify stored objects via `stat_verified_object` without acquiring mutation row locks (`FILE_OBJECT_MISSING` 404, `FILE_OBJECT_INVALID` 503, `FILE_STORAGE_UNAVAILABLE` 503) before issuing a short-lived GET URL and recording `delivery_phase: "url_issued"` in the audit trail.
+
 ## Quotations
 
 The [quotation schema](quotations.md) covers the standalone register, retained

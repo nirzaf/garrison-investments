@@ -76,7 +76,7 @@ export function TrainingRuleEditor({
   const queryClient = useQueryClient();
   const positions = useQuery({
     queryKey: ['hr', 'training', 'positions'],
-    queryFn: listPositions,
+    queryFn: ({ signal }) => listPositions(signal),
     enabled: open
   });
   const sites = useQuery({

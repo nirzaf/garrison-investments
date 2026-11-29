@@ -2,12 +2,14 @@
 
 from datetime import date, timedelta
 from decimal import Decimal
+from io import BytesIO
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from sqlalchemy import func, select
 
+from app.config import get_settings
 from app.database import AsyncSessionLocal, check_database, engine
 from app.main import create_app
 from app.models.approval import Approval
@@ -18,6 +20,7 @@ from app.models.supplier import Supplier
 from app.models.user import User
 from app.repositories.user_repository import UserRepository
 from app.services.finance_service import FinanceService
+from app.services.storage_service import minio_client
 from app.utils.security import utc_now
 from tests.password_fixtures import hash_fixture_password
 
@@ -307,8 +310,21 @@ async def test_invoice_attachment_signed_url_is_not_cached() -> None:
     async with AsyncSessionLocal() as session:
         stored = await session.get(Invoice, invoice.id)
         assert stored is not None
-        stored.attachment_key = f"finance/invoices/{invoice.id}/synthetic.pdf"
+        object_key = f"finance/invoices/{invoice.id}/synthetic.pdf"
+        stored.attachment_key = object_key
         await session.commit()
+
+    settings = get_settings()
+    s3 = minio_client(settings)
+    if not s3.bucket_exists(settings.minio_bucket):
+        s3.make_bucket(settings.minio_bucket)
+    s3.put_object(
+        settings.minio_bucket,
+        object_key,
+        BytesIO(b"%PDF-1.4\n"),
+        length=9,
+        content_type="application/pdf",
+    )
 
     async with create_test_client() as client:
         token = await login_for_token(client, admin, password)

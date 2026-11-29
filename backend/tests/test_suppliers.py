@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import httpx
@@ -70,6 +71,10 @@ async def login_for_token(client: httpx.AsyncClient, user: User, password: str) 
 
 
 class FakeMinioClient:
+    def stat_object(self, bucket: str, object_key: str) -> SimpleNamespace:
+        del bucket, object_key
+        return SimpleNamespace(size=21, content_type="application/pdf")
+
     def presigned_get_object(
         self,
         bucket: str,
@@ -89,6 +94,10 @@ async def test_operation_manager_can_create_update_filter_deactivate_and_downloa
     monkeypatch.setattr(
         "app.services.supplier_service.SupplierService._upload_object",
         lambda self, object_key, data, content_type: None,
+    )
+    monkeypatch.setattr(
+        "app.services.supplier_service.minio_upload_client",
+        lambda settings: FakeMinioClient(),
     )
     monkeypatch.setattr(
         "app.services.supplier_service.minio_signed_url_client",

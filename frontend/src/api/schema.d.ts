@@ -8713,6 +8713,8 @@ export interface components {
         };
         /** Body_upload_tds_document_api_v1_suppliers__supplier_id__tds_document_post */
         Body_upload_tds_document_api_v1_suppliers__supplier_id__tds_document_post: {
+            /** Expected Revision */
+            expected_revision?: number | null;
             /** File */
             file: string;
         };
@@ -11797,10 +11799,17 @@ export interface components {
         ImportPreviewResponse: {
             /** Errors */
             errors: components["schemas"]["ImportErrorItem"][];
+            /**
+             * Errors Truncated
+             * @default false
+             */
+            errors_truncated: boolean;
             /** Row Count */
             row_count: number;
             /** Template Type */
             template_type: string;
+            /** Total Error Count */
+            total_error_count?: number | null;
             /** Valid */
             valid: boolean;
         };
@@ -23030,7 +23039,9 @@ export interface operations {
     upload_document_api_v1_documents_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -36579,7 +36590,9 @@ export interface operations {
     upload_tds_document_api_v1_suppliers__supplier_id__tds_document_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
             path: {
                 supplier_id: string;
             };

@@ -35,11 +35,17 @@ from app.services.evidence_classification import (
 from app.services.idempotency import bind, reserve_upload, upload_fingerprint
 from app.services.notification_service import NotificationService
 from app.services.storage_service import (
+    actor_auth_session,
     discard_new_uploads,
-    minio_client,
+    issue_presigned_get_url,
     minio_signed_url_client,
+    minio_upload_client,
     original_digest,
+    release_read_preflight,
+    reload_verified_actor,
+    run_storage_operation,
     settle_storage_operation,
+    stat_verified_object,
 )
 from app.utils.exceptions import AppException, NotFoundException
 from app.utils.links import append_link, document_url
@@ -53,6 +59,7 @@ from app.utils.security import utc_now
 
 MAX_DOCUMENT_SIZE = 60 * 1024 * 1024
 SIGNED_URL_SECONDS = 300
+DOCUMENT_CREATE_IDEMPOTENCY_ROUTE = "documents.create"
 ALLOWED_DOCUMENT_MAGIC = {
     "application/pdf": (b"%PDF-",),
     "image/jpeg": (b"\xff\xd8\xff",),
@@ -81,18 +88,81 @@ class DocumentService:
         file: UploadFile,
         actor: User,
         classification: EvidenceClassification = UNCLASSIFIED,
+        idempotency_key: str | None = None,
     ) -> Document:
         if classification not in {UNCLASSIFIED, OPERATIONAL, FINANCIAL}:
             raise AppException("Invalid evidence classification.", status_code=422)
+        caller_owned_tx = self.session.in_transaction()
+        actor_id = actor.id
+        actor_role = actor.role
+        actor_revision = actor.access_revision
+        auth_session_id = actor_auth_session(actor)
         if project_id is not None:
             await ensure_project_access(self.session, project_id, actor)
+        if not caller_owned_tx:
+            await release_read_preflight(self.session)
         data = await file.read(MAX_DOCUMENT_SIZE + 1)
-        mime_type = self._validate_file(file.filename or "document", data)
+        original_name = file.filename or "document"
+        mime_type = self._validate_file(original_name, data)
         effective_classification = (
             FINANCIAL
             if document_type.strip().lower() in FINANCIAL_DOCUMENT_TYPES
             else classification
         )
+        fingerprint: str | None = None
+        if idempotency_key:
+            fingerprint, _ = await asyncio.to_thread(
+                upload_fingerprint,
+                "document_create",
+                actor_id,
+                project_id,
+                original_name,
+                mime_type,
+                data,
+                title=title,
+                document_type=document_type,
+                expiry_date=expiry_date.isoformat() if expiry_date is not None else None,
+                classification=effective_classification,
+            )
+
+        if not caller_owned_tx:
+            actor = await reload_verified_actor(
+                self.session,
+                actor_id=actor_id,
+                expected_role=actor_role,
+                expected_access_revision=actor_revision,
+                auth_session_id=auth_session_id,
+            )
+        ensure_permission(actor, PERMISSION_DOCUMENTS_MANAGE)
+        if project_id is not None:
+            await ensure_project_access(self.session, project_id, actor)
+
+        if idempotency_key and fingerprint is not None:
+            receipt = await reserve_upload(
+                self.session,
+                key=idempotency_key,
+                user_id=actor.id,
+                route=DOCUMENT_CREATE_IDEMPOTENCY_ROUTE,
+                fingerprint=fingerprint,
+            )
+            if receipt.resource_id is not None:
+                conflict = AppException(
+                    "This upload key belongs to a different upload.",
+                    status_code=409,
+                    error_code="DOCUMENT_CREATE_KEY_CONFLICT",
+                )
+                if (
+                    receipt.resource_type != "document"
+                    or receipt.request_fingerprint != fingerprint
+                ):
+                    raise conflict
+                existing = await self.documents.get_document(receipt.resource_id)
+                if existing is None:
+                    raise NotFoundException("Document")
+                await ensure_document_access(self.session, existing, actor)
+                self._ensure_evidence_classification_access(existing, actor)
+                return existing
+
         object_key = None
         commit_attempted = False
         try:
@@ -114,7 +184,7 @@ class DocumentService:
             version = await self._store_version(
                 document,
                 1,
-                file.filename or "document",
+                original_name,
                 mime_type,
                 data,
                 actor,
@@ -144,6 +214,16 @@ class DocumentService:
                 reference_type="document",
                 reference_id=document.id,
             )
+            if idempotency_key:
+                await bind(
+                    self.session,
+                    key=idempotency_key,
+                    user_id=actor.id,
+                    route=DOCUMENT_CREATE_IDEMPOTENCY_ROUTE,
+                    resource_type="document",
+                    resource_id=document.id,
+                    request_fingerprint=fingerprint,
+                )
             commit_attempted = True
             await settle_storage_operation(self.session.commit())
         except BaseException as error:
@@ -172,6 +252,42 @@ class DocumentService:
     ) -> Document:
         if classification not in {UNCLASSIFIED, OPERATIONAL, FINANCIAL}:
             raise AppException("Invalid evidence classification.", status_code=422)
+        caller_owned_tx = self.session.in_transaction()
+        actor_id = actor.id
+        actor_role = actor.role
+        actor_revision = actor.access_revision
+        auth_session_id = actor_auth_session(actor)
+        preflight = await self._get_required(document_id)
+        await ensure_document_access(self.session, preflight, actor)
+        self._ensure_evidence_classification_access(preflight, actor)
+        if preflight.status == "archived":
+            raise AppException("Archived documents cannot be versioned.", status_code=409)
+        canonical_financial = preflight.document_type.strip().lower() in FINANCIAL_DOCUMENT_TYPES
+        version_classification = FINANCIAL if canonical_financial else classification
+        if not caller_owned_tx:
+            await release_read_preflight(self.session)
+
+        route = f"documents.version:{document_id}"
+        data = await file.read(MAX_DOCUMENT_SIZE + 1)
+        original_name = file.filename or "document"
+        mime_type = self._validate_file(original_name, data)
+        fingerprint: str | None = None
+        digest: str | None = None
+        if idempotency_key:
+            fingerprint, digest = await asyncio.to_thread(
+                upload_fingerprint, "document_version", actor_id, document_id,
+                original_name, mime_type, data, classification=version_classification,
+            )
+
+        if not caller_owned_tx:
+            actor = await reload_verified_actor(
+                self.session,
+                actor_id=actor_id,
+                expected_role=actor_role,
+                expected_access_revision=actor_revision,
+                auth_session_id=auth_session_id,
+            )
+        ensure_permission(actor, PERMISSION_DOCUMENTS_MANAGE)
         document = await self.documents.lock_document(document_id)
         if document is None:
             raise NotFoundException("Document")
@@ -183,15 +299,7 @@ class DocumentService:
             (document.classification, version_classification),
             key={OPERATIONAL: 0, UNCLASSIFIED: 1, FINANCIAL: 2}.__getitem__,
         )
-        route = f"documents.version:{document_id}"
-        data = await file.read(MAX_DOCUMENT_SIZE + 1)
-        original_name = file.filename or "document"
-        mime_type = self._validate_file(original_name, data)
-        if idempotency_key:
-            fingerprint, digest = await asyncio.to_thread(
-                upload_fingerprint, "document_version", actor.id, document_id,
-                original_name, mime_type, data, classification=version_classification,
-            )
+        if idempotency_key and fingerprint is not None:
             receipt = await reserve_upload(
                 self.session, key=idempotency_key, user_id=actor.id, route=route,
                 fingerprint=fingerprint,
@@ -469,28 +577,50 @@ class DocumentService:
         version_id: UUID | None,
         actor: User,
     ) -> tuple[str, bool]:
-        document = await self.documents.lock_document(document_id)
-        if document is None:
-            raise NotFoundException("Document")
         document = await self._get_required(document_id)
         await ensure_document_access(self.session, document, actor)
         self._ensure_evidence_classification_access(document, actor)
         version = self._select_version(document, version_id)
-        superseded = version.status == "superseded"
+        selected_version_id = version.id
+        selected_storage_path = version.storage_path
+        await stat_verified_object(
+            self._client(),
+            self.settings.minio_bucket,
+            selected_storage_path,
+            expected_size=version.size_bytes,
+            expected_mime=version.mime_type,
+        )
+        url = await issue_presigned_get_url(
+            lambda: minio_signed_url_client(self.settings).presigned_get_object(
+                self.settings.minio_bucket,
+                selected_storage_path,
+                expires=timedelta(seconds=SIGNED_URL_SECONDS),
+                response_headers={"response-cache-control": "no-store"},
+            )
+        )
+        refreshed = await self._get_required(document_id, populate_existing=True)
+        await ensure_document_access(self.session, refreshed, actor)
+        self._ensure_evidence_classification_access(refreshed, actor)
+        refreshed_version = self._select_version(refreshed, selected_version_id)
+        if refreshed_version.storage_path != selected_storage_path:
+            raise AppException(
+                "The requested file version changed during URL issuance.",
+                status_code=503,
+                error_code="FILE_STORAGE_UNAVAILABLE",
+            )
+        superseded = refreshed_version.status == "superseded"
         await self.audit.record(
             action="documents.downloaded",
             user_id=actor.id,
             entity_type="documents",
-            entity_id=document.id,
-            new_values={"version": version.version, "superseded": superseded},
+            entity_id=refreshed.id,
+            new_values={
+                "version": refreshed_version.version,
+                "superseded": superseded,
+                "delivery_phase": "url_issued",
+            },
         )
         await self.session.commit()
-        url = minio_signed_url_client(self.settings).presigned_get_object(
-            self.settings.minio_bucket,
-            version.storage_path,
-            expires=timedelta(seconds=SIGNED_URL_SECONDS),
-            response_headers={"response-cache-control": "no-store"},
-        )
         return url, superseded
 
     @staticmethod
@@ -519,8 +649,8 @@ class DocumentService:
         object_key: str,
         classification: EvidenceClassification = UNCLASSIFIED,
     ) -> DocumentVersion:
-        await settle_storage_operation(
-            asyncio.to_thread(self._upload_object, object_key, data, mime_type)
+        await run_storage_operation(
+            lambda: self._upload_object(object_key, data, mime_type)
         )
         return await self.documents.add_version(
             DocumentVersion(
@@ -561,12 +691,24 @@ class DocumentService:
                     )
                 )
             if referenced is False:
-                await discard_new_uploads(self._client(), self.settings.minio_bucket, [object_key])
+                failed = await discard_new_uploads(
+                    self._client(), self.settings.minio_bucket, [object_key]
+                )
+                if failed:
+                    logger.warning(
+                        "document_version_cleanup_unverified",
+                        reason="delete_failed",
+                        attempt_id=uuid4().hex,
+                    )
         except Exception as error:
             logger.warning("document_version_cleanup_unverified", error_type=type(error).__name__)
 
-    async def _get_required(self, document_id: UUID) -> Document:
-        document = await self.documents.get_document(document_id)
+    async def _get_required(
+        self, document_id: UUID, *, populate_existing: bool = False
+    ) -> Document:
+        document = await self.documents.get_document(
+            document_id, populate_existing=populate_existing
+        )
         if not document:
             raise NotFoundException("Document")
         return document
@@ -599,7 +741,7 @@ class DocumentService:
         raise AppException("Unsupported document type.", status_code=422)
 
     def _client(self) -> Minio:
-        return minio_client(self.settings)
+        return minio_upload_client(self.settings)
 
     def _upload_object(self, object_key: str, data: bytes, content_type: str) -> None:
         client = self._client()

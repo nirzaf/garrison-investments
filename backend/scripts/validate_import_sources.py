@@ -3,14 +3,20 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
-from app.services.import_service import TEMPLATE_COLUMNS, ImportService
-from app.utils.exceptions import AppException
+from app.services.import_service import (  # noqa: E402
+    IMPORT_READ_CHUNK_BYTES,
+    TEMPLATE_COLUMNS,
+    ImportService,
+    spool_path_file,
+)
+from app.utils.exceptions import AppException  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -19,10 +25,12 @@ class ValidationResult:
     path: Path
     row_count: int
     errors: list[dict[str, object]]
+    total_error_count: int = 0
+    errors_truncated: bool = False
 
     @property
     def valid(self) -> bool:
-        return not self.errors
+        return self.total_error_count == 0 and not self.errors
 
 
 def default_template_sources() -> list[tuple[str, Path]]:
@@ -47,21 +55,39 @@ def validate_source(template_type: str, path: Path) -> ValidationResult:
             path=resolved,
             row_count=0,
             errors=[{"row": 1, "field": "file", "message": "File not found."}],
+            total_error_count=1,
         )
     service = ImportService.__new__(ImportService)
+    prepared_spool = tempfile.SpooledTemporaryFile(
+        max_size=IMPORT_READ_CHUNK_BYTES, mode="w+b"
+    )
+    source_spool = None
     try:
-        rows = service._parse(template_type, resolved.read_bytes())
+        source_spool, _, _ = spool_path_file(resolved)
+        prep = service._prepare_stream_sync(
+            template_type, source_spool, "managing_director", prepared_spool
+        )
     except AppException as error:
         return ValidationResult(
-            template_type=template_type, path=resolved, row_count=0,
+            template_type=template_type,
+            path=resolved,
+            row_count=0,
             errors=[{"row": 1, "field": "file", "message": error.message}],
+            total_error_count=1,
         )
-    errors = [error.model_dump() for error in service._validate_rows(template_type, rows)]
+    finally:
+        prepared_spool.close()
+        if source_spool is not None:
+            source_spool.close()
+    errors = [error.model_dump() for error in prep["errors"]]
+    total_error_count = int(prep["total_error_count"])
     return ValidationResult(
         template_type=template_type,
         path=resolved,
-        row_count=len(rows),
+        row_count=int(prep["row_count"]),
         errors=errors,
+        total_error_count=total_error_count,
+        errors_truncated=total_error_count > len(errors),
     )
 
 
@@ -78,7 +104,7 @@ def render_markdown(results: list[ValidationResult]) -> str:
         status = "pass" if result.valid else "fail"
         row = (
             f"| {result.template_type} | `{result.path}` | {result.row_count} | "
-            f"{status} | {len(result.errors)} |"
+            f"{status} | {result.total_error_count or len(result.errors)} |"
         )
         lines.append(
             row
@@ -132,6 +158,8 @@ def main() -> None:
                         "path": str(result.path),
                         "row_count": result.row_count,
                         "valid": result.valid,
+                        "total_error_count": result.total_error_count,
+                        "errors_truncated": result.errors_truncated,
                         "errors": result.errors,
                     }
                     for result in results

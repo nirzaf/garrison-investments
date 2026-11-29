@@ -18,7 +18,7 @@ export function Button({
 }: Props) {
   return (
     <button {...props} type={type} disabled={disabled || loading} aria-busy={loading || undefined}
-      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-60 md:min-h-10 ${variants[variant]} ${className}`}>
+      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-60 ${variants[variant]} ${className}`}>
       {icon}
       {children}
       {loading && <span className="sr-only" role="status">Working…</span>}

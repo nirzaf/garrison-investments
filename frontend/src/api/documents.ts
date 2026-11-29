@@ -35,6 +35,7 @@ export async function uploadDocument(params: {
   expiryDate?: string;
   file: File;
   classification: 'unclassified' | 'operational' | 'financial';
+  idempotencyKey?: string;
 }): Promise<DocumentUploadResult> {
   const formData = new FormData();
   formData.append('title', params.title);
@@ -43,8 +44,12 @@ export async function uploadDocument(params: {
   if (params.expiryDate) formData.append('expiry_date', params.expiryDate);
   formData.append('classification', params.classification);
   formData.append('file', params.file);
+  const headers: Record<string, string> = { 'Content-Type': 'multipart/form-data' };
+  if (params.idempotencyKey) {
+    headers['Idempotency-Key'] = params.idempotencyKey;
+  }
   const response = await apiClient.post<DocumentRecord>('/documents', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' }
+    headers
   });
   return response.data;
 }

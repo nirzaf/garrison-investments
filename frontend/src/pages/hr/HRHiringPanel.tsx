@@ -32,6 +32,7 @@ import { HRApplicationWithdrawal } from './HRApplicationWithdrawal';
 import { HRApplicationRejection } from './HRApplicationRejection';
 import { HRApplicationHistory } from './HRApplicationHistory';
 import { HRCandidateCVs } from './HRCandidateCVs';
+import { HREmployeePicker } from './HREmployeePicker';
 import { HROfferDocumentPicker } from './HROfferDocumentPicker';
 import { HRProbationReview } from './HRProbationReview';
 
@@ -54,14 +55,14 @@ const applicationStages = [
 
 export function HRHiringPanel({
   requisitions,
-  employees,
+  employees = [],
   canApprove,
   canManageCVs,
   reviewerId,
   reload
 }: {
   requisitions: RequisitionRecord[];
-  employees: EmployeeDirectoryRecord[];
+  employees?: EmployeeDirectoryRecord[];
   canApprove: boolean;
   canManageCVs: boolean;
   reviewerId: string | undefined;
@@ -422,19 +423,13 @@ export function HRHiringPanel({
         )}
         {kind === 'onboarding' && (
           <>
-            <label>
-              Employee{' '}
-              <select name="employee" className={hrInputClass} required defaultValue="">
-                <option value="" disabled>
-                  Choose employee
-                </option>
-                {employees.map((employee) => (
-                  <option key={employee.id} value={employee.id}>
-                    {employee.full_name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <HREmployeePicker
+              className={hrInputClass}
+              label="Employee"
+              name="employee"
+              placeholder="Choose employee"
+              required
+            />
             <label>
               Start date <input name="date" type="date" className={hrInputClass} required />
             </label>

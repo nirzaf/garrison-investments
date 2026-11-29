@@ -16,6 +16,7 @@ from app.schemas.photos import (
 )
 from app.services.idempotency import validate_key
 from app.services.photo_service import PHOTO_RECOVERY_DAYS, SIGNED_URL_SECONDS, PhotoService
+from app.services.storage_service import release_read_preflight
 from app.utils.exceptions import AppException
 from app.utils.permissions import (
     PERMISSION_FINANCIAL_VIEW,
@@ -66,6 +67,12 @@ async def upload_files(
             error_code="UPLOAD_BATCH_TOO_LARGE",
         )
     base_key = validate_key(idempotency_key)
+    if base_key and len(f"{base_key}:{len(files) - 1}") > 200:
+        raise AppException(
+            "Idempotency-Key exceeds the maximum length for this upload batch.",
+            status_code=422,
+            error_code="IDEMPOTENCY_KEY_TOO_LARGE",
+        )
     if (
         entity_type == "daily_report"
         and len(files) == 1
@@ -86,6 +93,7 @@ async def upload_files(
             error_code="INVALID_VERSIONED_UPLOAD",
         )
     can_view_financial = has_permission(current_user, PERMISSION_FINANCIAL_VIEW)
+    await release_read_preflight(session)
     service = PhotoService(session)
     uploaded = [
         await service.upload(

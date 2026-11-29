@@ -10,6 +10,7 @@ import {
   getMyLeaveBalances,
   getMyLeaveUnits,
   hrServiceRequestTypes,
+  isAbortError,
   listMyAttendance,
   listMyHrDocuments,
   listMyLeaveRequests,
@@ -97,6 +98,10 @@ export function HRMePage() {
   const [loadedLeaveTypeDates, setLoadedLeaveTypeDates] = useState<string | null>(null);
   const [leaveTypeRefreshVersion, setLeaveTypeRefreshVersion] = useState(0);
   const leaveTypeRequestSequence = useRef(0);
+  const profileController = useRef<AbortController | null>(null);
+  const leaveTypeController = useRef<AbortController | null>(null);
+  const recordControllers = useRef<Partial<Record<SelfRecordResource, AbortController>>>({});
+  const previousUserId = useRef<string | undefined>(user?.id);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequestRecord[]>([]);
   const [attendance, setAttendance] = useState<AttendanceEntryRecord[]>([]);
   const [documents, setDocuments] = useState<HrDocumentRecord[]>([]);
@@ -146,7 +151,7 @@ export function HRMePage() {
       leaveDates,
       leaveTypeAvailabilityRevision
     ],
-    queryFn: () => getMyLeaveUnits(leaveDates),
+    queryFn: ({ signal }) => getMyLeaveUnits(leaveDates, signal),
     enabled: Boolean(
       section === 'leave' &&
         profile?.employee.id &&
@@ -174,16 +179,66 @@ export function HRMePage() {
     setEmergencyPhone(snapshot.emergency_contact_phone ?? '');
   }, []);
 
+  useEffect(() => {
+    if (previousUserId.current === user?.id) return;
+    previousUserId.current = user?.id;
+    profileController.current?.abort();
+    profileController.current = null;
+    leaveTypeController.current?.abort();
+    leaveTypeController.current = null;
+    Object.values(recordControllers.current).forEach((controller) => controller?.abort());
+    recordControllers.current = {};
+    ++leaveTypeRequestSequence.current;
+    setProfile(null);
+    setNotLinked(false);
+    setBalances([]);
+    setLeaveTypes([]);
+    setLoadedLeaveTypeDates(null);
+    setLeaveRequests([]);
+    setAttendance([]);
+    setDocuments([]);
+    setServiceRequests([]);
+    setRecordLoading({});
+    setRecordErrors({});
+    setError(null);
+    setNotice(null);
+    setEditingLeave(null);
+    setContactConflict(false);
+  }, [user?.id]);
+
+  useEffect(() => {
+    const profCtrl = profileController;
+    const ltCtrl = leaveTypeController;
+    const recCtrls = recordControllers;
+    return () => {
+      profCtrl.current?.abort();
+      ltCtrl.current?.abort();
+      Object.values(recCtrls.current).forEach((controller) => controller?.abort());
+    };
+  }, []);
+
   const loadRecord = useCallback(async <T,>(
     resource: SelfRecordResource,
-    request: () => Promise<T>,
+    request: (signal: AbortSignal) => Promise<T>,
     accept: (result: T) => void
   ) => {
+    recordControllers.current[resource]?.abort();
+    const controller = new AbortController();
+    recordControllers.current[resource] = controller;
     setRecordLoading((current) => ({ ...current, [resource]: true }));
     setRecordErrors((current) => ({ ...current, [resource]: undefined }));
     try {
-      accept(await request());
+      const result = await request(controller.signal);
+      if (controller.signal.aborted || recordControllers.current[resource] !== controller) return;
+      accept(result);
     } catch (err) {
+      if (
+        controller.signal.aborted ||
+        isAbortError(err) ||
+        recordControllers.current[resource] !== controller
+      ) {
+        return;
+      }
       setRecordErrors((current) => ({
         ...current,
         [resource]: formatApiError(
@@ -192,7 +247,9 @@ export function HRMePage() {
         )
       }));
     } finally {
-      setRecordLoading((current) => ({ ...current, [resource]: false }));
+      if (recordControllers.current[resource] === controller) {
+        setRecordLoading((current) => ({ ...current, [resource]: false }));
+      }
     }
   }, []);
 
@@ -211,6 +268,9 @@ export function HRMePage() {
   }, [editingLeave]);
 
   const loadLeaveTypes = useCallback(async (startDate?: string, endDate?: string) => {
+    leaveTypeController.current?.abort();
+    const controller = new AbortController();
+    leaveTypeController.current = controller;
     const requestSequence = ++leaveTypeRequestSequence.current;
     const availabilityKey = `${startDate ?? ''}|${endDate ?? ''}`;
     setLoadedLeaveTypeDates(null);
@@ -218,13 +278,20 @@ export function HRMePage() {
     setRecordErrors((current) => ({ ...current, leaveTypes: undefined }));
     setLeaveTypeAvailabilityRevision((revision) => revision + 1);
     try {
-      const result = await listMyLeaveTypes(startDate, endDate);
-      if (requestSequence === leaveTypeRequestSequence.current) {
+      const result = await listMyLeaveTypes(startDate, endDate, controller.signal);
+      if (
+        !controller.signal.aborted &&
+        requestSequence === leaveTypeRequestSequence.current
+      ) {
         acceptLeaveTypes(result);
         setLoadedLeaveTypeDates(availabilityKey);
       }
     } catch (err) {
-      if (requestSequence === leaveTypeRequestSequence.current) {
+      if (
+        !controller.signal.aborted &&
+        !isAbortError(err) &&
+        requestSequence === leaveTypeRequestSequence.current
+      ) {
         setLoadedLeaveTypeDates(null);
         setRecordErrors((current) => ({
           ...current,
@@ -232,7 +299,10 @@ export function HRMePage() {
         }));
       }
     } finally {
-      if (requestSequence === leaveTypeRequestSequence.current) {
+      if (
+        leaveTypeController.current === controller &&
+        requestSequence === leaveTypeRequestSequence.current
+      ) {
         setRecordLoading((current) => ({ ...current, leaveTypes: false }));
       }
     }
@@ -267,13 +337,25 @@ export function HRMePage() {
   );
 
   const loadAll = useCallback(async () => {
+    profileController.current?.abort();
+    const controller = new AbortController();
+    profileController.current = controller;
     setLoading(true);
     setError(null);
     setNotLinked(false);
     try {
-      acceptContactSnapshot(await getMyHrProfile());
+      const snapshot = await getMyHrProfile(controller.signal);
+      if (controller.signal.aborted || profileController.current !== controller) return;
+      acceptContactSnapshot(snapshot);
       setLeaveTypeRefreshVersion((version) => version + 1);
     } catch (err) {
+      if (
+        controller.signal.aborted ||
+        isAbortError(err) ||
+        profileController.current !== controller
+      ) {
+        return;
+      }
       if (axios.isAxiosError(err) && err.response?.status === 404) {
         setNotLinked(true);
       } else {
@@ -281,18 +363,26 @@ export function HRMePage() {
       }
       return;
     } finally {
-      setLoading(false);
+      if (profileController.current === controller) {
+        setLoading(false);
+      }
     }
 
   }, [acceptContactSnapshot]);
 
   useEffect(() => {
     void loadAll();
+    return () => {
+      profileController.current?.abort();
+    };
   }, [loadAll]);
 
   useEffect(() => {
     if (!profile?.employee.id || section !== 'leave') return;
     void loadLeaveTypes(leaveStart || undefined, leaveEnd || undefined);
+    return () => {
+      leaveTypeController.current?.abort();
+    };
   }, [leaveEnd, leaveStart, leaveTypeRefreshVersion, loadLeaveTypes, profile?.employee.id, section]);
 
   useEffect(() => {
@@ -312,6 +402,9 @@ export function HRMePage() {
         void loadRecord('serviceRequests', listMyServiceRequests, (result) => setServiceRequests(result.items));
         break;
     }
+    return () => {
+      Object.values(recordControllers.current).forEach((controller) => controller?.abort());
+    };
   }, [leaveTypeRefreshVersion, loadRecord, profile?.employee.id, section]);
 
   async function handleSaveContact(e: FormEvent) {

@@ -38,13 +38,24 @@ export async function createSupplier(payload: SupplierCreatePayload) {
   return data;
 }
 
-export async function uploadSupplierTdsDocument(supplierId: string, file: File) {
+export async function uploadSupplierTdsDocument(
+  supplierId: string,
+  file: File,
+  options?: { expectedRevision?: number; idempotencyKey?: string }
+) {
   const formData = new FormData();
   formData.append('file', file);
+  if (options?.expectedRevision !== undefined) {
+    formData.append('expected_revision', String(options.expectedRevision));
+  }
+  const headers: Record<string, string> = { 'Content-Type': 'multipart/form-data' };
+  if (options?.idempotencyKey) {
+    headers['Idempotency-Key'] = options.idempotencyKey;
+  }
   const { data } = await apiClient.post<SupplierRecord>(
     `/suppliers/${supplierId}/tds-document`,
     formData,
-    { headers: { 'Content-Type': 'multipart/form-data' } }
+    { headers }
   );
   return data;
 }

@@ -20,6 +20,7 @@ from app.schemas.projects import ProjectOption, ProjectOptionListResponse
 from app.services.document_service import SIGNED_URL_SECONDS, DocumentService
 from app.services.idempotency import validate_key
 from app.services.project_service import ProjectService
+from app.services.storage_service import release_read_preflight
 from app.utils.permissions import (
     PERMISSION_DOCUMENTS_MANAGE,
     PERMISSION_DOCUMENTS_VIEW,
@@ -87,8 +88,10 @@ async def upload_document(
     classification: Annotated[Literal["unclassified", "operational", "financial"], Form()] = (
         "unclassified"
     ),
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> DocumentUploadResponse:
     response.headers["Cache-Control"] = "no-store"
+    await release_read_preflight(session)
     can_view_financial = has_permission(current_user, PERMISSION_FINANCIAL_VIEW)
     document = await DocumentService(session).upload_document(
         title=title,
@@ -98,6 +101,7 @@ async def upload_document(
         file=file,
         actor=current_user,
         classification=classification,
+        idempotency_key=validate_key(idempotency_key),
     )
     if not can_view_financial and (
         document.classification != "operational"
@@ -132,6 +136,7 @@ async def upload_document_version(
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> DocumentUploadResponse:
     response.headers["Cache-Control"] = "no-store"
+    await release_read_preflight(session)
     can_view_financial = has_permission(current_user, PERMISSION_FINANCIAL_VIEW)
     document = await DocumentService(session).upload_version(
         document_id,

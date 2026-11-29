@@ -13,6 +13,7 @@ import {
   type ImportPreview,
   type ImportRunResult
 } from '../../api/imports';
+import { formatApiError } from '../../api/errors';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 
 function batchStatusTone(status: string): 'success' | 'warning' | 'danger' {
@@ -77,8 +78,8 @@ export function ImportPage() {
     setBusy(true);
     try {
       setPreview(await previewImport(template, file));
-    } catch {
-      setError('Unable to validate import file.');
+    } catch (failure) {
+      setError(formatApiError(failure, 'Unable to validate import file.'));
     } finally {
       setBusy(false);
     }
@@ -96,8 +97,8 @@ export function ImportPage() {
       setResult(batch);
       if (batch.status === 'queued' || batch.status === 'processing') setBatchId(batch.batch_id);
       void batches.refetch();
-    } catch {
-      setError('Unable to run import.');
+    } catch (failure) {
+      setError(formatApiError(failure, 'Unable to run import.'));
     } finally {
       setBusy(false);
     }
@@ -115,8 +116,8 @@ export function ImportPage() {
       setBatchId(queued.batch_id);
       setResult(queued);
       void batches.refetch();
-    } catch {
-      setError('Unable to queue import.');
+    } catch (failure) {
+      setError(formatApiError(failure, 'Unable to queue import.'));
     } finally {
       setBusy(false);
     }
@@ -214,9 +215,12 @@ export function ImportPage() {
             Preview
           </button>
         </div>
+        <div className="mt-2 text-xs text-theme-text-muted">
+          Limits: max 30 MiB per file, up to 50,000 data rows, 64 KiB per cell, and up to 1,000 validation error details shown per run.
+        </div>
       </div>
 
-      {error ? <p className="alert-error rounded-md px-3 py-2 text-sm">{error}</p> : null}
+      {error ? <p role="alert" className="alert-error rounded-md px-3 py-2 text-sm">{error}</p> : null}
 
       {preview ? (
         <div className="rounded-lg border border-theme-border bg-theme-card p-4">
@@ -226,7 +230,11 @@ export function ImportPage() {
               <p className="text-sm text-theme-text-muted">{preview.row_count} rows checked.</p>
             </div>
             <StatusBadge tone={preview.valid ? 'success' : 'warning'}>
-              {preview.valid ? 'valid' : `${preview.errors.length} errors`}
+              {preview.valid
+                ? 'valid'
+                : preview.errors_truncated && preview.total_error_count
+                  ? `Showing first ${preview.errors.length} of ${preview.total_error_count} errors`
+                  : `${preview.total_error_count ?? preview.errors.length} errors`}
             </StatusBadge>
           </div>
           {preview.errors.length > 0 ? (

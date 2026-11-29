@@ -1,47 +1,48 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 
 import { RouteUnavailable } from './components/shared/RouteUnavailable';
 import { AppLayout } from './components/layout/AppLayout';
 import { RequirePermission } from './components/layout/RequirePermission';
+import { lazyWithRetry } from './components/shared/lazyWithRetry';
 import { useAuth } from './context/useAuth';
-import { ChangePasswordPage } from './pages/auth/ChangePasswordPage';
 import { LoginPage } from './pages/auth/LoginPage';
-import { PasswordResetPage } from './pages/auth/PasswordResetPage';
 import { DashboardPage } from './pages/dashboard/DashboardPage';
 import { siteAttendanceRoles } from './api/siteAttendance';
 import { DailyReportPage } from './pages/reports/DailyReportPage';
 import { SupervisorUpdatePage } from './pages/reports/SupervisorUpdatePage';
 import { SupervisorReviewPage } from './pages/reports/SupervisorReviewPage';
 
-const AnalyticsPage = lazy(() => import('./pages/analytics/AnalyticsPage').then((module) => ({ default: module.AnalyticsPage })));
-const AuditLogPage = lazy(() => import('./pages/admin/AuditLogPage').then((module) => ({ default: module.AuditLogPage })));
-const ImportPage = lazy(() => import('./pages/admin/ImportPage').then((module) => ({ default: module.ImportPage })));
-const UserManagementPage = lazy(() => import('./pages/admin/UserManagementPage').then((module) => ({ default: module.UserManagementPage })));
-const ApprovalInboxPage = lazy(() => import('./pages/approvals/ApprovalInboxPage').then((module) => ({ default: module.ApprovalInboxPage })));
-const SiteAttendancePage = lazy(() => import('./pages/hr/SiteAttendancePage').then((module) => ({ default: module.SiteAttendancePage })));
-const DeliveryPlanPage = lazy(() => import('./pages/delivery/DeliveryPlanPage').then((module) => ({ default: module.DeliveryPlanPage })));
-const DocumentsPage = lazy(() => import('./pages/documents/DocumentsPage').then((module) => ({ default: module.DocumentsPage })));
-const FinancePage = lazy(() => import('./pages/finance/FinancePage').then((module) => ({ default: module.FinancePage })));
-const InventoryPage = lazy(() => import('./pages/inventory/InventoryPage').then((module) => ({ default: module.InventoryPage })));
-const NotificationsPage = lazy(() => import('./pages/notifications/NotificationsPage').then((module) => ({ default: module.NotificationsPage })));
-const PhotosPage = lazy(() => import('./pages/photos/PhotosPage').then((module) => ({ default: module.PhotosPage })));
-const ProfilePage = lazy(() => import('./pages/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })));
-const ProjectListPage = lazy(() => import('./pages/projects/ProjectListPage').then((module) => ({ default: module.ProjectListPage })));
-const RolesPermissionsPage = lazy(() => import('./pages/roles/RolesPermissionsPage').then((module) => ({ default: module.RolesPermissionsPage })));
-const SecurityPage = lazy(() => import('./pages/security/SecurityPage').then((module) => ({ default: module.SecurityPage })));
-const SuppliersPage = lazy(() => import('./pages/suppliers/SuppliersPage').then((module) => ({ default: module.SuppliersPage })));
-const ManualPage = lazy(() => import('./pages/manual/ManualPage').then((module) => ({ default: module.ManualPage })));
+const AnalyticsPage = lazyWithRetry(() => import('./pages/analytics/AnalyticsPage').then((module) => ({ default: module.AnalyticsPage })));
+const AuditLogPage = lazyWithRetry(() => import('./pages/admin/AuditLogPage').then((module) => ({ default: module.AuditLogPage })));
+const ChangePasswordPage = lazyWithRetry(() => import('./pages/auth/ChangePasswordPage').then((module) => ({ default: module.ChangePasswordPage })));
+const PasswordResetPage = lazyWithRetry(() => import('./pages/auth/PasswordResetPage').then((module) => ({ default: module.PasswordResetPage })));
+const ImportPage = lazyWithRetry(() => import('./pages/admin/ImportPage').then((module) => ({ default: module.ImportPage })));
+const UserManagementPage = lazyWithRetry(() => import('./pages/admin/UserManagementPage').then((module) => ({ default: module.UserManagementPage })));
+const ApprovalInboxPage = lazyWithRetry(() => import('./pages/approvals/ApprovalInboxPage').then((module) => ({ default: module.ApprovalInboxPage })));
+const SiteAttendancePage = lazyWithRetry(() => import('./pages/hr/SiteAttendancePage').then((module) => ({ default: module.SiteAttendancePage })));
+const DeliveryPlanPage = lazyWithRetry(() => import('./pages/delivery/DeliveryPlanPage').then((module) => ({ default: module.DeliveryPlanPage })));
+const DocumentsPage = lazyWithRetry(() => import('./pages/documents/DocumentsPage').then((module) => ({ default: module.DocumentsPage })));
+const FinancePage = lazyWithRetry(() => import('./pages/finance/FinancePage').then((module) => ({ default: module.FinancePage })));
+const InventoryPage = lazyWithRetry(() => import('./pages/inventory/InventoryPage').then((module) => ({ default: module.InventoryPage })));
+const NotificationsPage = lazyWithRetry(() => import('./pages/notifications/NotificationsPage').then((module) => ({ default: module.NotificationsPage })));
+const PhotosPage = lazyWithRetry(() => import('./pages/photos/PhotosPage').then((module) => ({ default: module.PhotosPage })));
+const ProfilePage = lazyWithRetry(() => import('./pages/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })));
+const ProjectListPage = lazyWithRetry(() => import('./pages/projects/ProjectListPage').then((module) => ({ default: module.ProjectListPage })));
+const RolesPermissionsPage = lazyWithRetry(() => import('./pages/roles/RolesPermissionsPage').then((module) => ({ default: module.RolesPermissionsPage })));
+const SecurityPage = lazyWithRetry(() => import('./pages/security/SecurityPage').then((module) => ({ default: module.SecurityPage })));
+const SuppliersPage = lazyWithRetry(() => import('./pages/suppliers/SuppliersPage').then((module) => ({ default: module.SuppliersPage })));
+const ManualPage = lazyWithRetry(() => import('./pages/manual/ManualPage').then((module) => ({ default: module.ManualPage })));
 
-const QuotationsPage = lazy(() => import('./pages/quotations/QuotationsPage'));
+const QuotationsPage = lazyWithRetry(() => import('./pages/quotations/QuotationsPage'));
 
-const HRMePage = lazy(() =>
+const HRMePage = lazyWithRetry(() =>
   import('./pages/hr/HRMePage').then(({ HRMePage }) => ({ default: HRMePage }))
 );
-const HRWorkspacePage = lazy(() =>
+const HRWorkspacePage = lazyWithRetry(() =>
   import('./pages/hr/HRWorkspacePage').then(({ HRWorkspacePage }) => ({ default: HRWorkspacePage }))
 );
-const HRCasePage = lazy(() =>
+const HRCasePage = lazyWithRetry(() =>
   import('./pages/hr/HRCasePage').then(({ HRCasePage }) => ({ default: HRCasePage }))
 );
 
@@ -114,7 +115,14 @@ export function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/password-reset" element={<PasswordResetPage />} />
+      <Route
+        path="/password-reset"
+        element={
+          <Suspense fallback={<p role="status">Loading password reset…</p>}>
+            <PasswordResetPage />
+          </Suspense>
+        }
+      />
       <Route element={<AppLayout />}>
         <Route path="/change-password" element={<ChangePasswordPage />} />
         <Route path="/profile" element={<ProfilePage />} />

@@ -1,5 +1,6 @@
 import asyncio
 from datetime import datetime, timedelta
+from functools import partial
 from io import BytesIO
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -15,6 +16,7 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.config import get_settings
+from app.database import AsyncSessionLocal
 from app.models.daily_report import DailyReport
 from app.models.document import Document
 from app.models.inventory import InventoryRegistration, MaterialRequest
@@ -43,10 +45,17 @@ from app.services.evidence_classification import (
 )
 from app.services.idempotency import bind, reserve_upload, upload_fingerprint
 from app.services.storage_service import (
+    actor_auth_session,
     discard_new_uploads,
-    minio_client,
+    issue_presigned_get_url,
     minio_signed_url_client,
+    minio_upload_client,
     original_digest,
+    release_read_preflight,
+    reload_verified_actor,
+    run_storage_operation,
+    settle_storage_operation,
+    stat_verified_object,
 )
 from app.utils.exceptions import AppException, NotFoundException
 from app.utils.permissions import (
@@ -107,61 +116,38 @@ class PhotoService:
         normalized_kind = self._validate_kind(kind)
         if classification not in {UNCLASSIFIED, OPERATIONAL, FINANCIAL}:
             raise AppException("Invalid evidence classification.", status_code=422)
+        caller_owned_tx = self.session.in_transaction()
+        actor_id = actor.id
+        actor_role = actor.role
+        actor_revision = actor.access_revision
+        auth_session_id = actor_auth_session(actor)
+        if not caller_owned_tx:
+            await release_read_preflight(self.session)
+
         data = await file.read(MAX_FILE_SIZE + 1)
-        mime_type = self._validate_file(file.filename or "upload", data, normalized_kind)
+        original_name = file.filename or "upload"
+        mime_type = self._validate_file(original_name, data, normalized_kind)
         if mime_type == "application/pdf":
             normalized_kind = "attachment"
+
+        fingerprint: str | None = None
+        digest: str | None = None
         if idempotency_key:
-            original_name = file.filename or "upload"
             fingerprint, digest = await asyncio.to_thread(
-                upload_fingerprint, "photo", actor.id, entity_id, original_name, mime_type, data,
-                entity_type=entity_type, kind=normalized_kind, caption=caption,
-                classification=classification, expected_report_revision=expected_report_revision,
+                upload_fingerprint,
+                "photo",
+                actor_id,
+                entity_id,
+                original_name,
+                mime_type,
+                data,
+                entity_type=entity_type,
+                kind=normalized_kind,
+                caption=caption,
+                classification=classification,
+                expected_report_revision=expected_report_revision,
             )
-            receipt = await reserve_upload(
-                self.session, key=idempotency_key, user_id=actor.id, route=IDEMPOTENCY_ROUTE,
-                fingerprint=fingerprint,
-            )
-            if receipt.resource_id is not None:
-                existing = await self.photos.get_by_id(receipt.resource_id)
-                if existing is None:
-                    raise NotFoundException("Photo")
-                conflict = AppException(
-                    "This upload key belongs to a different upload.",
-                    status_code=409, error_code="PHOTO_UPLOAD_KEY_CONFLICT",
-                )
-                if (
-                    receipt.resource_type != "photo"
-                    or (existing.entity_type, existing.entity_id) != (entity_type, entity_id)
-                    or existing.uploaded_by != actor.id
-                ):
-                    raise conflict
-                await ensure_entity_access(self.session, entity_type, entity_id, actor)
-                if receipt.request_fingerprint is not None:
-                    if receipt.request_fingerprint != fingerprint:
-                        raise conflict
-                else:
-                    if (
-                        (existing.original_name, existing.mime_type, existing.size_bytes)
-                        != (original_name, mime_type, len(data))
-                        or existing.kind != normalized_kind
-                        or existing.classification != classification
-                        or existing.caption != caption
-                        or (expected_report_revision is not None
-                            and existing.report_revision != expected_report_revision + 1)
-                    ):
-                        raise conflict
-                    if await original_digest(
-                        self._client(), self.settings.minio_bucket, existing.storage_path,
-                        existing.size_bytes, MAX_FILE_SIZE,
-                    ) != digest:
-                        raise conflict
-                return existing
-        owner = await self._ensure_upload_allowed(entity_type, entity_id, normalized_kind, actor)
-        if expected_report_revision is not None and (
-            not isinstance(owner, DailyReport) or owner.revision != expected_report_revision
-        ):
-            self._raise_revision_conflict()
+
         object_id = uuid4().hex
         extension = self._extension_for_mime(mime_type)
         base_key = f"{entity_type}/{entity_id}/{object_id}"
@@ -190,9 +176,81 @@ class PhotoService:
                 ]
             )
 
+        if not caller_owned_tx:
+            actor = await reload_verified_actor(
+                self.session,
+                actor_id=actor_id,
+                expected_role=actor_role,
+                expected_access_revision=actor_revision,
+                auth_session_id=auth_session_id,
+            )
+        ensure_permission(actor, PERMISSION_REPORTS_SUBMIT)
+
+        if idempotency_key and fingerprint is not None:
+            receipt = await reserve_upload(
+                self.session,
+                key=idempotency_key,
+                user_id=actor.id,
+                route=IDEMPOTENCY_ROUTE,
+                fingerprint=fingerprint,
+            )
+            if receipt.resource_id is not None:
+                conflict = AppException(
+                    "This upload key belongs to a different upload.",
+                    status_code=409,
+                    error_code="PHOTO_UPLOAD_KEY_CONFLICT",
+                )
+                if receipt.resource_type != "photo":
+                    raise conflict
+                if (
+                    receipt.request_fingerprint is not None
+                    and receipt.request_fingerprint != fingerprint
+                ):
+                    raise conflict
+                existing = await self.photos.get_by_id(receipt.resource_id)
+                if existing is None:
+                    raise NotFoundException("Photo")
+                if (
+                    (existing.entity_type, existing.entity_id) != (entity_type, entity_id)
+                    or existing.uploaded_by != actor.id
+                ):
+                    raise conflict
+                await ensure_entity_access(self.session, entity_type, entity_id, actor)
+                if receipt.request_fingerprint is None:
+                    if (
+                        (existing.original_name, existing.mime_type, existing.size_bytes)
+                        != (original_name, mime_type, len(data))
+                        or existing.kind != normalized_kind
+                        or existing.classification != classification
+                        or existing.caption != caption
+                        or (
+                            expected_report_revision is not None
+                            and existing.report_revision != expected_report_revision + 1
+                        )
+                    ):
+                        raise conflict
+                    if (
+                        await original_digest(
+                            self._client(),
+                            self.settings.minio_bucket,
+                            existing.storage_path,
+                            existing.size_bytes,
+                            MAX_FILE_SIZE,
+                        )
+                        != digest
+                    ):
+                        raise conflict
+                return existing
+
+        owner = await self._ensure_upload_allowed(entity_type, entity_id, normalized_kind, actor)
+        if expected_report_revision is not None and (
+            not isinstance(owner, DailyReport) or owner.revision != expected_report_revision
+        ):
+            self._raise_revision_conflict()
+
         photo = Photo(
             filename=f"{object_id}{extension}",
-            original_name=file.filename or "upload",
+            original_name=original_name,
             storage_path=storage_path,
             compressed_path=compressed_path,
             thumbnail_path=thumbnail_path,
@@ -209,10 +267,13 @@ class PhotoService:
             processing_status="ready",
         )
         written: list[str] = []
+        commit_attempted = False
         try:
             for object_key, content, content_type in objects:
                 written.append(object_key)
-                await asyncio.to_thread(self._upload_object, object_key, content, content_type)
+                await run_storage_operation(
+                    partial(self._upload_object, object_key, content, content_type)
+                )
             if isinstance(owner, DailyReport):
                 owner.revision += 1
                 photo.report_revision = owner.revision
@@ -236,13 +297,21 @@ class PhotoService:
                     route=IDEMPOTENCY_ROUTE,
                     resource_type="photo",
                     resource_id=photo.id,
+                    request_fingerprint=fingerprint,
                 )
                 if winner_id != photo.id:
-                    await self._discard_uncommitted_upload(storage_path, written)
+                    await settle_storage_operation(
+                        self._discard_uncommitted_upload(written, commit_attempted=False)
+                    )
                     return await self.get(winner_id, actor=actor)
-            await self.session.commit()
-        except Exception as error:
-            await self._discard_uncommitted_upload(storage_path, written)
+            commit_attempted = True
+            await settle_storage_operation(self.session.commit())
+        except BaseException as error:
+            await settle_storage_operation(
+                self._discard_uncommitted_upload(written, commit_attempted=commit_attempted)
+            )
+            if not isinstance(error, Exception) or isinstance(error, AppException):
+                raise
             logger.warning("photo_write_failed", error_type=type(error).__name__)
             raise AppException(
                 "The file could not be saved. Retry the upload.",
@@ -251,14 +320,52 @@ class PhotoService:
             ) from error
         return photo
 
-    async def _discard_uncommitted_upload(self, storage_path: str, written: list[str]) -> None:
+    async def _discard_uncommitted_upload(
+        self, written: list[str], *, commit_attempted: bool
+    ) -> None:
         try:
             await self.session.rollback()
-            saved = await self.session.scalar(
-                select(Photo.id).where(Photo.storage_path == storage_path)
-            )
-            if saved is None:
-                await discard_new_uploads(self._client(), self.settings.minio_bucket, written)
+            if not written:
+                return
+            if commit_attempted:
+                logger.warning(
+                    "photo_cleanup_unverified",
+                    reason="commit_outcome",
+                    attempt_id=uuid4().hex,
+                )
+                return
+            async with AsyncSessionLocal() as verifier:
+                rows = (
+                    await verifier.execute(
+                        select(
+                            Photo.storage_path,
+                            Photo.compressed_path,
+                            Photo.thumbnail_path,
+                        ).where(
+                            or_(
+                                Photo.storage_path.in_(written),
+                                Photo.compressed_path.in_(written),
+                                Photo.thumbnail_path.in_(written),
+                            )
+                        )
+                    )
+                ).all()
+            referenced: set[str] = set()
+            for row in rows:
+                for path in row:
+                    if path is not None:
+                        referenced.add(path)
+            removable = [key for key in written if key not in referenced]
+            if removable:
+                failed = await discard_new_uploads(
+                    self._client(), self.settings.minio_bucket, removable
+                )
+                if failed:
+                    logger.warning(
+                        "photo_cleanup_unverified",
+                        reason="delete_failed",
+                        attempt_id=uuid4().hex,
+                    )
         except Exception as error:
             logger.warning("photo_cleanup_unverified", error_type=type(error).__name__)
 
@@ -325,21 +432,32 @@ class PhotoService:
             classification_filter=self._classification_filter(actor),
         )
 
-    async def get(self, photo_id: UUID, *, actor: User) -> Photo:
+    async def get(
+        self,
+        photo_id: UUID,
+        *,
+        actor: User,
+        lock: bool = True,
+        populate_existing: bool = False,
+    ) -> Photo:
         candidate = await self.photos.get_by_id(photo_id)
         if candidate is None:
             raise NotFoundException("Photo")
         if candidate.entity_type == "document":
-            parent = await self.session.scalar(
+            parent_query = (
                 select(Document)
                 .where(Document.id == candidate.entity_id, Document.deleted_at.is_(None))
                 .options(selectinload(Document.versions))
-                .with_for_update()
                 .execution_options(populate_existing=True)
             )
+            if lock:
+                parent_query = parent_query.with_for_update()
+            parent = await self.session.scalar(parent_query)
             if parent is None:
                 raise NotFoundException("Photo")
-        photo = await self.photos.get_by_id(photo_id, for_update=True)
+        photo = await self.photos.get_by_id(
+            photo_id, for_update=lock, populate_existing=populate_existing
+        )
         if photo is None:
             raise NotFoundException("Photo")
         await ensure_entity_access(self.session, photo.entity_type, photo.entity_id, actor)
@@ -423,22 +541,49 @@ class PhotoService:
         return reviewed_photo
 
     async def signed_url(self, photo_id: UUID, *, variant: str, actor: User) -> str:
-        photo = await self.get(photo_id, actor=actor)
+        photo = await self.get(photo_id, actor=actor, lock=False)
         object_key = self._object_key_for_variant(photo, variant)
+        if object_key == photo.storage_path:
+            expected_size: int | None = photo.size_bytes
+            expected_mime: str | None = photo.mime_type
+        else:
+            expected_size = None
+            expected_mime = "image/jpeg"
+        await stat_verified_object(
+            self._client(),
+            self.settings.minio_bucket,
+            object_key,
+            expected_size=expected_size,
+            expected_mime=expected_mime,
+        )
+        url = await issue_presigned_get_url(
+            lambda: minio_signed_url_client(self.settings).presigned_get_object(
+                self.settings.minio_bucket,
+                object_key,
+                expires=timedelta(seconds=SIGNED_URL_SECONDS),
+                response_headers={"response-cache-control": "no-store"},
+            )
+        )
+        refreshed = await self.get(photo_id, actor=actor, lock=False, populate_existing=True)
+        if self._object_key_for_variant(refreshed, variant) != object_key:
+            raise AppException(
+                "The requested file variant changed during URL issuance.",
+                status_code=503,
+                error_code="FILE_STORAGE_UNAVAILABLE",
+            )
         await self.audit.record(
             action=f"photos.{variant}.downloaded",
             user_id=actor.id,
-            entity_type=photo.entity_type,
-            entity_id=photo.entity_id,
-            new_values={"photo_id": str(photo.id)},
+            entity_type=refreshed.entity_type,
+            entity_id=refreshed.entity_id,
+            new_values={
+                "photo_id": str(refreshed.id),
+                "variant": variant,
+                "delivery_phase": "url_issued",
+            },
         )
         await self.session.commit()
-        return minio_signed_url_client(self.settings).presigned_get_object(
-            self.settings.minio_bucket,
-            object_key,
-            expires=timedelta(seconds=SIGNED_URL_SECONDS),
-            response_headers={"response-cache-control": "no-store"},
-        )
+        return url
 
     async def _ensure_evidence_classification_access(self, photo: Photo, actor: User) -> None:
         ensure_evidence_classification_access(photo.classification, photo.uploaded_by, actor)
@@ -979,7 +1124,7 @@ class PhotoService:
         return photo.storage_path
 
     def _client(self) -> Minio:
-        return minio_client(self.settings)
+        return minio_upload_client(self.settings)
 
     def _upload_object(self, object_key: str, data: bytes, content_type: str) -> None:
         client = self._client()

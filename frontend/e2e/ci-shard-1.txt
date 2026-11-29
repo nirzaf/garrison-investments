@@ -21,3 +21,4 @@ business-roles.e2e.ts › a second HR Manager approves the exact candidate rejec
 business-roles.e2e.ts › HR requests a project assignment for a director to approve
 dashboard-readiness.e2e.ts › dashboard distinguishes missing summary and confirmed empty activity
 dashboard-readiness.e2e.ts › readiness requires the database field and verifies reconnect
+reliability-accessibility.e2e.ts

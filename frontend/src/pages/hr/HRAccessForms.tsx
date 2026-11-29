@@ -9,13 +9,14 @@ import {
   type EmployeeDirectoryRecord
 } from '../../api/hr';
 import rolePermissions from '../roles/rolePermissions.json';
+import { HREmployeePicker } from './HREmployeePicker';
 
 export const hrInputClass = 'w-full rounded border border-theme-border bg-theme-input px-2 py-1.5';
 export const hrButtonClass =
   'rounded bg-brand-600 px-3 py-1.5 font-semibold text-white disabled:opacity-50';
 
 type Props = {
-  employees: EmployeeDirectoryRecord[];
+  employees?: EmployeeDirectoryRecord[];
   selectedEmployee: EmployeeDetailRecord | null;
   requests: AccessRequestRecord[];
   canRequest: boolean;
@@ -28,7 +29,6 @@ type Props = {
 type RequestType = 'provision' | 'link_existing' | 'role_change' | 'deactivate' | 'reactivate';
 
 export function HRAccessForms({
-  employees,
   selectedEmployee,
   requests,
   canRequest,
@@ -81,24 +81,14 @@ export function HRAccessForms({
       )}
       {canRequest && (
         <form className="space-y-2" onSubmit={submitRequest}>
-          <label className="block">
-            Employee{' '}
-            <input
-              name="employee"
-              list="hr-access-employees"
-              className={hrInputClass}
-              defaultValue={selectedEmployee?.id}
-              key={selectedEmployee?.id}
-              required
-            />
-          </label>
-          <datalist id="hr-access-employees">
-            {employees.map((employee) => (
-              <option key={employee.id} value={employee.id}>
-                {employee.full_name} ({employee.employee_code})
-              </option>
-            ))}
-          </datalist>
+          <HREmployeePicker
+            className={hrInputClass}
+            defaultValue={selectedEmployee?.id ?? ''}
+            key={selectedEmployee?.id ?? 'none'}
+            label="Employee"
+            name="employee"
+            required
+          />
           <label className="block">
             Requested action{' '}
             <select

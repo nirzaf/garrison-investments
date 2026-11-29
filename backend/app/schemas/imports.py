@@ -14,6 +14,8 @@ class ImportPreviewResponse(BaseModel):
     row_count: int
     errors: list[ImportErrorItem]
     valid: bool
+    total_error_count: int | None = None
+    errors_truncated: bool = False
 
 
 class ImportRunResponse(BaseModel):

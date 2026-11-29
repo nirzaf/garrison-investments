@@ -1,15 +1,44 @@
 import asyncio
-from collections.abc import Coroutine
-from functools import lru_cache
+import os
+from collections.abc import Callable, Coroutine
+from functools import lru_cache, partial
 from hashlib import sha256
+from uuid import UUID, uuid4
+from weakref import WeakKeyDictionary
 
+import certifi
 import structlog
+import urllib3
 from minio import Minio
+from minio.error import S3Error
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
+from app.models.auth import AuthSession
+from app.models.user import User
 from app.utils.exceptions import AppException
+from app.utils.permissions import BUSINESS_ROLES
+from app.utils.security import utc_now
 
 logger = structlog.get_logger(__name__)
+
+STORAGE_CONCURRENCY_LIMIT = 4
+STORAGE_CONNECT_TIMEOUT_SECONDS = 5.0
+STORAGE_READ_TIMEOUT_SECONDS = 30.0
+_loop_semaphores: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
+    WeakKeyDictionary()
+)
+
+
+def storage_semaphore() -> asyncio.Semaphore:
+    """Return the storage concurrency limiter owned by the running event loop."""
+    loop = asyncio.get_running_loop()
+    semaphore = _loop_semaphores.get(loop)
+    if semaphore is None:
+        semaphore = asyncio.Semaphore(STORAGE_CONCURRENCY_LIMIT)
+        _loop_semaphores[loop] = semaphore
+    return semaphore
 
 
 async def settle_storage_operation[T](operation: Coroutine[object, object, T]) -> T:
@@ -28,6 +57,12 @@ async def settle_storage_operation[T](operation: Coroutine[object, object, T]) -
         if not task.cancelled():
             task.exception()
         raise
+
+
+async def run_storage_operation[T](operation: Callable[[], T]) -> T:
+    """Execute blocking storage work off the event loop under a loop-local permit."""
+    async with storage_semaphore():
+        return await settle_storage_operation(asyncio.to_thread(operation))
 
 
 async def original_digest(
@@ -56,7 +91,7 @@ async def original_digest(
                 response.release_conn()
 
     try:
-        return await settle_storage_operation(asyncio.to_thread(digest))
+        return await run_storage_operation(digest)
     except Exception as error:
         raise AppException(
             "The original upload could not be verified. Retry the same upload.",
@@ -65,16 +100,168 @@ async def original_digest(
         ) from error
 
 
-async def discard_new_uploads(client: Minio, bucket: str, object_keys: list[str]) -> None:
+async def discard_new_uploads(client: Minio, bucket: str, object_keys: list[str]) -> list[str]:
+    """Attempt best-effort removal of uncommitted keys and return any keys not removed."""
+    failed: list[str] = []
+    attempt_id = uuid4().hex
     for object_key in object_keys:
         try:
-            await asyncio.to_thread(client.remove_object, bucket, object_key)
+            await run_storage_operation(partial(client.remove_object, bucket, object_key))
         except Exception as error:
-            logger.warning("upload_cleanup_failed", error_type=type(error).__name__)
+            failed.append(object_key)
+            logger.warning(
+                "upload_cleanup_failed",
+                error_type=type(error).__name__,
+                attempt_id=attempt_id,
+            )
+    return failed
+
+
+async def stat_verified_object(
+    client: Minio,
+    bucket: str,
+    object_key: str,
+    *,
+    expected_size: int | None = None,
+    expected_mime: str | None = None,
+) -> None:
+    """Verify an object exists in storage and matches expected authoritative metadata."""
+    try:
+        info = await run_storage_operation(lambda: client.stat_object(bucket, object_key))
+    except S3Error as error:
+        if error.code in {"NoSuchKey", "NoSuchObject"}:
+            raise AppException(
+                "The requested file is missing from storage.",
+                status_code=404,
+                error_code="FILE_OBJECT_MISSING",
+            ) from error
+        logger.warning("storage_stat_failed", error_code=error.code)
+        raise AppException(
+            "File storage is temporarily unavailable.",
+            status_code=503,
+            error_code="FILE_STORAGE_UNAVAILABLE",
+        ) from error
+    except AppException:
+        raise
+    except Exception as error:
+        logger.warning("storage_stat_failed", error_type=type(error).__name__)
+        raise AppException(
+            "File storage is temporarily unavailable.",
+            status_code=503,
+            error_code="FILE_STORAGE_UNAVAILABLE",
+        ) from error
+
+    if expected_size is not None and getattr(info, "size", None) != expected_size:
+        raise AppException(
+            "The stored file metadata is invalid.",
+            status_code=503,
+            error_code="FILE_OBJECT_INVALID",
+        )
+    if expected_mime is not None and getattr(info, "content_type", None) != expected_mime:
+        raise AppException(
+            "The stored file metadata is invalid.",
+            status_code=503,
+            error_code="FILE_OBJECT_INVALID",
+        )
+
+
+async def issue_presigned_get_url(presign_operation: Callable[[], str]) -> str:
+    """Generate a signed download URL off the event loop and normalize transport errors."""
+    try:
+        url = await run_storage_operation(presign_operation)
+    except AppException:
+        raise
+    except Exception as error:
+        logger.warning("storage_presign_failed", error_type=type(error).__name__)
+        raise AppException(
+            "File storage is temporarily unavailable.",
+            status_code=503,
+            error_code="FILE_STORAGE_UNAVAILABLE",
+        ) from error
+    if not url:
+        raise AppException(
+            "File storage is temporarily unavailable.",
+            status_code=503,
+            error_code="FILE_STORAGE_UNAVAILABLE",
+        )
+    return url
+
+
+async def release_read_preflight(session: AsyncSession) -> None:
+    """Release a clean read-only preflight transaction before blocking I/O or CPU work."""
+    if not session.in_transaction():
+        return
+    if session.new or session.dirty or session.deleted:
+        return
+    # Detach clean identity-mapped objects (such as current_user) before rollback so
+    # scalar attributes remain readable without triggering synchronous lazy reloads.
+    session.expunge_all()
+    await session.rollback()
+
+
+def attach_auth_session(user: User, session_id: UUID | None) -> None:
+    """Attach verified auth session id to an actor instance without altering ORM schema."""
+    user.__dict__["_auth_session_id"] = session_id
+
+
+def actor_auth_session(user: User) -> UUID | None:
+    """Read the verified auth session id attached during authentication or actor reload."""
+    value = user.__dict__.get("_auth_session_id")
+    return value if isinstance(value, UUID) else None
+
+
+async def reload_verified_actor(
+    session: AsyncSession,
+    *,
+    actor_id: UUID,
+    expected_role: str,
+    expected_access_revision: int,
+    auth_session_id: UUID | None = None,
+) -> User:
+    """Reload actor after ending a preflight transaction and verify active authorization."""
+    user = await session.scalar(
+        select(User).where(User.id == actor_id).execution_options(populate_existing=True)
+    )
+    if (
+        user is None
+        or not user.is_active
+        or user.role != expected_role
+        or user.role not in BUSINESS_ROLES
+        or user.access_revision != expected_access_revision
+    ):
+        raise AppException(
+            "Invalid or expired session.",
+            status_code=401,
+            error_code="INVALID_TOKEN",
+        )
+    if auth_session_id is not None:
+        auth_session = await session.scalar(
+            select(AuthSession)
+            .where(AuthSession.id == auth_session_id, AuthSession.user_id == actor_id)
+            .execution_options(populate_existing=True)
+        )
+        if not auth_session or auth_session.revoked_at or auth_session.expires_at <= utc_now():
+            raise AppException(
+                "Invalid or expired session.",
+                status_code=401,
+                error_code="INVALID_TOKEN",
+            )
+    attach_auth_session(user, auth_session_id)
+    return user
 
 
 def minio_client(settings: Settings) -> Minio:
     return _client(
+        settings.minio_endpoint,
+        settings.minio_root_user,
+        settings.minio_root_password,
+        settings.minio_secure,
+    )
+
+
+def minio_upload_client(settings: Settings) -> Minio:
+    """Return an upload/stat MinIO client with bounded connect/read timeouts and no retry loop."""
+    return _bounded_client(
         settings.minio_endpoint,
         settings.minio_root_user,
         settings.minio_root_password,
@@ -99,4 +286,26 @@ def _client(endpoint: str, access_key: str, secret_key: str, secure: bool) -> Mi
         secret_key=secret_key,
         secure=secure,
         region="us-east-1",
+    )
+
+
+@lru_cache(maxsize=8)
+def _bounded_client(endpoint: str, access_key: str, secret_key: str, secure: bool) -> Minio:
+    http_client = urllib3.PoolManager(
+        timeout=urllib3.Timeout(
+            connect=STORAGE_CONNECT_TIMEOUT_SECONDS,
+            read=STORAGE_READ_TIMEOUT_SECONDS,
+        ),
+        maxsize=10,
+        cert_reqs="CERT_REQUIRED",
+        ca_certs=os.environ.get("SSL_CERT_FILE") or certifi.where(),
+        retries=urllib3.Retry(total=0, raise_on_status=False),
+    )
+    return Minio(
+        endpoint,
+        access_key=access_key,
+        secret_key=secret_key,
+        secure=secure,
+        region="us-east-1",
+        http_client=http_client,
     )

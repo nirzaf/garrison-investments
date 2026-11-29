@@ -17,7 +17,7 @@ from app.schemas.imports import (
     ImportRunResponse,
 )
 from app.services.idempotency import validate_key
-from app.services.import_service import TEMPLATE_COLUMNS, ImportService
+from app.services.import_service import TEMPLATE_COLUMNS, ImportService, spool_upload_file
 from app.tasks.outbox import dispatch_import_outbox_for_batch
 from app.utils.permissions import COMPANY_RESOURCE_ROLES, PERMISSION_USERS_MANAGE
 
@@ -99,8 +99,11 @@ async def preview_import(
     session: DbSession,
     file: Annotated[UploadFile, File()],
 ) -> ImportPreviewResponse:
-    content = await file.read()
-    return await ImportService(session).preview(template_type, content, current_user)
+    spool, _, _ = await spool_upload_file(file)
+    try:
+        return await ImportService(session).preview(template_type, spool, current_user)
+    finally:
+        spool.close()
 
 
 @router.post("/{template_type}/run", response_model=ImportRunResponse)
@@ -111,14 +114,18 @@ async def run_import(
     file: Annotated[UploadFile, File()],
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> ImportRunResponse:
-    content = await file.read()
-    return await ImportService(session).run_import(
-        template_type=template_type,
-        file_name=file.filename or "import.csv",
-        content=content,
-        actor=current_user,
-        idempotency_key=validate_key(idempotency_key),
-    )
+    spool, _, digest = await spool_upload_file(file)
+    try:
+        return await ImportService(session).run_import(
+            template_type=template_type,
+            file_name=file.filename or "import.csv",
+            content=spool,
+            actor=current_user,
+            idempotency_key=validate_key(idempotency_key),
+            content_sha256=digest,
+        )
+    finally:
+        spool.close()
 
 
 @router.post("/{template_type}/run-async", response_model=ImportQueueResponse, status_code=202)
@@ -129,14 +136,18 @@ async def run_import_async_endpoint(
     file: Annotated[UploadFile, File()],
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> ImportQueueResponse:
-    content = await file.read()
-    batch = await ImportService(session).queue_import(
-        template_type=template_type,
-        file_name=file.filename or "import.csv",
-        content=content,
-        actor=current_user,
-        idempotency_key=validate_key(idempotency_key),
-    )
+    spool, _, digest = await spool_upload_file(file)
+    try:
+        batch = await ImportService(session).queue_import(
+            template_type=template_type,
+            file_name=file.filename or "import.csv",
+            content=spool,
+            actor=current_user,
+            idempotency_key=validate_key(idempotency_key),
+            content_sha256=digest,
+        )
+    finally:
+        spool.close()
     task_id = f"import-batch-{batch.batch_id}"
     if batch.status == "queued":
         # Persist the batch and TaskOutbox payload atomically before publishing,

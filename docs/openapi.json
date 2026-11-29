@@ -3697,6 +3697,18 @@
       },
       "Body_upload_tds_document_api_v1_suppliers__supplier_id__tds_document_post": {
         "properties": {
+          "expected_revision": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          },
           "file": {
             "contentMediaType": "application/octet-stream",
             "title": "File",
@@ -12825,6 +12837,11 @@
             "title": "Errors",
             "type": "array"
           },
+          "errors_truncated": {
+            "default": false,
+            "title": "Errors Truncated",
+            "type": "boolean"
+          },
           "row_count": {
             "title": "Row Count",
             "type": "integer"
@@ -12832,6 +12849,17 @@
           "template_type": {
             "title": "Template Type",
             "type": "string"
+          },
+          "total_error_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Error Count"
           },
           "valid": {
             "title": "Valid",
@@ -42911,6 +42939,24 @@
       },
       "post": {
         "operationId": "upload_document_api_v1_documents_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "multipart/form-data": {
@@ -70403,6 +70449,22 @@
               "format": "uuid",
               "title": "Supplier Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
             }
           }
         ],

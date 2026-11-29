@@ -22,10 +22,15 @@ class DocumentRepository:
         await self.session.flush()
         return version
 
-    async def get_document(self, document_id: UUID) -> Document | None:
-        result = await self.session.execute(
-            self._with_versions().where(Document.id == document_id, Document.deleted_at.is_(None))
+    async def get_document(
+        self, document_id: UUID, *, populate_existing: bool = False
+    ) -> Document | None:
+        query = self._with_versions().where(
+            Document.id == document_id, Document.deleted_at.is_(None)
         )
+        if populate_existing:
+            query = query.execution_options(populate_existing=True)
+        result = await self.session.execute(query)
         return result.scalar_one_or_none()
 
     async def lock_document(self, document_id: UUID) -> Document | None:

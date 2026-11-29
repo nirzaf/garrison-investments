@@ -22,18 +22,30 @@ const placementClasses = {
 };
 
 export function Dialog({
-  open, onClose, title, description, closeLabel, closeOnBackdrop, children, busy, initialFocus, placement = 'center'
+  open,
+  onClose,
+  title,
+  description,
+  closeLabel,
+  closeOnBackdrop,
+  children,
+  busy,
+  initialFocus,
+  placement = 'center'
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
+  const initialFocusRef = useRef(initialFocus);
+  initialFocusRef.current = initialFocus;
   const titleId = useId();
   const descriptionId = useId();
+  const isDrawer = placement === 'left' || placement === 'right';
 
   useLayoutEffect(() => {
     const dialog = ref.current;
     if (!open || !dialog) return;
     const opener = document.activeElement;
     if (!dialog.open) dialog.showModal();
-    initialFocus?.current?.focus();
+    initialFocusRef.current?.current?.focus();
     return () => {
       if (dialog.open) dialog.close();
       if (opener instanceof HTMLElement && opener.isConnected && opener.getClientRects().length) {
@@ -42,22 +54,49 @@ export function Dialog({
         document.querySelector<HTMLElement>('[data-portal-focus]')?.focus();
       }
     };
-  }, [open, initialFocus]);
+  }, [open]);
 
   return (
-    <dialog ref={ref} aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined}
-      onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
-      onClick={(event) => { if (closeOnBackdrop && !busy && event.target === event.currentTarget) onClose(); }}
-      className={`portal-dialog max-w-full overflow-hidden border border-theme-border bg-theme-card text-theme-text-primary shadow-xl ${placementClasses[placement]}`}>
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      aria-describedby={description ? descriptionId : undefined}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!busy) onClose();
+      }}
+      onClick={(event) => {
+        if (closeOnBackdrop && !busy && event.target === event.currentTarget) onClose();
+      }}
+      className={`portal-dialog max-w-full overflow-hidden border border-theme-border bg-theme-card text-theme-text-primary shadow-xl ${placementClasses[placement]}`}
+    >
       {open && (
-        <section className="flex max-h-[calc(100dvh-2rem)] flex-col">
+        <section className={`flex flex-col ${isDrawer ? 'h-dvh max-h-dvh' : 'max-h-[calc(100dvh-2rem)]'}`}>
           <header className="flex items-center justify-between gap-3 border-b border-theme-border p-4">
-            <h2 id={titleId} className="text-lg font-semibold">{title}</h2>
-            <Button variant="ghost" className="min-w-11 !px-2" aria-label={closeLabel ?? `Close ${title.toLowerCase()}`}
-              disabled={busy} onClick={onClose}><X size={20} aria-hidden="true" /></Button>
+            <h2 id={titleId} className="text-lg font-semibold">
+              {title}
+            </h2>
+            <Button
+              variant="ghost"
+              className="min-w-11 !px-2"
+              aria-label={closeLabel ?? `Close ${title.toLowerCase()}`}
+              disabled={busy}
+              onClick={onClose}
+            >
+              <X size={20} aria-hidden="true" />
+            </Button>
           </header>
           <div className="overflow-y-auto p-4">
-            {description && <p id={descriptionId} className="mb-4 text-theme-text-secondary">{description}</p>}
+            {busy ? (
+              <p role="status" className="sr-only">
+                Working. This dialog cannot be dismissed until the action finishes.
+              </p>
+            ) : null}
+            {description && (
+              <p id={descriptionId} className="mb-4 text-theme-text-secondary">
+                {description}
+              </p>
+            )}
             {children}
           </div>
         </section>

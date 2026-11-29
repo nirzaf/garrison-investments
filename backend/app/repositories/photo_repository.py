@@ -17,10 +17,14 @@ class PhotoRepository:
         await self.session.flush()
         return photo
 
-    async def get_by_id(self, photo_id: UUID, *, for_update: bool = False) -> Photo | None:
+    async def get_by_id(
+        self, photo_id: UUID, *, for_update: bool = False, populate_existing: bool = False
+    ) -> Photo | None:
         query = select(Photo).where(Photo.id == photo_id, Photo.deleted_at.is_(None))
         if for_update:
-            query = query.with_for_update().execution_options(populate_existing=True)
+            query = query.with_for_update()
+        if for_update or populate_existing:
+            query = query.execution_options(populate_existing=True)
         return await self.session.scalar(query)
 
     async def get_deleted_by_id(self, photo_id: UUID, *, for_update: bool = False) -> Photo | None:

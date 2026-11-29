@@ -98,6 +98,8 @@ export function AppLayout() {
   const denied = isAxiosError(unread.error) && [401, 403].includes(unread.error.response?.status ?? 0);
   const unreadCount = denied ? undefined : unread.data;
   const staleUnread = unreadCount !== undefined && (unread.isError || unread.fetchStatus === 'paused');
+  const unreadDisplay =
+    unreadCount !== undefined && unreadCount > 99 ? '99+' : String(unreadCount ?? '');
   const unreadLabel = unreadCount === undefined
     ? `Notifications, unread count ${unread.isPending && unread.fetchStatus !== 'paused' ? 'loading' : 'unavailable'}`
     : unreadCount === 0 && !staleUnread ? 'Notifications'
@@ -161,10 +163,15 @@ export function AppLayout() {
                 className="relative grid size-11 place-items-center rounded-lg border border-theme-border-control text-theme-text-secondary hover:bg-theme-card-elevated"
                 to="/notifications"
               >
-                <Bell className="h-5 w-5" />
+                <Bell className="h-5 w-5" aria-hidden="true" />
                 {unreadCount !== undefined && (unreadCount > 0 || staleUnread) ? (
-                  <span className="absolute -right-2 -top-2 min-w-5 rounded-full bg-red-600 px-1 text-center text-xs font-semibold text-white">
-                    {unreadCount}{staleUnread ? ' stale' : ''}
+                  <span className="pointer-events-none absolute -right-2 -top-2 inline-flex max-w-[3.25rem] items-center gap-0.5 truncate rounded-full bg-red-700 px-1.5 py-0.5 text-center text-[11px] font-semibold leading-none text-white">
+                    <span>{unreadDisplay}</span>
+                    {staleUnread ? (
+                      <span aria-hidden="true" title="Unread count may be stale">
+                        !
+                      </span>
+                    ) : null}
                   </span>
                 ) : null}
               </Link>
@@ -195,31 +202,31 @@ export function AppLayout() {
                       </div>
                     </div>
                     <Link
-                      className="mt-2 flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-theme-text-secondary hover:bg-theme-card-elevated"
+                      className="mt-2 flex min-h-11 w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-theme-text-secondary hover:bg-theme-card-elevated"
                       onClick={() => setAccountMenuLocation(undefined)}
                       to="/profile"
                     >
-                      <UserRound className="h-4 w-4" />
+                      <UserRound className="h-4 w-4" aria-hidden="true" />
                       Profile
                     </Link>
                     <Link
-                      className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-theme-text-secondary hover:bg-theme-card-elevated"
+                      className="flex min-h-11 w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-theme-text-secondary hover:bg-theme-card-elevated"
                       onClick={() => setAccountMenuLocation(undefined)}
                       to="/change-password"
                     >
-                      <ShieldCheck className="h-4 w-4" />
+                      <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                       Change password
                     </Link>
                     <Link
-                      className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-theme-text-secondary hover:bg-theme-card-elevated"
+                      className="flex min-h-11 w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-theme-text-secondary hover:bg-theme-card-elevated"
                       onClick={() => setAccountMenuLocation(undefined)}
                       to="/manual"
                     >
-                      <BookOpen className="h-4 w-4" />
+                      <BookOpen className="h-4 w-4" aria-hidden="true" />
                       User Manual
                     </Link>
                     <button
-                      className="mt-2 w-full rounded-md border-t border-theme-border px-3 py-2 text-left text-sm text-[var(--status-error-text)] hover:bg-[var(--status-error-bg)]"
+                      className="mt-2 min-h-11 w-full rounded-md border-t border-theme-border px-3 py-2 text-left text-sm text-[var(--status-error-text)] hover:bg-[var(--status-error-bg)]"
                       disabled={isSigningOut}
                       onClick={() => {
                         setSignOutError(false);

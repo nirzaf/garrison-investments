@@ -1341,7 +1341,7 @@ def test_ci_uses_github_hosted_runners_and_production_stays_isolated() -> None:
 
     assert ci_source.count("runs-on: ubuntu-24.04") == 4
     assert "runs-on: [self-hosted" not in ci_source
-    assert "cache-dependency-path: backend/requirements.txt" in ci_source
+    assert "cache-dependency-path: backend/requirements.lock" in ci_source
     assert "cache-dependency-path: frontend/package-lock.json" in ci_source
     assert "max-parallel: 4" in ci_source
     assert "runs-on: ubuntu-24.04" in deploy_source

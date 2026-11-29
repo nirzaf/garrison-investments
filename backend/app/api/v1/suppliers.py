@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, Query, Response, UploadFile, status
 
 from app.api.dependencies import DbSession, require_permission
 from app.models.user import User
@@ -12,6 +12,8 @@ from app.schemas.suppliers import (
     SupplierResponse,
     SupplierUpdateRequest,
 )
+from app.services.idempotency import validate_key
+from app.services.storage_service import release_read_preflight
 from app.services.supplier_service import SIGNED_URL_SECONDS, SupplierService
 from app.utils.permissions import PERMISSION_SUPPLIERS_MANAGE
 
@@ -69,12 +71,19 @@ async def upload_tds_document(
     supplier_id: UUID,
     current_user: CanManageSuppliers,
     session: DbSession,
+    response: Response,
     file: Annotated[UploadFile, File()],
+    expected_revision: Annotated[int | None, Form(ge=1)] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> SupplierResponse:
+    response.headers["Cache-Control"] = "no-store"
+    await release_read_preflight(session)
     supplier = await SupplierService(session).upload_tds_document(
         supplier_id,
         file,
         current_user,
+        expected_revision=expected_revision,
+        idempotency_key=validate_key(idempotency_key),
     )
     return SupplierResponse.model_validate(supplier)
 

@@ -1,5 +1,13 @@
+import axios from 'axios';
 import { apiClient, EXPORT_TIMEOUT_MS } from './client';
 import type { components, paths } from './schema';
+
+export function isAbortError(error: unknown): boolean {
+  return (
+    axios.isCancel(error) ||
+    (error instanceof Error && (error.name === 'CanceledError' || error.name === 'AbortError'))
+  );
+}
 
 export type HrSchemas = components['schemas'];
 export type HrServiceRequestType = HrSchemas['HrServiceRequestCreateRequest']['request_type'];
@@ -176,8 +184,10 @@ export async function downloadHrSummary(format: HrReportFormat, filters: HrRepor
   }
 }
 
-export async function listDepartments() {
-  const { data } = await apiClient.get<HrSchemas['DepartmentListResponse']>('/hr/departments');
+export async function listDepartments(signal?: AbortSignal) {
+  const { data } = await apiClient.get<HrSchemas['DepartmentListResponse']>('/hr/departments', {
+    signal
+  });
   return data;
 }
 
@@ -186,8 +196,10 @@ export async function createDepartment(payload: HrSchemas['DepartmentCreateReque
   return data;
 }
 
-export async function listPositions() {
-  const { data } = await apiClient.get<HrSchemas['PositionListResponse']>('/hr/positions');
+export async function listPositions(signal?: AbortSignal) {
+  const { data } = await apiClient.get<HrSchemas['PositionListResponse']>('/hr/positions', {
+    signal
+  });
   return data;
 }
 
@@ -203,22 +215,27 @@ export async function getOrgChart() {
 
 // --- Employees & Private Vault ---
 
-export async function listEmployees(params?: {
-  search?: string;
-  employment_status?: string;
-  department_id?: string;
-  limit?: number;
-  offset?: number;
-}) {
+export async function listEmployees(
+  params?: {
+    search?: string;
+    employment_status?: string;
+    department_id?: string;
+    limit?: number;
+    offset?: number;
+  },
+  signal?: AbortSignal
+) {
   const { data } = await apiClient.get<HrSchemas['EmployeeDirectoryListResponse']>(
     '/hr/employees',
-    { params }
+    { params, signal }
   );
   return data;
 }
 
-export async function getEmployee(employeeId: string) {
-  const { data } = await apiClient.get<EmployeeDetailRecord>(`/hr/employees/${employeeId}`);
+export async function getEmployee(employeeId: string, signal?: AbortSignal) {
+  const { data } = await apiClient.get<EmployeeDetailRecord>(`/hr/employees/${employeeId}`, {
+    signal
+  });
   return data;
 }
 
@@ -268,10 +285,14 @@ export async function getEmployeeHistory(employeeId: string) {
   return data;
 }
 
-export async function getEmployeePrivate(employeeId: string, revealSensitive = false) {
+export async function getEmployeePrivate(
+  employeeId: string,
+  revealSensitive = false,
+  signal?: AbortSignal
+) {
   const { data } = await apiClient.get<EmployeeSensitiveRecord>(
     `/hr/employees/${employeeId}/private`,
-    { params: { reveal_sensitive: revealSensitive } }
+    { params: { reveal_sensitive: revealSensitive }, signal }
   );
   return data;
 }
@@ -289,10 +310,10 @@ export async function upsertEmployeePrivate(
 
 // --- Access Requests & 7-Column Workbook ---
 
-export async function listAccessRequests(requestStatus?: string) {
+export async function listAccessRequests(requestStatus?: string, signal?: AbortSignal) {
   const { data } = await apiClient.get<HrSchemas['AccessRequestListResponse']>(
     '/hr/access-requests',
-    { params: requestStatus ? { request_status: requestStatus } : undefined }
+    { params: requestStatus ? { request_status: requestStatus } : undefined, signal }
   );
   return data;
 }
@@ -340,8 +361,10 @@ export async function applyHrWorkbook(payload: HrSchemas['WorkbookApplyRequest']
 
 // --- Recruitment & Onboarding ---
 
-export async function listRequisitions() {
-  const { data } = await apiClient.get<HrSchemas['RequisitionListResponse']>('/hr/requisitions');
+export async function listRequisitions(signal?: AbortSignal) {
+  const { data } = await apiClient.get<HrSchemas['RequisitionListResponse']>('/hr/requisitions', {
+    signal
+  });
   return data;
 }
 
@@ -636,9 +659,10 @@ export async function getHrDocumentDownloadUrl(documentId: string, version?: num
   return data;
 }
 
-export async function listExpiringCompliance(withinDays = 30) {
+export async function listExpiringCompliance(withinDays = 30, signal?: AbortSignal) {
   const { data } = await apiClient.get<ExpiringComplianceResponse>('/hr/compliance/expiring', {
-    params: { within_days: withinDays }
+    params: { within_days: withinDays },
+    signal
   });
   return data;
 }
@@ -819,8 +843,10 @@ export async function listOvertimeRequests() {
 
 // --- Leave Management ---
 
-export async function listLeaveTypes() {
-  const { data } = await apiClient.get<HrSchemas['LeaveTypeListResponse']>('/hr/leave/types');
+export async function listLeaveTypes(signal?: AbortSignal) {
+  const { data } = await apiClient.get<HrSchemas['LeaveTypeListResponse']>('/hr/leave/types', {
+    signal
+  });
   return data;
 }
 
@@ -1008,8 +1034,10 @@ export async function refreshLeaveRequestRoute(
 
 // --- Policies, Letters, Service Requests, Offboarding ---
 
-export async function listPolicies() {
-  const { data } = await apiClient.get<HrSchemas['PolicyDocumentListResponse']>('/hr/policies');
+export async function listPolicies(signal?: AbortSignal) {
+  const { data } = await apiClient.get<HrSchemas['PolicyDocumentListResponse']>('/hr/policies', {
+    signal
+  });
   return data;
 }
 
@@ -1072,11 +1100,12 @@ export async function resolveServiceRequest(
   return data;
 }
 
-export async function listOffboardingCases(employeeId?: string) {
+export async function listOffboardingCases(employeeId?: string, signal?: AbortSignal) {
   const { data } = await apiClient.get<HrSchemas['OffboardingCaseListResponse']>(
     '/hr/offboarding',
     {
-      params: { employee_id: employeeId }
+      params: { employee_id: employeeId },
+      signal
     }
   );
   return data;
@@ -1437,8 +1466,8 @@ export async function createHrCase(payload: HrSchemas['HrCaseCreateRequest']) {
 
 // --- Self-Service (/hr/me) ---
 
-export async function getMyHrProfile() {
-  const { data } = await apiClient.get<EmployeeSelfRecord>('/hr/me');
+export async function getMyHrProfile(signal?: AbortSignal) {
+  const { data } = await apiClient.get<EmployeeSelfRecord>('/hr/me', { signal });
   return data;
 }
 
@@ -1447,10 +1476,14 @@ export async function updateMyHrProfile(payload: HrSchemas['EmployeeSelfUpdateRe
   return data;
 }
 
-export async function listMyLeaveTypes(startDate?: string, endDate?: string) {
+export async function listMyLeaveTypes(
+  startDate?: string,
+  endDate?: string,
+  signal?: AbortSignal
+) {
   const { data } = await apiClient.get<HrSchemas['SelfServiceLeaveTypeListResponse']>(
     '/hr/me/leave-types',
-    { params: { start_date: startDate, end_date: endDate } }
+    { params: { start_date: startDate, end_date: endDate }, signal }
   );
   return data;
 }
@@ -1548,24 +1581,30 @@ export async function submitMyOvertime(payload: HrSchemas['OvertimeSelfCreateReq
   return data;
 }
 
-export async function getMyLeaveBalances() {
+export async function getMyLeaveBalances(signal?: AbortSignal) {
   const { data } =
-    await apiClient.get<HrSchemas['LeaveBalanceListResponse']>('/hr/me/leave-balances');
+    await apiClient.get<HrSchemas['LeaveBalanceListResponse']>('/hr/me/leave-balances', {
+      signal
+    });
   return data;
 }
 
 export async function getMyLeaveUnits(
-  params: paths['/api/v1/hr/me/leave-units']['get']['parameters']['query']
+  params: paths['/api/v1/hr/me/leave-units']['get']['parameters']['query'],
+  signal?: AbortSignal
 ) {
   const { data } = await apiClient.get<HrSchemas['LeaveUnitsResponse']>('/hr/me/leave-units', {
-    params
+    params,
+    signal
   });
   return data;
 }
 
-export async function listMyLeaveRequests() {
+export async function listMyLeaveRequests(signal?: AbortSignal) {
   const { data } =
-    await apiClient.get<HrSchemas['LeaveRequestListResponse']>('/hr/me/leave-requests');
+    await apiClient.get<HrSchemas['LeaveRequestListResponse']>('/hr/me/leave-requests', {
+      signal
+    });
   return data;
 }
 
@@ -1592,9 +1631,9 @@ export async function resubmitMyLeaveRequest(
   return data;
 }
 
-export async function listMyAttendance() {
+export async function listMyAttendance(signal?: AbortSignal) {
   const { data } =
-    await apiClient.get<HrSchemas['AttendanceEntryListResponse']>('/hr/me/attendance');
+    await apiClient.get<HrSchemas['AttendanceEntryListResponse']>('/hr/me/attendance', { signal });
   return data;
 }
 
@@ -1608,8 +1647,10 @@ export async function requestMyAttendanceCorrection(
   return data;
 }
 
-export async function listMyHrDocuments() {
-  const { data } = await apiClient.get<HrSchemas['HrDocumentListResponse']>('/hr/me/documents');
+export async function listMyHrDocuments(signal?: AbortSignal) {
+  const { data } = await apiClient.get<HrSchemas['HrDocumentListResponse']>('/hr/me/documents', {
+    signal
+  });
   return data;
 }
 
@@ -1643,9 +1684,9 @@ export async function acknowledgeMyPolicy(
   return data;
 }
 
-export async function listMyServiceRequests() {
+export async function listMyServiceRequests(signal?: AbortSignal) {
   const { data } =
-    await apiClient.get<HrSchemas['HrServiceRequestListResponse']>('/hr/me/requests');
+    await apiClient.get<HrSchemas['HrServiceRequestListResponse']>('/hr/me/requests', { signal });
   return data;
 }
 

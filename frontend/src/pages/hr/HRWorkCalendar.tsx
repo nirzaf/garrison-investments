@@ -18,14 +18,14 @@ import {
 } from '../../api/hr';
 import { useAuth } from '../../context/useAuth';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
+import { HREmployeePicker } from './HREmployeePicker';
 
 const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const;
 
 export function HRWorkCalendar({
-  employees,
   canReview
 }: {
-  employees: EmployeeDirectoryRecord[];
+  employees?: EmployeeDirectoryRecord[];
   canReview: boolean;
 }) {
   const client = useQueryClient();
@@ -276,19 +276,12 @@ export function HRWorkCalendar({
         )}
         {formType === 'shift' && (
           <>
-            <label>
-              Employee{' '}
-              <select name="employee" required defaultValue="" className={hrInputClass}>
-                <option value="" disabled>
-                  Select employee
-                </option>
-                {employees.map((employee) => (
-                  <option key={employee.id} value={employee.id}>
-                    {employee.full_name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <HREmployeePicker
+              className={hrInputClass}
+              label="Employee"
+              name="employee"
+              required
+            />
             <label>
               Effective to <input name="end_date" className={hrInputClass} type="date" />
             </label>
@@ -425,19 +418,12 @@ export function HRWorkCalendar({
           setLookup({ employeeId: String(data.get('employee')), date: String(data.get('date')) });
         }}
       >
-        <label>
-          Schedule for employee
-          <select name="employee" required defaultValue="" className={hrInputClass}>
-            <option value="" disabled>
-              Select employee
-            </option>
-            {employees.map((employee) => (
-              <option key={employee.id} value={employee.id}>
-                {employee.full_name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <HREmployeePicker
+          className={hrInputClass}
+          label="Schedule for employee"
+          name="employee"
+          required
+        />
         <label>
           Work date <input name="date" required type="date" className={hrInputClass} />
         </label>

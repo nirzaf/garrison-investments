@@ -95,6 +95,23 @@ Chrome instructions for browser coverage. [Project verification](../README.md#ve
 The UI changes are isolated from the existing server and deployment
 configuration. Reverting the local UI commits restores the preceding frontend.
 
+## Hardening pass — 2026-11-29 (UI UX PRO MAX + Playwright)
+
+Targeted advisory queries against the local `ui-ux-pro-max` skill (`SKILL.md` SHA-256 `409f57edd5...`, `scripts/search.py` SHA-256 `d54e648fe0...`):
+
+| Query | Domain / Stack | Adopted recommendation | Updated components |
+| --- | --- | --- | --- |
+| `dialog focus return` | `ux` | Stabilize dialog mount effect dependencies (`[open]`) to prevent child state reset, keep native `showModal()` focus restoration and `busy` close guard, and give full-height drawers `h-dvh max-h-dvh` | [`Dialog.tsx`](../frontend/src/components/shared/Dialog.tsx) |
+| `error summary validation` | `ux` / `react` | Pair polite status regions (`role="status"`) with error alerts (`role="alert"`), reset stale mutation errors on list retry, and check live server state before retrying failed notification writes | [`NotificationsPage.tsx`](../frontend/src/pages/notifications/NotificationsPage.tsx), [`ErrorBoundary.tsx`](../frontend/src/components/shared/ErrorBoundary.tsx), [`lazyWithRetry.tsx`](../frontend/src/components/shared/lazyWithRetry.tsx) |
+| `live count announcement` | `ux` | Invalidate both notification queries and `['dashboard-summary']` on confirmed changes; cap badge text at `99+` with full screen-reader `aria-label` and compact stale marker (`!`) | [`AppLayout.tsx`](../frontend/src/components/layout/AppLayout.tsx), [`NotificationsPage.tsx`](../frontend/src/pages/notifications/NotificationsPage.tsx) |
+| `pagination keyboard feedback` | `tailwind` / `react` | Use shared 50-row `Pagination`, `keepPreviousData` scoped by `user?.id`, visible `focus-within` search rings, `>=44px` (`min-h-11`) touch targets, `prefers-reduced-motion`, and `forced-colors` alert borders | [`AuditLogPage.tsx`](../frontend/src/pages/admin/AuditLogPage.tsx), [`Button.tsx`](../frontend/src/components/shared/Button.tsx), [`index.css`](../frontend/src/styles/index.css) |
+
+### Portal bootstrap split & HR data flow
+
+- [`main.tsx`](../frontend/src/main.tsx) dynamically imports [`BusinessPortal.tsx`](../frontend/src/BusinessPortal.tsx) only on business hostnames so `superadmin.garrisons.lk` never fetches `App`, `AuthProvider`, `QueryClient`, or router bundles. Entry `index.html` static JS closure dropped from 8 files (`649,892` raw / `199,387` gzip bytes) to 2 files (`223,246` raw / `69,442` gzip bytes); `SupportLoginPage` remains isolated (`181,377` raw / `39,151` gzip bytes). Daily report and supervisor offline routes remain eager in [`App.tsx`](../frontend/src/App.tsx).
+- [`HRWorkspacePage.tsx`](../frontend/src/pages/hr/HRWorkspacePage.tsx) and [`HRMePage.tsx`](../frontend/src/pages/hr/HRMePage.tsx) cancel superseded/departed requests via `AbortSignal` (`isAbortError`), fetch `/api/v1/hr/employees` only on `directory`, clear cached state on account switch, and replace inline dropdowns/datalists with paginated searchable [`HREmployeePicker.tsx`](../frontend/src/pages/hr/HREmployeePicker.tsx).
+- Chrome Playwright verification ([`reliability-accessibility.e2e.ts`](../frontend/e2e/reliability-accessibility.e2e.ts), 5/5 passed in 19.4 s against prebuilt preview + disposable API): >=151-row audit pagination (`1–50` to `151–155`, backward nav, in-flight lock), notification state-checked retry + dashboard invalidation, local transient lazy-chunk retry vs bounded `Reload portal`, HR >50-employee picker without background enumeration, `light`/`dark` `320`/`375`/`768`/`1024`/`1440` zero horizontal overflow, `prefers-reduced-motion`, and 5-run startup medians (`cold`: 75 ms, `warm`: 114 ms).
+
 Dashboard summary sections share one availability state. Celebrations load
 independently, and denied requests suppress cached values. The notification
 badge marks cached counts as stale when a refresh fails. The connectivity

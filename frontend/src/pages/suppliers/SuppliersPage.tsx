@@ -356,8 +356,14 @@ function SupplierCard({
   const [error, setError] = useState('');
   const locked = useRef(false);
   const input = useRef<HTMLInputElement>(null);
+  const tdsAttempt = useRef<{
+    supplierId: string;
+    revision: number;
+    file: File;
+    key: string;
+  } | null>(null);
 
-  async function action(run: () => Promise<void>) {
+  async function action(run: () => Promise<void>, onConflict?: () => void) {
     if (locked.current) return;
     locked.current = true;
     setPending(true);
@@ -365,6 +371,10 @@ function SupplierCard({
     try {
       await run();
     } catch (failure) {
+      const status = (failure as { response?: { status?: number } })?.response?.status;
+      if (status === 409 && onConflict) {
+        onConflict();
+      }
       setError(formatApiError(failure, 'Unable to complete supplier action.'));
     } finally {
       locked.current = false;
@@ -412,26 +422,58 @@ function SupplierCard({
             className="form-field mt-1 w-full"
             type="file"
             accept=".pdf,.jpg,.jpeg,.png"
-            onChange={(event) => setFile(event.target.files?.[0])}
+            onChange={(event) => {
+              const selected = event.target.files?.[0];
+              if (tdsAttempt.current && tdsAttempt.current.file !== selected) {
+                tdsAttempt.current = null;
+              }
+              setFile(selected);
+            }}
           />
         </label>
         <button
           type="button"
           className={buttonClass}
-          disabled={!file}
+          disabled={!file || pending}
           onClick={() => {
-            if (!file) return;
+            if (locked.current || !file) return;
             if (file.size > 30 * 1024 * 1024) {
               setError('TDS documents must be 30 MiB or smaller.');
               return;
             }
-            void action(async () => {
-              setUploadedSupplier(await uploadSupplierTdsDocument(supplier.id, file));
-              setFile(undefined);
-              setLink('');
-              if (input.current) input.current.value = '';
-              refresh();
-            });
+            const prior = tdsAttempt.current;
+            const attempt =
+              prior &&
+              prior.supplierId === supplier.id &&
+              prior.file === file &&
+              prior.revision === supplier.revision
+                ? prior
+                : {
+                    supplierId: supplier.id,
+                    revision: supplier.revision,
+                    file,
+                    key: crypto.randomUUID(),
+                  };
+            tdsAttempt.current = attempt;
+            void action(
+              async () => {
+                setUploadedSupplier(
+                  await uploadSupplierTdsDocument(attempt.supplierId, attempt.file, {
+                    expectedRevision: attempt.revision,
+                    idempotencyKey: attempt.key,
+                  })
+                );
+                tdsAttempt.current = null;
+                setFile(undefined);
+                setLink('');
+                if (input.current) input.current.value = '';
+                refresh();
+              },
+              () => {
+                tdsAttempt.current = null;
+                refresh();
+              }
+            );
           }}
         >
           Upload TDS document

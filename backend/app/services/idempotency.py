@@ -81,9 +81,11 @@ async def resolve_or_reserve(
         .execution_options(populate_existing=True)
     )
     if record is None:
-        # The conflicting transaction rolled back and our insert was skipped; retry once.
+        # The conflicting transaction rolled back and our insert was skipped; retry safely once.
         await session.execute(
-            insert(IdempotencyRecord).values(key=key, user_id=user_id, route=route)
+            insert(IdempotencyRecord)
+            .values(key=key, user_id=user_id, route=route)
+            .on_conflict_do_nothing(index_elements=["key", "user_id", "route"])
         )
         record = await session.scalar(
             _lookup(key, user_id, route)
@@ -101,6 +103,8 @@ async def bind(
     route: str,
     resource_type: str,
     resource_id: UUID,
+    request_fingerprint: str | None = None,
+    response_json: dict[str, object] | None = None,
 ) -> UUID:
     """Bind ``resource_id`` to the reserved key; return the winner's id.
 
@@ -120,6 +124,8 @@ async def bind(
                     route=route,
                     resource_type=resource_type,
                     resource_id=resource_id,
+                    request_fingerprint=request_fingerprint,
+                    response_json=response_json,
                 )
                 session.add(record)
                 await session.flush()
@@ -135,16 +141,34 @@ async def bind(
         return record.resource_id
     record.resource_type = resource_type
     record.resource_id = resource_id
+    if request_fingerprint is not None:
+        record.request_fingerprint = request_fingerprint
+    if response_json is not None:
+        record.response_json = response_json
     await session.flush()
     return resource_id
+
+
 def upload_fingerprint(
-    operation: str, actor: UUID, target: UUID, name: str, mime: str, data: bytes,
+    operation: str,
+    actor: UUID,
+    target: UUID | None,
+    name: str,
+    mime: str,
+    data: bytes,
     **parameters: str | int | None,
 ) -> tuple[str, str]:
     digest = sha256(data).hexdigest()
     intent = {
-        "version": 1, "operation": operation, "actor": str(actor), "target": str(target),
-        "name": name, "mime": mime, "size": len(data), "digest": digest, **parameters,
+        "version": 1,
+        "operation": operation,
+        "actor": str(actor),
+        "target": str(target) if target is not None else None,
+        "name": name,
+        "mime": mime,
+        "size": len(data),
+        "digest": digest,
+        **parameters,
     }
     encoded = json.dumps(intent, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return sha256(encoded.encode()).hexdigest(), digest

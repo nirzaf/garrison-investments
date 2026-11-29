@@ -1,12 +1,14 @@
 import { Bell, BellOff, Check, CheckCheck } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../context/useAuth';
 import { formatApiError } from '../../api/errors';
 import { PageHeader } from '../../components/shared/PageHeader';
+import { Pagination } from '../../components/shared/Pagination';
 import { Link } from 'react-router-dom';
 
 import {
+  getUnreadCount,
   listNotifications,
   notificationQueryKey,
   markAllNotificationsRead,
@@ -20,48 +22,160 @@ import { isNotificationActionable, notificationWorkflowLink } from './workflowLi
 
 const PAGE_SIZE = 100;
 
+type FailedNotificationAction =
+  | { kind: 'read' | 'mute' | 'unmute'; id: string; title: string }
+  | { kind: 'mark_all' };
+
 export function NotificationsPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [offset, setOffset] = useState(0);
   const inFlight = useRef(false);
+  const retryingMutation = useRef(false);
   const [notice, setNotice] = useState<string>();
+  const [failedAction, setFailedAction] = useState<FailedNotificationAction | null>(null);
+  const [isRetryingMutation, setIsRetryingMutation] = useState(false);
   const key = notificationQueryKey(user?.id);
+
+  useEffect(() => {
+    setOffset(0);
+    setNotice(undefined);
+    setFailedAction(null);
+  }, [user?.id]);
+
   const list = useQuery({
     queryKey: [...key, 'list', offset],
     queryFn: ({ signal }) => listNotifications(PAGE_SIZE, offset, signal),
     enabled: Boolean(user?.id)
   });
+
+  useEffect(() => {
+    if (!list.data) return;
+    if (offset > 0 && offset >= list.data.total) {
+      const clamped =
+        list.data.total === 0 ? 0 : Math.floor((list.data.total - 1) / PAGE_SIZE) * PAGE_SIZE;
+      setOffset(clamped);
+    }
+  }, [list.data, offset]);
+
   const notifications = list.isError ? [] : list.data?.items ?? [];
   const total = list.isError ? 0 : list.data?.total ?? 0;
   const isLoading = list.isPending;
+
   const change = useMutation({
     networkMode: 'always',
     retry: false,
     gcTime: 0,
-    mutationFn: async (action: () => Promise<unknown>) => { await action(); },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: key });
-      setNotice('Notification settings updated.');
+    mutationFn: async (spec: FailedNotificationAction) => {
+      switch (spec.kind) {
+        case 'read':
+          return markNotificationRead(spec.id);
+        case 'mute':
+          return muteNotification(spec.id);
+        case 'unmute':
+          return unmuteNotification(spec.id);
+        case 'mark_all':
+          return markAllNotificationsRead();
+      }
+    },
+    onSuccess: async (_data, spec) => {
+      setFailedAction(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: key }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] })
+      ]);
+      setNotice(
+        spec.kind === 'mark_all'
+          ? 'All notifications marked read.'
+          : 'Notification settings updated.'
+      );
+    },
+    onError: (_err, spec) => {
+      setFailedAction(spec);
     }
   });
+
   const error = change.isError
     ? formatApiError(change.error, 'Unable to update notifications.')
-    : list.isError ? formatApiError(list.error, 'Unable to load notifications.') : null;
+    : list.isError
+      ? formatApiError(list.error, 'Unable to load notifications.')
+      : null;
+
   const loadNotifications = list.refetch;
-  const mutate = (action: () => Promise<unknown>) => {
-    if (inFlight.current) return;
+  const mutate = (spec: FailedNotificationAction) => {
+    if (inFlight.current || retryingMutation.current) return;
     inFlight.current = true;
     setNotice(undefined);
-    change.mutate(action, { onSettled: () => { inFlight.current = false; } });
+    setFailedAction(null);
+    change.mutate(spec, {
+      onSettled: () => {
+        inFlight.current = false;
+      }
+    });
   };
 
   function refreshNotifications() {
+    change.reset();
+    setFailedAction(null);
     if (offset === 0) {
       void loadNotifications();
     } else {
       setOffset(0);
     }
+  }
+
+  async function retryFailedAction() {
+    if (!failedAction || inFlight.current || retryingMutation.current) return;
+    const spec = failedAction;
+    retryingMutation.current = true;
+    setIsRetryingMutation(true);
+    setNotice(undefined);
+    try {
+      if (spec.kind === 'mark_all') {
+        const unread = await getUnreadCount();
+        if (unread === 0) {
+          change.reset();
+          setFailedAction(null);
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: key }),
+            queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] })
+          ]);
+          setNotice('All notifications are already marked read.');
+          return;
+        }
+      } else {
+        const currentPage = await listNotifications(PAGE_SIZE, offset);
+        const target = currentPage.items.find((item) => item.id === spec.id);
+        if (target) {
+          const alreadyApplied =
+            (spec.kind === 'read' && target.is_read) ||
+            (spec.kind === 'mute' && target.muted) ||
+            (spec.kind === 'unmute' && !target.muted);
+          if (alreadyApplied) {
+            change.reset();
+            setFailedAction(null);
+            await Promise.all([
+              queryClient.invalidateQueries({ queryKey: key }),
+              queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] })
+            ]);
+            setNotice(
+              spec.kind === 'read'
+                ? `"${spec.title}" is already marked read.`
+                : spec.kind === 'mute'
+                  ? `"${spec.title}" is already muted.`
+                  : `"${spec.title}" is already unmuted.`
+            );
+            return;
+          }
+        }
+      }
+    } catch {
+      // If pre-retry verification fails transiently, fall through to explicit retry.
+    } finally {
+      retryingMutation.current = false;
+      setIsRetryingMutation(false);
+    }
+    mutate(spec);
   }
 
   return (
@@ -70,32 +184,56 @@ export function NotificationsPage() {
         <PageHeader title="Notification History" />
         <div className="flex flex-wrap gap-2">
           <button
-            className="inline-flex min-h-10 items-center justify-center rounded-md border border-theme-border px-3 py-2 text-sm font-semibold text-theme-text-secondary hover:bg-theme-card-elevated"
-            disabled={isLoading}
+            className="inline-flex min-h-11 items-center justify-center rounded-md border border-theme-border px-3 py-2 text-sm font-semibold text-theme-text-secondary hover:bg-theme-card-elevated"
+            disabled={isLoading || isRetryingMutation}
             onClick={refreshNotifications}
             type="button"
           >
             Refresh
           </button>
           <button
-            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md border border-theme-border px-3 py-2 text-sm font-semibold text-theme-text-secondary hover:bg-theme-card-elevated"
-            disabled={isLoading || change.isPending}
-            onClick={() => mutate(markAllNotificationsRead)}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-theme-border px-3 py-2 text-sm font-semibold text-theme-text-secondary hover:bg-theme-card-elevated"
+            disabled={isLoading || change.isPending || isRetryingMutation}
+            onClick={() => mutate({ kind: 'mark_all' })}
             type="button"
           >
-            <CheckCheck className="h-4 w-4" />
+            <CheckCheck className="h-4 w-4" aria-hidden="true" />
             Mark all read
           </button>
         </div>
       </div>
 
-      {notice && <p role="status" className="alert-success rounded-lg p-3 text-sm">{notice}</p>}
+      {notice && (
+        <p role="status" className="alert-success rounded-lg p-3 text-sm">
+          {notice}
+        </p>
+      )}
       {error ? (
-        <div role="alert" className="alert-error flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-sm">
+        <div
+          role="alert"
+          className="alert-error flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-sm"
+        >
           <p>{error}</p>
-          <button className="font-semibold underline" onClick={refreshNotifications} type="button">
-            Retry
-          </button>
+          <div className="flex flex-wrap gap-3">
+            {change.isError && failedAction && !list.isError ? (
+              <button
+                className="min-h-11 px-2 font-semibold underline"
+                disabled={change.isPending || isRetryingMutation}
+                onClick={() => void retryFailedAction()}
+                type="button"
+              >
+                {isRetryingMutation ? 'Checking state…' : 'Retry update'}
+              </button>
+            ) : null}
+            <button
+              className="min-h-11 px-2 font-semibold underline"
+              disabled={isLoading || isRetryingMutation}
+              onClick={refreshNotifications}
+              type="button"
+            >
+              {change.isError && !list.isError ? 'Refresh list' : 'Retry'}
+            </button>
+          </div>
         </div>
       ) : null}
 
@@ -131,7 +269,7 @@ export function NotificationsPage() {
                     )}
                     {link && (
                       <Link
-                        className="mt-2 inline-block text-sm font-semibold text-brand-600 underline"
+                        className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-theme-link underline"
                         to={link.to}
                       >
                         {link.label}
@@ -161,26 +299,38 @@ export function NotificationsPage() {
                     </StatusBadge>
                     {!notification.is_read ? (
                       <button
-                        aria-label="Mark notification read"
+                        aria-label={`Mark "${notification.title}" read`}
                         className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-theme-border text-theme-text-secondary hover:bg-theme-card-elevated"
-                        disabled={change.isPending}
-                        onClick={() => mutate(() => markNotificationRead(notification.id))}
+                        disabled={change.isPending || isRetryingMutation}
+                        onClick={() =>
+                          mutate({ kind: 'read', id: notification.id, title: notification.title })
+                        }
                         type="button"
                       >
-                        <Check className="h-4 w-4" />
+                        <Check className="h-4 w-4" aria-hidden="true" />
                       </button>
                     ) : null}
                     <button
-                      aria-label={notification.muted ? 'Unmute notification' : 'Mute notification'}
+                      aria-label={
+                        notification.muted
+                          ? `Unmute "${notification.title}"`
+                          : `Mute "${notification.title}"`
+                      }
                       className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-theme-border text-theme-text-secondary hover:bg-theme-card-elevated"
-                      disabled={change.isPending}
-                      onClick={() => mutate(() => notification.muted ? unmuteNotification(notification.id) : muteNotification(notification.id))}
+                      disabled={change.isPending || isRetryingMutation}
+                      onClick={() =>
+                        mutate({
+                          kind: notification.muted ? 'unmute' : 'mute',
+                          id: notification.id,
+                          title: notification.title
+                        })
+                      }
                       type="button"
                     >
                       {notification.muted ? (
-                        <Bell className="h-4 w-4" />
+                        <Bell className="h-4 w-4" aria-hidden="true" />
                       ) : (
-                        <BellOff className="h-4 w-4" />
+                        <BellOff className="h-4 w-4" aria-hidden="true" />
                       )}
                     </button>
                   </div>
@@ -192,27 +342,14 @@ export function NotificationsPage() {
       )}
 
       {total > PAGE_SIZE ? (
-        <nav aria-label="Notification pages" className="flex items-center justify-between gap-3">
-          <button
-            className="rounded-md border border-theme-border px-3 py-2 text-sm font-semibold disabled:opacity-50"
-            disabled={isLoading || offset === 0}
-            onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-            type="button"
-          >
-            Newer
-          </button>
-          <p className="text-sm text-theme-text-secondary">
-            {offset + 1}–{Math.min(offset + notifications.length, total)} of {total}
-          </p>
-          <button
-            className="rounded-md border border-theme-border px-3 py-2 text-sm font-semibold disabled:opacity-50"
-            disabled={isLoading || offset + PAGE_SIZE >= total}
-            onClick={() => setOffset(offset + PAGE_SIZE)}
-            type="button"
-          >
-            Older
-          </button>
-        </nav>
+        <Pagination
+          label="Notification pages"
+          offset={offset}
+          limit={PAGE_SIZE}
+          total={total}
+          pending={list.isFetching}
+          onOffsetChange={setOffset}
+        />
       ) : null}
     </div>
   );

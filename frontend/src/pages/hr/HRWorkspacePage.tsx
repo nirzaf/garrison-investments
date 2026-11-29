@@ -22,6 +22,7 @@ import {
   getEmployeePrivate,
   getHrDocumentDownloadUrl,
   hrServiceRequestTypes,
+  isAbortError,
   listAccessRequests,
   listDepartments,
   listEmployeeDataQualityIssues,
@@ -64,6 +65,7 @@ import {
 } from '../../api/hr';
 import { formatApiError as errMsg } from '../../api/errors';
 import { HRAccessForms, hrInputClass } from './HRAccessForms';
+import { HREmployeePicker } from './HREmployeePicker';
 import { HROffboarding } from './HROffboarding';
 import { HRTraining } from './HRTraining';
 import { HRPerformanceReviews, HRPerformanceSetup } from './HRPerformanceReviews';
@@ -138,12 +140,12 @@ const coreResourceLabels: Record<CoreResource, string> = {
 const tabResources: Partial<Record<HrTab, CoreResource[]>> = {
   overview: ['departments'],
   directory: ['departments', 'positions', 'employees'],
-  access: ['employees', 'accessRequests'],
-  recruitment: ['employees', 'requisitions'],
+  access: ['accessRequests'],
+  recruitment: ['requisitions'],
   documents: ['documents', 'compliance'],
-  attendance: ['employees'],
-  leave: ['employees', 'leaveTypes'],
-  operations: ['employees', 'policies', 'offboarding']
+  attendance: [],
+  leave: ['leaveTypes'],
+  operations: ['policies', 'offboarding']
 };
 
 function OrgBranch({ node }: { node: OrgChartNode }) {
@@ -216,6 +218,8 @@ export function HRWorkspacePage() {
   const [coreLoading, setCoreLoading] = useState<Partial<Record<CoreResource, boolean>>>({});
   const [coreErrors, setCoreErrors] = useState<Partial<Record<CoreResource, string>>>({});
   const coreRequests = useRef<Partial<Record<CoreResource, number>>>({});
+  const coreControllers = useRef<Partial<Record<CoreResource, AbortController>>>({});
+  const employeeController = useRef<AbortController | null>(null);
   const automaticLoad = useRef<{ scope: string; search: string; offset: number } | undefined>(undefined);
 
   const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
@@ -326,23 +330,74 @@ export function HRWorkspacePage() {
 
   const [ltCode, setLtCode] = useState('');
   const [ltName, setLtName] = useState('');
+  const [openingBalanceEmp, setOpeningBalanceEmp] = useState('');
+
+  const previousUserId = useRef<string | undefined>(user?.id);
+  useEffect(() => {
+    if (previousUserId.current === user?.id) return;
+    previousUserId.current = user?.id;
+    Object.values(coreControllers.current).forEach((controller) => controller?.abort());
+    coreControllers.current = {};
+    employeeController.current?.abort();
+    employeeController.current = null;
+    ++employeeSelection.current;
+    automaticLoad.current = undefined;
+    setDepartments([]);
+    setPositions([]);
+    setEmployees([]);
+    setEmployeeTotal(0);
+    setSelectedEmp(null);
+    setOrgRoots(null);
+    setEmploymentHistory(null);
+    setPrivateVault(null);
+    setVaultPending(false);
+    setAccessRequests([]);
+    setRequisitions([]);
+    setDocuments([]);
+    setCompliance(null);
+    setLeaveTypes([]);
+    setPolicies([]);
+    setOffboarding([]);
+    setCoreLoading({});
+    setCoreErrors({});
+    setOpeningBalanceEmp('');
+  }, [user?.id]);
+
+  useEffect(() => {
+    const controllers = coreControllers;
+    const empController = employeeController;
+    return () => {
+      Object.values(controllers.current).forEach((controller) => controller?.abort());
+      empController.current?.abort();
+    };
+  }, []);
 
   const loadCore = useCallback(async (only?: CoreResource) => {
     const load = async <T,>(
       resource: CoreResource,
-      request: () => Promise<T>,
+      request: (signal: AbortSignal) => Promise<T>,
       accept: (result: T) => void
     ) => {
       if (only && only !== resource) return;
+      coreControllers.current[resource]?.abort();
+      const controller = new AbortController();
+      coreControllers.current[resource] = controller;
       const version = (coreRequests.current[resource] ?? 0) + 1;
       coreRequests.current[resource] = version;
       setCoreLoading((current) => ({ ...current, [resource]: true }));
       setCoreErrors((current) => ({ ...current, [resource]: undefined }));
       try {
-        const result = await request();
-        if (coreRequests.current[resource] === version) accept(result);
+        const result = await request(controller.signal);
+        if (controller.signal.aborted || coreRequests.current[resource] !== version) return;
+        accept(result);
       } catch (failure) {
-        if (coreRequests.current[resource] !== version) return;
+        if (
+          controller.signal.aborted ||
+          isAbortError(failure) ||
+          coreRequests.current[resource] !== version
+        ) {
+          return;
+        }
         setCoreErrors((current) => ({
           ...current,
           [resource]: errMsg(
@@ -351,31 +406,32 @@ export function HRWorkspacePage() {
           )
         }));
       } finally {
-        if (coreRequests.current[resource] === version) {
+        if (coreControllers.current[resource] === controller) {
           setCoreLoading((current) => ({ ...current, [resource]: false }));
         }
       }
     };
 
     const requests: Promise<void>[] = [];
-    const needsEmployees = tab && ['directory', 'access', 'recruitment', 'attendance', 'leave', 'operations'].includes(tab);
     if ((tab === 'overview' || tab === 'directory') && hasPerm('hr:employees:read')) {
-      requests.push(load('departments', listDepartments, (result) => setDepartments(result.items)));
+      requests.push(load('departments', (signal) => listDepartments(signal), (result) => setDepartments(result.items)));
     }
     if (tab === 'directory' && hasPerm('hr:employees:read')) {
       requests.push(
-        load('positions', listPositions, (result) => setPositions(result.items))
+        load('positions', (signal) => listPositions(signal), (result) => setPositions(result.items))
       );
-    }
-    if (needsEmployees && hasPerm('hr:employees:read')) {
       requests.push(
         load(
           'employees',
-          () => listEmployees({
-            search: tab === 'directory' ? debouncedEmployeeSearch || undefined : undefined,
-            offset: tab === 'directory' ? employeeOffset : 0,
-            limit: 50
-          }),
+          (signal) =>
+            listEmployees(
+              {
+                search: debouncedEmployeeSearch || undefined,
+                offset: employeeOffset,
+                limit: 50
+              },
+              signal
+            ),
           (result) => {
             setEmployees(result.items);
             setEmployeeTotal(result.total);
@@ -384,25 +440,25 @@ export function HRWorkspacePage() {
       );
     }
     if (tab === 'access' && (hasPerm('hr:employees:read') || hasPerm('users:manage'))) {
-      requests.push(load('accessRequests', listAccessRequests, (result) => setAccessRequests(result.items)));
+      requests.push(load('accessRequests', (signal) => listAccessRequests(undefined, signal), (result) => setAccessRequests(result.items)));
     }
     if (tab === 'documents' && hasPerm('hr:compliance:manage')) {
-      requests.push(load('compliance', () => listExpiringCompliance(60), setCompliance));
+      requests.push(load('compliance', (signal) => listExpiringCompliance(60, signal), setCompliance));
     }
     if (tab === 'recruitment' && hasPerm('hr:recruitment:manage')) {
-      requests.push(load('requisitions', listRequisitions, (result) => setRequisitions(result.items)));
+      requests.push(load('requisitions', (signal) => listRequisitions(signal), (result) => setRequisitions(result.items)));
     }
     if (tab === 'documents' && hasPerm('hr:documents:manage')) {
-      requests.push(load('documents', listHrDocuments, (result) => setDocuments(result.items)));
+      requests.push(load('documents', (signal) => listHrDocuments(undefined, signal), (result) => setDocuments(result.items)));
     }
     if (tab === 'leave' && hasPerm('hr:leave:manage')) {
-      requests.push(load('leaveTypes', listLeaveTypes, (result) => setLeaveTypes(result.items)));
+      requests.push(load('leaveTypes', (signal) => listLeaveTypes(signal), (result) => setLeaveTypes(result.items)));
     }
     if (tab === 'operations' && hasPerm('hr:employees:read')) {
-      requests.push(load('policies', listPolicies, (result) => setPolicies(result.items)));
+      requests.push(load('policies', (signal) => listPolicies(signal), (result) => setPolicies(result.items)));
     }
     if (tab === 'operations' && hasPerm('hr:offboarding:manage')) {
-      requests.push(load('offboarding', listOffboardingCases, (result) => setOffboarding(result.items)));
+      requests.push(load('offboarding', (signal) => listOffboardingCases(undefined, signal), (result) => setOffboarding(result.items)));
     }
     await Promise.all(requests);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -410,15 +466,22 @@ export function HRWorkspacePage() {
 
   const resourceScope = JSON.stringify([tab, user?.id, user?.role, perms]);
   useEffect(() => {
-    if (tab === 'directory' && employeeSearch.trim() !== debouncedEmployeeSearch) return;
     const previous = automaticLoad.current;
     const sameScope = previous?.scope === resourceScope;
+    if (!sameScope && previous !== undefined) {
+      Object.values(coreControllers.current).forEach((controller) => controller?.abort());
+      coreControllers.current = {};
+    }
+    if (tab === 'directory' && employeeSearch.trim() !== debouncedEmployeeSearch) return;
     if (previous && sameScope && previous.search === debouncedEmployeeSearch && previous.offset === employeeOffset) return;
     automaticLoad.current = { scope: resourceScope, search: debouncedEmployeeSearch, offset: employeeOffset };
     if (!sameScope || tab === 'directory') void loadCore(sameScope ? 'employees' : undefined);
   }, [loadCore, resourceScope, tab, employeeSearch, debouncedEmployeeSearch, employeeOffset]);
 
   async function selectEmployee(empId: string) {
+    employeeController.current?.abort();
+    const controller = new AbortController();
+    employeeController.current = controller;
     const selection = ++employeeSelection.current;
     setError(null);
     setVaultPending(false);
@@ -427,16 +490,23 @@ export function HRWorkspacePage() {
     setVaultNationalId('');
     setSelectedEmp(null);
     try {
-      const detail = await getEmployee(empId);
-      if (selection !== employeeSelection.current) return;
+      const detail = await getEmployee(empId, controller.signal);
+      if (controller.signal.aborted || selection !== employeeSelection.current) return;
       setSelectedEmp(detail);
       if (hasPerm('hr:employees:sensitive')) {
-        const vault = await getEmployeePrivate(empId, false);
-        if (selection === employeeSelection.current) setPrivateVault(vault);
+        const vault = await getEmployeePrivate(empId, false, controller.signal);
+        if (!controller.signal.aborted && selection === employeeSelection.current) {
+          setPrivateVault(vault);
+        }
       }
     } catch (err) {
-      if (selection === employeeSelection.current)
+      if (
+        !controller.signal.aborted &&
+        !isAbortError(err) &&
+        selection === employeeSelection.current
+      ) {
         setError(errMsg(err, 'Unable to load employee detail.'));
+      }
     }
   }
 
@@ -449,7 +519,7 @@ export function HRWorkspacePage() {
       setDeptCode('');
       setDeptName('');
       setNotice('Department created.');
-      await loadCore();
+      await loadCore('departments');
     } catch (err) {
       setError(errMsg(err, 'Failed to create department.'));
     }
@@ -470,7 +540,7 @@ export function HRWorkspacePage() {
       setPosCode('');
       setPosTitle('');
       setNotice('Position created.');
-      await loadCore();
+      await loadCore('positions');
     } catch (err) {
       setError(errMsg(err, 'Failed to create position.'));
     }
@@ -501,7 +571,7 @@ export function HRWorkspacePage() {
       setPrivateVault(null);
       setSelectedEmp(created);
       setNotice(`Employee ${created.employee_code} created.`);
-      await loadCore();
+      await loadCore('employees');
     } catch (err) {
       setError(errMsg(err, 'Failed to create employee.'));
     }
@@ -1098,7 +1168,7 @@ export function HRWorkspacePage() {
                         </td>
                         <td className="py-2">
                           <button
-                            className="text-xs font-semibold text-brand-600 hover:underline"
+                            className="inline-flex min-h-11 items-center text-xs font-semibold text-theme-link hover:underline"
                             onClick={() => void selectEmployee(e.id)}
                             type="button"
                           >
@@ -1315,24 +1385,16 @@ export function HRWorkspacePage() {
                           </span>
                         )}
                       </label>
-                      <label className="block">
-                        Reporting manager{' '}
-                        <input
-                          className="rounded border border-theme-border bg-theme-input"
-                          name="manager"
-                          list="hr-reporting-managers"
-                          defaultValue={selectedEmp.manager_employee_id ?? ''}
-                        />
-                      </label>
-                      <datalist id="hr-reporting-managers">
-                        {employees
-                          .filter((employee) => employee.id !== selectedEmp.id)
-                          .map((employee) => (
-                            <option key={employee.id} value={employee.id}>
-                              {employee.full_name}
-                            </option>
-                          ))}
-                      </datalist>
+                      <HREmployeePicker
+                        key={selectedEmp.id}
+                        label="Reporting manager"
+                        name="manager"
+                        defaultValue={selectedEmp.manager_employee_id ?? ''}
+                        excludeId={selectedEmp.id}
+                        allowEmpty
+                        emptyLabel="None"
+                        className="mt-1 rounded border border-theme-border bg-theme-input px-2 py-1"
+                      />
                       <button
                         className="rounded bg-brand-600 px-2.5 py-1 text-xs text-white"
                         disabled={pending}
@@ -1977,24 +2039,19 @@ export function HRWorkspacePage() {
                         days_delta: String(values.get('days')),
                         reason: String(values.get('reason'))
                       });
+                      setOpeningBalanceEmp('');
                       form.reset();
                     }, 'Could not record the opening balance.');
                   }}
                 >
-                  <label>
-                    Employee{' '}
-                    <select name="employee" required defaultValue="">
-                      <option value="" disabled>
-                        Select employee
-                      </option>
-                      {employees.map((employee) => (
-                        <option key={employee.id} value={employee.id}>
-                          {employee.full_name}
-                        </option>
-                      ))}
-                    </select>
-                    {coreLoading.employees && <span role="status">Loading employees…</span>}
-                  </label>
+                  <HREmployeePicker
+                    label="Employee"
+                    name="employee"
+                    required
+                    value={openingBalanceEmp}
+                    onChange={(employeeId) => setOpeningBalanceEmp(employeeId)}
+                    className="mt-1 rounded border border-theme-border bg-theme-input px-2 py-1"
+                  />
                   <label>
                     Leave type{' '}
                     <select name="type" required>

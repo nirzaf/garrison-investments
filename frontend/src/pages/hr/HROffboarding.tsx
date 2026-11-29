@@ -10,17 +10,18 @@ import {
 } from '../../api/hr';
 import type { components } from '../../api/schema';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
+import { HREmployeePicker } from './HREmployeePicker';
 import { HROffboardingCustody } from './HROffboardingCustody';
 import { HRSeparationSettlement } from './HRSeparationSettlement';
 
 type Separation = components['schemas']['OffboardingInitiateRequest']['separation_type'];
 
 export function HROffboarding({
-  employees,
+  employees = [],
   cases,
   onChange
 }: {
-  employees: EmployeeDirectoryRecord[];
+  employees?: EmployeeDirectoryRecord[];
   cases: OffboardingCaseRecord[];
   onChange: () => Promise<void>;
 }) {
@@ -65,17 +66,12 @@ export function HROffboarding({
           });
         }}
       >
-        <label className="block">
-          Employee{' '}
-          <input name="employee" list="hr-exit-employees" className={hrInputClass} required />
-        </label>
-        <datalist id="hr-exit-employees">
-          {employees.map((employee) => (
-            <option value={employee.id} key={employee.id}>
-              {employee.full_name}
-            </option>
-          ))}
-        </datalist>
+        <HREmployeePicker
+          className={hrInputClass}
+          label="Employee"
+          name="employee"
+          required
+        />
         <label className="block">
           Separation type{' '}
           <select name="type" className={hrInputClass} required defaultValue="">

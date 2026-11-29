@@ -8,15 +8,15 @@ import {
   type HrSchemas,
   type LeaveTypeRecord
 } from '../../api/hr';
+import { HREmployeePicker } from './HREmployeePicker';
 
 type Input = HrSchemas['LeaveEntitlementBaselineRequest'];
 type Plan = HrSchemas['LeaveEntitlementBaselineResponse'];
 
 export function HRLeaveBaseline({
-  employees,
   leaveTypes
 }: {
-  employees: EmployeeDirectoryRecord[];
+  employees?: EmployeeDirectoryRecord[];
   leaveTypes: LeaveTypeRecord[];
 }) {
   const [input, setInput] = useState<Input | null>(null);
@@ -89,17 +89,7 @@ export function HRLeaveBaseline({
         }}
       >
         <fieldset className="grid gap-2" disabled={pending}>
-          <label>
-            Employee{' '}
-            <select name="employee" defaultValue="" required>
-              <option value="" disabled>Select employee</option>
-              {employees.map((employee) => (
-                <option key={employee.id} value={employee.id}>
-                  {employee.employee_code} · {employee.full_name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <HREmployeePicker label="Employee" name="employee" required />
           <label>
             Paid leave type{' '}
             <select name="leaveType" defaultValue="" required>

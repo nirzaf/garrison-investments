@@ -43,7 +43,13 @@ from app.services.approval_service import (
 from app.services.audit_service import AuditService
 from app.services.authorization import accessible_project_ids, ensure_project_access
 from app.services.idempotency import bind, resolve_or_reserve
-from app.services.storage_service import minio_client, minio_signed_url_client
+from app.services.storage_service import (
+    issue_presigned_get_url,
+    minio_client,
+    minio_signed_url_client,
+    minio_upload_client,
+    stat_verified_object,
+)
 from app.services.supplier_service import SupplierService
 from app.utils.exceptions import AppException, NotFoundException
 from app.utils.permissions import (
@@ -354,14 +360,18 @@ class FinanceService:
     ) -> Invoice:
         self._deny_finance_write()
 
-    async def _get_invoice_for_update(self, invoice_id: UUID, actor: User) -> Invoice:
+    async def _get_invoice_for_update(
+        self, invoice_id: UUID, actor: User, *, for_update: bool = True
+    ) -> Invoice:
         self.ensure_finance_access(actor)
-        invoice = await self.session.scalar(
+        query = (
             select(Invoice)
             .where(Invoice.id == invoice_id, Invoice.deleted_at.is_(None))
-            .with_for_update()
             .execution_options(populate_existing=True)
         )
+        if for_update:
+            query = query.with_for_update()
+        invoice = await self.session.scalar(query)
         if not invoice:
             raise NotFoundException("Invoice")
         await self._ensure_invoice_scope(invoice, actor)
@@ -417,23 +427,40 @@ class FinanceService:
         return await self.get_invoice(invoice_id, actor)
 
     async def signed_invoice_attachment_url(self, invoice_id: UUID, actor: User) -> str:
-        invoice = await self._get_invoice_for_update(invoice_id, actor)
+        invoice = await self._get_invoice_for_update(invoice_id, actor, for_update=False)
         if not invoice.attachment_key:
             raise NotFoundException("Invoice attachment")
+        selected_key = invoice.attachment_key
+        await stat_verified_object(
+            minio_upload_client(self.settings), self.settings.minio_bucket, selected_key
+        )
+        url = await issue_presigned_get_url(
+            lambda: minio_signed_url_client(self.settings).presigned_get_object(
+                self.settings.minio_bucket,
+                selected_key,
+                expires=timedelta(seconds=SIGNED_URL_SECONDS),
+                response_headers={"response-cache-control": "no-store"},
+            )
+        )
+        refreshed = await self._get_invoice_for_update(invoice_id, actor, for_update=False)
+        if refreshed.attachment_key != selected_key:
+            raise AppException(
+                "The invoice attachment changed during URL issuance.",
+                status_code=503,
+                error_code="FILE_STORAGE_UNAVAILABLE",
+            )
         await self.audit.record(
             action="finance.invoices.attachment_downloaded",
             user_id=actor.id,
             entity_type="invoices",
-            entity_id=invoice.id,
-            new_values={"attachment_key": invoice.attachment_key},
+            entity_id=refreshed.id,
+            new_values={
+                "attachment_key": selected_key,
+                "delivery_phase": "url_issued",
+            },
         )
         await self.session.commit()
-        return minio_signed_url_client(self.settings).presigned_get_object(
-            self.settings.minio_bucket,
-            invoice.attachment_key,
-            expires=timedelta(seconds=SIGNED_URL_SECONDS),
-            response_headers={"response-cache-control": "no-store"},
-        )
+        return url
 
     async def create_payment(
         self,

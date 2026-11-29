@@ -24,16 +24,16 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: backend/requirements.lock
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: pip install --no-cache-dir --require-hashes -r requirements.lock
       - name: Ruff
         run: ruff check .
       - name: Mypy
@@ -45,14 +45,18 @@ jobs:
     name: Frontend lint, types, tests and build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      FE_TEST_PG_CONTAINER: garrison-ci-fe-pg-${{ github.run_id }}-${{ github.run_attempt }}
+      FE_TEST_REDIS_CONTAINER: garrison-ci-fe-redis-${{ github.run_id }}-${{ github.run_attempt }}
+      FE_TEST_S3_CONTAINER: garrison-ci-fe-s3-${{ github.run_id }}-${{ github.run_attempt }}
     defaults:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896644e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
           cache: npm
@@ -67,20 +71,177 @@ jobs:
         run: npm test -- --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/frontend.xml"
       - name: Build
         run: npm run build
-      - name: Upload Vitest report
+      - name: Select browser tests for push
+        id: select-browser
         if: github.event_name == 'push'
-        uses: actions/upload-artifact@v7
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="${{ github.event.before }}"
+          head="${{ github.sha }}"
+          if [[ -n "$base" && ! "$base" =~ ^0+$ ]]; then
+            if ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+              git fetch --no-tags --depth=1 origin "$base" || true
+            fi
+          fi
+          python3 backend/scripts/select_browser_tests.py \
+            --event push \
+            --base "$base" \
+            --head "$head" \
+            --output-json "$RUNNER_TEMP/browser-selection.json" \
+            --github-output "$GITHUB_OUTPUT"
+          sha256sum backend/requirements.lock frontend/package-lock.json > "$RUNNER_TEMP/toolchain-hashes.txt"
+      - name: Set up Python for selected browser tests
+        if: github.event_name == 'push' && steps.select-browser.outputs.run_browser == 'true'
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: backend/requirements.lock
+      - name: Prepare disposable services for selected browser tests
+        if: github.event_name == 'push' && steps.select-browser.outputs.run_browser == 'true'
+        working-directory: backend
+        shell: bash
+        env:
+          PG_IMAGE: postgres:19.0-alpine3.24@sha256:8b0ff4cdf221f0c53d7fcda681d3b461be725c492cd881c5ec9c0ad25023f188
+          REDIS_IMAGE: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+          S3_IMAGE: motoserver/moto:5.2.2@sha256:d8ae5edc2bf080e7e4c13f9bd4b29b53ac3b4427e92956318db3dbe23ec43eb7
+          BUSINESS_TIMEZONE: Asia/Qatar
+        run: |
+          set -euo pipefail
+          setup_start=$SECONDS
+
+          (
+            pip install --no-cache-dir --require-hashes -r requirements.lock
+          ) &
+          pip_pid=$!
+
+          (
+            docker run --detach --name "$FE_TEST_PG_CONTAINER" \
+              -e POSTGRES_USER=garrison \
+              -e POSTGRES_PASSWORD=garrison_dev_password \
+              -e POSTGRES_DB=garrison_browser_test \
+              --publish 127.0.0.1::5432 "$PG_IMAGE" >/dev/null
+            docker run --detach --name "$FE_TEST_REDIS_CONTAINER" \
+              --publish 127.0.0.1::6379 "$REDIS_IMAGE" >/dev/null
+            docker run --detach --name "$FE_TEST_S3_CONTAINER" \
+              --publish 127.0.0.1::5000 "$S3_IMAGE" >/dev/null
+          ) &
+          svc_pid=$!
+
+          (
+            cd ../frontend
+            if ! google-chrome --version >/dev/null 2>&1; then
+              npx playwright install chrome
+            fi
+          ) &
+          chrome_pid=$!
+
+          setup_failed=0
+          for pid in "$pip_pid" "$svc_pid" "$chrome_pid"; do
+            wait "$pid" || setup_failed=1
+          done
+          (( setup_failed == 0 ))
+
+          pg_port="$(docker port "$FE_TEST_PG_CONTAINER" 5432/tcp | awk -F: 'NR == 1 {print $NF}')"
+          redis_port="$(docker port "$FE_TEST_REDIS_CONTAINER" 6379/tcp | awk -F: 'NR == 1 {print $NF}')"
+          s3_port="$(docker port "$FE_TEST_S3_CONTAINER" 5000/tcp | awk -F: 'NR == 1 {print $NF}')"
+
+          ready=false
+          deadline=$((SECONDS + 30))
+          while (( SECONDS < deadline )); do
+            if docker exec "$FE_TEST_PG_CONTAINER" pg_isready -h 127.0.0.1 -U garrison -d garrison_browser_test >/dev/null 2>&1 \
+              && docker exec "$FE_TEST_REDIS_CONTAINER" redis-cli ping >/dev/null 2>&1 \
+              && curl --fail --silent --max-time 2 "http://127.0.0.1:${s3_port}/" -o /dev/null; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+
+          if [[ "$ready" != true ]]; then
+            echo "::error::Disposable browser services did not become ready."
+            exit 1
+          fi
+
+          db_url="postgresql+asyncpg://garrison:garrison_dev_password@127.0.0.1:${pg_port}/garrison_browser_test"
+          redis_url="redis://127.0.0.1:${redis_port}/8"
+          s3_endpoint="127.0.0.1:${s3_port}"
+
+          APP_ENV=test DATABASE_URL="$db_url" alembic upgrade head
+
+          {
+            printf 'BROWSER_TEST_DATABASE_URL=%s\n' "$db_url"
+            printf 'BROWSER_TEST_REDIS_URL=%s\n' "$redis_url"
+            printf 'BROWSER_TEST_MINIO_ENDPOINT=%s\n' "$s3_endpoint"
+            printf 'MINIO_ENDPOINT=%s\n' "$s3_endpoint"
+            printf 'MINIO_PUBLIC_ENDPOINT=%s\n' "$s3_endpoint"
+          } >> "$GITHUB_ENV"
+          echo "Selected-browser setup elapsed=$((SECONDS - setup_start))s"
+      - name: Run selected browser tests
+        if: github.event_name == 'push' && steps.select-browser.outputs.run_browser == 'true'
+        working-directory: frontend
+        shell: bash
+        env:
+          BROWSER_TEST_PREBUILT: "true"
+          SPECS_JSON: ${{ steps.select-browser.outputs.specs_json }}
+        run: |
+          set -euo pipefail
+          test_start=$SECONDS
+          python3 -c '
+          import json, os, sys
+          for spec in json.loads(os.environ["SPECS_JSON"]):
+              sys.stdout.buffer.write(spec.encode("utf-8") + b"\0")
+          ' > "$RUNNER_TEMP/browser-selected-paths"
+          mapfile -d '' -t specs < "$RUNNER_TEMP/browser-selected-paths"
+          if [[ "${#specs[@]}" -eq 0 ]]; then
+            echo "::error::Selector returned empty specs when run_browser=true."
+            exit 1
+          fi
+          collected="$(npm run test:browser -- --list "${specs[@]}")"
+          echo "$collected"
+          if ! grep -q "Total: [1-9]" <<< "$collected"; then
+            echo "::error::Selected browser specs collected zero tests."
+            exit 1
+          fi
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE="$RUNNER_TEMP/browser-selected.xml" \
+            npm run test:browser -- --workers=1 --reporter=list,junit "${specs[@]}"
+          echo "Selected-browser execution elapsed=$((SECONDS - test_start))s specs=${#specs[@]}"
+      - name: Clean up disposable browser fixtures
+        if: always() && github.event_name == 'push'
+        working-directory: .
+        run: |
+          for name in "$FE_TEST_PG_CONTAINER" "$FE_TEST_REDIS_CONTAINER" "$FE_TEST_S3_CONTAINER"; do
+            if docker container inspect "$name" >/dev/null 2>&1; then
+              docker container rm --force "$name" >/dev/null
+            fi
+          done
+      - name: Upload Vitest report
+        if: "!cancelled() && github.event_name == 'push'"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-${{ github.run_attempt }}-frontend
           path: ${{ runner.temp }}/frontend.xml
           if-no-files-found: error
+      - name: Upload selected browser evidence
+        if: always() && github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-${{ github.run_attempt }}-frontend-browser-evidence
+          path: |
+            ${{ runner.temp }}/browser-selection.json
+            ${{ runner.temp }}/toolchain-hashes.txt
+            ${{ runner.temp }}/browser-selected.xml
+            frontend/test-results
+          if-no-files-found: ignore
 
   compose-validate:
     name: Compose files are valid
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
       - name: Prepare example production environment file
@@ -126,7 +287,7 @@ jobs:
           --health-timeout 5s
           --health-retries 25
       redis:
-        image: redis:7-alpine
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports:
           - "6379"
         options: >-
@@ -135,15 +296,15 @@ jobs:
           --health-timeout 5s
           --health-retries 25
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: backend/requirements.txt
-      - uses: actions/setup-node@v6
+          cache-dependency-path: backend/requirements.lock
+      - uses: actions/setup-node@249970729cb0ef3589644e2896644e5dc5ba9c38 # v6.5.0
         if: matrix.suite == 'browser'
         with:
           node-version: "24"
@@ -161,7 +322,7 @@ jobs:
           set -euo pipefail
 
           (
-            pip install -r requirements.txt
+            pip install --no-cache-dir --require-hashes -r requirements.lock
             # Both suites require an explicitly migrated database.
             APP_ENV=test DATABASE_URL="$MIGRATION_DATABASE_URL" alembic upgrade head
           ) &
@@ -279,7 +440,7 @@ jobs:
           fi
       - name: Upload shard test report
         if: "!cancelled() && github.event_name == 'push'"
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-${{ github.run_attempt }}-${{ matrix.suite }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/test-report.xml

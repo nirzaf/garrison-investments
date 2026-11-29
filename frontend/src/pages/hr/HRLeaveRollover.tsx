@@ -8,15 +8,15 @@ import {
   type HrSchemas,
   type LeaveTypeRecord
 } from '../../api/hr';
+import { HREmployeePicker } from './HREmployeePicker';
 
 type Input = HrSchemas['LeaveRolloverRequest'];
 type Plan = HrSchemas['LeaveRolloverResponse'];
 
 export function HRLeaveRollover({
-  employees,
   leaveTypes
 }: {
-  employees: EmployeeDirectoryRecord[];
+  employees?: EmployeeDirectoryRecord[];
   leaveTypes: LeaveTypeRecord[];
 }) {
   const [preview, setPreview] = useState<{ input: Input; plan: Plan } | null>(null);
@@ -60,19 +60,7 @@ export function HRLeaveRollover({
         }}
       >
         <fieldset className="grid gap-2" disabled={pending}>
-          <label>
-            Rollover employee{' '}
-            <select name="employee" defaultValue="" required>
-              <option value="" disabled>
-                Select employee
-              </option>
-              {employees.map((employee) => (
-                <option key={employee.id} value={employee.id}>
-                  {employee.employee_code} · {employee.full_name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <HREmployeePicker label="Rollover employee" name="employee" required />
           <label>
             Rollover leave type{' '}
             <select name="type" defaultValue="" required>
