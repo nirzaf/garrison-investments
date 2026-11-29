@@ -10,6 +10,7 @@ import { formatApiError } from '../../api/errors';
 import { MAX_REPORT_PHOTOS, PDF_IMAGE_ACCEPT, REPORT_PHOTO_ACCEPT } from '../../api/fileValidation';
 import {
   clearReportDraft,
+  flushAfterQueueWrite,
   flushPhotoQueue,
   getReportDraft,
   getQueuedUploadIssues,
@@ -906,6 +907,7 @@ export function DailyReportPage() {
           if (saved) queuedFilesCount += 1;
         }
         if (!queuedFilesCount || !sameScope(getBrowserSession()?.scope, scope)) return;
+        void flushAfterQueueWrite(scope).catch(() => {});
         await registerBackgroundSync();
         setQueuedUploads(await queuedPhotoCount(scope));
         setQueuedDraftPhotos(await queuedDraftPhotoCount(scope, localDraftId));

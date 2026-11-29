@@ -88,9 +88,14 @@ test('offline report photos and verified supervisor evidence survive rejection a
   await supervisorPage.getByLabel('Quantity unit').fill('m²');
   await supervisorPage.getByLabel('Required notes').fill('Inspect again before concrete.');
   await supervisorPage.getByLabel('Evidence classification').selectOption('operational');
+  const supervisorUpload = supervisorPage.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/v1/photos/upload' &&
+      response.request().method() === 'POST'
+  );
   await supervisorPage.getByLabel(/Drop photos here or tap to use camera/).setInputFiles({
     name: 'supervisor-evidence.jpg', mimeType: 'image/jpeg', buffer: photo
   });
+  expect((await supervisorUpload).status()).toBe(201);
   await expect(supervisorPage.getByRole('listitem').filter({ hasText: 'supervisor-evidence.jpg' }))
     .toBeVisible();
   await supervisorPage.getByRole('button', { name: 'Submit update' }).click();

@@ -317,6 +317,7 @@ async function refreshAccessToken(scope, signal) {
       cache: 'no-store',
       signal
     });
+    if (isRetryableResponse(response)) throw new Error('Portal temporarily unavailable.');
     if (!response.ok) return;
     const session = await response.json();
     if (session.user?.id === scope.ownerUserId && sameScope(await readSession(), scope)) {
@@ -337,9 +338,14 @@ function signedRequest(path, accessToken, signal, options = {}) {
   });
 }
 
+function isRetryableResponse(response) {
+  return response.status === 408 || response.status === 429 || response.status >= 500;
+}
+
 async function isVerifiedOwner(scope, accessToken, signal) {
   if (signal.aborted || !sameScope(await readSession(), scope)) return false;
   const response = await signedRequest('/auth/me', accessToken, signal);
+  if (isRetryableResponse(response)) throw new Error('Portal temporarily unavailable.');
   return (
     response.ok &&
     (await response.json()).id === scope.ownerUserId &&
@@ -389,7 +395,9 @@ async function persistReportDraft(scope, localDraftId, accessToken, signal, hasL
     );
   let outcome = 'local';
   try {
-    if (!(await isVerifiedOwner(scope, accessToken, signal))) return;
+    // The owning drain has already verified this access token. Recheck the local
+    // generation before issuing the write without a second identity round trip.
+    if (signal.aborted || !sameScope(await readSession(), scope)) return;
     let pending = snapshot;
     for (let attempt = 0; pending && attempt < 3; attempt += 1) {
       outcome = await persistOwnedDraft(pending, {
@@ -570,11 +578,15 @@ async function syncOwnedDraft(scope, localDraftId, hasLock, accessToken, signal)
   return 0;
 }
 
-async function drainPhotoQueue(scope, signal) {
-  const ownedDrafts = await withOwnedStore(scope, REPORT_DRAFTS, 'readonly', (drafts, result) => {
+function listOwnedDrafts(scope) {
+  return withOwnedStore(scope, REPORT_DRAFTS, 'readonly', (drafts, result) => {
     const request = drafts.index(OWNER_INDEX).getAll([scope.namespace, scope.ownerUserId]);
     request.onsuccess = () => result(request.result);
   });
+}
+
+async function drainPhotoQueue(scope, signal) {
+  const ownedDrafts = await listOwnedDrafts(scope);
   const queued = await listQueuedPhotos(scope);
   const draftIds = new Set([
     ...(ownedDrafts ?? [])
@@ -599,6 +611,19 @@ async function drainPhotoQueue(scope, signal) {
       : await syncOwnedDraft(scope, localDraftId, false, accessToken, signal);
   }
   if (signal.aborted || !sameScope(await readSession(), scope)) return;
+  const [remainingDrafts, remainingFiles] = await Promise.all([
+    listOwnedDrafts(scope), listQueuedPhotos(scope)
+  ]);
+  if (signal.aborted || !sameScope(await readSession(), scope)) return;
+  const canRetry = (item) => (item.attempts ?? 0) < 4;
+  if (
+    remainingDrafts?.some((draft) => draft.syncState === 'retry' && canRetry(draft)) ||
+    remainingFiles.some((file) => file.status === 'failed' && canRetry(file))
+  ) {
+    // A fulfilled sync event consumes its registration even when work remains.
+    // Reject so Chrome can retry after backoff with the persisted idempotency keys.
+    throw new Error('Queued report evidence is waiting to retry.');
+  }
   const clients = await self.clients.matchAll({ type: 'window' });
   clients.forEach((client) => client.postMessage({ type: 'SYNC_PHOTOS_DONE', scope, conflicts }));
 }
