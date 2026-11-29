@@ -1,6 +1,7 @@
 // Shared by the app and worker. Keep accepted bytes and route limits aligned with the API.
 const maxFileBytes = 10 * 1024 * 1024;
 const blockedExtension = /\.(exe|sh|bat|cmd|js|ps1|php|py)$/i;
+const maxUploadAttempts = 4;
 
 export async function classifyQueuedReportFile(file, kind) {
   if (file.size > maxFileBytes) throw new Error('File exceeds the 10 MiB limit.');
@@ -45,11 +46,18 @@ export function uploadFailure(status, code, cancelled = false) {
 }
 
 export function uploadRetry(attempts, force, now = Date.now()) {
-  const nextAttempt = force && attempts >= 4 ? 1 : attempts + 1;
+  const nextAttempt = force && attempts >= maxUploadAttempts ? 1 : attempts + 1;
   return {
     attempts: nextAttempt,
-    retryAfter: nextAttempt >= 4 ? Number.MAX_SAFE_INTEGER : now + 1000 * 2 ** nextAttempt
+    retryAfter: nextAttempt >= maxUploadAttempts ? Number.MAX_SAFE_INTEGER : now + 1000 * 2 ** nextAttempt
   };
+}
+
+export function hasRetryableReportWork(drafts, files) {
+  return Boolean(
+    drafts?.some((draft) => draft.syncState === 'retry' && (draft.attempts ?? 0) < maxUploadAttempts) ||
+    files.some((file) => file.status === 'failed' && (file.attempts ?? 0) < maxUploadAttempts)
+  );
 }
 
 export function sameUploadIntent(left, right) {

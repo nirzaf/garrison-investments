@@ -1,6 +1,7 @@
 import { persistOwnedDraft } from './report-draft-sync.js';
 import {
   classifyQueuedReportFile,
+  hasRetryableReportWork,
   commitUploadReceipt,
   uploadFailure,
   uploadRetry
@@ -615,11 +616,7 @@ async function drainPhotoQueue(scope, signal) {
     listOwnedDrafts(scope), listQueuedPhotos(scope)
   ]);
   if (signal.aborted || !sameScope(await readSession(), scope)) return;
-  const canRetry = (item) => (item.attempts ?? 0) < 4;
-  if (
-    remainingDrafts?.some((draft) => draft.syncState === 'retry' && canRetry(draft)) ||
-    remainingFiles.some((file) => file.status === 'failed' && canRetry(file))
-  ) {
+  if (hasRetryableReportWork(remainingDrafts, remainingFiles)) {
     // A fulfilled sync event consumes its registration even when work remains.
     // Reject so Chrome can retry after backoff with the persisted idempotency keys.
     throw new Error('Queued report evidence is waiting to retry.');
