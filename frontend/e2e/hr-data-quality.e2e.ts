@@ -43,7 +43,7 @@ for (const width of [1280, 390]) {
     const login = await (await verified).json() as { access_token: string };
     await expect(page).not.toHaveURL(/\/login$/);
     const headers = { Authorization: `Bearer ${login.access_token}` };
-    const codePrefix = `CE03-${randomBytes(4).toString('hex')}`;
+    const codePrefix = `CE03-${randomBytes(16).toString('hex')}`;
     const created = await request.post('/api/v1/hr/employees', {
       headers,
       data: {
@@ -118,6 +118,15 @@ for (const width of [1280, 390]) {
     await page.getByRole('row').filter({ hasText: codePrefix }).getByRole('button', { name: 'Inspect', exact: true }).click();
     await expect(page.getByLabel('Verified date of birth')).toHaveValue('1996-02-29');
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    const directory = page.getByRole('region', { name: 'Employee directory', exact: true });
+    await directory.focus();
+    await expect(directory).toBeFocused();
+    if (width === 390) {
+      expect(await directory.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+      await directory.evaluate(element => { element.scrollLeft = 0; });
+      await directory.press('ArrowRight');
+      await expect.poll(() => directory.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
+    }
     expect(pageErrors).toEqual([]);
     expect(failedPrivateRequests).toEqual([]);
   });

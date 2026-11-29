@@ -972,7 +972,7 @@ export function HRWorkspacePage() {
           )}
 
           <div className="grid gap-6 lg:grid-cols-3">
-            <div className="lg:col-span-2 rounded-lg border border-theme-border bg-theme-card p-4">
+            <div className="min-w-0 lg:col-span-2 rounded-lg border border-theme-border bg-theme-card p-4">
               <h3 className="text-base font-semibold">
                 Employee Directory ({employeeTotal}) · {departments.length} Depts ·{' '}
                 {positions.length} Positions
@@ -1023,7 +1023,12 @@ export function HRWorkspacePage() {
                   Next
                 </button>
               </div>
-              <div className="mt-3 overflow-x-auto">
+              <div
+                className="mt-3 overflow-x-auto focus-visible:outline-2 focus-visible:outline-brand-600"
+                role="region"
+                aria-label="Employee directory"
+                tabIndex={0}
+              >
                 {coreLoading.employees && <p role="status">Loading employees…</p>}
                 {!coreLoading.employees &&
                   !coreErrors.employees &&
@@ -1066,7 +1071,7 @@ export function HRWorkspacePage() {
               </div>
             </div>
 
-            <div className="rounded-lg border border-theme-border bg-theme-card p-4 space-y-4">
+            <div className="min-w-0 rounded-lg border border-theme-border bg-theme-card p-4 space-y-4">
               <h3 className="text-base font-semibold">Selected Employee</h3>
               {hasPerm('hr:employees:manage') && (
                 <HRProjectAssignments

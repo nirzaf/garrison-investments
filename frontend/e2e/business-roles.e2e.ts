@@ -4945,7 +4945,17 @@ test('site attendance remains unconfirmed until the assigned engineer and HR ver
   await page.getByLabel('Site worker').selectOption(worker.id);
   await page.getByLabel('Worked hours').fill('8');
   await page.getByLabel('Overtime hours').fill('1');
+  const submitted = page.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/v1/hr/site-attendance' &&
+    response.request().method() === 'POST'
+  );
   await page.getByRole('button', { name: 'Submit site attendance' }).click();
+  const submittedResponse = await submitted;
+  expect(submittedResponse.status()).toBe(201);
+  const attendance = await submittedResponse.json();
+  expect(attendance).toMatchObject({
+    stage: 'pending_engineer', submission: { engineer_decision: null, hr_decision: null }
+  });
   await expect(page.getByText(new RegExp(worker.code + '.*pending engineer'))).toBeVisible();
   await expect(page.getByText('Present submitted: 1 · Present confirmed by HR: 0')).toBeVisible();
 
@@ -4953,7 +4963,18 @@ test('site attendance remains unconfirmed until the assigned engineer and HR ver
   await signIn(engineerPage, engineer);
   await engineerPage.goto('/hr/site-attendance');
   await engineerPage.getByText(new RegExp(worker.code + '.*pending engineer')).click();
+  const engineerDecision = engineerPage.waitForResponse(response =>
+    new URL(response.url()).pathname === `/api/v1/hr/site-attendance/${attendance.id}/decision` &&
+    response.request().method() === 'POST'
+  );
   await engineerPage.getByRole('button', { name: 'Approve as Site Engineer' }).click();
+  const engineerResponse = await engineerDecision;
+  expect(engineerResponse.status()).toBe(200);
+  expect(engineerResponse.request().postDataJSON()).toMatchObject({ stage: 'engineer', decision: 'approved' });
+  expect(await engineerResponse.json()).toMatchObject({
+    id: attendance.id, stage: 'pending_hr',
+    submission: { engineer_decision: 'approved', hr_decision: null }
+  });
   await expect(engineerPage.getByText(new RegExp(worker.code + '.*pending hr'))).toBeVisible();
   await engineerPage.close();
 
@@ -4961,8 +4982,19 @@ test('site attendance remains unconfirmed until the assigned engineer and HR ver
   await signIn(hrPage, hr);
   await hrPage.goto('/hr/site-attendance');
   await hrPage.getByText(new RegExp(worker.code + '.*pending hr')).click();
+  const hrDecision = hrPage.waitForResponse(response =>
+    new URL(response.url()).pathname === `/api/v1/hr/site-attendance/${attendance.id}/decision` &&
+    response.request().method() === 'POST'
+  );
   await hrPage.getByRole('button', { name: 'Verify attendance for HR' }).click();
-  await expect(hrPage.getByText(new RegExp(worker.code + '.*approved'))).toBeVisible();
+  const hrResponse = await hrDecision;
+  expect(hrResponse.status()).toBe(200);
+  expect(hrResponse.request().postDataJSON()).toMatchObject({ stage: 'hr', decision: 'approved' });
+  expect(await hrResponse.json()).toMatchObject({
+    id: attendance.id, stage: 'approved',
+    submission: { engineer_decision: 'approved', hr_decision: 'approved' }
+  });
+  await expect(hrPage.locator('summary').filter({ hasText: worker.code })).toContainText(/ · approved$/);
   await hrPage.close();
 
   await page.reload();
