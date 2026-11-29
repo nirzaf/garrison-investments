@@ -2206,15 +2206,15 @@ reasons to weaken the existing role or policy controls.
 | HR-02 | BLOCKED_POLICY | GARR-74: existing reviewed draft and frozen snapshot behavior retained; 122 synthetic local checks passed, including one version-isolation regression. See [HR-02 receipts](#garr-74-hr-02-payroll-policy-local-verification-2026-11-28). | Approved CFG-10 source, formulas, categories, currency, effective dates and worked examples remain unverified. Named independent authority is missing; actual policy/access activation is separately `BLOCKED_AUTHORIZATION`. |
 | HR-03 | BLOCKED_POLICY / BLOCKED_AUTHORIZATION | GARR-75: existing correction/closed-original safeguards retained; 76 synthetic local checks passed, including 34 new HR-03 cases. No runtime/grant/receipt change. See [HR-03 receipts](#garr-75-hr-03-retained-safeguards-local-verification-2026-11-28) and [local handoff](local-handoffs/GARR-75-HR-03.md). | CFG-10 correction scenario rules and HR-01 named independent Finance authority remain unapproved. Separate correction execution/recovery receipts and acceptance are absent; implementation, activation and all live actions remain unauthorized. |
 | HR-04 | PARTIAL / BLOCKED_POLICY | GARR-76: original owner reads after legitimate publication and closure verified; 159 synthetic PostgreSQL/contract checks passed, including two focused authenticated regressions. The reported closure/read mismatch was not reproduced; no runtime fix. See [HR-04 receipts](#garr-76-hr-04-original-payslip-local-verification-2026-11-28) and [local handoff](local-handoffs/GARR-76-HR-04.md). | HR-03 approved Finance execution and CFG-10 correction/statement policy and independent publication authority remain absent. Replacement issuance, new routes/grants and activation remain unauthorized. |
-| HR-05 | BLOCKED_AUTHORIZATION | Existing compensation/payment authorization gates retained | Named Finance/HR capability assignments and duty matrix are absent. |
-| HR-06 | BLOCKED_POLICY | Existing restricted case scope and encrypted evidence retained | Approved case investigator/decision/appeal process is absent. |
-| HR-07 | BLOCKED_AUTHORIZATION | Reviewed manual employment-change application and reroute retained; no automatic actor introduced | Approved scheduled execution identity and authorization are absent. |
-| HR-08 | BLOCKED_POLICY | Current recruitment transitions preserved; no maker identity fabricated | Management decision on recruitment independence is absent. |
-| HR-09 | PARTIAL | API-bound leave baseline/review/fallback/route-refresh CLI actions and regressions in `test_garrisonctl_hr_leave.py` | Complete live actor/readback and stale/replay API matrix. |
-| HR-10 | PARTIAL | CLI lifecycle inventory and accepted leave actions documented; CLI tests pass | Full accepted admin-operation coverage and policy-gated workflows remain. |
-| OPS-01 | UNVERIFIED | Public readiness endpoint returned HTTP 200 with database connected | Deployed SHA, release receipt, schema/image IDs and worker/beat readback were not independently available. |
-| OPS-02 | PARTIAL | Current local source tree: full backend 1,522 passed/6 skipped; frontend 15 files/75 tests and production build passed; Chrome 91 passed/1 skipped; fresh disposable PostgreSQL upgrade to Alembic head 202605310116 passed. Full lint, typing, OpenAPI and generated-type checks passed. | No hosted CI or push-triggered run exists for local candidate `69abcd2f907044df12204ebfa9a477170f71c2bb`; this assignment forbids remote writes. |
-| OPS-03 | PARTIAL | Existing report executed read-only against synthetic DB; six categories ran, aggregate synthetic rows: 28 legacy material, 7 incomplete valuation, 3 stock activity, 1 legacy attendance, 2 attendance eligibility, 19 unclassified evidence | Production report execution and protected ledger require separate authorization. |
+| HR-05 | BLOCKED_POLICY / BLOCKED_AUTHORIZATION | GARR-77: existing route/service/CLI/UI constraints traced; 276 scoped synthetic checks passed, including 79 new financial safeguard cases. No runtime, grant, payment or salary-letter behavior changed. See [HR-05 receipts](#garr-77-hr-05-financial-safeguards-local-verification-2026-11-29) and [local handoff](local-handoffs/GARR-77-HR-05.md). | Approved CFG-10/16 policy, named independent HR/Finance duties and verified scoped account mapping remain missing; HR-01 activation and live readback remain unauthorized. Synthetic actors/receipts do not supply business assignments or real custody. |
+| HR-06 | BLOCKED_POLICY / BLOCKED_AUTHORIZATION | GARR-78: existing restricted opener scope, subject exclusion, encrypted text and closed-case safeguards retained; 83 scoped synthetic checks passed, including 10 new HR-06 cases. No runtime or grant change. See [HR-06 receipts](#garr-78-hr-06-retained-case-safeguards-local-verification-2026-11-29) and [local handoff](local-handoffs/GARR-78-HR-06.md). | Approved CFG-15/16 case policy, named investigator/independent decision/appeal authority and HR-01 scoped activation are missing. Case-linked versioned evidence, decision receipts/history and live acceptance remain blocked; the permission stays ungranted. |
+| HR-07 | BLOCKED_POLICY / BLOCKED_AUTHORIZATION | GARR-79: existing manual due query and reviewed apply retained; 17 scoped synthetic PG19/contract checks passed, including 13 new cases and two existing concurrency regressions. No runtime or scheduler/identity change. See [HR-07 receipts](#garr-79-hr-07-manual-due-application-local-verification-2026-11-29) and [local handoff](local-handoffs/GARR-79-HR-07.md). | Approved versioned scheduling policy and authorized execution identity/custody are absent. Automatic activation, new grants, policy-source execution receipts and live readback remain blocked; manual due queue/application remains available. |
+| HR-08 | BLOCKED_POLICY | GARR-80: actual requisition/offer fields, services, API/CLI callers and hiring UI inspected; existing ordinary recruitment preserved. 15 scoped synthetic PG19/contract checks passed, including 13 new cases. No runtime, approval-rule, grant or schema change. See [HR-08 receipts](#garr-80-hr-08-existing-recruitment-local-verification-2026-11-29) and [local handoff](local-handoffs/GARR-80-HR-08.md). | Management-approved recruitment independence contract is absent. Supplied stale preconditions are checked; mandatory version-bound maker/submitter review, self/subject exclusion and legacy reconciliation remain unimplemented/unverified. No maker was fabricated or historical offer rewritten; ordinary hiring remains available. |
+| HR-09 | PARTIAL — local CLI parity Verified | GARR-81: existing six commands retained; reproduced plan/privacy/receipt gaps corrected through existing APIs. 95 scoped synthetic PG19/mock/contract checks passed, including 40 new HR-09 cases. See [HR-09 receipts](#garr-81-hr-09-cli-parity-local-verification-2026-11-29) and [local handoff](local-handoffs/GARR-81-HR-09.md). | Authorized local ordinary parity is complete. Actual company actors, approved baseline sources/policies and live readback remain unverified and outside this assignment; no permission, policy or production activation occurred. |
+| HR-10 | PARTIAL — local inventory Verified | GARR-82: accepted lifecycle CLI/API/permission/test matrix recorded; existing commands retained, no verified missing accepted action justified code changes. See [HR-10 inventory](#garr-82-hr-10-accepted-lifecycle-cli-inventory-2026-11-29) and [local handoff](local-handoffs/GARR-82-HR-10.md). | Partial legacy receipt paths and source-only CLI scenarios remain identified. Payroll/case/correction execution and automatic activation retain preceding policy/authorization gates; no grant, policy or live operation added. |
+| OPS-01 | UNVERIFIED_LIVE | GARR-85 records owner-supplied successful push CI `46220601075` (all five jobs) and Deploy production `46221750173` for `ab953a46bcb7fa32831af1b400618ba6fa907b44`; see [evidence boundaries and future readback checklist](local-handoffs/GARR-85-OPS-01.md). | No independent current live SHA, host receipt, schema, image, API/proxy/dependency or worker/beat readback is available. External access is prohibited in this slice. Workflow success does not verify live state or qualify GARR-84's failed cumulative uncommitted candidate. |
+| OPS-02 | PARTIAL | GARR-84 tested the frozen Mac `a369833` worktree, payload `3a23de24…2f76d6`: full backend **2,968 passed / 10 failed / 6 skipped**; frontend **93 passed** plus static/build checks; Chrome shards **39 passed** and **61 passed / 1 failed / 1 skipped**; fresh/populated migrations and 279 release-safety tests passed. See [exact candidate, failures, timings and receipts](local-handoffs/GARR-84-OPS-02.md). | Full local status **Failed**: HR-07/HR-05 global-state test assumptions and mobile HR directory overflow remain. No source repair, hosted CI/manual exact-commit result, publication, deployment or live acceptance is authorized or claimed. |
+| OPS-03 | PARTIAL | GARR-86: unchanged actual CLI verified on fresh loopback PostgreSQL 19 / disposable head `202605310116`, Mac `main` `ab953a46…907b44` and frozen cumulative backend payload `b13f3a3e…e9c68e`; 65 existing report tests passed, zero skips. Six synthetic counts: 513 legacy material, 514 incomplete valuation, 2 stock activity, 2 legacy attendance, 2 attendance eligibility, 6 unclassified evidence. Actual read-only repeatable-read snapshot, 30s timeout, stable bounded fixture aggregates and nonzero partial-result failures verified; see [SHA/tree/time/counts/digests and commands](local-handoffs/GARR-86-OPS-03.md). | Local scope **Verified**; overall **Partially Verified**. Live authorization/execution and restricted production evidence remain unexecuted and prohibited in this slice. Timeout/error prefixes are unverified, not zero findings. Concurrent worktree edits are unqualified. No report repair, account check, live-schema/data proof, production status, Plane write or release action. |
 | OPS-04 | BLOCKED_AUTHORIZATION | No live findings were accessed or altered | Assigning owners and applying live disposition requires approved production read access and task-specific authority. |
 | OPS-05 | PARTIAL | Isolated mocked notification/mail tests and both browser shards pass | Approved live recipient/provider and worker/beat readback are unavailable. |
 | OPS-06 | BLOCKED_POLICY | No managed leave policy or scheduler was activated | CFG-01–09 approvals, balances, calendar coverage and live reviewer roster are missing. |
@@ -5088,3 +5088,753 @@ an application defect; all final checks above passed.
   service closure, not an invented historical `period.status="closed"` row.
   The next dependency is restricted approved policy and independent duty
   evidence, followed by separate authorization for downstream implementation.
+
+## GARR-77 HR-05 financial safeguards local verification (2026-11-29)
+
+**Scoped synthetic safeguards: `Verified`. Overall HR-05: `Partially Verified`;
+approved duty reconciliation remains `BLOCKED_POLICY`, and actual assignment,
+HR-01 activation and live verification remain `BLOCKED_AUTHORIZATION`.**
+This entry is only HR-05 in the 60-finding queue. The separate 26-finding
+release thread and all other rows, including cumulative HR-04 work, remain
+unchanged. See the [local handoff](local-handoffs/GARR-77-HR-05.md) for the
+located permission matrix, exact commands, source links and missing inputs.
+
+Used existing Mac `main` at
+`a3698331e041fdc39b1227b0e1c2d1656aee83fe`. Traced
+[`hr_workforce_service.py`](../backend/app/services/hr_workforce_service.py),
+the actual [HR router](../backend/app/api/v1/hr.py),
+[permission definitions](../backend/app/utils/permissions.py),
+[CLI](../backend/scripts/garrisonctl_hr.py), existing
+[workspace](../frontend/src/pages/hr/HRWorkspacePage.tsx),
+[salary-letter panel](../frontend/src/pages/hr/HRLettersPanel.tsx), and payroll
+[snapshot](../backend/app/services/hr_payroll_snapshot.py),
+[export](../backend/app/services/hr_payroll_export.py) and
+[external settlement](../backend/app/services/hr_payroll_settlement.py) paths.
+No application mismatch requiring a runtime fix was established; only
+[tests](../backend/tests/test_hr_financial_boundaries.py) and task docs changed.
+
+Retained constraints include effective-dated independently approved
+compensation; payroll-period-before-employee locking and locked-history
+refusal; approved inclusive capped benefit coverage; independent advance/
+claim decision and external receipt confirmation; exact Decimal, digest,
+amount/currency and receipt-version binding; salary previews from current
+approved terms; encrypted retained evidence, sanitized domain audits and
+revocation denial. Restricted permissions still have zero role grants.
+Existing list-helper route boundaries and broad permission keys do not supply
+an approved per-actor financial duty/scope mechanism. No parallel screen,
+route, grant, policy or behavior change was made.
+
+Final scoped run: **276 passed, zero failures/errors/skips in 12.79 seconds**
+on task-only PostgreSQL **19.0**, database `garr77_hr05`, loopback port `52639`,
+freshly migrated to actual head **`202605310116`**:
+
+- **79 new cases:** 10 ordinary authenticated business-role API matrices
+  (28 restricted monetary route/method combinations and salary-render denial
+  each); 66 identity-gated CLI cases across 11 valid roles; three positive
+  supported synthetic service/API workflows.
+- Positive cases cover compensation dates and independent decisions, salary
+  preview/revoked preview/draft denial, benefit coverage/ceilings, advance
+  external confirmation and repayment replay, claim payable/independent
+  receipt confirmation and replay, and revoked reads. A calculated/approved
+  payroll run rejects retroactive compensation, records/reverses a synthetic
+  external receipt through the existing API, retains export bytes and remains
+  approved/locked. No bank payment was executed.
+- 72 existing HR-01 permission/service/current-identity cases, 76 policy
+  validators, 40 permission cases, two OpenAPI contracts, five mocked CLI
+  contracts and two unchanged HR-04 regressions passed.
+
+Evidence: `/private/tmp/garr77-hr05-20261129-3fjtf0c0/`. The sanitized harness
+disables `.env` loading and permits connections only to its own PG19 fixture.
+`LOG_PURGE_ENABLED=false`; no scheduler or external service was started.
+Positive capabilities are exact fictional actor doubles; no role catalogue
+was modified. Normal authentication/current-user resolution executes. Claim
+receipt metadata was seeded as retained synthetic history: original file
+bytes, upload/authenticity and real evidence custody are unverified. Supported
+advance repayment and payroll receipt reversal are not paid-claim or
+advance-funding reversal implementations.
+
+Scoped Ruff, formatting and Mypy passed; AST-only graph update, task Markdown
+links/anchors and `git diff --check` passed. No schema, API contract, model,
+migration, UI or runtime file changed. Final JUnit SHA-256:
+`5fa5a8ecfe0fe053624dd784fa5857ede5833afe5d79fdad36cc12ea2a3efe52`.
+Read-only fixture readback found zero rows in 18 inspected financial tables,
+no restricted grants and the three revision-114 unique indexes valid/unique.
+Task-only PostgreSQL was stopped and generated data/socket directories were
+removed; evidence receipts remain. Real audit history was untouched.
+
+Missing inputs remain the restricted approved CFG-10 source/version/effective
+policy and examples; CFG-10/16 named independent compensation, benefit,
+advance, claim, Finance execution/reconciliation/reversal and letter duties;
+verified scoped employee/business-account mapping; evidence custody and
+external confirmation rules; and separate HR-01 implementation/activation
+authority. Only opaque approved references belong here. No actual account,
+policy, payment or payroll-sensitive import was inferred or activated.
+Fully positive CLI-to-API financial E2E, persisted policy/grant revocation,
+complete named-duty/stale/evidence/concurrency/failure-rollback matrices,
+interactive UI and production acceptance remain unverified.
+
+Preservation compares all 930 incoming files, the Git index and HEAD. Every
+incoming file outside this ledger remains unchanged; this ledger permits only
+the 60-finding HR-05 row and this appended receipt. No staging, commit, push,
+merge, deployment, Plane change, real record access, bypass development or
+other remote write occurred.
+
+## GARR-78 HR-06 retained case safeguards local verification (2026-11-29)
+
+**Scope:** GARR-78 / HR-06 in the existing **60-finding queue only**, on Mac
+`main` at `a3698331e041fdc39b1227b0e1c2d1656aee83fe`. The separate 26-finding
+HR-06 assignment and all other finding entries remain unchanged. Incoming
+HR-04/05 test/handoff files and cumulative ledger edits are preserved.
+
+**Existing restricted opener safeguards: `Verified` within the executed
+synthetic scope. Overall HR-06: `Partially Verified`; approved workflow
+completion remains `BLOCKED_POLICY / BLOCKED_AUTHORIZATION`, with the case
+permission ungranted.** No authorized application correction was established;
+runtime behavior, UI/CLI, routes, roles/permissions, statuses, models, schemas,
+migrations and generated contracts are unchanged. Changes are the
+[10-case regression module](../backend/tests/test_hr_case_retained_boundaries.py),
+this row/receipt and the [local handoff](local-handoffs/GARR-78-HR-06.md).
+
+### Located retained behavior
+
+The actual case code is
+[`hr_workforce_service.py:9424–9569`](../backend/app/services/hr_workforce_service.py),
+not the historical supplied line range. `_check_hr_case_permission`,
+`_hr_case_scope`, `_find_hr_case`, `create_hr_case`, `list_hr_cases`,
+`get_hr_case` and `close_hr_case` retain restricted permission, active/nondeleted
+actor checks, opener-only scope, current linked-subject exclusion, row/subject
+locks, encrypted details/new notes, metadata-only lists and reviewed-state
+digest checks. Closed rows reject later updates. Historical plaintext note
+read compatibility is retained without rewriting stored content. No universal
+employee-link or independent reviewer/appeal authority is inferred.
+
+The actual existing API is GET/POST `/api/v1/hr/cases`, GET
+`/api/v1/hr/cases/{case_id}`, POST `/api/v1/hr/cases/{case_id}/close` in the
+[HR router](../backend/app/api/v1/hr.py). Responses retain `no-store`, detail
+supplies `X-HR-Case-Review`, and pagination is bounded/stable. Existing
+[`hr cases` CLI handlers](../backend/scripts/garrisonctl_hr.py) and
+[`HRCasePage.tsx`](../frontend/src/pages/hr/HRCasePage.tsx) were located and
+source-traced without extension. Existing `investigating`, `action_taken` and
+`closed` request values are unchanged; those labels do not supply approved
+investigation or independent decision paths. No investigation, reviewer,
+reassignment, appeal or new evidence action was exercised.
+
+### Executed evidence and boundaries
+
+Fresh disposable **PostgreSQL 19.0 (Homebrew)** at loopback `55463`, database
+`garr78_hr06`, existing migrations to actual single head **`202605310116`**.
+`LOG_PURGE_ENABLED=false`; no scheduled policy IDs. The isolated runner clears
+inherited provider settings, disables `.env` loading and blocks every socket
+outside this fixture. SMTP/rate-limit doubles stay in process. ASGI and CLI
+mock transports use ordinary synthetic authentication, not real identities.
+Exact fixture-UUID capability doubles leave the role catalogue unchanged and
+do not supply assignments or policy authority.
+
+- **Final combined run: 83 passed in 7.04s; 0 failures/errors/skips.** This is
+  10 new HR-06 checks, 71 selected existing CFG-15 checks, one existing HR-01
+  case-capability-removal check and one existing disabled-role-grant contract.
+  The [handoff](local-handoffs/GARR-78-HR-06.md#executed-checks) records every
+  selected test and the exact command. No full-suite or browser claim is made.
+- New checks verify normal encrypted create/read/direct closure, retained
+  legacy closed content, private lists/audits/logs, duplicate closure/creation,
+  missing/malformed/stale review refusal without case/domain-audit changes,
+  and unavailable vault-key refusal without creating a case/domain audit.
+  Existing checks cover ordinary permission/authentication denials, opener and
+  subject scope, pagination, locked subject recheck, decryption failure,
+  disciplinary-vault isolation and private CLI reads.
+- Scoped Ruff, new-test Ruff format and Mypy, OpenAPI `--check`, AST-only
+  `graphify update .`, task Markdown links/anchors and `git diff --check`
+  passed. Initial sandbox-bind and local runner/readback diagnostics were
+  corrected; final receipts passed without application changes.
+- Readback confirms PG19/head, no residual HR-06 case/employee/user rows after
+  rollback, zero case-role grants, retain-only audit configuration and all three
+  revision-114 unique indexes valid/ready. The task-only PostgreSQL process is
+  stopped; its data and logs are retained without deletion or purge.
+
+Receipts are under `/private/tmp/garr78-hr06-20261129-r8vwmfl8/`:
+`final.log`/`final.xml`, invocation/source manifests, static/OpenAPI/network
+receipts, database readback and preservation/disposal records. The new-test
+SHA-256 is `80cedee32c1585aa4cb243951e8dfdb3a9289c158ca2ca4c4ba39d21d5258474`;
+final JUnit SHA-256 is
+`c43e7e44204d1461de6f18e8b41fea066d23103224a7fc51305d8f50098ceade`.
+All 931 initial files outside this ledger are byte-identical; this ledger's
+only changes are its 60-finding HR-06 row and this appended receipt. HEAD and
+the staged diff remain unchanged.
+
+### Policy and authorization gaps
+
+- **CFG-15 `BLOCKED_POLICY`:** approved versioned management/HR case authority,
+  terminology/status mapping, case scope, investigator/decision/appeal
+  independence, conflicts/recusal, escalation/reassignment and evidence,
+  retention/hold responsibilities remain missing. See the
+  [checked CFG-15 policy gaps](BUSINESS-ROLE-DECISIONS.md#cfg-15-local-verification-28-november-2026).
+- **CFG-16 / HR-01 `BLOCKED_POLICY / BLOCKED_AUTHORIZATION`:** approved private
+  account/employee mapping, current case-specific named duties, scoped-grant
+  design, eligibility/windows, independent substitutes/revocation and actual
+  activation/readback are absent. A job title, opener or technical Super Admin
+  cannot supply that authority. See [CFG-16](BUSINESS-ROLE-DECISIONS.md#cfg-16-local-verification-28-november-2026)
+  and [HR-01](#garr-73-hr-01-restricted-permissions-local-execution-2026-11-28).
+- **Future approved workflow only:** open case → investigation → submitted
+  findings → independent decision/closure, followed by a separately assigned
+  appeal reviewer after decision. Preserve old statuses; require current
+  actor-bound assignment, subject/opener-as-checker/investigator-as-reviewer
+  exclusions, reviewed-state digest/revision, exact case-linked private-vault
+  evidence versions and retained decisions/reasons/addenda/reassignment/appeal
+  history. Locate equivalent receipts before proposing any HR-model addition.
+  These are gated design requirements, not implemented symbols or test results.
+- **Unverified acceptance:** named/unassigned participant scope, investigator
+  self-review, reviewer reassignment, independent appeal, cross-case evidence,
+  stale independent-decision digests and immutable previous decisions have no
+  approved workflow to exercise. Existing opener digest, encrypted text and
+  closed-row retention are narrower safeguards; they do not complete HR-06.
+
+No real case records/evidence, employee/account roster or private policy store
+was read. No production activity, role/policy activation, data migration of
+real records, commit, push, merge, deployment or Plane access/update occurred.
+The [handoff](local-handoffs/GARR-78-HR-06.md) records exact sources, results,
+limits, missing inputs and local receipt paths.
+
+## GARR-79 HR-07 manual due application local verification (2026-11-29)
+
+Scope: **HR-07 in the Garrisons 60-finding queue only** on existing Mac `main`
+at `a3698331e041fdc39b1227b0e1c2d1656aee83fe`. The separate 26-finding release
+assignment, other finding entries and cumulative HR-04/05/06 work are retained.
+No meaningful local runtime mismatch was established; no runtime correction,
+scheduler, system identity, auto-approval, auto-apply, permission or policy was
+implemented/enabled. Changes are bounded to the
+[13 new regressions](../backend/tests/test_hr_employment_manual_due.py), this
+row/receipt and [local handoff](local-handoffs/GARR-79-HR-07.md).
+
+**Manual due query/application: `Verified` for the synthetic scope below.
+Overall HR-07: `Partially Verified`; automatic activation remains
+`BLOCKED_POLICY / BLOCKED_AUTHORIZATION`.**
+
+### Located behavior
+
+The actual [`HrService`](../backend/app/services/hr_service.py) entry points are
+`list_due_employment_changes` (line 1385), `decide_employment_change` (1464) and
+`apply_employment_change` (1509); the specification's earlier line references
+are stale. Existing [HR routes](../backend/app/api/v1/hr.py) enforce sensitive
+employee permission and ordinary authenticated actors. Due queries select only
+approved, effective-on/before-`business_today()` changes for nondeleted
+employees, flag revision mismatch and use stable effective-date/UUID ordering,
+limit 1–50 and nonnegative offset. Responses retain `no-store`.
+
+Manual apply rechecks exact ID, approved status, due date and employee revision,
+retains independent review and records the real acting user's ID/time. The
+existing manager boundary locks payroll periods, reporting lines, pending
+leave requests ordered by UUID, employee and change, with employment history,
+manager update, [LM-06 reroute](../backend/app/services/hr_workforce_service.py),
+audit and notification/email-outbox rows in the same commit. Replay retains
+one history/event. Rehire retains prior separation/history and starts one new
+period/onboarding case without activating a portal account.
+
+[`HRDueEmploymentChanges.tsx`](../frontend/src/pages/hr/HRDueEmploymentChanges.tsx),
+[`HREmploymentChanges.tsx`](../frontend/src/pages/hr/HREmploymentChanges.tsx) and
+[CLI handlers](../backend/scripts/garrisonctl_hr.py) were source inspected;
+their existing manual review/apply paths are unchanged. The existing
+[Celery maintenance schedule](../backend/app/tasks/celery_app.py) was located,
+with no employment auto-apply task or approved actor/schedule configuration.
+Unrelated scheduled leave accrual supplies no authority. Employment-change
+response states remain `proposed`, `approved`, `rejected`, `applied`; no
+withdrawal workflow/state was invented or tested.
+
+### Actual evidence and limits
+
+Fresh disposable **PostgreSQL 19.0 (Homebrew)**, database `garr79_hr07`, loopback
+port `57997`, existing migrations to actual single head **`202605310116`**.
+`LOG_PURGE_ENABLED=false`; no scheduled leave policy IDs. The local runner
+clears inherited provider settings, disables `.env` loading and permits only
+its own PG19 socket. HTTP uses ASGI with ordinary synthetic password/OTP login
+and unchanged grants; SMTP/rate limiting use in-process doubles. New fixtures
+roll back through outer transactions/savepoints. Historical rehire inputs are
+explicitly fictional source rows, not live records or automatic receipts.
+
+- **17 passed in 5.76s, 0 failures/errors/skips:** 13 new manual due/apply cases,
+  the existing dated/concurrent-apply and LM-06 manager/leave serialization
+  regressions, and two OpenAPI contract checks. One existing Celery `queue`
+  deprecation warning. The [handoff](local-handoffs/GARR-79-HR-07.md#executed-checks)
+  records the exact command and scenario/results matrix.
+- New cases cover due/future/proposed/rejected filtering, stable minimal and
+  bounded pages, date gates, exact replay, stale revision refusal and later
+  manual success for another ID, atomic manager reroute/notification/outbox,
+  staged-failure rollback/retry, retained rehire history and no duplicate
+  history/period/onboarding. No exploit or bypass was reproduced.
+- Scoped Ruff, new-test format/Mypy, AST-only `graphify update .`, task Markdown
+  links/anchors and `git diff --check` passed. An initial new-test async-generator
+  assertion error was corrected in the test only; the runtime was preserved.
+- Readback confirms PG19/head, no residual HR-07 fixture employees/users/leave
+  types, unchanged role catalogue and three valid/ready/unique revision-114
+  indexes. The existing concurrency tests commit their own synthetic records
+  in this disposable fixture. Its task-only PostgreSQL process is stopped;
+  data/logs remain retained without deletion/purge.
+
+Receipts: `/private/tmp/garr79-hr07-20261129-m3u25w0k/`, including
+`final.log`/`final.xml`, source/network/static receipts, database readback,
+preservation and disposal. New-test SHA-256:
+`a1d16c4cd38157719fdf02c1297bd3673931aaebb9e82f1bf9f49218d9d14fd1`.
+Final JUnit SHA-256:
+`f6662bacbc867e1bc6f5d482a55d0695f7c5f211e7431c908b7ab29fe15599cf`.
+All 933 initial files outside this ledger are byte-identical; this ledger's
+changes are only its 60-finding HR-07 row and appended receipt. HEAD,
+branch and staged diff are unchanged.
+
+### Missing approvals and open acceptance
+
+- **`BLOCKED_POLICY`:** approved versioned cadence/timezone, effective window,
+  due selection/batch limit, policy source, conflict reporting/retry and
+  operational custody expectations were not supplied. No schedule was enabled.
+- **`BLOCKED_AUTHORIZATION`:** approved execution identity and current scoped
+  authorization, key/actor custody, owner and revocation/independence terms are
+  absent. No synthetic user, job title, technical Super Admin or other scheduler
+  supplies them. New identity/grants and automatic implementation/activation
+  remain unauthorized.
+- A later separately authorized implementation must reuse the existing Celery
+  maintenance path and application service/locks with exact approved change
+  IDs/revisions/due dates and atomic current-state/eligibility/reroute checks.
+  Bounded scheduled processing, individual stale-item continuation, system and
+  policy-source receipts, automatic replay/concurrency and live readback remain
+  unimplemented/unverified. No future/rejected/withdrawn item may auto-apply;
+  locate an approved withdrawal contract before adding one.
+- No browser/Computer Use, full-suite, exactly-once transport or production
+  acceptance claim. No real records, live account/policy reads or changes,
+  external providers, worker/beat, commit, push, merge, deployment or Plane
+  access/update. Section 5.1's automatic acceptance remains open; the existing
+  authorized manual due query and reviewed apply remain available.
+
+## GARR-80 HR-08 existing recruitment local verification (2026-11-29)
+
+Scope: **HR-08 in the Garrisons 60-finding queue only**, on the existing Mac
+`main` at `a3698331e041fdc39b1227b0e1c2d1656aee83fe`. The separate 26-finding
+release assignment, cumulative HR-04–07 and unrelated edits are preserved.
+No competing checkout or task was created.
+
+**Existing ordinary recruitment: `Verified` for this bounded synthetic scope.
+Overall HR-08: `Partially Verified`; independence acceptance remains
+`BLOCKED_POLICY`.** Management has not approved new recruitment maker/checker
+policy. No authorized runtime mismatch requiring a fix was established.
+Changes are [13 ordinary-flow tests](../backend/tests/test_hr_recruitment_existing_behavior.py),
+this finding's row/receipt and the [local handoff](local-handoffs/GARR-80-HR-08.md).
+Application services, approval rules, roles/grants, schema/migrations, CLI, UI
+and generated contracts are unchanged; ordinary hiring remains available.
+
+### Located identity and decision boundaries
+
+- Actual methods in [`hr_workforce_service.py`](../backend/app/services/hr_workforce_service.py)
+  are `decide_requisition` at 635–684 and `decide_offer` at 1504–1609; the supplied
+  line references are stale. `HrService` inherits both methods. All located
+  API/CLI/browser callers, create/reissue paths, schemas, migrations and actual
+  migrated columns were inspected before testing; the handoff lists them.
+- [`HrRequisition`](../backend/app/models/hr.py) has nullable `requested_by_id`,
+  set to the creating actor, approval actor/time and inherited timestamps. No
+  requisition submitter column or proposal-version maker receipt exists.
+  [`HrOffer`](../backend/app/models/hr.py) has `version_number`, timestamps,
+  approval actor/time, validity, supersession links and document binding; no
+  offer maker or submitter column was found. Creation/reissue/submission audit
+  events record actual actors, but do not establish the missing independence
+  contract or immutable maker/submitter evidence per reviewed revision.
+- Both decision routes require `CanManageRecruitment`; non-submission
+  requisition decisions and offer approval additionally use existing
+  `hr:employees:sensitive`. Source inspection found no original-maker/submitter
+  comparison for these recruitment approvals. No self-approval demonstration
+  or vulnerable workflow reproduction was executed.
+- Timestamp preconditions and the offer expected version are optional in the
+  schemas. Supplied mismatches are refused under row locks. CLI supplies the
+  current requisition timestamp and current offer timestamp/version; the
+  hiring UI omits the requisition timestamp and supplies only the offer
+  version. No caller or business rule was changed. These tests cannot establish
+  mandatory stale refusal for every caller.
+
+### Executed checks and receipts
+
+Evidence: `/private/tmp/garr80-hr08-20261129-_4wgfw0q/`. Fresh **PostgreSQL
+19.0 (Homebrew)**, database `garr80_hr08`, loopback port `58517`, existing
+migrations to single head **`202605310116`**. The runner disables `.env`, clears
+inherited provider configuration, rejects socket connections except to this
+fixture and keeps `LOG_PURGE_ENABLED=false`. SMTP/rate limiting use local
+doubles; API uses ASGI and ordinary synthetic password/OTP authentication.
+Fixed distinct creator/submitter/reviewer HR Managers and an unrelated
+Quantity Surveyor are linked to fictional fixture employees, using unchanged
+catalogue grants. No actor/permission/current-user override or new grant.
+
+- **13 new cases passed:** actual requisition creator/submission/review audits,
+  ordinary approval/open/read/filter and reasoned rejection; supplied stale
+  requisition timestamp and offer timestamp/version refusals with unchanged
+  domain columns/events; deadline-inclusive acceptance and later expiry;
+  issued terms retained; one vacancy, normal conversion and exact replay with
+  one onboarding/history record and no portal account; draft/reissue salary
+  denial; past-validity/open-offer conflict; unrelated/anonymous access denial;
+  existing frozen correspondence and digest review; read-only CLI status and
+  current distinct-reviewer preview. No self/subject decision test.
+- **Two existing OpenAPI contract checks passed.** Final combined run:
+  **15 passed in 6.66s; 0 failures, 0 errors, 0 skipped, 0 warnings.**
+  [Exact commands and scenario limits](local-handoffs/GARR-80-HR-08.md#executed-verification)
+  are in the handoff. Ruff lint, new-test format/type checks, AST-only graph
+  update, task Markdown links/anchors and `git diff --check` passed.
+- The first run also passed 15/15 in 6.63s, with 19 deprecation warnings from
+  the new helper's `Result.tuples()` call; ordinary tuple conversion removed
+  them. No application fix. Initial readback's assumption that all audit rows
+  should be empty failed: synthetic domain counts were zero and 38 expected
+  error request audit rows remained. The corrected readback preserves/reports
+  those events and confirms domain rollback; both receipts remain local.
+- Final JUnit SHA-256:
+  `fed0866dced0750ec3fadef712552d283f03ff7e26583f60e8e1694fc1e1f509`.
+  Readback confirms PG19/head, zero fixture business records, unchanged grants
+  and purge disabled. The task-only PG process is stopped; data/logs remain.
+  No app server, worker, scheduler, real records or external provider was used.
+
+### Unapproved policy and remaining acceptance
+
+Management-approved maker/submitter evidence per proposal/version, reviewer
+eligibility, mandatory current revision binding and restricted reconciliation
+for unknown legacy makers remain absent. Self/subject/maker exclusions and
+self-approval denial were not implemented or demonstrated. No historical maker
+was invented, audit-derived backfill performed or past offer rewritten.
+The positive distinct-reviewer and supplied-precondition tests do not close
+the conditional section 5.1 independence acceptance. Future policy work needs
+the actual management decision and separate implementation authorization;
+existing sensitive permissions, validity, headcount, issued terms, compensation
+and correspondence gates must be preserved. Current recruitment is unchanged.
+
+No browser/Computer Use, CLI apply, full-suite, concurrency, production or live
+policy-acceptance claim. Existing broader tests containing self-approval steps
+were not run. Of the 936 initial files, every file outside this ledger is
+byte-identical, including cumulative HR-04–07; ledger changes from task start are only the
+60-finding HR-08 row and this appended receipt. HEAD/branch/staged diff are
+unchanged. No staging, commit, push, merge, deploy, Plane access/update, actor
+change, permission grant, historical update, purge or remote write occurred.
+
+## GARR-81 HR-09 CLI parity local verification (2026-11-29)
+
+Scope: **HR-09 in the Garrisons 60-finding queue only**, on existing Mac `main`
+at `a3698331e041fdc39b1227b0e1c2d1656aee83fe`. The separate 26-finding release
+assignment, HR-10 and cumulative HR-04–08 work remain unchanged. All six
+requested commands already existed. The original 11 CLI mock checks passed;
+expanded regression coverage reproduced 24 failures/16 passes before fixes.
+
+**Ordinary local CLI parity: `Verified`. Overall HR-09 remains `PARTIAL` for
+actual company actor/source and live acceptance.** No live work is authorized
+by this receipt. The [handoff](local-handoffs/GARR-81-HR-09.md) records actual
+command/API grammar, gates, exact commands, receipts and verification limits.
+
+### Changes tied to reproduced mismatches
+
+[`garrisonctl_hr.py`](../backend/scripts/garrisonctl_hr.py) retains existing
+registrations and API paths, binds plans to actor/origin, exact revision and
+selection, full target-response hash and payload/source digest, and checks
+the actual advertised actions. `_leave_requests_decide` now summarizes final
+route/status/actions instead of treating legacy manager recommendation as
+authority. Notes and supporting/fallback/restoration references are omitted
+or hashed in terminal output; Decimal values retain exact precision.
+
+Baseline apply verifies employee/type/year, policy, source hash, dates, recognized
+credits, receipt ID/digest, saved reviewer and exact selected balance. A fresh
+same-actor preview can inspect/replay the existing receipt without another
+credit/adjustment. Supervisor decisions verify the API's post-commit refreshed
+scheduling response and follow up through the existing self queue. There is
+no supervisor final-detail GET; queue absence alone is insufficient. Fallback
+and refresh compare committed revisions/routes/actions and fallback fields;
+fallback verifies the saved recording actor. The CLI now forwards the existing
+optional `--restoration-reason` field through route-refresh and its actual
+restoration gate. Current-route refresh may preserve the revision.
+
+Four additive nullable fields in [HR schemas](../backend/app/schemas/hr.py)
+expose already persisted baseline receipt digest/reviewer, supervisor decision
+actor and HR fallback recording actor. The
+[service](../backend/app/services/hr_workforce_service.py) supplies those
+existing values. No endpoint, grant, policy, ledger rule, model, migration,
+lock order, scheduler or transaction boundary changed. OpenAPI and frontend
+types were regenerated; the [CLI guide](CLI_ADMINISTRATION.md#workforce-administration)
+documents only located commands and their tested behavior.
+
+### Executed evidence and remaining boundary
+
+Fresh disposable **PostgreSQL 19.0 Homebrew**, database `garr81_hr09_test`,
+loopback port `59601`, existing migrations to head **`202605310116`**.
+`LOG_PURGE_ENABLED=false`; no scheduled policy IDs. The runner disables `.env`
+loading, clears provider configuration and restricts sockets to its own PG19.
+New fixtures use ordinary password/OTP authentication with distinct linked
+synthetic actors and unchanged grants; SMTP/rate limiting use local doubles.
+Fictional stored source rows are test inputs, not company approval. New API
+fixtures exercise real service commits and stored readback inside outer test
+transactions/savepoints, then roll back; existing synthetic history is retained.
+
+- **95 passed in 30.28s; 0 failures/errors/skips**, including 40 new HR-09 cases:
+  40 CLI mocks, 11 real CLI/API cases, 38 existing baseline cases, three existing
+  actor/privacy/compatibility cases, one command-discovery and two OpenAPI checks.
+  One existing Celery `queue` deprecation warning.
+- Actor/target/payload changes, stale/replayed revisions, incomplete/wrong
+  receipt/actor/digest/actions, readback failure, dry-run/explicit assent,
+  baseline replay, final supervisor and independent HR routes, temporary
+  restoration, stale-assignment refresh and current-route no-op are covered.
+  Standard authorization denials only; no exploitation or bypass reproduction.
+- Scoped Ruff/Mypy, new-fixture format, OpenAPI export/check, generated-type
+  regeneration/check, frontend TypeScript, AST-only graph update, task Markdown
+  links/anchors and `git diff --check` passed.
+- Earlier fixture timestamp/insert-order and aggregate-count assertion failures
+  were corrected in test setup; their receipts are retained. No business guard
+  was weakened and no audit/history was purged to make tests pass.
+- Readback confirmed PG19/head, zero residual HR-09 fixture users/employees,
+  18 retained synthetic baseline receipts and 562 audit rows across runs, and
+  all three revision-114 indexes unique/valid/ready. The task-only PG process
+  is stopped, with its data/logs retained.
+
+Evidence: `/private/tmp/garr81-hr09-20261129-bii8olb7/`, especially
+`final-v3.log`, `final-v3.xml`, network/source manifests, database readback and
+preservation/disposal receipts. Final JUnit SHA-256:
+`653a89de6117e7bc13e918e5e9f0eb2b20fb9df4f22b2ff0b41c7ce78d53df5c`.
+
+Actual company actor assignments, approved baseline source/custody and policy
+configuration, live readback and future publication remain outside this local
+assignment. Updated CLI receipt verification needs the matching additive server
+fields and fails closed without them. No browser/Computer Use, full-suite,
+release CI, production-data or deployment acceptance claim. No real data,
+direct SQL business mutation, permission/policy activation, staging, commit,
+push, merge, deployment, Plane change or remote write occurred. Preservation
+receipts compare all 938 initial files and the ledger's task-start snapshot;
+the ledger delta is only its 60-finding HR-09 row and this appended receipt.
+
+## GARR-82 HR-10 accepted lifecycle CLI inventory (2026-11-29)
+
+Scope: **HR-10 in the Garrisons 60-finding queue only**, on existing Mac
+`main` at `a3698331e041fdc39b1227b0e1c2d1656aee83fe`. Incoming HR-04–09 and
+unrelated work are retained. The separate 26-finding release assignment is
+unchanged. See the [local handoff](local-handoffs/GARR-82-HR-10.md) for exact
+commands, source identity, receipts and verification limits.
+
+**Inventory: `Verified` locally. Overall lifecycle CLI acceptance: `Partially
+Verified`.** No missing **accepted** command was established that justified a
+runtime change. Existing partial paths and policy/authorization blocks below
+remain open; command registration alone does not close them. No application,
+API/schema, permission, policy, migration, UI or test file changed in HR-10.
+
+### Inventory method and evidence boundaries
+
+The inventory compares actual [HR routes](../backend/app/api/v1/hr.py),
+[CLI registrations and handlers](../backend/scripts/garrisonctl_hr.py),
+[service decisions](../backend/app/services/hr_workforce_service.py),
+[permission grants](../backend/app/utils/permissions.py),
+[current permission matrix](ROLES_AND_PERMISSIONS.md#hr-permissions),
+[CLI contract](CLI_ADMINISTRATION.md#workforce-administration) and owning
+requirement packets P01–P15 above. The current registry has **202 HR commands,
+104 mutating**; the router has **286 decorated routes**. These are discovery
+counts, not 202 executed workflows or a requirement for 286 commands.
+The source-only portal comparison included `HRWorkspacePage`, `HRTimePanel`,
+`HREmploymentChanges`, `HRPayrollCorrections`, `HRCasePage` and their actual
+`frontend/src/api/hr.ts` callers. No browser interaction is claimed.
+
+All API paths below are relative to `/api/v1/hr`. Braced IDs denote the
+route's exact UUID selector. Commands omit only the `garrisonctl` prefix.
+Where multiple actions share a row, their respective verbs/paths are stated.
+
+- **IMPLEMENTED** means the accepted command exists and the named focused
+  checks exercise its indicated contract. Mock transport is distinguished
+  from real authenticated API/database execution; this is local coverage.
+- **PARTIAL** means commands exist but the identified receipt or verification
+  limitation remains. These rows are not full end-to-end acceptance.
+- **BLOCKED** means an absent business policy/authority prevents operational
+  acceptance, even where dormant commands and synthetic tests exist.
+- **MISSING** is reserved for a verified absent accepted CLI action. **None
+  established in this inventory.** An internal endpoint or a proposed policy
+  does not itself create a CLI requirement.
+
+`DISC` below means the executed command-discovery/global-argument test in
+[`test_garrisonctl.py`](../backend/tests/test_garrisonctl.py) and canonical
+[`test_openapi_contract.py`](../backend/tests/test_openapi_contract.py).
+`BASE` means `test_garrisonctl_hr_cli_preview_and_apply` in
+[`test_hr.py`](../backend/tests/test_hr.py), using mock HTTP.
+`CAT` means the executed independent-matrix/default-denial checks in
+[`test_permissions.py`](../backend/tests/test_permissions.py), especially
+`test_production_roles_keep_policy_gated_payroll_and_hr_cases_disabled`.
+These evidence labels do not replace the specific behavioral tests in each row.
+
+### Accepted administrative coverage matrix
+
+| Lifecycle action / status | Existing command(s) | Actual API and current gate | Concrete execution evidence / remaining limit |
+| --- | --- | --- | --- |
+| Employee create, read, revision-bound update/status — **PARTIAL** | `hr employees list/get/create/update/transition` | GET/POST `/employees`; GET/PATCH `/employees/{employee_id}`; POST `.../status`. Employee read/manage/sensitive permissions respectively; service transition rules retained. | BASE exercises create and GET readback. Manager update paths are checked by [`test_garrisonctl_hr_manager_accounts.py`](../backend/tests/test_garrisonctl_hr_manager_accounts.py). Other update/status CLI branches are DISC/source-only in this run; no blanket employee-lifecycle pass. |
+| Manager/account reconciliation — **IMPLEMENTED** | `hr employees manager-account-review/link-account`; manager field through `employees update` | GET `/manager-account-review`; POST `/employees/{employee_id}/link-account`; PATCH employee. Sensitive read, director `users:manage` linking, existing manager validation; no project or permission grant from linking. | [`test_garrisonctl_hr_manager_accounts.py`](../backend/tests/test_garrisonctl_hr_manager_accounts.py): minimal bounded reads, denied reads, exact target, stale/foreign receipts, successful mapping and preserved role/project boundaries. |
+| Organization and access-request lifecycle — **PARTIAL** | `hr departments list/create`, `hr positions list/create`, `hr access-requests list/create/decide` | GET/POST `/departments`, `/positions`, `/access-requests`; POST `/access-requests/{request_id}/decision`. Employee read/manage, sensitive HR review versus director fulfillment; no technical Super Admin business shortcut. | DISC and actual handlers/services. Legacy organization/access-create handlers return POST receipts without independent GET verification. No additional account fulfillment was exercised for this inventory. |
+| Workbook draft reconciliation — **PARTIAL** | `hr workbook-reconcile` | POST `/imports/workbook-preview`, `/imports/workbook-apply`; employee management and existing role/identity validation. | BASE verifies reviewed hash and apply counters through mock HTTP. No actual roster was supplied; apply counters alone are not independent company readback. |
+| Reviewed employment changes, profile name correction, renewal and rehire — **PARTIAL** | `hr employees periods/periods-missing-start`, `hr employees changes list/due/propose/decide/apply` | GET employment periods and `/employment-changes/due`; GET/POST `/employees/{employee_id}/employment-changes`; GET exact change; POST `.../{change_id}/decision` and `/apply`. Employee read or sensitive access; independent review, employee revision and `business_today()` due date. | Actual API/service checks `test_employee_profile_edits_conflict_and_names_require_review`, `test_hr_employment_change_independent_dated_and_applied_once` in [`test_hr.py`](../backend/tests/test_hr.py), plus [`test_hr_employment_manual_due.py`](../backend/tests/test_hr_employment_manual_due.py). CLI propose/decide/apply have actor-bound plans and GET readback in source; only DISC exercised those CLI branches here. Automatic scheduling remains HR-07 blocked. |
+| Requisitions — **IMPLEMENTED** for ordinary existing behavior | `hr requisitions list/status/create/decide` | GET/POST `/requisitions`; GET exact requisition; POST `.../{requisition_id}/decision`; recruitment management, sensitive employee permission for non-submit decisions, plus existing state/version rules. | `test_requisition_cli_protects_private_input_and_binds_decision` in [`test_garrisonctl_hr_requisitions.py`](../backend/tests/test_garrisonctl_hr_requisitions.py) (mock). [`test_hr_recruitment_existing_behavior.py`](../backend/tests/test_hr_recruitment_existing_behavior.py) verifies current API/service behavior. HR-08's proposed independence contract remains blocked, not implemented by this inventory. |
+| Candidates and applications — **IMPLEMENTED** | `hr candidates list/status/create`; `hr applications list/status/create/stage/activity/shortlist/withdraw` | GET/POST `/candidates`, `/applications`; GET exact records/activity; PATCH `/applications/{application_id}/stage` for stage, shortlist and withdrawal. Recruitment management and existing capacity/withdrawal rules. | [`test_garrisonctl_hr_applications.py`](../backend/tests/test_garrisonctl_hr_applications.py), and `test_garrisonctl_shortlist_rechecks_application_and_verifies_stage` / `test_garrisonctl_withdrawal_requires_matching_preview_without_printing_reason` in [`test_hr.py`](../backend/tests/test_hr.py): mock stale plans, private input and saved state. |
+| Interviews — **IMPLEMENTED** | `hr interviews list/schedule/update` | GET/POST `/interviews` (application filter/selector); PATCH `/interviews/{interview_id}`; recruitment management and current application/interview state. | `test_interview_cli_checks_private_inputs_and_reads_saved_state` in [`test_garrisonctl_hr_interviews.py`](../backend/tests/test_garrisonctl_hr_interviews.py), mock HTTP. |
+| Offers/version reissue/conversion — **IMPLEMENTED** for ordinary existing behavior | `hr offers list/status/draft/decide/reissue/convert` | GET/POST `/offers`; GET exact offer; POST `.../{offer_id}/decision`, `/reissue`, `/convert`; recruitment management, sensitive employee permission for approval, existing state, supplied version/timestamp, accepted offer and requisition capacity. | [`test_garrisonctl_hr_offers.py`](../backend/tests/test_garrisonctl_hr_offers.py) plus BASE (mock), and existing recruitment API/service module above. These do not establish HR-08's absent mandatory independence policy. |
+| Reviewed candidate correspondence — **IMPLEMENTED** | `hr correspondence templates/list/status/draft/decide` | GET `/candidate-correspondence/templates`; GET/POST `/applications/{application_id}/correspondence`; GET exact draft and POST exact draft `/decision`; recruitment management and frozen-content/independent-review gates. | `test_correspondence_cli_workflow` in [`test_garrisonctl_hr_correspondence.py`](../backend/tests/test_garrisonctl_hr_correspondence.py): mock issued/rejected states and content/version binding. |
+| Onboarding and probation — **IMPLEMENTED** | `hr onboarding list/status/create/task/probation` | GET/POST `/onboarding`; GET exact case; PATCH `/onboarding/tasks/{task_id}`; POST `/onboarding/{case_id}/probation-review`; onboarding management, task/revision and linked employee rules. | `test_onboarding_cli_checks_task_snapshot_and_probation_revision` in [`test_garrisonctl_hr_onboarding.py`](../backend/tests/test_garrisonctl_hr_onboarding.py), mock HTTP. |
+| HR vault version upload/review/download — **IMPLEMENTED**, mocked storage only | `hr documents list/status/upload/upload-version/decide/download` | GET/POST `/documents`; GET exact document; POST exact `/versions`, `/versions/{version_number}/decision`; GET `/download`. Document permission plus existing category/subject/version and independent-review rules. | `test_cv_cli_reviews_exact_version_and_checks_download_origin` in [`test_garrisonctl_hr_documents.py`](../backend/tests/test_garrisonctl_hr_documents.py): mock portal + test-created loopback file server, pinned origin, checksum, no credential forwarding, immutable version and private output. No real MinIO/provider integration claimed. |
+| Published calendar administration — **PARTIAL** | `hr calendars list/show/create/update/decide` | GET/POST `/calendars`; PATCH `/calendars/{calendar_id}`; POST exact `/decision`. Attendance recording; policy management for review/publication; current revision and independent reviewer. | `test_work_calendar_requires_independent_review_and_preserves_published_rules` in [`test_hr.py`](../backend/tests/test_hr.py) exercises API states. CLI is DISC/source-only here; `_calendar_change` has current-revision plan and readback. |
+| Whole-shift roster allocation/cancellation — **PARTIAL** | `hr roster list/show/allocate/cancel` | GET/POST `/roster`; GET exact allocation; POST `/roster/{allocation_id}/cancel`; attendance recording, published schedule, project/employee checks and existing overlap/period locks. | `test_hr_roster_serializes_overnight_overlaps_and_preserves_attendance` in [`test_hr.py`](../backend/tests/test_hr.py), service/PostgreSQL. CLI is DISC/source-only here; `_roster_allocate/_roster_cancel` retain exact allocation ID, hashes and GET readback. |
+| Manual attendance, correction requests, timesheets and overtime — **IMPLEMENTED** through canonical commands | `hr attendance create/show/list/decide`; `hr attendance corrections create/show/list/decide`; `hr timesheets list/show/create/decide`; `hr overtime list/show/create/decide` | GET/POST each collection; GET exact record; POST exact `/decision`. Recording for create/read; attendance approval for review. CLI also requires recording on review. | Four parameterized `test_hr_time_cli_previews_private_input_and_binds_revision` cases in [`test_hr.py`](../backend/tests/test_hr.py) (mock), and real authenticated `test_hr_g_calendars_attendance_timesheets_and_overtime`. Owner-only JSON, actor-bound plan, full-record hash, server revision where supported, sanitized POST/GET receipt. Correction decisions have no request `expected_revision` field: the CLI hashes the current correction; the service rechecks the pinned entry revision, independent approver, site workflow and payroll/timesheet locks. No schema invented. |
+| Legacy attendance correction shorthand — **PARTIAL** | `hr attendance correction` | POST `/attendance/corrections`; recording permission and same service guards. | DISC/source only. `_attendance_correction` returns the create response without GET readback and includes the reason in its plan/response. Prefer existing `hr attendance corrections create/decide` with private JSON for the reviewed administrative workflow; shorthand remains backward compatible. |
+| Attendance CSV import — **IMPLEMENTED** | `hr attendance import` | POST `/attendance/imports/preview` and `/apply`; attendance recording, validated bounded CSV, exact server digest and open periods. | [`test_hr_attendance_import.py`](../backend/tests/test_hr_attendance_import.py): real CLI→authenticated API→PG19, private file, stale preview, committed row receipts, overnight clocks, malformed clock pairs and period locks. Storage is not involved. |
+| Administrative leave request submit — **PARTIAL** | `hr leave requests submit` | GET `/leave/employees/{employee_id}/units`; POST `/leave/requests`; leave management, published schedule, applicable policy and current request validation. | BASE proves quote change rejects the old plan and matching quoted submission succeeds (mock). `_submit_leave` returns POST data without independent final GET/readback; it does not constitute the reviewed final decision. No submission rewrite or new self-service path. |
+| Current direct-supervisor final leave decision — **IMPLEMENTED** | `hr leave reviews list/decide` | GET `/me/leave-reviews`; POST `/me/leave-reviews/{request_id}/decision`. Current linked business actor, direct-report scope, independence, exact revision and advertised action; no HR approval grant. | [`test_garrisonctl_hr_leave.py`](../backend/tests/test_garrisonctl_hr_leave.py) (mock), [`test_garrisonctl_hr_leave_api.py`](../backend/tests/test_garrisonctl_hr_leave_api.py) (ordinary password/OTP API + PG19) and [`test_hr_leave_actions.py`](../backend/tests/test_hr_leave_actions.py). Scheduling-only fields; committed actor/status/revision plus queue reread. There is no supervisor final-detail GET; absence from the queue alone is insufficient. |
+| HR fallback/reroute/restoration — **IMPLEMENTED** | `hr leave requests fallback/refresh-route` including existing `--restoration-reason` | GET `/leave/requests/{leave_request_id}/decision`; POST exact `/fallback` or `/route-refresh`; HR leave approval, current advertised action/revision, eligible independent actor and recorded reason. | Same leave CLI/API/action modules: current-route no-op, stale route, restore supervisor, exact fallback actor and readback; full notes/reasons remain omitted or hashed. No newer revision is selected automatically. |
+| HR final decision and approved-leave reversal — **IMPLEMENTED** | `hr leave requests decide` | GET exact decision state; POST exact `/decision`; HR approval plus current fallback/action gate, independent actor, revision, original debit and open-year/payroll constraints. | `test_leave_cli_uses_single_request_and_verifies_persisted_reversal` in the leave mock module; real HR fallback and `test_hr_h_leave_ledger_self_approval_block_and_reversal` plus action module. Server-posted ledger, locks and uniqueness remain authoritative. |
+| Managed balance baseline — **IMPLEMENTED locally; actual use blocked by source/policy** | `hr leave baseline preview/apply`; `hr leave balances` | POST `/leave/entitlement-baseline/preview` and `/apply`; GET `/leave/balances/{employee_id}`. Approval for baseline; management for balances; approved source, policy and exact employee/type/year. | Leave CLI/API modules and [`test_hr_leave_baseline.py`](../backend/tests/test_hr_leave_baseline.py): actor/source/digest/current-permission checks, exact Decimal receipt and balance readback, immutable original-actor replay and concurrent/stale refusals. Fictional fixture history is not company source approval. |
+| Leave policy propose/review — **IMPLEMENTED locally; actual policy activation blocked** | `hr leave policy show/propose/decide` | GET/POST `/leave/policies`; GET exact policy; POST exact `/decision`. Management read; HR policy management for writes; independent draft reviewer/effective policy rules. | BASE (mock) and [`test_hr_leave_accrual.py`](../backend/tests/test_hr_leave_accrual.py) (synthetic API/service policies). CFG-01–09 actual inputs/approval remain absent. |
+| Accrual/catch-up/rollover — **PARTIAL** | `hr leave accrual post` (including `--through-month`), `hr leave rollover post` | POST `/leave/accrual/preview`, `/apply`, `/catch-up/preview`, `/catch-up/apply`; POST `/leave/rollover/preview`, `/apply`; leave approval, server digest, policy/baseline and ledger constraints. | [`test_hr_leave_accrual.py`](../backend/tests/test_hr_leave_accrual.py) exercises synthetic API/service accounting, stale digests and idempotency. CLI DISC/source shows actor-bound preview/apply and receipt reread; those CLI branches were not executed here. No scheduler activation or restored managed carry-forward. |
+| Reviewed historical leave date evidence — **PARTIAL** | `hr leave date-evidence candidates/list/show/propose/decide` | GET `/leave/date-evidence/candidates`; GET/POST `/leave/requests/{request_id}/date-evidence`; GET exact proposal and POST exact proposal `/decision`. Management proposes; leave approval decides independently; exact digest and payroll gate. | `test_annual_block_reassesses_after_reviewed_legacy_date_evidence` in [`test_hr_leave_accrual.py`](../backend/tests/test_hr_leave_accrual.py), API/service. CLI DISC/source-only; `_propose_leave_date_evidence/_decide_leave_date_evidence` retain hashes and GET readback. Approved payroll remains a correction-workflow boundary. |
+| Service request queue/assignment/resolution — **IMPLEMENTED** for plural queue commands | `hr requests list/show/assignees/assign/resolve`; existing singular `hr request list/status/assignees/start/assign/complete` retained | GET `/requests`, exact request and `/requests/assignees`; POST exact `/assign`, `/resolve`. Processing permission, current assignee/state/timestamp; sensitive permission for approve/reject. | `test_service_request_cli_protects_private_text_and_checks_current_state` in [`test_garrisonctl_hr_requests.py`](../backend/tests/test_garrisonctl_hr_requests.py), mock. Singular compatibility commands are DISC/source-only in this run; no new request impersonation or self-service reopen command. |
+| Independent HR letter draft/issuance — **PARTIAL** | `hr letter list/show/draft/decide` | POST `/letters/render`, `/letters/drafts`; GET employee letters/exact letter; POST exact `/decision`; request processing, current `can_decide`, digest and independent reviewer. Omitting employee selector on list/show uses `/me/letters` and linked-owner scope. | DISC/source-only CLI here. Existing handlers bind preview/current draft and read back the letter; rendered/private bodies can be returned. This inventory does not certify sanitized terminal output or salary-letter acceptance. Salary evidence remains HR-05/CFG-10 gated. |
+| Company policy editions/own acknowledgements — **IMPLEMENTED** | `hr company-policy list/publish`; `hr my-policy list/show/download/acknowledge` | GET/POST `/policies`; GET own policy/download and POST own acknowledgement routes. Employee read/policy management for publication; linked-owner visibility and exact edition/version for self-service. | `test_company_policy_cli_binds_attachment_and_refuses_unverified_download` in [`test_hr.py`](../backend/tests/test_hr.py), mock portal/test-created file server. No new employee selectors or access expansion. |
+| Training enrollment/completion — **IMPLEMENTED** | `hr training courses list/create`, `enrollments list/create/update`, `requirements list/employee`, `completion show/verify` | GET/POST courses/enrollments; PATCH exact enrollment; GET requirements/employee requirements; GET/POST exact enrollment completion. Training management; eligible current status and approved pinned document version. | [`test_garrisonctl_hr_training.py`](../backend/tests/test_garrisonctl_hr_training.py): mock actor/current-state checks, completion event and stored readback. Rule configuration endpoints are a non-goal below. |
+| Participant-scoped performance actions — **IMPLEMENTED** | `hr performance list/show/act` | GET `/performance/reviews`, exact review; POST exact `/actions`; current employee/authorized manager/HR participant eligibility and existing event revision/independence. | `test_performance_action_confirms_current_actor_intent_and_event` in [`test_garrisonctl_hr_performance.py`](../backend/tests/test_garrisonctl_hr_performance.py), mock. No global participant access or new cycle/rating policy. |
+| Offboarding initiation/completion — **PARTIAL** | `hr offboarding list/initiate/complete` | GET/POST `/offboarding`; POST exact `/complete`; offboarding permission and existing access cutoff, handover, custody and reviewed settlement preconditions. | DISC/source-only CLI here. Direct clearance-step editing is not added. Custody/settlement terminal contracts have separate evidence below. |
+| Offboarding custody and reviewed settlement — **IMPLEMENTED locally; actual financial authority unverified** | `hr offboarding custody list/record`; `hr offboarding settlement list/propose/review` | GET/POST `/offboarding/{case_id}/custody`; GET/POST exact `/settlement`; POST exact `/settlement/{event_id}/review`. Existing inventory/director/offboarding/employee-sensitive duties and independent settlement review. | `test_hr_offboarding_custody_cli_previews_and_verifies_exact_event` and `test_hr_separation_settlement_cli_previews_and_reads_back` in [`test_hr.py`](../backend/tests/test_hr.py), mock. Exact event/plan/readback retained; no actual financial settlement. |
+| Compensation — **BLOCKED operationally; commands implemented** | `hr compensation list/show/propose/decide` | GET `/compensation/{employee_id}`; POST `/compensation`; POST `/compensation/{term_id}/decision`; payroll-sensitive reads/proposals and payroll-approval decisions, independent term approval. | [`test_garrisonctl_hr_compensation.py`](../backend/tests/test_garrisonctl_hr_compensation.py): mock + synthetic API/PG19 with process-local capability fixture. CAT confirms no current role has those grants. CFG-10/16 and HR-01/05 remain blocked. |
+| Benefit policy/coverage — **BLOCKED operationally; commands implemented** | `hr benefits types list/show/propose/approve`; `hr benefits assignments list/create` | GET/POST `/benefits/types`, POST exact `/approve`; GET/POST `/benefits/assignments`; sensitive read/propose/assign, independent payroll approver. | [`test_garrisonctl_hr_benefits.py`](../backend/tests/test_garrisonctl_hr_benefits.py): synthetic CLI→API→PG19 with process-local capability fixture, exact private review/overlap checks; CAT. No real policy or grant. |
+| Advances and external repayment receipts — **BLOCKED operationally; commands implemented** | `hr advance list/show/submit/decide/confirm-disbursement/record-repayment` | GET/POST `/advances`; GET exact; POST exact `/decision`, `/disburse`, `/repayments`; existing sensitive/approval gates and independent actor/evidence rules. | `test_garrisonctl_advance_operations_bind_private_input_and_verify_readback` in [`test_hr.py`](../backend/tests/test_hr.py), mock; CAT. No automatic deduction/funding reversal or new recovery policy. |
+| Reimbursement review/external payable reconciliation — **BLOCKED operationally; commands implemented** | `hr reimbursement list/show/submit/decide/payable/confirm-paid` | GET/POST `/reimbursements`; GET exact/`payable`; POST exact `/decision`; `confirm-paid` posts decision `paid` through the same exact `/decision` endpoint with the reviewed payable digest and external settlement fields. | [`test_garrisonctl_hr_reimbursement.py`](../backend/tests/test_garrisonctl_hr_reimbursement.py): synthetic CLI→API→PG19, in-memory upload transport, approved pinned receipt, stale plan and settlement; `test_garrisonctl_reimbursement_exports_and_binds_the_reviewed_payable` mock plus CAT. No external payment was sent. |
+| Payroll policy and frozen time/leave inputs — **BLOCKED operationally; commands implemented** | `hr payroll policies list/show/propose/update/approve`; `hr payroll time-inputs/leave-inputs` | GET/POST policies, GET exact, PUT exact `/draft`, POST `/approve`; POST `/payroll/periods/{period_id}/time-inputs/preview` or `/leave-inputs/preview` and respective CSV routes. Existing prepare/approve/sensitive gates and controlled policy/source digests. | DISC/source for policy commands; `test_garrisonctl_payroll_inputs_writes_only_verified_private_bytes` in [`test_hr.py`](../backend/tests/test_hr.py), mock; CAT. Approved company source, Finance duties and actual activation remain absent. |
+| Frozen payroll calculation/approval/publication — **BLOCKED operationally; commands implemented** | `hr payroll calculate/approve/snapshot/publish-payslips` | POST `/payroll/runs/{run_id}/calculate`, `/approve`, `/publish-payslips`; GET exact `/snapshot`; prepare/approval/sensitive permissions and frozen snapshot digest. | `test_hr_payroll_cli_confirms_snapshot_digest_and_reads_back` in [`test_hr.py`](../backend/tests/test_hr.py), mock; CAT. A prepared run/period must already exist. Owner `hr payslip list/show` remains `/me/payslips`, not an administrative cross-employee reader. |
+| Payroll export/settlement/closure — **BLOCKED operationally; commands implemented** | `hr payroll payment-export register/download`; `settlement summary/events/record`; `close` | Exact run `/payment-export/preview`, `/payment-export`, `/settlements`, `/settlements/events`, exact event and `/close`; existing payroll approval and service-sensitive/independence/evidence gates. | `test_hr_payroll_export_cli_checks_exact_private_download`, `test_hr_payroll_settlement_cli_binds_private_evidence_and_balance`, `test_hr_payroll_close_cli_verifies_reviewed_settlement` in [`test_hr.py`](../backend/tests/test_hr.py), mock; CAT. Exports/receipts do not execute Finance payments. |
+| Closed payroll correction proposal/review — **BLOCKED operationally; commands implemented** | `hr payroll correction list/show/propose/decide` | GET/POST `/payroll/runs/{run_id}/lines/{line_id}/corrections`; GET exact correction; POST exact `/decision`. Sensitive reads, preparer proposal, independent approver; closed snapshot/current predecessor and exact digest. | `test_hr_payroll_correction_cli_binds_private_proposal_and_independent_review` (mock), [`test_hr_payroll_correction_boundaries.py`](../backend/tests/test_hr_payroll_correction_boundaries.py) (synthetic PG19 and default-role denial), CAT. Review records a delta for follow-up; no execution/recovery or replacement payslip contract is supplied (HR-03/04, CFG-10). |
+| Restricted case opening/metadata/update/closure — **BLOCKED operationally; commands implemented** | `hr cases list/show/open/update` | GET/POST `/cases`; GET `/cases/{case_id}`; POST exact `/close`; ungranted `hr:cases:restricted`, opener scope, subject exclusion, exact reviewed-state hash and encrypted notes. | [`test_hr_case_scope.py`](../backend/tests/test_hr_case_scope.py): synthetic API/PG19 plus real CLI→API reviewed-state conflict/readback with process-local capability fixture; CAT. Terminal metadata omits title/code/subject/content; detail file is owner-only. Independent case investigation/decision/appeal and case-evidence workflows remain HR-06/CFG-15/16 blocked. |
+| HR aggregates/compliance diagnostics — **PARTIAL** | `hr summary`, `hr reports summary/sites`, `hr compliance expiring` | GET `/reports/summary`, `/reports/sites`, `/compliance/expiring`; report/compliance permissions and existing filters. | DISC/source-only CLI here. No row-level private export, unbounded new report or real company read. |
+
+### Non-goals, blocked extensions and missing-action disposition
+
+No command is added solely because the following endpoint exists. None of the
+checked CLI contracts supplies an accepted new terminal requirement for these
+operations. They remain portal/supporting workflows unless an applicable
+business policy and explicit CLI requirement are supplied.
+
+| Action without a new command | Actual route / reason for disposition |
+| --- | --- |
+| Own profile/time/leave edits, resubmission/cancellation, request reopening, personal documents/training and manager advisory time review | `/me/*`, including `/me/manager-reviews`, and corresponding current-user routes stay actor scoped. Existing own policy/letter/payslip reads and final supervisor leave review are retained. No administrative alias for another employee's self-service or private medical/compensation detail. |
+| Employee private-vault editing, history/data-quality reads, manager opt-in flags and project-assignment requests | Exact employee `/private`, `/history`, `/manager-review`, `/project-assignment-requests` and `/employee-data-quality` are existing distinct portal flows. Reuse existing employee/period/review commands where they already apply; no new grant, bulk repair or automatic project membership. |
+| Leave-type setup and manual ledger adjustment | `/leave/types`, `/leave/ledger` are policy/supporting endpoints, not a mandate for blanket adjustment commands. Existing managed baseline, accrual and reviewed date evidence remain the accepted CLI paths; no inferred balance, carry-forward restoration or exception-as-leave. |
+| Holidays, shifts and schedule lookups | `/holidays`, `/shifts`, `/schedule` support published calendars/roster. Accepted calendar and roster commands already resolve them; no per-endpoint CLI expansion. |
+| Training requirements/certification configuration; performance goal/cycle setup | POST/DELETE `/training/requirements`, POST `/certifications`, `/goals`, `/review-cycles`, `/reviews` remain portal configuration. Current CLI enrollment/completion/participant actions and rule reads do not imply rule-write parity acceptance. |
+| Raw offboarding clearance-step mutation | PATCH `/offboarding/steps/{step_id}` is not an accepted CLI shortcut for director cutoff, custody, IT handover or independent settlement. Retain the domain commands and completion preconditions. |
+| Payroll period/run creation and source adjustment review — **BLOCKED candidate coverage**, not implemented | GET/POST `/payroll/periods`, `/payroll/runs`; GET/POST exact run `/adjustments` and POST exact adjustment `/decision` lack corresponding registered CLI commands. They are supporting portal preparation with no accepted standalone CLI contract in the checked guide; any proposed parity is additionally gated by HR-01/02/03 and CFG-10/16. Do not invent a run or enable access to close this inventory. |
+| Finance correction execution/recovery, replacement statements, independently reviewed case decisions/appeals or automatic employment activation — **BLOCKED** | Preceding HR-03/04/06/07 and CFG-10/15/16 policies/authority are absent. These are not existing accepted operations that can be implemented as CLI wrappers. No payment, publication, decision receipt or scheduler is fabricated. |
+| Additional binary HR reports, legacy letter/template mutation and internal configuration endpoints | No accepted new CLI requirement established. Existing aggregate reads and reviewed letter commands are retained, with the matrix's terminal/privacy verification limits. |
+
+**Missing accepted administrative commands closed: zero.** Existing commands
+were located instead of rewritten. The coverage inventory/documentation gap is
+closed locally. Partial rows are specifically receipt/verification limitations,
+not permission to broaden this task into legacy CLI refactoring. Policy blocks
+remain in their owning findings and do not block this independent inventory.
+
+### Local verification and retained boundaries
+
+The handoff records the fresh disposable PostgreSQL **19.0** fixture, single
+existing Alembic head **`202605310116`**, exact test selections and JUnit hashes.
+The final CLI selection passed **133 checks** and the final API/service/permission
+selection passed **176 checks**: **309 passed, zero failures/errors/skips** across
+the two focused selections. Final preservation checks are recorded in the handoff. Only synthetic/mock
+data were used; inherited provider configuration and `.env` loading were
+excluded, SMTP/rate limiting/file transport stayed in process or in an exact
+test-created loopback server, and `LOG_PURGE_ENABLED=false` throughout.
+
+Current role grants remain unchanged: all eleven roles, including technical
+Super Admin, have zero payroll/restricted-case grants. Existing dormant positive
+financial/case tests use explicitly process-local capability fixtures; they are
+not proof of an available company account or approved policy. Actual account,
+policy/source custody, external execution, live readback, UI interaction and
+whole-application/release acceptance remain unverified. No exploit or access
+bypass was developed or reproduced. No commit, push, merge, deployment, Plane
+change, real data access, policy activation or audit purge occurred.
+
+
+## GARR-84 OPS-02 exact-candidate local verification (2026-11-29)
+
+Scope: **OPS-02 in the 60-finding queue only**. GARR-83 / OPS-09 is already
+Done; its row and historical evidence are unchanged. Incoming cumulative
+HR-04–10 work remains intact. Only this task's OPS-02 row, this appended receipt
+and the [local handoff](local-handoffs/GARR-84-OPS-02.md) change in this assignment.
+
+**Full local status: `Failed`. OPS-02 remains `PARTIAL`.** All requested local
+suites completed; source/test repairs are documented for their independent
+owners. No passing focused rerun replaces a failed aggregate.
+
+Actual base: Mac `main`, **`a3698331e041fdc39b1227b0e1c2d1656aee83fe`**,
+with cumulative uncommitted changes. Tested payload SHA-256:
+**`3a23de240bf57f1ffa347a78fecffdb922d5c5baab91b9901a42eec84a2f76d6`**.
+The private 932-file snapshot includes all six intended untracked HR regression
+modules and the incoming runtime/schema/CLI/generated-contract changes. The
+manifest includes byte hashes/executable modes; evidence-only ledger/handoff
+files are excluded to avoid self-reference. This is an exact uncommitted tree,
+not a claim that HEAD alone contains these edits. The handoff defines the hash
+algorithm and exact exclusions.
+
+| Executed check on that tree | Actual result |
+| --- | --- |
+| Complete backend `pytest -q -rs --durations=15` | **2,968 passed / 10 failed / 6 skipped / 0 errors**, 18 warnings; 1,028.58 seconds test time, 1,030.593 seconds command wall time; all 2,984 cases accounted for. |
+| Ruff / Mypy / OpenAPI | Passed; Mypy checked 496 source files. |
+| Frontend lint / API types / Vitest / TypeScript-production build | Passed; **17 files / 93 tests**, no unit failures/skips; existing large-chunk build advisory retained. |
+| Current-source Chrome shard 1 | **39 passed**, no failures/skips, 205.669 seconds. |
+| Current-source Chrome shard 2 | **61 passed / 1 failed / 1 skipped**, 284.850 seconds. Combined: **100 passed / 1 failed / 1 skipped**. Collection verifies disjoint selections covering all 102 current cases. |
+| Fresh migrations / populated predecessor upgrade | Passed to actual single head **`202605310116`**. Separate 115-to-116 rehearsal retained all seeded user/notification/outbox values, nullable new fields and predecessor outbox column-shape writes; no full previous binary claim. |
+| Release-safety modules within the complete backend run | **279 passed**: rollback 136, release contract 123, launch evidence 9, observability 11. This subset is not aggregate acceptance. |
+| Production Compose syntax / release shell syntax | Passed using example configuration; no production-shaped stack or real object storage started. |
+| Local readiness / disposable service readback | API 200 `ready` / database connected; Moto 200, Redis PONG/version 7.4.12. All six final databases report head 116 and revision-114 unique indexes valid/ready. |
+
+**Ten backend failures:** eight in `test_hr_employment_manual_due.py` (six
+global due-queue assumptions, two global outbox-count assertions) and two in
+`test_hr_financial_boundaries.py` (unscoped recovery/settlement counts). Examples
+are seven versus three due changes, 2,496 versus one email outbox row, three
+versus one recovery and eight versus two settlement events. These counts
+include retained earlier synthetic rows; they do not establish duplicated
+fixture-specific business effects. The unchanged HR-07 module passes 13/13 and
+the two HR-05 cases pass 2/2 on separate fresh databases; three representative
+cases fail again on retained full-suite state. Test isolation/assertion repairs
+require source-owner work and were not made here. No deletion, source edit,
+reordering override or authorization relaxation was used to make the full run
+pass.
+
+**One browser failure:** CE-03's 390 px data-quality scenario reaches its final
+no-horizontal-overflow assertion with a wider document. Read-only ordinary
+login/navigation reproduces **485 px document width / 390 px viewport**, with
+469 px directory grid children and computed `min-width: auto`. The source test,
+original trace and sanitized element-dimension diagnostics remain private.
+No UI repair was made. The single browser skip explicitly requires a dedicated
+`single_owner` custody database; the normal paired fixture remains unchanged.
+The six backend skips are five Docker-opt-in forward-stack cases and one
+explicit Docker-ingress case, matching the normal source CI flags; none is
+counted as passing. HTTPX/Celery deprecation warnings are retained.
+
+Execution used the documented **Python 3.14.7 / Node 24.19.0 / installed Chrome
+158.0.8127.89**, exact cached CI PostgreSQL 19.0 and Moto 5.2.2 images, and
+isolated Redis 7.4.12. Private HOME/dependency copies, explicit environment,
+fixture-only credentials, owned loopback ports, a Python network guard and a
+rejecting non-loopback browser proxy contain the run. Source `.env` and real
+credentials/data/integrations are excluded. Both JWT paths are empty under the
+existing test-only ephemeral RSA behavior; production signing is unchanged.
+`LOG_PURGE_ENABLED=false`, scheduled policy IDs empty, no mail/worker/provider
+execution. Existing synthetic browser-fixture capabilities confer no company
+policy or grant.
+
+Candidate timing review uses actual local command/JUnit evidence: backend is
+the critical path; SO-05 totals **355.605 seconds**, capture recovery **67.873**,
+and HR **41.619**. Its whole-table snapshots and absent measured shard weight
+are candidates for owner-reviewed fixture/balance improvements after repairs;
+no checks were removed and no CI speedup is claimed from one Mac run. The
+handoff preserves exact commands, all core JUnit hashes and the source workflow
+review. Hosted/manual exact-commit qualification was not dispatched or fetched;
+earlier push CI that skipped browsers is not a substitute. The CI MinIO-admin
+initializer remains unexecuted under the mock-only scope. Mandatory technical
+gates remain open; optional formal-acceptance work is separate.
+
+Private evidence: **`/private/tmp/garr84-ops02-20261129-5tb5_k4i/`**. It retains
+failed/aborted preliminary setup attempts separately, complete/focused JUnit,
+source/selection manifests, timings, migration/readiness/index receipts and
+six private synthetic database archives. Only the task's three labeled
+containers/network were removed; all five fixture/API/frontend ports are
+closed. Existing unrelated services remain running. No production access,
+Plane action, staging, commit, hosted dispatch, push, merge, deploy, policy
+activation or audit purge was performed by this task. Final source/workspace preservation and
+Markdown/diff receipts are recorded there; the handoff gives exact next steps.
+
+Final revision checkpoint: another local task committed the pre-existing HR-04
+test/ledger/handoff as **`ab953a46bcb7fa32831af1b400618ba6fa907b44`** during this
+run (parent `a369833`, 03:29:38 UTC). Its committed file bytes match capture;
+all incoming files and the tested 932-file payload remain identical. That
+independent HEAD/index advance is preserved; branch remains `main` and final
+staged diff is empty. The snapshot's base remains `a369833` and its exact
+payload digest above remains authoritative. This task made no commit, and
+neither SHA alone contains the complete cumulative candidate.

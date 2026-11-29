@@ -1923,6 +1923,8 @@ class LeaveEntitlementBaselineResponse(BaseModel):
     supporting_reference: str
     digest: str | None = None
     receipt_id: UUID | None = None
+    receipt_digest: str | None = None
+    reviewed_by_id: UUID | None = None
 
 
 class LeaveAccrualCatchUpRequest(BaseModel):
@@ -2064,6 +2066,7 @@ class LeaveRequestDecisionState(BaseModel):
     current_reviewer_name: str | None = None
     approval_route: Literal["supervisor", "hr_fallback"] | None = None
     fallback_reason_code: str | None = None
+    fallback_recorded_by_id: UUID | None = None
     fallback_until: date | None = None
     setup_error_code: Literal["LEAVE_APPROVER_NOT_CONFIGURED"] | None = None
     reconciliation_status: Literal["not_required", "required"] | None = None
@@ -2120,6 +2123,7 @@ class SupervisorLeaveReviewItem(BaseModel):
     record_revision: int
     allowed_actions: list[LeaveRequestAllowedAction] = Field(default_factory=list)
     route_status: LeaveRequestRouteStatus | None = None
+    decided_by_id: UUID | None = None
 
 
 class SupervisorLeaveReviewListResponse(BaseModel):

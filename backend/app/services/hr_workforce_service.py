@@ -4352,6 +4352,8 @@ class HrWorkforceService:
                     ],
                     supporting_reference=baseline.supporting_reference,
                     receipt_id=baseline.id,
+                    receipt_digest=baseline.plan_digest,
+                    reviewed_by_id=baseline.reviewed_by_id,
                 ),
                 baseline.plan_digest,
                 baseline.ledger_digest,
@@ -4520,7 +4522,10 @@ class HrWorkforceService:
                 status_code=409,
                 error_code="LEAVE_ENTITLEMENT_BASELINE_EXISTS",
             ) from exc
-        return plan.model_copy(update={"digest": None, "receipt_id": receipt.id})
+        return plan.model_copy(update={
+            "digest": None, "receipt_id": receipt.id,
+            "receipt_digest": receipt.plan_digest, "reviewed_by_id": receipt.reviewed_by_id,
+        })
 
     async def adjust_leave_ledger(
         self, payload: LeaveLedgerAdjustRequest, actor: User
@@ -6058,6 +6063,7 @@ class HrWorkforceService:
             record_revision=request.record_revision,
             allowed_actions=[],
             route_status="final",
+            decided_by_id=request.decided_by_id,
         )
 
     async def set_leave_hr_fallback(

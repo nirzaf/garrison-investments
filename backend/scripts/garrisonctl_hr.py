@@ -51,6 +51,11 @@ from app.schemas.hr import (
     InterviewUpdateRequest,
     LeaveDateEvidenceCreate,
     LeaveDateEvidenceDecision,
+    LeaveEntitlementBaselineRequest,
+    LeaveEntitlementBaselineResponse,
+    LeaveFallbackRequest,
+    LeaveRequestDecisionState,
+    LeaveRouteRefreshRequest,
     ManagerAccountReviewPage,
     OffboardingCustodyRequest,
     OfferCreateRequest,
@@ -82,6 +87,9 @@ from app.schemas.hr import (
     RosterCancellationRequest,
     SeparationSettlementProposal,
     SeparationSettlementReview,
+    SupervisorLeaveDecisionRequest,
+    SupervisorLeaveReviewItem,
+    SupervisorLeaveReviewListResponse,
     TimesheetCreateRequest,
     TimesheetDecisionRequest,
     TrainingCompletionRequest,
@@ -421,6 +429,11 @@ def _leave_requests_decide(args: argparse.Namespace, ctx: Context) -> Result:
     target = ctx.request("GET", path)
     if target["id"] != args.leave_request_id:
         raise CLIError("The response does not match the requested leave record.", CONFLICT)
+    _require_leave_action(target, {
+        "approved": "approve", "rejected": "reject", "cancelled": "cancel",
+    }.get(args.decision))
+    if args.notes:
+        ctx.secrets.add(args.notes)
     payload = {
         "decision": args.decision,
         "expected_revision": target["record_revision"],
@@ -434,7 +447,10 @@ def _leave_requests_decide(args: argparse.Namespace, ctx: Context) -> Result:
             "leave_request_id": args.leave_request_id,
             "current_status": target.get("status"),
             "record_revision": target.get("record_revision"),
-            "manager_recommendation": target.get("manager_recommendation"),
+            "approval_route": target.get("approval_route"),
+            "route_status": target.get("route_status"),
+            "allowed_actions": target.get("allowed_actions"),
+            "target_sha256": sha256_json(target),
             "decision": args.decision,
             "request_sha256": sha256_json(payload),
         },
@@ -446,18 +462,37 @@ def _leave_requests_decide(args: argparse.Namespace, ctx: Context) -> Result:
     ctx.request("POST", path, json=payload, write=True)
     return verified(
         ctx,
-        lambda: ctx.request("GET", path),
+        lambda: _leave_decision_summary(ctx.request("GET", path)),
         lambda row: (
-            row["id"] == args.leave_request_id
-            and row["status"] == args.decision
-            and row["record_revision"] == target["record_revision"] + 1
-            and row["decided_by_id"] == actor_id
+            row.get("id") == args.leave_request_id
+            and row.get("status") == args.decision
+            and row.get("record_revision") == target["record_revision"] + 1
+            and row.get("decided_by_id") == actor_id
+            and isinstance(row.get("allowed_actions"), list)
+            and (args.decision == "submitted" or row.get("route_status") == "final")
         ),
     )
 
 
+def _require_leave_action(row: dict[str, Any], action: str | None) -> None:
+    actions = row.get("allowed_actions")
+    if (
+        not isinstance(actions, list) or not row.get("route_status")
+        or (action is not None and action not in actions)
+    ):
+        raise CLIError("The current leave route does not allow this action. Reload it.", CONFLICT)
+
+
+def _leave_decision_summary(row: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in row.items() if key in {
+        "id", "status", "record_revision", "decided_by_id", "approval_route", "route_status",
+        "allowed_actions", "fallback_reason_code", "fallback_recorded_by_id", "fallback_until",
+        "setup_error_code", "reconciliation_status",
+    }}
+
+
 def _leave_baseline_payload(args: argparse.Namespace) -> dict[str, Any]:
-    return {
+    raw = {
         "employee_id": args.employee_id,
         "leave_type_id": args.leave_type_id,
         "year": args.year,
@@ -466,54 +501,82 @@ def _leave_baseline_payload(args: argparse.Namespace) -> dict[str, Any]:
         "recognized_due_dates": args.recognized_due_date or [],
         "supporting_reference": args.supporting_reference,
     }
+    try:
+        request = LeaveEntitlementBaselineRequest.model_validate(raw)
+        payload = request.model_dump(mode="json")
+        payload["verified_balance"] = str(request.verified_balance.quantize(Decimal("0.01")))
+        return payload
+    except ValidationError:
+        raise CLIError(
+            "Supply a valid baseline selection and an opaque source reference."
+        ) from None
+
+
+def _leave_baseline_summary(row: dict[str, Any]) -> dict[str, Any]:
+    try:
+        result = LeaveEntitlementBaselineResponse.model_validate(row).model_dump(mode="json")
+    except ValidationError:
+        raise CLIError("The API returned an incomplete baseline receipt.", CONFLICT) from None
+    result["supporting_reference_sha256"] = sha256_json(result.pop("supporting_reference"))
+    return result
 
 
 def _preview_leave_baseline(args: argparse.Namespace, ctx: Context) -> Result:
     require_preview_permission(ctx, PERM_LEAVE_APPROVE)
+    payload = _leave_baseline_payload(args)
+    ctx.secrets.add(payload["supporting_reference"])
+    preview = _leave_baseline_summary(ctx.request(
+        "POST", f"{HR}/leave/entitlement-baseline/preview", json=payload,
+    ))
     return Result(
-        ctx.request(
-            "POST",
-            f"{HR}/leave/entitlement-baseline/preview",
-            json=_leave_baseline_payload(args),
-        )
+        checked_plan(args, ctx, {
+            "operation": args.command_name, "request_sha256": sha256_json(payload),
+            "preview": preview,
+        }, bind_actor=True),
+        outcome="preview",
     )
 
 
 def _apply_leave_baseline(args: argparse.Namespace, ctx: Context) -> Result:
     require_preview_permission(ctx, PERM_LEAVE_APPROVE)
     payload = _leave_baseline_payload(args)
+    ctx.secrets.add(payload["supporting_reference"])
     preview_path = f"{HR}/leave/entitlement-baseline/preview"
     apply_path = f"{HR}/leave/entitlement-baseline/apply"
-    preview = ctx.request("POST", preview_path, json=payload)
-    digest = preview.get("digest")
-    if not isinstance(digest, str) or not digest:
+    preview = _leave_baseline_summary(ctx.request("POST", preview_path, json=payload))
+    actor_id = ctx.identity()["id"]
+    digest = preview.get("digest") or preview.get("receipt_digest")
+    if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
         raise CLIError("The current baseline has no actionable review digest.", CONFLICT)
+    if preview.get("receipt_id") and preview.get("reviewed_by_id") != actor_id:
+        raise CLIError("Only the original reviewing actor can replay this baseline.", CONFLICT)
+    for field in ("employee_id", "leave_type_id", "year", "as_of_date", "verified_balance",
+                  "recognized_due_dates"):
+        if preview[field] != payload[field]:
+            raise CLIError("The baseline preview does not match the requested selection.", CONFLICT)
+    if preview["supporting_reference_sha256"] != sha256_json(payload["supporting_reference"]):
+        raise CLIError("The baseline preview does not match the approved source.", CONFLICT)
     plan = checked_plan(
         args,
         ctx,
         {
             "operation": args.command_name,
-            "selection": {
-                **payload,
-                "supporting_reference_sha256": sha256_json(payload["supporting_reference"]),
-            },
+            "request_sha256": sha256_json(payload),
             "preview": preview,
         },
         bind_actor=True,
     )
     if args.dry_run:
         return Result(plan, outcome="preview")
-    saved = ctx.request(
+    saved_response = ctx.request(
         "POST",
         apply_path,
         json={**payload, "expected_digest": digest},
         write=True,
     )
-    if saved.get("receipt_id") is None:
-        raise CLIError("The API response did not identify the committed baseline receipt.", FAILED)
 
     def readback() -> dict[str, Any]:
-        receipt = ctx.request("POST", preview_path, json=payload)
+        receipt = _leave_baseline_summary(ctx.request("POST", preview_path, json=payload))
         balances = ctx.request(
             "GET", f"{HR}/leave/balances/{args.employee_id}", params={"leave_year": args.year}
         )
@@ -531,11 +594,17 @@ def _apply_leave_baseline(args: argparse.Namespace, ctx: Context) -> Result:
         ctx,
         readback,
         lambda row: (
-            row.get("receipt_id") == saved.get("receipt_id")
-            and row.get("employee_id") == args.employee_id
-            and row.get("leave_type_id") == args.leave_type_id
-            and row.get("year") == args.year
-            and row.get("verified_balance") == saved.get("verified_balance")
+            bool(saved_response.get("receipt_id"))
+            and row.get("receipt_id") == saved_response.get("receipt_id")
+            and row.get("receipt_digest") == saved_response.get("receipt_digest") == digest
+            and row.get("reviewed_by_id") == saved_response.get("reviewed_by_id") == actor_id
+            and all(row.get(key) == saved_response.get(key) == preview.get(key) for key in (
+                "employee_id", "leave_type_id", "year", "policy_id", "as_of_date",
+                "verified_balance", "adjustment_days", "recognized_due_dates",
+            ))
+            and row.get("supporting_reference_sha256") == preview["supporting_reference_sha256"]
+            and sha256_json(saved_response.get("supporting_reference"))
+            == preview["supporting_reference_sha256"]
             and isinstance(row.get("balance_days"), str)
             and row["balance_days"] == row.get("current_balance")
         ),
@@ -543,11 +612,16 @@ def _apply_leave_baseline(args: argparse.Namespace, ctx: Context) -> Result:
 
 
 def _leave_review_page(ctx: Context, args: argparse.Namespace) -> dict[str, Any]:
-    return ctx.request(
+    response = ctx.request(
         "GET",
         f"{HR}/me/leave-reviews",
         params={"limit": 100, "offset": args.offset},
     )
+    try:
+        SupervisorLeaveReviewListResponse.model_validate(response)
+    except ValidationError:
+        raise CLIError("The API returned an incomplete supervisor review page.", CONFLICT) from None
+    return response
 
 
 def _decide_supervisor_leave_review(args: argparse.Namespace, ctx: Context) -> Result:
@@ -560,11 +634,18 @@ def _decide_supervisor_leave_review(args: argparse.Namespace, ctx: Context) -> R
         raise CLIError("The leave request is not in the current supervisor review page.", CONFLICT)
     if target.get("record_revision") != args.expected_revision:
         raise CLIError("The leave request changed. Reload the review before deciding.", CONFLICT)
-    payload = {
-        "decision": args.decision,
-        "expected_revision": args.expected_revision,
-        "notes": args.notes,
-    }
+    _require_leave_action(target, "approve" if args.decision == "approved" else "reject")
+    if args.notes:
+        ctx.secrets.add(args.notes)
+    try:
+        payload = SupervisorLeaveDecisionRequest.model_validate({
+            "decision": args.decision, "expected_revision": args.expected_revision,
+            "notes": args.notes,
+        }).model_dump(mode="json")
+    except ValidationError:
+        raise CLIError(
+            "Supply a current revision and an operational reason for rejection."
+        ) from None
     plan = checked_plan(
         args,
         ctx,
@@ -575,8 +656,11 @@ def _decide_supervisor_leave_review(args: argparse.Namespace, ctx: Context) -> R
             "status": target.get("status"),
             "start_date": target.get("start_date"),
             "end_date": target.get("end_date"),
+            "route_status": target.get("route_status"),
+            "allowed_actions": target.get("allowed_actions"),
+            "target_sha256": sha256_json(target),
             "decision": args.decision,
-            "notes_sha256": sha256_json(args.notes or ""),
+            "request_sha256": sha256_json(payload),
         },
         bind_actor=True,
     )
@@ -588,17 +672,31 @@ def _decide_supervisor_leave_review(args: argparse.Namespace, ctx: Context) -> R
         json=payload,
         write=True,
     )
-    if not (
-        result.get("id") == args.leave_request_id
-        and result.get("status") == args.decision
-        and result.get("record_revision") == args.expected_revision + 1
-        and result.get("allowed_actions") == []
-        and result.get("route_status") == "final"
-    ):
-        raise CLIError(
-            "The supervisor decision response did not match the reviewed action.", FAILED
-        )
-    return Result(result, changed=True)
+
+    def readback() -> dict[str, Any]:
+        # The API commits and refreshes this scheduling-only result. Final requests
+        # leave the current self queue; there is no authorized final-detail GET.
+        current = _leave_review_page(ctx, args)
+        try:
+            receipt = SupervisorLeaveReviewItem.model_validate(result).model_dump(mode="json")
+        except ValidationError:
+            return {}
+        return {**receipt, "removed_from_review_page": all(
+            row.get("id") != args.leave_request_id for row in current["items"]
+        )}
+
+    return verified(ctx, readback, lambda row: (
+        row.get("id") == args.leave_request_id
+        and row.get("status") == args.decision
+        and row.get("record_revision") == args.expected_revision + 1
+        and row.get("decided_by_id") == ctx.identity()["id"]
+        and result.get("allowed_actions") == row.get("allowed_actions") == []
+        and row.get("route_status") == "final"
+        and row.get("removed_from_review_page") is True
+        and all(row.get(key) == target.get(key) for key in (
+            "employee_name", "start_date", "end_date", "chargeable_units", "is_half_day",
+        ))
+    ))
 
 
 def _leave_route_action(args: argparse.Namespace, ctx: Context) -> Result:
@@ -609,6 +707,11 @@ def _leave_route_action(args: argparse.Namespace, ctx: Context) -> Result:
         raise CLIError("The response does not match the requested leave record.", CONFLICT)
     if target.get("record_revision") != args.expected_revision:
         raise CLIError("The leave request changed. Reload it before routing.", CONFLICT)
+    action = (
+        "route_to_hr_fallback" if args.route_action == "fallback"
+        else "restore_supervisor" if args.restoration_reason is not None else "refresh_route"
+    )
+    _require_leave_action(target, action)
     if args.route_action == "fallback":
         payload: dict[str, Any] = {
             "reason_code": args.reason_code,
@@ -618,8 +721,21 @@ def _leave_route_action(args: argparse.Namespace, ctx: Context) -> Result:
         }
         endpoint = f"{HR}/leave/requests/{args.leave_request_id}/fallback"
     else:
-        payload = {"expected_revision": args.expected_revision}
+        payload = {
+            "expected_revision": args.expected_revision,
+            "restoration_reason": args.restoration_reason,
+        }
         endpoint = f"{HR}/leave/requests/{args.leave_request_id}/route-refresh"
+    try:
+        schema = (
+            LeaveFallbackRequest if args.route_action == "fallback" else LeaveRouteRefreshRequest
+        )
+        payload = schema.model_validate(payload).model_dump(mode="json")
+    except ValidationError:
+        raise CLIError("Supply a valid route revision, reason and temporary end date.") from None
+    for field in ("reason", "restoration_reason"):
+        if payload.get(field):
+            ctx.secrets.add(payload[field])
     plan = checked_plan(
         args,
         ctx,
@@ -629,6 +745,8 @@ def _leave_route_action(args: argparse.Namespace, ctx: Context) -> Result:
             "record_revision": args.expected_revision,
             "route_status": target.get("route_status"),
             "current_actions": target.get("allowed_actions", []),
+            "target_sha256": sha256_json(target),
+            "request_sha256": sha256_json(payload),
             "reason_code": args.reason_code if args.route_action == "fallback" else None,
             "until": args.until if args.route_action == "fallback" else None,
             "reason_sha256": sha256_json(args.reason)
@@ -641,17 +759,36 @@ def _leave_route_action(args: argparse.Namespace, ctx: Context) -> Result:
         return Result(plan, outcome="preview")
     updated = ctx.request("POST", endpoint, json=payload, write=True)
     updated_revision = updated.get("record_revision")
-    if updated.get("id") != args.leave_request_id or not isinstance(updated_revision, int):
-        raise CLIError("The route update response did not identify the current request.", FAILED)
+    actor_id = ctx.identity()["id"]
+
+    def matches(row: dict[str, Any]) -> bool:
+        try:
+            LeaveRequestDecisionState.model_validate(row)
+        except ValidationError:
+            return False
+        fields = ("id", "status", "record_revision", "approval_route", "route_status",
+                  "allowed_actions", "fallback_reason_code", "fallback_until")
+        return (
+            row.get("id") == args.leave_request_id and row.get("status") == "submitted"
+            and type(updated_revision) is int
+            and updated_revision in {args.expected_revision, args.expected_revision + 1}
+            and isinstance(updated.get("allowed_actions"), list)
+            and row.get("route_status") in {"pending_supervisor", "pending_hr",
+                                             "approver_not_configured"}
+            and all(row.get(key) == updated.get(key) for key in fields)
+            and (args.route_action != "fallback" or (
+                updated_revision == args.expected_revision + 1
+                and row.get("approval_route") == "hr_fallback"
+                and row.get("fallback_reason_code") == args.reason_code
+                and row.get("fallback_until") == args.until
+                and row.get("fallback_recorded_by_id") == actor_id
+            ))
+        )
+
     return verified(
         ctx,
         lambda: ctx.request("GET", state_path),
-        lambda row: (
-            row.get("id") == args.leave_request_id
-            and row.get("status") == "submitted"
-            and row.get("record_revision") == updated_revision
-            and row.get("route_status") == updated.get("route_status")
-        ),
+        matches,
     )
 
 
@@ -6403,6 +6540,7 @@ def register(registry: Registry) -> None:
     p.set_defaults(route_action="refresh")
     p.add_argument("--leave-request-id", type=uuid_arg, required=True)
     p.add_argument("--expected-revision", type=int, required=True)
+    p.add_argument("--restoration-reason")
     mode(p)
 
     p = registry.add(

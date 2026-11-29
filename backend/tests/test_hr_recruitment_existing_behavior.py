@@ -1,0 +1,620 @@
+"""GARR-80 / 60-finding HR-08: ordinary recruitment, with policy unchanged.
+
+All records are disposable. Distinct fixed business users exercise existing
+roles through password/OTP authentication. This does not test or establish a
+new maker/checker policy; no self-approval scenario or permission override runs.
+"""
+
+import asyncio
+import io
+import json
+from collections.abc import AsyncIterator
+from copy import deepcopy
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import UUID, uuid4
+
+import httpx
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app import database
+from app.config import get_settings
+from app.middleware import audit
+from app.models.activity_log import ActivityLog
+from app.models.hr import (
+    HrCandidateCorrespondence,
+    HrEmployee,
+    HrEmploymentHistory,
+    HrOffer,
+    HrOnboardingCase,
+    HrRequisition,
+)
+from app.models.user import User
+from app.utils.permissions import ROLE_PERMISSIONS
+from scripts import garrisonctl
+from tests.password_fixtures import hash_fixture_password
+from tests.test_hr import _auth, _client, _login
+from tests.test_hr import hr_fernet_env as hr_fernet_env
+from tests.test_hr import isolated_engine_pool as isolated_engine_pool
+
+BASE = "/api/v1/hr"
+PASSWORD = "Synthetic-HR08-only!"
+
+
+@pytest.fixture
+async def recruitment_context(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[SimpleNamespace]:
+    assert await database.check_database(), "HR-08 requires disposable PostgreSQL"
+    assert get_settings().log_purge_enabled is False
+    permissions = deepcopy(ROLE_PERMISSIONS)
+    clock = SimpleNamespace(today=date(2026, 11, 29))
+    monkeypatch.setattr("app.services.hr_workforce_service.business_today", lambda: clock.today)
+    async with database.engine.connect() as connection:
+        transaction = await connection.begin()
+        factory = async_sessionmaker(
+            connection, expire_on_commit=False, join_transaction_mode="create_savepoint"
+        )
+        monkeypatch.setattr(database, "AsyncSessionLocal", factory)
+        monkeypatch.setattr(audit, "AsyncSessionLocal", factory)
+        try:
+            async with factory() as session, _client() as client:
+                users = {
+                    label: User(
+                        id=uuid4(),
+                        email=f"hr08-{uuid4().hex}@example.com",
+                        full_name=f"Synthetic HR08 {label}",
+                        role="quantity_surveyor" if label == "unrelated" else "hr_manager",
+                        is_active=True,
+                        must_change_password=False,
+                        password_hash=hash_fixture_password(PASSWORD),
+                    )
+                    for label in ("maker", "submitter", "reviewer", "unrelated")
+                }
+                session.add_all(users.values())
+                await session.flush()
+                session.add_all(
+                    HrEmployee(
+                        user_id=user.id,
+                        employee_code=f"SYN-HR08-{uuid4().hex[:12]}",
+                        first_name="Synthetic",
+                        last_name=label,
+                        full_name=user.full_name,
+                        employment_status="active",
+                    )
+                    for label, user in users.items()
+                )
+                await session.commit()
+                tokens = {
+                    label: await _login(client, user.email, PASSWORD)
+                    for label, user in users.items()
+                }
+                yield SimpleNamespace(
+                    session=session,
+                    client=client,
+                    users=users,
+                    tokens=tokens,
+                    headers={label: _auth(token) for label, token in tokens.items()},
+                    clock=clock,
+                )
+        finally:
+            await transaction.rollback()
+            assert ROLE_PERMISSIONS == permissions
+
+
+async def _request(context, method, path, payload=None, *, who="maker", status=201) -> dict:
+    response = await context.client.request(
+        method, f"{BASE}/{path}", json=payload, headers=context.headers[who]
+    )
+    assert response.status_code == status
+    return response.json()
+
+
+async def _requisition(context, *, opened=False) -> dict:
+    row = await _request(
+        context,
+        "POST",
+        "requisitions",
+        {
+            "requisition_code": f"HR08-REQ-{uuid4().hex[:12]}",
+            "title": "Synthetic HR08 Planner",
+            "headcount_requested": 1,
+        },
+    )
+    if opened:
+        for state, actor in (
+            ("submitted", "submitter"),
+            ("approved", "reviewer"),
+            ("open", "reviewer"),
+        ):
+            row = await _req_decision(context, row, state, who=actor)
+    return row
+
+
+async def _req_decision(context, row, state, *, who="reviewer", status=200, **values) -> dict:
+    return await _request(
+        context,
+        "POST",
+        f"requisitions/{row['id']}/decision",
+        {"status": state, "expected_updated_at": row["updated_at"], **values},
+        who=who,
+        status=status,
+    )
+
+
+async def _application(context, requisition=None) -> dict:
+    requisition = requisition or await _requisition(context, opened=True)
+    candidate = await _request(
+        context,
+        "POST",
+        "candidates",
+        {"candidate_code": f"HR08-CAN-{uuid4().hex[:12]}", "full_name": "Synthetic HR08 Candidate"},
+    )
+    row = await _request(
+        context,
+        "POST",
+        "applications",
+        {
+            "candidate_id": candidate["id"],
+            "requisition_id": requisition["id"],
+            "expected_requisition_updated_at": requisition["updated_at"],
+        },
+    )
+    for stage in ("screening", "shortlisted", "interview"):
+        row = await _request(
+            context, "PATCH", f"applications/{row['id']}/stage", {"stage": stage}, status=200
+        )
+    interview = await _request(context, "POST", "interviews", {"application_id": row["id"]})
+    await _request(
+        context,
+        "PATCH",
+        f"interviews/{interview['id']}",
+        {"status": "completed"},
+        status=200,
+    )
+    return await _request(
+        context, "PATCH", f"applications/{row['id']}/stage", {"stage": "evaluation"}, status=200
+    )
+
+
+async def _offer(context, application=None) -> dict:
+    application = application or await _application(context)
+    return await _request(
+        context,
+        "POST",
+        "offers",
+        {
+            "offer_code": f"HR08-OFR-{uuid4().hex[:12]}",
+            "application_id": application["id"],
+            "expected_application_updated_at": application["updated_at"],
+            "proposed_title": "Synthetic HR08 Planner",
+            "proposed_join_date": context.clock.today.isoformat(),
+            "valid_until": context.clock.today.isoformat(),
+        },
+    )
+
+
+async def _offer_decision(context, row, state, *, who="reviewer", status=200, **values) -> dict:
+    return await _request(
+        context,
+        "POST",
+        f"offers/{row['id']}/decision",
+        {
+            "status": state,
+            "expected_updated_at": row["updated_at"],
+            "expected_version_number": row["version_number"],
+            **values,
+        },
+        who=who,
+        status=status,
+    )
+
+
+async def _issued_offer(context, application=None) -> dict:
+    row = await _offer(context, application)
+    for state, actor in (
+        ("pending_approval", "submitter"),
+        ("approved", "reviewer"),
+        ("issued", "maker"),
+    ):
+        row = await _offer_decision(context, row, state, who=actor)
+    return row
+
+
+async def _events(session: AsyncSession, entity_id: str) -> list[tuple]:
+    return [
+        tuple(row)
+        for row in await session.execute(
+            select(ActivityLog.action, ActivityLog.user_id)
+            .where(ActivityLog.entity_id == UUID(entity_id), ActivityLog.action.like("hr.%"))
+            .order_by(ActivityLog.action, ActivityLog.id)
+        )
+    ]
+
+
+async def _stored(context, model, entity_id: str) -> tuple:
+    return tuple(
+        (
+            await context.session.execute(
+                select(model.__table__).where(model.id == UUID(entity_id))
+            )
+        ).one()
+    )
+
+
+async def test_hr08_requisition_records_actual_creator_submitter_and_ordinary_review(
+    recruitment_context,
+):
+    context = recruitment_context
+    row = await _requisition(context)
+    assert row["requested_by_id"] == str(context.users["maker"].id)
+    assert row["approved_by_id"] is None
+    row = await _req_decision(context, row, "submitted", who="submitter")
+    assert row["approved_by_id"] is None
+    row = await _req_decision(context, row, "approved")
+    assert row["approved_by_id"] == str(context.users["reviewer"].id)
+    assert row["approved_at"] is not None
+    row = await _req_decision(context, row, "open")
+    assert row["requested_by_id"] == str(context.users["maker"].id)
+    assert await _events(context.session, row["id"]) == sorted(
+        [
+            ("hr.requisition.created", context.users["maker"].id),
+            ("hr.requisition.submitted", context.users["submitter"].id),
+            ("hr.requisition.approved", context.users["reviewer"].id),
+            ("hr.requisition.open", context.users["reviewer"].id),
+        ]
+    )
+    detail = await context.client.get(
+        f"{BASE}/requisitions/{row['id']}", headers=context.headers["reviewer"]
+    )
+    assert detail.status_code == 200 and detail.headers["cache-control"] == "no-store"
+    listing = await context.client.get(
+        f"{BASE}/requisitions",
+        headers=context.headers["reviewer"],
+        params={"code": row["requisition_code"], "req_status": "open", "limit": 1},
+    )
+    assert listing.status_code == 200 and listing.json()["items"] == [row]
+
+
+async def test_hr08_requisition_reason_validation_and_rejection(recruitment_context):
+    context = recruitment_context
+    row = await _req_decision(context, await _requisition(context), "submitted", who="submitter")
+    before = await _stored(context, HrRequisition, row["id"])
+    events = await _events(context.session, row["id"])
+    await _req_decision(context, row, "rejected", notes="   ", status=422)
+    assert await _stored(context, HrRequisition, row["id"]) == before
+    assert await _events(context.session, row["id"]) == events
+    row = await _req_decision(context, row, "rejected", notes="Synthetic current budget review")
+    assert row["status"] == "rejected"
+    assert row["rejection_reason"] == "Synthetic current budget review"
+    assert row["approved_by_id"] is None
+
+
+async def test_hr08_requisition_supplied_mismatching_timestamp_refused(recruitment_context):
+    context = recruitment_context
+    row = await _req_decision(context, await _requisition(context), "submitted", who="submitter")
+    before = await _stored(context, HrRequisition, row["id"])
+    events = await _events(context.session, row["id"])
+    stale = (datetime.fromisoformat(row["updated_at"]) - timedelta(seconds=1)).isoformat()
+    await _req_decision(context, row, "approved", expected_updated_at=stale, status=409)
+    assert await _stored(context, HrRequisition, row["id"]) == before
+    assert await _events(context.session, row["id"]) == events
+    assert (await _req_decision(context, row, "approved"))["status"] == "approved"
+
+
+async def test_hr08_ordinary_hire_preserves_terms_capacity_and_exact_replay(recruitment_context):
+    context = recruitment_context
+    requisition = await _requisition(context, opened=True)
+    result = await _req_decision(context, requisition, "filled", status=409)
+    assert result["error_code"] == "REQUISITION_VACANCIES_REMAIN"
+    offers = []
+    for _ in range(2):
+        offer = await _issued_offer(context, await _application(context, requisition))
+        assert offer["approved_by_id"] == str(context.users["reviewer"].id)
+        assert offer["issued_at"] and offer["version_number"] == 1
+        terms = {
+            key: offer[key]
+            for key in ("proposed_title", "proposed_join_date", "valid_until", "currency")
+        }
+        accepted = await _offer_decision(context, offer, "accepted", who="maker")
+        assert {key: accepted[key] for key in terms} == terms
+        offers.append(accepted)
+    code = f"SYN-HR08-HIRE-{uuid4().hex[:8]}"
+    path = f"offers/{offers[0]['id']}/convert"
+    payload = {"employee_code": code, "join_date": context.clock.today.isoformat()}
+    hired = await _request(context, "POST", path, payload, status=200)
+    assert await _request(context, "POST", path, payload, status=200) == hired
+    other_code = f"SYN-HR08-HIRE-{uuid4().hex[:8]}"
+    denied = await _request(
+        context,
+        "POST",
+        f"offers/{offers[1]['id']}/convert",
+        {"employee_code": other_code},
+        status=409,
+    )
+    assert denied["error_code"] == "REQUISITION_CAPACITY_REACHED"
+    assert (
+        await context.session.scalar(
+            select(func.count())
+            .select_from(HrEmployee)
+            .where(HrEmployee.employee_code == other_code)
+        )
+        == 0
+    )
+    assert (
+        await context.session.scalar(
+            select(func.count())
+            .select_from(HrOnboardingCase)
+            .where(HrOnboardingCase.offer_id == UUID(offers[0]["id"]))
+        )
+        == 1
+    )
+    assert (
+        await context.session.scalar(
+            select(func.count())
+            .select_from(HrEmploymentHistory)
+            .where(HrEmploymentHistory.employee_id == UUID(hired["employee_id"]))
+        )
+        == 1
+    )
+    employee = await context.session.get(HrEmployee, UUID(hired["employee_id"]))
+    assert employee and employee.employment_status == "onboarding" and employee.user_id is None
+    readback = await _request(context, "GET", f"requisitions/{requisition['id']}", status=200)
+    assert readback["status"] == "filled"
+
+
+@pytest.mark.parametrize("precondition", ("timestamp", "version"))
+async def test_hr08_offer_supplied_stale_preconditions_refused(recruitment_context, precondition):
+    context = recruitment_context
+    row = await _offer_decision(context, await _offer(context), "pending_approval", who="submitter")
+    before = await _stored(context, HrOffer, row["id"])
+    events = await _events(context.session, row["id"])
+    stale = (
+        {"expected_version_number": row["version_number"] + 1}
+        if precondition == "version"
+        else {
+            "expected_updated_at": (
+                datetime.fromisoformat(row["updated_at"]) - timedelta(seconds=1)
+            ).isoformat()
+        }
+    )
+    error = await _offer_decision(context, row, "approved", status=409, **stale)
+    assert error["error_code"] == (
+        "OFFER_VERSION_CONFLICT" if precondition == "version" else "APP_ERROR"
+    )
+    assert await _stored(context, HrOffer, row["id"]) == before
+    assert await _events(context.session, row["id"]) == events
+    row = await _offer_decision(context, row, "approved")
+    assert row["approved_by_id"] == str(context.users["reviewer"].id)
+    assert await _events(context.session, row["id"]) == sorted(
+        [
+            ("hr.offer.created", context.users["maker"].id),
+            ("hr.offer.pending_approval", context.users["submitter"].id),
+            ("hr.offer.approved", context.users["reviewer"].id),
+        ]
+    )
+
+
+async def test_hr08_expiry_changes_only_current_status_after_deadline(recruitment_context):
+    context = recruitment_context
+    row = await _issued_offer(context)
+    before = await _stored(context, HrOffer, row["id"])
+    events = await _events(context.session, row["id"])
+    error = await _offer_decision(context, row, "expired", status=409)
+    assert error["error_code"] == "OFFER_NOT_EXPIRED"
+    assert await _stored(context, HrOffer, row["id"]) == before
+    context.clock.today += timedelta(days=1)
+    error = await _offer_decision(context, row, "accepted", status=409)
+    assert error["error_code"] == "OFFER_EXPIRED"
+    assert await _stored(context, HrOffer, row["id"]) == before
+    assert await _events(context.session, row["id"]) == events
+    expired = await _offer_decision(context, row, "expired")
+    assert expired["status"] == "expired" and expired["responded_at"] is not None
+    for key in (
+        "valid_until",
+        "proposed_title",
+        "currency",
+        "version_number",
+        "approved_by_id",
+        "issued_at",
+    ):
+        assert expired[key] == row[key]
+
+
+@pytest.mark.parametrize("operation", ("draft", "reissue"))
+async def test_hr08_existing_recruitment_compensation_gate(recruitment_context, operation):
+    context = recruitment_context
+    application = await _application(context)
+    row = await _offer(context, application) if operation == "reissue" else None
+    before = await _stored(context, HrOffer, row["id"]) if row else None
+    payload = {
+        "offer_code": f"HR08-PAY-{uuid4().hex[:12]}",
+        "proposed_title": "Synthetic HR08 Planner",
+        "proposed_salary": "1000.00",
+    }
+    if row:
+        path = f"offers/{row['id']}/reissue"
+        payload["expected_updated_at"] = row["updated_at"]
+    else:
+        path = "offers"
+        payload["application_id"] = application["id"]
+    error = await _request(context, "POST", path, payload, status=403)
+    assert error["error_code"] == "PERMISSION_DENIED"
+    assert (
+        await context.session.scalar(
+            select(func.count())
+            .select_from(HrOffer)
+            .where(HrOffer.offer_code == payload["offer_code"])
+        )
+        == 0
+    )
+    if row:
+        assert await _stored(context, HrOffer, row["id"]) == before
+
+
+async def test_hr08_draft_validation_and_existing_open_offer_conflict(recruitment_context):
+    context = recruitment_context
+    application = await _application(context)
+    payload = {
+        "offer_code": f"HR08-VALID-{uuid4().hex[:12]}",
+        "application_id": application["id"],
+        "proposed_title": "Synthetic HR08 Planner",
+        "valid_until": (context.clock.today - timedelta(days=1)).isoformat(),
+    }
+    await _request(context, "POST", "offers", payload, status=422)
+    row = await _offer(context, application)
+    before = await _stored(context, HrOffer, row["id"])
+    payload["valid_until"] = context.clock.today.isoformat()
+    await _request(context, "POST", "offers", payload, status=409)
+    assert await _stored(context, HrOffer, row["id"]) == before
+    assert (
+        await context.session.scalar(
+            select(func.count())
+            .select_from(HrOffer)
+            .where(HrOffer.application_id == UUID(application["id"]))
+        )
+        == 1
+    )
+
+
+async def test_hr08_unrelated_business_user_and_anonymous_access_denied(recruitment_context):
+    context = recruitment_context
+    row = await _offer(context)
+    application = await _request(
+        context, "GET", f"applications/{row['application_id']}", status=200
+    )
+    for model, path, identity in (
+        (HrOffer, "offers", row["id"]),
+        (HrRequisition, "requisitions", application["requisition_id"]),
+    ):
+        before = await _stored(context, model, identity)
+        events = await _events(context.session, identity)
+        await _request(context, "GET", f"{path}/{identity}", who="unrelated", status=403)
+        error = await _request(
+            context,
+            "POST",
+            f"{path}/{identity}/decision",
+            {"status": "approved"},
+            who="unrelated",
+            status=403,
+        )
+        assert error["error_code"] == "PERMISSION_DENIED"
+        anonymous = await context.client.get(f"{BASE}/{path}/{identity}")
+        assert anonymous.status_code == 401
+        assert await _stored(context, model, identity) == before
+        assert await _events(context.session, identity) == events
+
+
+async def test_hr08_existing_correspondence_digest_and_frozen_content(recruitment_context):
+    context = recruitment_context
+    application = await _application(context)
+    await _request(
+        context,
+        "PATCH",
+        f"applications/{application['id']}/stage",
+        {"stage": "rejected", "rejection_reason": "Synthetic current decision"},
+        status=200,
+    )
+    template = await _request(
+        context,
+        "POST",
+        "letter-templates",
+        {
+            "code": f"HR08-CORR-{uuid4().hex[:12]}",
+            "name": "Synthetic HR08 correspondence",
+            "letter_type": "candidate_rejection",
+            "subject_template": "Application for {position_title}",
+            "body_template": "Dear {candidate_name}, thank you for your time.",
+        },
+    )
+    path = f"applications/{application['id']}/correspondence"
+    row = await _request(
+        context, "POST", path, {"draft_id": str(uuid4()), "template_id": template["id"]}
+    )
+    before = await _stored(context, HrCandidateCorrespondence, row["id"])
+    events = await _events(context.session, row["id"])
+    await _request(
+        context,
+        "POST",
+        f"{path}/{row['id']}/decision",
+        {"decision": "approved", "expected_digest": "0" * 64},
+        who="reviewer",
+        status=409,
+    )
+    assert await _stored(context, HrCandidateCorrespondence, row["id"]) == before
+    assert await _events(context.session, row["id"]) == events
+    approved = await _request(
+        context,
+        "POST",
+        f"{path}/{row['id']}/decision",
+        {"decision": "approved", "expected_digest": row["digest"]},
+        who="reviewer",
+        status=200,
+    )
+    assert approved["status"] == "approved"
+    assert all(approved[key] == row[key] for key in ("subject", "body", "digest"))
+    stored = await context.session.get(
+        HrCandidateCorrespondence, UUID(row["id"]), populate_existing=True
+    )
+    assert stored and stored.prepared_by == context.users["maker"].id
+    assert stored.decided_by == context.users["reviewer"].id
+    assert row["body"] not in stored.content_encrypted
+
+
+async def test_hr08_cli_read_and_current_independent_reviewer_preview_only(
+    recruitment_context, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    context = recruitment_context
+    row = await _offer_decision(context, await _offer(context), "pending_approval", who="submitter")
+    application = await _request(
+        context, "GET", f"applications/{row['application_id']}", status=200
+    )
+    # Keep this CLI check read-only; the same real ASGI auth/API serves all reads.
+    monkeypatch.setenv("GARRISON_API_BASE_URL", "https://portal.example.invalid")
+    monkeypatch.setenv("GARRISON_ACCESS_TOKEN", context.tokens["reviewer"])
+    monkeypatch.delenv("GARRISON_ENVIRONMENT", raising=False)
+    private = tmp_path / "decision.json"
+    private.touch(mode=0o600)
+    private.write_text(json.dumps({"status": "approved"}))
+    loop = asyncio.get_running_loop()
+    methods = []
+
+    async def send(request: httpx.Request) -> httpx.Response:
+        methods.append(request.method)
+        return await context.client.request(
+            request.method,
+            request.url.raw_path.decode("ascii"),
+            headers=request.headers,
+            content=request.content,
+        )
+
+    def transport(request: httpx.Request) -> httpx.Response:
+        result = asyncio.run_coroutine_threadsafe(send(request), loop).result(timeout=10)
+        return httpx.Response(result.status_code, headers=result.headers, content=result.content)
+
+    async def invoke(*args) -> dict:
+        stdout, stderr = io.StringIO(), io.StringIO()
+        code = await asyncio.to_thread(
+            garrisonctl.run,
+            ["hr", *args, "--json"],
+            transport=httpx.MockTransport(transport),
+            stdout=stdout,
+            stderr=stderr,
+        )
+        assert code == 0 and not stderr.getvalue()
+        return json.loads(stdout.getvalue())["data"]
+
+    assert (await invoke("offers", "status", "--offer-id", row["id"]))["id"] == row["id"]
+    req = await invoke("requisitions", "status", "--requisition-id", application["requisition_id"])
+    assert req["status"] == "open"
+    preview = await invoke(
+        "offers", "decide", "--offer-id", row["id"], "--file", str(private), "--dry-run"
+    )
+    assert preview["offer"]["updated_at"] == row["updated_at"]
+    assert preview["offer"]["version_number"] == row["version_number"]
+    assert preview["status"] == "approved" and preview["plan_sha256"]
+    assert methods and set(methods) == {"GET"}
+    assert (await _request(context, "GET", f"offers/{row['id']}", status=200))[
+        "status"
+    ] == "pending_approval"

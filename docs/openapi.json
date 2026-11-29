@@ -15631,6 +15631,17 @@
             "title": "Policy Id",
             "type": "string"
           },
+          "receipt_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Digest"
+          },
           "receipt_id": {
             "anyOf": [
               {
@@ -15650,6 +15661,18 @@
             },
             "title": "Recognized Due Dates",
             "type": "array"
+          },
+          "reviewed_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By Id"
           },
           "supporting_reference": {
             "title": "Supporting Reference",
@@ -16586,6 +16609,18 @@
               }
             ],
             "title": "Fallback Reason Code"
+          },
+          "fallback_recorded_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Recorded By Id"
           },
           "fallback_until": {
             "anyOf": [
@@ -31715,6 +31750,18 @@
           "chargeable_units": {
             "title": "Chargeable Units",
             "type": "string"
+          },
+          "decided_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By Id"
           },
           "employee_name": {
             "title": "Employee Name",

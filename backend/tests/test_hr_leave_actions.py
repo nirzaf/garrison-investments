@@ -240,6 +240,7 @@ async def test_scoped_endpoints_final_actor_and_private_self_result(leave_graph,
             "record_revision",
             "allowed_actions",
             "route_status",
+            "decided_by_id",
         }
         assert review["allowed_actions"] == ["approve", "reject"]
         assert (await client.get(queue, headers=headers[worker.id])).json()["items"] == []

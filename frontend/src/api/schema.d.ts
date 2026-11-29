@@ -12690,10 +12690,14 @@ export interface components {
              * Format: uuid
              */
             policy_id: string;
+            /** Receipt Digest */
+            receipt_digest?: string | null;
             /** Receipt Id */
             receipt_id?: string | null;
             /** Recognized Due Dates */
             recognized_due_dates: string[];
+            /** Reviewed By Id */
+            reviewed_by_id?: string | null;
             /** Supporting Reference */
             supporting_reference: string;
             /** Verified Balance */
@@ -13004,6 +13008,8 @@ export interface components {
             decided_by_name?: string | null;
             /** Fallback Reason Code */
             fallback_reason_code?: string | null;
+            /** Fallback Recorded By Id */
+            fallback_recorded_by_id?: string | null;
             /** Fallback Until */
             fallback_until?: string | null;
             /**
@@ -18352,6 +18358,8 @@ export interface components {
             allowed_actions?: ("approve" | "reject" | "cancel" | "route_to_hr_fallback" | "refresh_route" | "restore_supervisor")[];
             /** Chargeable Units */
             chargeable_units: string;
+            /** Decided By Id */
+            decided_by_id?: string | null;
             /** Employee Name */
             employee_name: string;
             /**

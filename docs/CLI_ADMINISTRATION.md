@@ -113,10 +113,10 @@ subcommand's `--help`.
 
 | Prefix | Registered subcommands | Access boundary |
 | --- | --- | --- |
-| `hr employees` | `list`, `get`, `manager-account-review`, `create`, `update`, `transition`, `link-account` | HR read, manage or sensitive permissions for employee actions. Manager/account review requires sensitive employee access. Linking uses `users:manage`. |
+| `hr employees` | `list`, `get`, `manager-account-review`, `create`, `update`, `transition`, `link-account`, `periods`, `periods-missing-start`, `changes list/due/propose/decide/apply` | HR read, manage or sensitive permissions for employee actions. Manager/account review requires sensitive employee access. Linking uses `users:manage`. Reviewed changes retain independent approval, employee revision and due-date checks. |
 | `hr departments`, `hr positions` | `list`, `create` | Employee read or manage permission. |
 | `hr access-requests` | `list`, `create`, `decide` | Request stage and actor determine HR versus director access. |
-| `hr attendance` | `list`, `import`, `correction` | Attendance recording permission. |
+| `hr attendance`, `hr attendance corrections`, `hr timesheets`, `hr overtime` | `list`, `show`, `create`, `decide`; attendance also has `import` and legacy `correction` | Recording permission for reads/create; review also requires attendance approval. Canonical `create`/`decide` use private JSON and saved-state verification. |
 | `hr calendars` | `list`, `show`, `create`, `update`, `decide` | Attendance recording permission. Review and publication also require HR policy management permission. |
 | `hr roster` | `list`, `show`, `allocate`, `cancel` | Attendance recording permission. Uses the published work schedule and preserves cancellation history. |
 | `hr documents` | `list`, `status`, `upload`, `upload-version`, `decide`, `download` | Manage HR vault files, including independently reviewed candidate CVs and offer PDFs. |
@@ -131,9 +131,29 @@ subcommand's `--help`.
 | `hr onboarding` | `list`, `status`, `create`, `task`, `probation` | Track checklists, start direct-hire onboarding and record probation outcomes. |
 | `hr interviews` | `list`, `schedule`, `update` | List an application's interviews, schedule a round, and record feedback and outcomes. |
 | `hr correspondence` | `templates`, `list`, `status`, `draft`, `decide` | Prepare and independently review rejection correspondence. |
+| `hr leave date-evidence` | `candidates`, `list`, `show`, `propose`, `decide` | Leave management for reads/proposal, leave approval for independent digest-bound review; approved-payroll correction boundaries remain. |
+| `hr letter`, `hr request` | Letter `list/show/draft/decide`; singular request `assignees/list/status/start/assign/complete` | Existing request processing and independent letter issuance. Letter list/show without an employee selector use the linked owner's `/me/letters` API. Plural `hr requests` commands remain available. |
+| `hr training`, `hr performance` | Training `courses list/create`, `enrollments list/create/update`, `requirements list/employee`, `completion show/verify`; performance `list/show/act` | Training management, approved completion evidence and current performance participant eligibility. |
+| `hr compensation`, `hr benefits`, `hr advance`, `hr reimbursement` | Existing private proposal, independent review and external obligation receipt commands described below | Payroll-sensitive/approval permissions and service duties. No current role has those payroll grants; business policy and authorized operators remain prerequisites. |
+| `hr payroll` | `policies list/show/propose/update/approve`, `snapshot`, `time-inputs`, `leave-inputs`, `calculate`, `approve`, `publish-payslips`, `payment-export register/download`, `settlement summary/events/record`, `close`, `correction list/show/propose/decide` | Existing payroll prepare/approve/sensitive gates; commands do not grant access, execute Finance payments or issue replacement statements. |
+| `hr cases` | `list`, `show`, `open`, `update` | Separate ungranted restricted-case permission, opener scope, subject exclusion and reviewed-state hash. |
+| `hr payslip` | `list`, `show` | Linked employee's own published originals through `/me/payslips`; no cross-employee administrator alias. |
 | `hr compliance` | `expiring` | Compliance management. |
 | `hr offboarding` | `list`, `initiate`, `custody list`, `custody record`, `settlement list/propose/review`, `complete` | Offboarding management and case preconditions. |
 | `hr` | `workbook-reconcile`, `summary`, `reports summary`, `reports sites` | Employee management for workbook reconciliation. Report viewing for summaries and sites. |
+
+The [HR-10 lifecycle coverage matrix](HR_COMPLETION_LEDGER.md#garr-82-hr-10-accepted-lifecycle-cli-inventory-2026-11-29)
+records the actual API/permission/test evidence, partial legacy paths,
+policy-blocked actions and portal-only non-goals. It is an inventory, not
+authorization to activate payroll, restricted cases, managed policies or
+scheduled employment changes. No missing accepted command was established;
+no new command was added.
+Legacy `hr attendance correction` returns a create response without independent
+GET verification and can display the reason; use the existing private-file
+`hr attendance corrections create` and `decide` for the reviewed workflow.
+Leave submission likewise returns its POST response; final decision readback
+belongs to the separate review/decision commands. Full private letter output
+and source-only CLI branches remain explicit verification limits in the matrix.
 
 Use `hr reports sites` to page through primary site IDs and
 `hr reports summary --project-id ID --department-id ID --date-from YYYY-MM-DD --date-to YYYY-MM-DD`
@@ -324,7 +344,16 @@ their current direct-report queue. Decide an item with
 --decision approved --dry-run`, then apply the reviewed plan with
 `--apply --expect PLAN_SHA256`. The command uses the current-user review API;
 it does not require or grant the HR leave-approval permission. Use `rejected`
-and add `--notes REASON` when rejecting a request.
+and add `--notes REASON` when rejecting a request. The plan binds the current
+actor, exact request revision, scheduling projection, allowed actions and
+payload digest. The API commits and refreshes its scheduling-only decision
+response; the CLI verifies its status, revision, actual deciding actor and
+empty final `allowed_actions`, then checks the current review page again.
+Final requests leave that queue. There is no supervisor final-detail GET;
+queue absence alone does not establish the decision. An incomplete response
+or unavailable follow-up read produces an unverified result, with
+`changed: null`. Obtain authorized HR readback before retrying an uncertain
+decision; an old plan cannot decide a newer revision.
 
 HR fallback routing is available only to an authorized leave approver. Preview
 `hr leave requests fallback --leave-request-id ID --expected-revision REVISION
@@ -334,7 +363,22 @@ explicit temporary fallback. Apply with the same arguments and
 `hr leave requests refresh-route --leave-request-id ID
 --expected-revision REVISION --dry-run` to review a stale route, then apply the
 same plan. Both commands read back the committed request revision and route;
-they do not retry against a newer revision automatically.
+they compare the API's actual `allowed_actions` and fallback fields as well.
+Fallback readback verifies `fallback_recorded_by_id` against the acting user.
+For an existing temporary fallback, restore the eligible current supervisor
+with `hr leave requests refresh-route --leave-request-id ID
+--expected-revision REVISION --restoration-reason REASON --dry-run`, then
+apply that exact plan. This uses the existing `restore_supervisor` action and
+route-refresh API. A current-route refresh may preserve the revision. Neither
+command retries against a newer revision automatically. An absent advertised
+action, changed actor, route or response requires a fresh review.
+
+`hr leave requests decide` previews the actual `approval_route`, `route_status`
+and `allowed_actions`; historical `manager_recommendation` is not a final
+approval prerequisite. Final supervisor decisions use `hr leave reviews decide`;
+independent HR fallback decisions use `hr leave requests decide`. The API
+retains current reviewer, subject/submitter exclusion and existing permission
+checks for both paths.
 
 For managed balance reconciliation, use
 `hr leave baseline preview --employee-id ID --leave-type-id ID --year YEAR
@@ -344,14 +388,27 @@ to inspect the server-computed plan. Apply it with the same arguments through
 `--apply --expect PLAN_SHA256`. The CLI binds apply to the signed-in actor and
 the reviewed preview digest. It reads back the committed receipt and
 `GET /hr/leave/balances/{employee_id}` for the exact employee, type and year.
+The receipt ID, saved `receipt_digest`, `reviewed_by_id`, policy, source digest,
+dates, recognized credits and exact decimal values must match the reviewed
+selection and apply response. The server digest already binds the employee
+revision, approved policy source and ledger snapshot. The CLI adds the API
+origin, authenticated actor and request payload to its own plan hash.
 Missing, duplicate, foreign or inconsistent balance results fail verification;
 an accepted apply with unavailable readback is reported as unverified.
 Repeat `--recognized-due-date YYYY-MM-DD` for each credit already represented
 in the reviewed source. Those due dates are not credited again. Use verified
 employee UUIDs and the current business date; names and email addresses are
-not identity selectors. A receipt replay requires its original reviewing actor.
+not identity selectors. A receipt replay requires its original reviewing actor:
+run `baseline apply` with the original selection and a fresh `--dry-run`, inspect
+the existing receipt ID/digest, then use the matching `--apply --expect`.
+The server returns the same immutable receipt without another adjustment or
+credit. `baseline preview` is read-only and its hash is distinct from the
+`baseline apply --dry-run` assent hash. Preview and dry-run can POST to the
+nonmutating preview endpoint; they never call the apply endpoint.
 Keep source documents and private roster values in their approved restricted
-storage; pass only the approved reference required by the endpoint. Missing HR
+storage; pass only an opaque approved reference required by the endpoint.
+The CLI prints its digest, omitting plaintext supporting references, decision
+notes and fallback/restoration reasons from plans and receipts. Missing HR
 source approval or application authority keeps actual reconciliation blocked;
 the command does not infer opening balances from policy entitlements.
 
