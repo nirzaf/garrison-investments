@@ -2,6 +2,9 @@ import { BookOpen, BriefcaseBusiness, Camera, Cloud, ClipboardList, FileText, Ho
 import { siteAttendanceRoles } from '../../api/siteAttendance';
 import navigationPolicy from './portalNavigation.json';
 
+// A login return applies only to the document that made the redirect.
+export const loginNavigationId = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36);
+
 export type NavItem = {
   label: string;
   to: string;

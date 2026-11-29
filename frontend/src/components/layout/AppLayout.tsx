@@ -19,7 +19,7 @@ import { ErrorBoundary } from '../shared/ErrorBoundary';
 import { FeedbackButton } from '../shared/FeedbackButton';
 import { OfflineIndicator } from '../shared/OfflineIndicator';
 import { StatusBadge } from '../shared/StatusBadge';
-import { navigationGroups, preferredNavigation, resolveScreen, safeReturnPath, visibleNavigation, type NavItem } from './navigation';
+import { loginNavigationId, navigationGroups, preferredNavigation, resolveScreen, safeReturnPath, visibleNavigation, type NavItem } from './navigation';
 import { ROLE_LABELS } from './roleLabels';
 import { Drawer } from '../shared/Drawer';
 import { DataState } from '../shared/DataState';
@@ -106,7 +106,7 @@ export function AppLayout() {
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace state={hadAuthenticatedSession
-      ? undefined : { returnTo: safeReturnPath(location.pathname + location.search) }} />;
+      ? undefined : { returnTo: safeReturnPath(location.pathname + location.search), loginNavigationId }} />;
   }
 
   return (

@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 
 import { OfflineStorageUpgradeBlockedError } from '../../api/offlineDb';
-import { safeReturnPath } from '../../components/layout/navigation';
+import { loginNavigationId, safeReturnPath } from '../../components/layout/navigation';
 import { Button } from '../../components/shared/Button';
 import { FormField } from '../../components/shared/FormField';
 import { useAuth } from '../../context/useAuth';
@@ -10,7 +10,10 @@ import { useAuth } from '../../context/useAuth';
 export function LoginPage() {
   const { isAuthenticated, login, verifyOtp } = useAuth();
   const location = useLocation();
-  const returnTo = safeReturnPath((location.state as { returnTo?: unknown } | null)?.returnTo);
+  const returnState = location.state as { returnTo?: unknown; loginNavigationId?: string } | null;
+  const returnTo = safeReturnPath(
+    returnState?.loginNavigationId === loginNavigationId ? returnState.returnTo : undefined
+  );
   const successNotice = (location.state as { notice?: string } | null)?.notice ?? null;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
