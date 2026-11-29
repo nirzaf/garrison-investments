@@ -90,6 +90,7 @@ import { HRReimbursements } from './HRReimbursements';
 import { HRPayroll } from './HRPayroll';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { Dialog } from '../../components/shared/Dialog';
+import { useDebouncedSearch } from '../../useDebouncedSearch';
 import { useAuth } from '../../context/useAuth';
 
 type HrTab =
@@ -301,6 +302,7 @@ export function HRWorkspacePage() {
     useState<Parameters<typeof createEmployee>[0]['employment_category']>('permanent');
   const [empPhone, setEmpPhone] = useState('');
   const [employeeSearch, setEmployeeSearch] = useState('');
+  const debouncedEmployeeSearch = useDebouncedSearch(employeeSearch);
   const [employeeOffset, setEmployeeOffset] = useState(0);
   const [employeeTotal, setEmployeeTotal] = useState(0);
   const [pending, setPending] = useState(false);
@@ -367,7 +369,7 @@ export function HRWorkspacePage() {
         load(
           'employees',
           () => listEmployees({
-            search: tab === 'directory' ? employeeSearch || undefined : undefined,
+            search: tab === 'directory' ? debouncedEmployeeSearch || undefined : undefined,
             offset: tab === 'directory' ? employeeOffset : 0,
             limit: 50
           }),
@@ -401,16 +403,17 @@ export function HRWorkspacePage() {
     }
     await Promise.all(requests);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [perms.join('|'), user?.id, user?.role, tab, employeeSearch, employeeOffset]);
+  }, [perms.join('|'), user?.id, user?.role, tab, debouncedEmployeeSearch, employeeOffset]);
 
   const resourceScope = JSON.stringify([tab, user?.id, user?.role, perms]);
   useEffect(() => {
+    if (tab === 'directory' && employeeSearch.trim() !== debouncedEmployeeSearch) return;
     const previous = automaticLoad.current;
     const sameScope = previous?.scope === resourceScope;
-    if (previous && sameScope && previous.search === employeeSearch && previous.offset === employeeOffset) return;
-    automaticLoad.current = { scope: resourceScope, search: employeeSearch, offset: employeeOffset };
+    if (previous && sameScope && previous.search === debouncedEmployeeSearch && previous.offset === employeeOffset) return;
+    automaticLoad.current = { scope: resourceScope, search: debouncedEmployeeSearch, offset: employeeOffset };
     if (!sameScope || tab === 'directory') void loadCore(sameScope ? 'employees' : undefined);
-  }, [loadCore, resourceScope, tab, employeeSearch, employeeOffset]);
+  }, [loadCore, resourceScope, tab, employeeSearch, debouncedEmployeeSearch, employeeOffset]);
 
   async function selectEmployee(empId: string) {
     const selection = ++employeeSelection.current;
