@@ -16,6 +16,8 @@
     "documents:view",
     "documents:manage",
     "financial:view",
+    "quotations:view",
+    "quotations:manage",
     "hr:attendance:approve",
     "hr:attendance:record",
     "hr:cases:restricted",
@@ -55,7 +57,8 @@
       "suppliers:manage",
       "documents:view",
       "documents:manage",
-      "financial:view"
+      "financial:view",
+      "quotations:view"
     ],
     "operations_director": [
       "users:manage",
@@ -73,7 +76,8 @@
       "suppliers:manage",
       "documents:view",
       "documents:manage",
-      "financial:view"
+      "financial:view",
+      "quotations:view"
     ],
     "group_project_manager": [
       "users:read",
@@ -85,7 +89,9 @@
       "reports:approve",
       "inventory:view",
       "documents:view",
-      "financial:view"
+      "financial:view",
+      "quotations:view",
+      "quotations:manage"
     ],
     "mep_project_manager": [
       "users:read",
@@ -97,7 +103,9 @@
       "reports:approve",
       "inventory:view",
       "suppliers:manage",
-      "documents:view"
+      "documents:view",
+      "quotations:view",
+      "quotations:manage"
     ],
     "quantity_surveyor": [
       "users:read",

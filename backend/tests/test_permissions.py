@@ -59,6 +59,7 @@ def test_navigation_preserves_report_and_supervisor_links(role: str) -> None:
     permissions = set(permissions_for_role(role))
     visibility = navigation_visibility(role)
     assert visibility["reports"] is bool(permissions & {"reports:view", "reports:submit"})
+    assert visibility["quotations"] is ("quotations:view" in permissions)
     assert visibility["supervisor-updates"] is (
         role not in {"senior_site_supervisor", "site_supervisor"}
         and "reports:view" in permissions
@@ -75,6 +76,14 @@ EXPECTED_GRANTS = {
     for role, metadata in MATRIX["roles"].items()
 }
 
+
+QUOTATION_PERMISSIONS = ["quotations:view", "quotations:manage"]
+QUOTATION_GRANTS = {
+    "managing_director": {"quotations:view"},
+    "operations_director": {"quotations:view"},
+    "group_project_manager": set(QUOTATION_PERMISSIONS),
+    "mep_project_manager": set(QUOTATION_PERMISSIONS),
+}
 
 HR_MANAGER_CORE_GRANTS = {
     "hr:employees:read",
@@ -107,15 +116,18 @@ EFFECTIVE_GRANTS = {
     )
     | HR_MANAGER_GRANTS,
 }
+EFFECTIVE_GRANTS = {
+    role: grants | QUOTATION_GRANTS.get(role, set()) for role, grants in EFFECTIVE_GRANTS.items()
+}
 
 
 def test_exact_role_and_permission_catalogues_match_independent_matrix() -> None:
     assert BUSINESS_ROLES == set(EFFECTIVE_GRANTS)
     assert set(VALID_ROLES) == BUSINESS_ROLES | {ROLE_SUPER_ADMIN}
     assert set(ROLE_PERMISSIONS) == set(ROLE_LABELS) == VALID_ROLES
-    assert ALL_PERMISSIONS == set(PERMISSIONS)
+    assert ALL_PERMISSIONS == set(PERMISSIONS + QUOTATION_PERMISSIONS)
     assert len(BUSINESS_ROLES) == 10
-    assert len(ALL_PERMISSIONS) == 16
+    assert len(ALL_PERMISSIONS) == 18
 
 
 def test_independent_matrix_retains_source_hashes_and_coordinates() -> None:
@@ -150,7 +162,7 @@ def test_all_160_source_decisions_and_role_totals_match() -> None:
 
 def test_frontend_matrix_matches_source_and_backend() -> None:
     frontend = json.loads(FRONTEND_MATRIX_PATH.read_text())
-    assert frontend["permissions"] == PERMISSIONS + sorted(HR_PERMISSIONS)
+    assert frontend["permissions"] == PERMISSIONS + QUOTATION_PERMISSIONS + sorted(HR_PERMISSIONS)
     assert set(frontend["roles"]) == BUSINESS_ROLES
     assert {role: set(grants) for role, grants in frontend["roles"].items()} == EFFECTIVE_GRANTS
 

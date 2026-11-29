@@ -1,0 +1,492 @@
+import asyncio
+from collections.abc import AsyncIterator
+from datetime import timedelta
+from io import BytesIO
+from uuid import UUID, uuid4
+
+import httpx
+import pytest
+from minio.error import S3Error
+from sqlalchemy import func, select, update
+from starlette.datastructures import Headers, UploadFile
+
+from app.config import get_settings
+from app.database import AsyncSessionLocal, engine
+from app.models.activity_log import ActivityLog
+from app.models.quotation import Quotation, QuotationAttachment
+from app.models.user import User
+from app.schemas.quotations import QuotationCreateRequest
+from app.services.quotation_service import QuotationService, read_quotation_pdf
+from app.services.storage_service import minio_client
+from app.utils.exceptions import AppException
+from app.utils.time import business_today
+from scripts.backup_set import BackupSetError, capture_object, references
+from tests.concurrency_helpers import require_database
+from tests.test_daily_reports import create_test_client, create_user, login_for_token
+from tests.test_documents import pdf_bytes
+
+pytestmark = pytest.mark.asyncio
+PATH = "/api/v1/quotations"
+
+
+@pytest.fixture
+async def client() -> AsyncIterator[httpx.AsyncClient]:
+    await engine.dispose()
+    await require_database()
+    async with create_test_client() as http:
+        yield http
+    await engine.dispose()
+
+
+async def auth(http: httpx.AsyncClient, role: str) -> dict[str, str]:
+    email, password = await create_user(role)
+    token = await login_for_token(http, email, password)
+    return {"Authorization": f"Bearer {token}"}
+
+
+def payload(number: str | None = None) -> dict[str, str]:
+    return {
+        "quotation_number": number or f"Q/%_ {uuid4().hex}",
+        "client_name": "Private Client",
+        "description": "Private scope\nSecond line",
+        "quotation_date": business_today().isoformat(),
+        "amount": "123.4",
+        "status": "pending",
+    }
+
+
+async def create(
+    client: httpx.AsyncClient,
+    headers: dict[str, str],
+    fields: dict[str, str],
+    *,
+    key: str | None = None,
+    pdf: tuple[str, bytes, str] | None = None,
+) -> httpx.Response:
+    parts: list = [(name, (None, value)) for name, value in fields.items()]
+    if pdf is not None:
+        parts.append(("file", pdf))
+    return await client.post(
+        PATH, files=parts, headers={**headers, "Idempotency-Key": key or uuid4().hex}
+    )
+
+
+def pdf(name: str) -> tuple[str, bytes, str]:
+    return name, pdf_bytes(name), "application/pdf"
+
+
+@pytest.mark.parametrize("role", ["group_project_manager", "mep_project_manager"])
+async def test_owner_create_update_search_and_replay(client: httpx.AsyncClient, role: str) -> None:
+    owner = await auth(client, role)
+    other = await auth(client, "mep_project_manager")
+    director = await auth(client, "operations_director")
+    fields = payload()
+    key = uuid4().hex
+    response = await create(
+        client, owner, {**fields, "quotation_number": (f" {fields['quotation_number']} ")}, key=key
+    )
+    assert response.status_code == 201, response.text
+    assert response.headers["Cache-Control"] == "no-store"
+    record = response.json()
+    assert record["quotation_number"] == fields["quotation_number"]
+    assert record["status"] == "pending" and record["amount"] == "123.40"
+    assert record["currency"] == get_settings().business_currency
+    assert record["attachment"] is None and record["can_edit"]
+    detail = f"{PATH}/{record['id']}"
+    assert (await client.get(f"{detail}/download", headers=owner)).json()[
+        "error_code"
+    ] == "QUOTATION_ATTACHMENT_NOT_FOUND"
+    for path in (detail, f"{detail}/download"):
+        foreign = await client.get(path, headers=other)
+        assert foreign.status_code == 404
+        assert foreign.json()["error_code"] == "QUOTATION_NOT_FOUND"
+    foreign_upload = await client.post(f"{detail}/attachment", headers=other, content=b"invalid")
+    assert foreign_upload.status_code == 404
+    assert (await client.get(detail, headers=director)).json()["can_edit"] is False
+    assert (await create(client, director, fields)).status_code == 403
+    assert (await client.patch(detail, headers=director, json={})).status_code == 403
+    assert (await client.post(f"{detail}/attachment", headers=director)).status_code == 403
+    assert (await client.get(PATH)).status_code == 401
+    for role_without_access in ("site_supervisor", "quantity_surveyor", "hr_manager"):
+        denied = await client.get(PATH, headers=await auth(client, role_without_access))
+        assert denied.status_code == 403
+
+    duplicate = await create(
+        client,
+        other,
+        {**fields, "quotation_number": (f" {fields['quotation_number'].lower()} ")},
+        key=key,
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error_code"] == "QUOTATION_NUMBER_EXISTS"
+    assert fields["quotation_number"].lower() not in duplicate.text.lower()
+
+    no_change = await client.patch(detail, headers=owner, json={**fields, "expected_revision": 1})
+    assert no_change.status_code == 200
+    assert no_change.json()["record_revision"] == 1
+    assert (
+        await client.patch(
+            detail,
+            headers=other,
+            json={
+                **fields,
+                "expected_revision": 1,
+            },
+        )
+    ).status_code == 404
+    for revision, status in enumerate(["accepted", "rejected", "pending"], start=1):
+        changed = await client.patch(
+            detail,
+            headers=owner,
+            json={
+                **fields,
+                "status": status,
+                "expected_revision": revision,
+            },
+        )
+        assert changed.status_code == 200, changed.text
+        assert changed.json()["status"] == status
+        assert changed.json()["record_revision"] == revision + 1
+        stale = await client.patch(
+            detail,
+            headers=owner,
+            json={
+                **fields,
+                "expected_revision": revision,
+            },
+        )
+        assert stale.status_code == 409
+        assert stale.json()["error_code"] == "QUOTATION_REVISION_CONFLICT"
+    replay = await create(client, owner, fields, key=key)
+    assert replay.status_code == 201 and replay.json()["record_revision"] == 4
+    altered = await create(client, owner, {**fields, "amount": "0"}, key=key)
+    assert altered.json()["error_code"] == "QUOTATION_REPLAY_CONFLICT"
+
+    params: dict[str, str | int] = {
+        "search": fields["quotation_number"].lower(),
+        "status": "pending",
+        "limit": 1,
+    }
+    for headers, expected in ((owner, 1), (director, 1), (other, 0)):
+        result = await client.get(PATH, params=params, headers=headers)
+        assert result.status_code == 200, result.text
+        assert result.json()["total"] == expected
+        assert len(result.json()["items"]) == expected
+    wildcard = await client.get(PATH, params={"search": "%_"}, headers=owner)
+    assert wildcard.json()["total"] == 1
+    escaped = await client.get(PATH, params={"search": "%_z"}, headers=owner)
+    assert escaped.json()["total"] == 0
+    offset = await client.get(PATH, params={**params, "offset": 1}, headers=owner)
+    assert offset.json() == {"items": [], "total": 1}
+
+    async with AsyncSessionLocal() as session:
+        await session.execute(
+            update(User).where(User.id == UUID(record["created_by_id"])).values(is_active=False)
+        )
+        await session.commit()
+    assert (await client.get(PATH, headers=owner)).status_code in {401, 403}
+
+
+async def test_pdf_versions_signed_download_and_backup(
+    client: httpx.AsyncClient,
+    tmp_path,
+) -> None:
+    owner = await auth(client, "mep_project_manager")
+    director = await auth(client, "managing_director")
+    key = uuid4().hex
+    fields = payload()
+    response = await create(client, owner, fields, key=key, pdf=pdf("first.pdf"))
+    assert response.status_code == 201, response.text
+    record = response.json()
+    assert record["attachment"]["version"] == 1 and record["record_revision"] == 1
+    assert set(record["attachment"]) == {
+        "id",
+        "version",
+        "original_name",
+        "size_bytes",
+        "mime_type",
+        "uploaded_at",
+    }
+    attachment_url = f"{PATH}/{record['id']}/attachment"
+    download_url = f"{PATH}/{record['id']}/download"
+    attachment_key = uuid4().hex
+
+    async def attach(revision: int, name: str, *, key: str = attachment_key) -> httpx.Response:
+        return await client.post(
+            attachment_url,
+            data={"expected_revision": revision},
+            files={"file": pdf(name)},
+            headers={**owner, "Idempotency-Key": key},
+        )
+
+    replaced = await attach(1, "current.pdf")
+    assert replaced.status_code == 201, replaced.text
+    assert replaced.json()["record_revision"] == 2
+    assert replaced.json()["attachment"]["version"] == 2
+    assert (await attach(1, "current.pdf")).json() == replaced.json()
+    assert (await attach(1, "different.pdf")).json()["error_code"] == "QUOTATION_REPLAY_CONFLICT"
+    stale = await attach(1, "stale.pdf", key=uuid4().hex)
+    assert stale.json()["error_code"] == "QUOTATION_REVISION_CONFLICT"
+    assert (await create(client, owner, fields, pdf=pdf("first.pdf"), key=key)).json() == (
+        replaced.json()
+    )
+    signed = await client.get(download_url, headers=director)
+    assert signed.status_code == 200 and signed.headers["Cache-Control"] == "no-store"
+    assert signed.json()["expires_in_seconds"] == 300
+    async with httpx.AsyncClient() as storage:
+        downloaded = await storage.get(signed.json()["url"])
+        assert downloaded.status_code == 200, downloaded.text
+        assert downloaded.content == pdf_bytes("current.pdf")
+    async with AsyncSessionLocal() as session:
+        quotation_id = UUID(record["id"])
+        versions = (
+            await session.scalars(
+                select(QuotationAttachment)
+                .where(QuotationAttachment.quotation_id == quotation_id)
+                .order_by(QuotationAttachment.version)
+            )
+        ).all()
+        assert len(versions) == 2
+        assert versions[0].storage_path not in signed.json()["url"]
+        assert versions[1].storage_path in signed.json()["url"]
+        connection = await session.connection()
+        inventory = await references(connection, versions[-1].uploaded_at)
+        assert {version.storage_path for version in versions} <= inventory
+        events = (
+            await session.scalars(
+                select(ActivityLog)
+                .where(
+                    ActivityLog.entity_type == "quotations",
+                    ActivityLog.entity_id == quotation_id,
+                )
+                .order_by(ActivityLog.created_at)
+            )
+        ).all()
+        assert [event.action for event in events] == [
+            "quotations.created",
+            "quotations.attachment_uploaded",
+            "quotations.attachment_uploaded",
+            "quotations.download_url_issued",
+        ]
+        for event in events:
+            stored = repr(event.context_payload)
+            for secret in (
+                fields["client_name"],
+                fields["quotation_number"],
+                fields["amount"],
+                "first.pdf",
+                "current.pdf",
+                signed.json()["url"],
+            ):
+                assert secret not in stored
+
+    settings = get_settings()
+    with pytest.raises(BackupSetError, match="referenced object is missing"):
+        await asyncio.to_thread(
+            capture_object,
+            minio_client(settings),
+            settings.minio_bucket,
+            f"quotations/missing/{uuid4().hex}.pdf",
+            tmp_path,
+            tmp_path,
+            "test-password",
+        )
+
+
+async def test_concurrent_number_and_revision_conflicts(client: httpx.AsyncClient) -> None:
+    owner = await auth(client, "group_project_manager")
+    fields = payload()
+    key = uuid4().hex
+    first, replay = await asyncio.gather(
+        create(client, owner, fields, key=key),
+        create(client, owner, fields, key=key),
+    )
+    assert first.status_code == replay.status_code == 201
+    assert first.json()["id"] == replay.json()["id"]
+    peer = await auth(client, "mep_project_manager")
+    number = payload()
+    results = await asyncio.gather(
+        create(client, owner, number),
+        create(client, peer, {**number, "quotation_number": number["quotation_number"].lower()}),
+    )
+    assert sorted(item.status_code for item in results) == [201, 409]
+    detail = f"{PATH}/{first.json()['id']}"
+    edits = await asyncio.gather(
+        *(
+            client.patch(
+                detail, headers=owner, json={**fields, "expected_revision": 1, "status": status}
+            )
+            for status in ("accepted", "rejected")
+        )
+    )
+    assert sorted(item.status_code for item in edits) == [200, 409]
+    uploaded = await asyncio.gather(
+        *(
+            client.post(
+                f"{detail}/attachment",
+                headers={**owner, "Idempotency-Key": uuid4().hex},
+                data={"expected_revision": 2},
+                files={"file": pdf(name)},
+            )
+            for name in ("one.pdf", "two.pdf")
+        )
+    )
+    assert sorted(item.status_code for item in uploaded) == [201, 409]
+    assert (
+        next(item for item in uploaded if item.status_code == 201).json()["attachment"]["version"]
+        == 1
+    )
+
+
+async def test_api_validation_keeps_requested_attachment_atomic(client: httpx.AsyncClient) -> None:
+    owner = await auth(client, "group_project_manager")
+    fields = payload()
+    result = await client.post(
+        PATH, headers=owner, files={name: (None, value) for name, value in fields.items()}
+    )
+    assert result.status_code == 422
+    assert result.json()["error_code"] == "QUOTATION_IDEMPOTENCY_KEY_REQUIRED"
+    for invalid in (
+        {"quotation_number": " "},
+        {"client_name": "A\tClient"},
+        {"description": "x" * 4001},
+        {"quotation_date": "2026-02-30"},
+        {"quotation_date": business_today().isoformat() + "T00:00"},
+        {"quotation_date": (business_today() + timedelta(days=1)).isoformat()},
+        {"amount": "0.001"},
+        {"amount": "-1"},
+        {"amount": "1e2"},
+        {"amount": "1,234"},
+        {"amount": "NaN"},
+        {"amount": "Infinity"},
+        {"amount": "1000000000000"},
+        {"status": "approved"},
+        {"currency": "USD"},
+        {"created_by_id": str(uuid4())},
+    ):
+        failed = await create(client, owner, {**fields, **invalid})
+        assert failed.status_code == 422, failed.text
+        assert failed.json()["error_code"] == "VALIDATION_ERROR"
+    repeated = await client.post(
+        PATH,
+        headers={**owner, "Idempotency-Key": uuid4().hex},
+        files=[
+            ("quotation_number", (None, fields["quotation_number"])),
+            *[(name, (None, value)) for name, value in fields.items()],
+        ],
+    )
+    assert repeated.status_code == 422
+    for invalid_pdf in (
+        ("empty.pdf", b"", "application/pdf"),
+        ("image.png", pdf_bytes(), "application/pdf"),
+        ("not.pdf", b"\x89PNG", "application/pdf"),
+        ("not.pdf", pdf_bytes(), "image/jpeg"),
+        ("not.pdf", b"MZ", "application/octet-stream"),
+        (".pdf", pdf_bytes(), "application/pdf"),
+    ):
+        failed = await create(client, owner, fields, pdf=invalid_pdf)
+        assert failed.status_code == 422
+        assert failed.json()["error_code"] == "QUOTATION_PDF_INVALID"
+    success = await create(client, owner, {**fields, "amount": "0"})
+    assert success.status_code == 201 and success.json()["amount"] == "0.00"
+    for invalid_amount in (0, 1.2, True):
+        result = await client.patch(
+            f"{PATH}/{success.json()['id']}",
+            headers=owner,
+            json={**fields, "amount": invalid_amount, "expected_revision": 1},
+        )
+        assert result.status_code == 422
+
+
+async def test_pdf_limit_and_cleanup_after_audit_or_commit_failure(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await auth(client, "group_project_manager")
+    settings = get_settings()
+    bucket = minio_client(settings)
+    owner_email, _ = await create_user("group_project_manager")
+    monkeypatch.setattr("app.services.quotation_service.MAX_DOCUMENT_SIZE", 32)
+    for size in (32, 33):
+        upload = UploadFile(
+            BytesIO(b"%PDF-" + b"x" * (size - 5)),
+            filename="boundary.pdf",
+            headers=Headers({"content-type": "application/octet-stream"}),
+        )
+        if size == 32:
+            assert len((await read_quotation_pdf(upload)).data) == size
+        else:
+            with pytest.raises(AppException) as failure:
+                await read_quotation_pdf(upload)
+            assert failure.value.status_code == 413
+    document = await read_quotation_pdf(
+        UploadFile(
+            BytesIO(b"%PDF-1.4"),
+            filename="safe.pdf",
+            headers=Headers({"content-type": "application/pdf"}),
+        )
+    )
+    fields = payload()
+    request = QuotationCreateRequest.model_validate(fields)
+    seen: list[str] = []
+    put = QuotationService._put_pdf
+
+    def record_put(self: QuotationService, key: str, data: bytes) -> None:
+        seen.append(key)
+        put(self, key, data)
+
+    monkeypatch.setattr(QuotationService, "_put_pdf", record_put)
+    audit = QuotationService._audit
+
+    async def fail_audit(self, actor, quotation, event, **metadata):
+        if event == "attachment_uploaded":
+            raise RuntimeError("synthetic audit failure")
+        await audit(self, actor, quotation, event, **metadata)
+
+    async with AsyncSessionLocal() as session:
+        actor = await session.scalar(select(User).where(User.email == owner_email))
+        assert actor is not None
+        with monkeypatch.context() as patch:
+            patch.setattr(QuotationService, "_audit", fail_audit)
+            with pytest.raises(RuntimeError, match="synthetic audit failure"):
+                await QuotationService(session).create(actor, request, document, "audit-failure")
+        with pytest.raises(S3Error):
+            await asyncio.to_thread(bucket.stat_object, settings.minio_bucket, seen[-1])
+        assert not await session.scalar(
+            select(func.count())
+            .select_from(Quotation)
+            .where(Quotation.quotation_number == fields["quotation_number"])
+        )
+
+    async with AsyncSessionLocal() as session:
+        actor = await session.scalar(select(User).where(User.email == owner_email))
+        assert actor is not None
+        commit = session.commit
+
+        async def commit_then_disconnect() -> None:
+            await commit()
+            raise ConnectionError("synthetic connection loss after commit")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(session, "commit", commit_then_disconnect)
+            with pytest.raises(ConnectionError):
+                await QuotationService(session).create(actor, request, document, "ambiguous")
+        assert (
+            await asyncio.to_thread(bucket.stat_object, settings.minio_bucket, seen[-1])
+        ).size == len(document.data)
+        actor = await session.scalar(select(User).where(User.email == owner_email))
+        assert actor is not None
+        replay = await QuotationService(session).create(actor, request, document, "ambiguous")
+        assert replay.attachment is not None and replay.attachment.version == 1
+
+        def fail_storage(_service: QuotationService, _key: str, _data: bytes) -> None:
+            raise OSError("synthetic object write failure")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(QuotationService, "_put_pdf", fail_storage)
+            with pytest.raises(AppException) as failed:
+                await QuotationService(session).attach(actor, replay.id, 1, document, "failed")
+            assert failed.value.error_code == "QUOTATION_STORAGE_UNAVAILABLE"
+        actor = await session.scalar(select(User).where(User.email == owner_email))
+        assert actor is not None
+        assert await QuotationService(session).get(actor, replay.id) == replay

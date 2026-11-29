@@ -3,6 +3,7 @@ export const MAX_DOCUMENT_FILE_BYTES = 60 * 1024 * 1024;
 export const MAX_REPORT_PHOTOS = 5;
 export const REPORT_PHOTO_ACCEPT = 'image/jpeg,image/png,image/heic,.heic,.heif';
 export const PDF_IMAGE_ACCEPT = 'application/pdf,image/jpeg,image/png';
+export const QUOTATION_PDF_ACCEPT = 'application/pdf,.pdf';
 
 export type ReportFileKind = 'photo' | 'attachment';
 
@@ -34,5 +35,22 @@ export async function classifyReportFile(file: File, kind: ReportFileKind): Prom
 export async function validateDocumentFile(file: File) {
   if (await detectFileFormat(file, MAX_DOCUMENT_FILE_BYTES, 60) === 'heic') {
     throw new Error('Select a PDF, JPEG, or PNG document.');
+  }
+}
+
+export async function validateQuotationPdf(file: File) {
+  if (
+    file.name.trim().length <= 4 ||
+    file.name.trim().length > 255 ||
+    Array.from(file.name).some((character) => /\p{Cc}/u.test(character)) ||
+    file.name.includes('/') ||
+    file.name.includes('\\') ||
+    !/\.pdf$/i.test(file.name.trim()) ||
+    (file.type && !['application/pdf', 'application/octet-stream'].includes(file.type))
+  ) {
+    throw new Error('Select a valid PDF file.');
+  }
+  if (await detectFileFormat(file, MAX_DOCUMENT_FILE_BYTES, 60) !== 'pdf') {
+    throw new Error('Select a valid PDF file.');
   }
 }

@@ -1,0 +1,203 @@
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { env } from 'node:process';
+import { fileURLToPath } from 'node:url';
+
+import { expect, test, type Page } from '@playwright/test';
+
+const backend = fileURLToPath(new URL('../../backend/', import.meta.url));
+const endpoint = '/api/v1/quotations';
+const pdf = (name: string) => ({
+  name,
+  mimeType: 'application/pdf',
+  buffer: Buffer.from(`%PDF-1.4\n1 0 obj<<>>endobj\n% ${name}\n%%EOF`)
+});
+
+async function signIn(page: Page, role: string) {
+  const { email, password } = JSON.parse(
+    execFileSync(
+      env.BROWSER_TEST_PYTHON ?? 'python',
+      ['-m', 'tests.browser_fixtures', 'seed', '--role', role],
+      { cwd: backend, encoding: 'utf8' }
+    )
+  ) as { email: string; password: string };
+  await page.goto('/login');
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  const code = (await page.getByText(/^Development code:/).innerText()).match(/\d{6}/)?.[0];
+  if (!code) throw new Error('The test API did not expose the verification code.');
+  await page.getByLabel('Verification code').fill(code);
+  const verified = page.waitForResponse(
+    (response) => response.url().endsWith('/api/v1/auth/verify-otp') && response.ok()
+  );
+  await page.getByRole('button', { name: 'Verify and sign in' }).click();
+  const { access_token } = (await (await verified).json()) as { access_token: string };
+  await expect(page).toHaveURL(/\/dashboard$/);
+  return { Authorization: `Bearer ${access_token}` };
+}
+
+async function fillQuotation(page: Page, quotationNumber: string) {
+  await page.getByRole('button', { name: 'Add quotation', exact: true }).click();
+  await page.getByLabel('Quotation number', { exact: true }).fill(quotationNumber);
+  await page.getByLabel('Client name', { exact: true }).fill('Synthetic Client');
+  await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Synthetic scope');
+  await page.getByLabel('Quotation date', { exact: true }).fill('2026-01-01');
+  await page.getByLabel(/Quotation amount/).fill('123.45');
+}
+
+test('owners record, search, edit and replace quotation PDFs, and directors can download', async ({
+  browser,
+  page,
+  request
+}) => {
+  const owner = await signIn(page, 'mep_project_manager');
+  await page.getByRole('link', { name: 'Quotations', exact: true }).click();
+  const number = `Quote/%_ ${randomUUID()}`;
+  await fillQuotation(page, number);
+  const created = page.waitForResponse(
+    (response) => response.url().endsWith(endpoint) && response.request().method() === 'POST'
+  );
+  await page.getByRole('button', { name: 'Save quotation', exact: true }).click();
+  const creation = await created;
+  expect(creation.status()).toBe(201);
+  const record = await creation.json();
+  expect(record.attachment).toBeNull();
+  const row = page.getByRole('row').filter({ hasText: number });
+  await expect(row).toContainText('Pending');
+  await expect(row).toContainText('No PDF');
+  await row.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption('accepted');
+  await page.getByRole('button', { name: 'Save quotation', exact: true }).click();
+  await expect(row).toContainText('Accepted');
+  await page.getByRole('combobox', { name: 'Filter by status' }).selectOption('rejected');
+  await expect(page.getByText('No quotations match these filters.')).toBeVisible();
+  await page.getByRole('combobox', { name: 'Filter by status' }).selectOption('accepted');
+  await page.getByLabel('Search quotations').fill(number.toLowerCase());
+  await expect(row).toBeVisible();
+
+  await row.getByRole('button', { name: 'Attach PDF', exact: true }).click();
+  await page.getByLabel('PDF', { exact: true }).setInputFiles(pdf('original.pdf'));
+  await page.locator('form').getByRole('button', { name: 'Attach PDF', exact: true }).click();
+  await expect(row.getByRole('button', { name: 'Download PDF', exact: false })).toBeVisible();
+  await row.getByRole('button', { name: 'Replace PDF', exact: true }).click();
+  await page.getByLabel('PDF', { exact: true }).setInputFiles(pdf('replacement.pdf'));
+  const replace = page.locator('form').getByRole('button', { name: 'Replace PDF', exact: true });
+  await expect(replace).toBeDisabled();
+  await page.getByLabel('Replace the current PDF', { exact: true }).check();
+  await replace.click();
+  await expect(row.getByRole('button', { name: 'Download PDF', exact: false })).toHaveAttribute(
+    'title',
+    'replacement.pdf'
+  );
+
+  const directorPage = await browser.newPage();
+  try {
+    const director = await signIn(directorPage, 'managing_director');
+    await directorPage.goto('/quotations');
+    await directorPage.getByLabel('Search quotations').fill(number);
+    const readOnly = directorPage.getByRole('row').filter({ hasText: number });
+    await expect(readOnly).toBeVisible();
+    await expect(readOnly.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+    await expect(directorPage.getByRole('button', { name: 'Add quotation' })).toHaveCount(0);
+    const issued = directorPage.waitForResponse(
+      (response) => response.url().endsWith(`${endpoint}/${record.id}/download`) && response.ok()
+    );
+    await readOnly.getByRole('button', { name: 'Download PDF', exact: false }).click();
+    const { url, expires_in_seconds } = await (await issued).json();
+    expect(expires_in_seconds).toBe(300);
+    const bytes = await request.get(url);
+    expect(bytes.ok()).toBeTruthy();
+    expect(await bytes.body()).toEqual(pdf('replacement.pdf').buffer);
+    expect(
+      (
+        await request.patch(`${endpoint}/${record.id}`, {
+          headers: director,
+          data: { expected_revision: 1 }
+        })
+      ).status()
+    ).toBe(403);
+  } finally {
+    await directorPage.close();
+  }
+
+  await page.getByRole('combobox', { name: 'Filter by status' }).selectOption('');
+  await row.getByRole('button', { name: 'Edit', exact: true }).click();
+  const description = page.getByRole('textbox', { name: 'Description', exact: true });
+  await description.fill('Unsaved draft');
+  const latest = await (await request.get(`${endpoint}/${record.id}`, { headers: owner })).json();
+  expect(
+    (
+      await request.patch(`${endpoint}/${record.id}`, {
+        headers: owner,
+        data: {
+          quotation_number: latest.quotation_number,
+          client_name: latest.client_name,
+          description: 'Newer server text',
+          quotation_date: latest.quotation_date,
+          amount: latest.amount,
+          status: 'rejected',
+          expected_revision: latest.record_revision
+        }
+      })
+    ).ok()
+  ).toBeTruthy();
+  await page.getByRole('button', { name: 'Save quotation', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Reload it before saving');
+  await expect(description).toHaveValue('Unsaved draft');
+  await page.getByRole('button', { name: 'Reload latest quotation' }).click();
+  await expect(description).toHaveValue('Newer server text');
+});
+
+test('optional PDF validation and account switching keep quotation data scoped', async ({
+  page,
+  context,
+  request
+}) => {
+  await signIn(page, 'group_project_manager');
+  await page.goto('/quotations');
+  const number = `Quote ${randomUUID()}`;
+  await fillQuotation(page, number);
+  const file = page.getByLabel('PDF (optional)', { exact: true });
+  await file.setInputFiles({ ...pdf('bad.pdf'), buffer: Buffer.from('invalid') });
+  await page.getByRole('button', { name: 'Save quotation', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Unsupported file type');
+  await expect(page.getByLabel('Quotation number', { exact: true })).toHaveValue(number);
+  await file.setInputFiles(pdf('first.pdf'));
+  const created = page.waitForResponse(
+    (response) => response.url().endsWith(endpoint) && response.request().method() === 'POST'
+  );
+  await page.getByRole('button', { name: 'Save quotation', exact: true }).click();
+  const result = await created;
+  expect(result.status()).toBe(201);
+  const record = await result.json();
+  expect(record.attachment.original_name).toBe('first.pdf');
+  await expect(page.getByRole('row').filter({ hasText: number })).toBeVisible();
+  await context.setOffline(true);
+  await expect(
+    page.getByText('Connect to the internet to use the Quotation Register.')
+  ).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: number })).toHaveCount(0);
+  await context.setOffline(false);
+
+  await fillQuotation(page, 'Unsaved previous account');
+  await page.getByRole('button', { name: /Browser Test Group Project Manager/ }).click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  const other = await signIn(page, 'mep_project_manager');
+  await page.goto('/quotations');
+  await expect(page.getByText('No quotations have been recorded yet.')).toBeVisible();
+  await expect(page.getByLabel('Quotation number', { exact: true })).toHaveCount(0);
+  expect((await request.get(`${endpoint}/${record.id}`, { headers: other })).status()).toBe(404);
+
+  await page.getByRole('button', { name: /Browser Test Mep Project Manager/i }).click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  const denied = await signIn(page, 'site_supervisor');
+  await expect(page.getByRole('link', { name: 'Quotations', exact: true })).toHaveCount(0);
+  await page.goto('/quotations');
+  await expect(page).toHaveURL(/\/dashboard$/);
+  expect((await request.get(endpoint, { headers: denied })).status()).toBe(403);
+});

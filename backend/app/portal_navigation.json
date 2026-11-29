@@ -55,6 +55,12 @@
     ],
     "excluded_roles": []
   },
+  "quotations": {
+    "any_permissions": [
+      "quotations:view"
+    ],
+    "excluded_roles": []
+  },
   "hr-workforce": {
     "any_permissions": [
       "hr:employees:read",

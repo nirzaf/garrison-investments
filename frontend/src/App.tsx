@@ -31,6 +31,8 @@ import { SecurityPage } from './pages/security/SecurityPage';
 import { SuppliersPage } from './pages/suppliers/SuppliersPage';
 import { ManualPage } from './pages/manual/ManualPage';
 
+const QuotationsPage = lazy(() => import('./pages/quotations/QuotationsPage'));
+
 const HRMePage = lazy(() =>
   import('./pages/hr/HRMePage').then(({ HRMePage }) => ({ default: HRMePage }))
 );
@@ -158,6 +160,16 @@ export function App() {
           element={
             <RequirePermission permission="documents:view">
               <DocumentsPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/quotations"
+          element={
+            <RequirePermission permission="quotations:view">
+              <Suspense fallback={<p role="status">Loading quotations…</p>}>
+                <QuotationsPage />
+              </Suspense>
             </RequirePermission>
           }
         />

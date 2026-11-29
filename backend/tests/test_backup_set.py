@@ -12,6 +12,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.config import get_settings
+from app.database import engine
 from scripts import backup
 from scripts.backup_set import (
     MANIFEST,
@@ -21,9 +22,50 @@ from scripts.backup_set import (
     check_empty_database,
     checksum,
     load_verified_manifest,
+    references,
     require_disposable_bucket,
     require_disposable_database,
 )
+from tests.concurrency_helpers import require_database
+
+
+@pytest.mark.asyncio
+async def test_reference_inventory_supports_pre_quotation_schema() -> None:
+    await engine.dispose()
+    await require_database()
+    try:
+        async with engine.connect() as connection:
+            await connection.execute(text("SET LOCAL search_path TO pg_temp"))
+            for statement in (
+                "CREATE TEMP TABLE photos (storage_path text, compressed_path text, "
+                "thumbnail_path text, deleted_at timestamptz)",
+                "CREATE TEMP TABLE document_versions (storage_path text, deleted_at timestamptz)",
+                "CREATE TEMP TABLE invoices (attachment_key text, deleted_at timestamptz)",
+                "CREATE TEMP TABLE suppliers (tds_document_key text, deleted_at timestamptz)",
+                "CREATE TEMP TABLE report_exports "
+                "(object_key text, status text, deleted_at timestamptz)",
+                "CREATE TEMP TABLE hr_document_versions (object_key text)",
+                "INSERT INTO hr_document_versions VALUES ('hr/retained.pdf')",
+            ):
+                await connection.execute(text(statement))
+            snapshot = datetime.now(UTC)
+            assert await references(connection, snapshot) == {"hr/retained.pdf"}
+            await connection.execute(
+                text("CREATE TEMP TABLE quotation_attachments (storage_path text)")
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO quotation_attachments VALUES ('quotations/old.pdf'), "
+                    "('quotations/current.pdf')"
+                )
+            )
+            assert await references(connection, snapshot) == {
+                "hr/retained.pdf",
+                "quotations/old.pdf",
+                "quotations/current.pdf",
+            }
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.parametrize(("flags", "cleanup_calls"), [([], 2), (["--skip-retention"], 0)])

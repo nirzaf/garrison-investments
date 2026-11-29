@@ -4,7 +4,8 @@ import {
   MAX_DOCUMENT_FILE_BYTES,
   MAX_REPORT_FILE_BYTES,
   classifyReportFile,
-  validateDocumentFile
+  validateDocumentFile,
+  validateQuotationPdf
 } from './fileValidation';
 
 const pdf = '%PDF-1.4\n%%EOF';
@@ -35,5 +36,23 @@ describe('report and document file rules', () => {
     const document = new File([pdf, new Uint8Array(MAX_DOCUMENT_FILE_BYTES - pdf.length)], 'doc.pdf');
     await expect(validateDocumentFile(document)).resolves.toBeUndefined();
     await expect(validateDocumentFile(new File([document, ' '], 'too-large.pdf'))).rejects.toThrow('60 MiB');
+  });
+});
+
+describe('quotation PDF rules', () => {
+  it('accepts a PDF with a case-insensitive extension and generic MIME', async () => {
+    await expect(validateQuotationPdf(new File([pdf], 'quote.PDF', {
+      type: 'application/octet-stream'
+    }))).resolves.toBeUndefined();
+  });
+
+  it.each([
+    new File([], 'empty.pdf'),
+    new File([pdf], 'quote.txt'),
+    new File([pdf], 'folder/quote.pdf'),
+    new File([pdf], 'quote.pdf', { type: 'image/png' }),
+    new File([pngHeader], 'quote.pdf', { type: 'application/pdf' })
+  ])('rejects a quotation attachment with invalid name, type or contents', async (file) => {
+    await expect(validateQuotationPdf(file)).rejects.toThrow();
   });
 });

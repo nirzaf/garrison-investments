@@ -72,7 +72,10 @@ apiClient.interceptors.request.use(
     }
     if (session) {
       config._sessionScope = session.scope;
-      config.signal = session.controller.signal;
+      const sessionSignal = session.controller.signal;
+      config.signal = config.signal instanceof AbortSignal && config.signal !== sessionSignal
+        ? AbortSignal.any([config.signal, sessionSignal])
+        : sessionSignal;
       config.headers.Authorization = `Bearer ${session.accessToken}`;
     }
     return config;

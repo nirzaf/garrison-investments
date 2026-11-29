@@ -142,6 +142,11 @@ or an actor's role. Actual review/application remains blocked by
 | `documents:view` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ | ✓ |
 | `documents:manage` | ✓ | ✓ | | | | | | | | |
 | `financial:view` | ✓ | ✓ | ✓ | | | | | | | |
+| `quotations:view` | ✓ | ✓ | ✓ | ✓ | | | | | | |
+| `quotations:manage` | | | ✓ | ✓ | | | | | | |
+
+Quotation access is company-wide and read-only for directors, and owner-scoped
+for Group and MEP Project Managers. [Quotation Register](QUOTATIONS.md#access)
 
 MD = Managing Director; OD = Operations Director; Group PM = Group Project Manager; MEP PM = MEP Project Manager; QS =
 Quantity Surveyor. The grant sets are explicit: a permission does not imply another
@@ -167,7 +172,7 @@ D11 pending owner sign-off; do not restore report access without that decision.
 The [HR task assessment](HR_WORKFORCE.md#hr-executive-scope-and-proposed-hr-tasks)
 records the source decision and proposed workflows separately.
 
-The backend defines 16 standard and 21 HR permission keys. No current role is
+The backend defines 18 standard and 21 HR permission keys. No current role is
 granted `hr:cases:restricted`, `hr:payroll:approve`, `hr:payroll:prepare`,
 or `hr:payroll:sensitive`.
 HR Manager has `hr:training:manage` for training and `hr:performance:manage` for setting up and calibrating reviews. Linked employees and explicitly authorized current direct managers act only on their own or assigned reviews.

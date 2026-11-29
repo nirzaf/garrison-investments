@@ -175,4 +175,20 @@ describe('API client authentication and retries', () => {
     });
     expect(adapter).toHaveBeenCalledTimes(1);
   });
+
+  it('cancels a quotation request without ending the active session', async () => {
+    startBrowserSession(scope, 'account-a');
+    const caller = new AbortController();
+    const adapter = vi.fn(async (config: InternalAxiosRequestConfig) => {
+      caller.abort();
+      expect(config.signal?.aborted).toBe(true);
+      return response(config, 200, { items: [] });
+    });
+    apiClient.defaults.adapter = adapter;
+
+    await expect(apiClient.get('/quotations', { signal: caller.signal })).rejects.toMatchObject({
+      code: AxiosError.ERR_CANCELED
+    });
+    expect(getBrowserSession()?.controller.signal.aborted).toBe(false);
+  });
 });

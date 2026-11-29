@@ -46,6 +46,8 @@ const PERMISSION_LABELS: Record<string, string> = {
   'suppliers:manage': 'Manage suppliers',
   'documents:view': 'View documents',
   'documents:manage': 'Manage documents',
+  'quotations:view': 'View quotations',
+  'quotations:manage': 'Manage own quotations',
   'financial:view': 'View financial information'
 };
 
@@ -76,6 +78,16 @@ function manualFor(role: string, permissions: string[]): Manual | undefined {
         'A permission does not provide access to every record. Project, report, document, and evidence access is limited by the applicable business scope.'
     }
   ];
+  if (granted.has('quotations:view')) {
+    sections.push({
+      id: 'quotation-register',
+      title: 'Quotation Register',
+      icon: '📄',
+      content: granted.has('quotations:manage')
+        ? 'Open Quotations to add an issued quotation, track the client decision, and attach or replace an optional PDF for your own records.'
+        : 'Open Quotations to search issued quotations across the company and download the current PDF when available.'
+    });
+  }
   return {
     roleKey: role,
     roleLabel,

@@ -52,6 +52,11 @@ A dash in the default column means the database has no server default. Applicati
 | [`document_versions`](document_versions.md) | Version-specific object-storage keys, file metadata, and approval status. |
 | [`photos`](photos.md) | Classified original media and generated renditions for reports, updates, and other supported entities. |
 
+## Quotations
+
+The [quotation schema](quotations.md) covers the standalone register, retained
+PDF versions, constraints and backup references.
+
 ## Inventory
 
 | Table | Purpose |

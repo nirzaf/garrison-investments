@@ -23,6 +23,7 @@ const guardedLinks = {
   Finance: '/finance',
   Analytics: '/analytics',
   Documents: '/documents',
+  Quotations: '/quotations',
   Photos: '/photos',
   Security: '/security',
   'Launch readiness': '/delivery',
@@ -52,6 +53,7 @@ const companyLinks: GuardedLink[] = [
   'Finance',
   'Analytics',
   'Documents',
+  'Quotations',
   'Photos',
   'Launch readiness',
   'Users'
@@ -87,6 +89,7 @@ const cases: RoleCase[] = [
       'Materials',
       'Finance',
       'Documents',
+      'Quotations',
       'Photos',
       'Users'
     ],
@@ -106,6 +109,7 @@ const cases: RoleCase[] = [
       'Materials',
       'Suppliers',
       'Documents',
+      'Quotations',
       'Photos',
       'Users'
     ],

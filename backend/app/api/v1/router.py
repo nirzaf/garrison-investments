@@ -15,6 +15,7 @@ from app.api.v1.logs import router as logs_router
 from app.api.v1.notifications import router as notifications_router
 from app.api.v1.photos import router as photos_router
 from app.api.v1.projects import router as projects_router
+from app.api.v1.quotations import router as quotations_router
 from app.api.v1.reports import router as reports_router
 from app.api.v1.super_admin import router as super_admin_router
 from app.api.v1.supervisor_updates import router as supervisor_updates_router
@@ -56,6 +57,7 @@ api_router.include_router(logs_router)
 api_router.include_router(notifications_router)
 api_router.include_router(photos_router)
 api_router.include_router(projects_router)
+api_router.include_router(quotations_router)
 api_router.include_router(reports_router)
 api_router.include_router(super_admin_router)
 api_router.include_router(support_router)

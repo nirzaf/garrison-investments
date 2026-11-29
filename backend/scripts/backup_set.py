@@ -35,6 +35,7 @@ from app.models.document import DocumentVersion
 from app.models.finance import Invoice
 from app.models.hr import HrDocumentVersion
 from app.models.photo import Photo
+from app.models.quotation import QuotationAttachment
 from app.models.report_export import ReportExport
 from app.models.supplier import Supplier
 from app.services.photo_service import PHOTO_RECOVERY_DAYS
@@ -236,6 +237,8 @@ async def references(connection: AsyncConnection, as_of: datetime) -> set[str]:
     # A candidate may capture the previous schema before maintenance.
     if await connection.scalar(text("SELECT to_regclass('hr_document_versions') IS NOT NULL")):
         keys.update(await connection.scalars(select(HrDocumentVersion.object_key)))
+    if await connection.scalar(text("SELECT to_regclass('quotation_attachments') IS NOT NULL")):
+        keys.update(await connection.scalars(select(QuotationAttachment.storage_path)))
     return keys
 
 

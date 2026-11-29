@@ -11,7 +11,7 @@ candidate remain technical issues under the [beta release policy](BETA_RELEASE_P
 
 | ID | Topic | Current record | Release effect |
 | --- | --- | --- | --- |
-| D01 | Replace legacy role catalogue | **Directed by the user:** retire the eight legacy roles, including `admin`, and use the source matrix's ten-role set and sixteen standard permissions. That source set included `hr_executive`; later migration `202605310011` retired that role. The current application catalogue has ten business roles and 37 permission keys (16 standard plus 21 HR). HR Executive uses the distinct key `hr_executive_reader` and originally received the four owner-authorized standard grants from column J; see D11 for the report-access change. | The role replacement is implemented in application code. This records source-decision lineage; it is not production account-migration approval. See [current roles](ROLES_AND_PERMISSIONS.md) and [the HR Executive retirement migration](../backend/alembic/versions/202605310011_retire_hr_executive.py). |
+| D01 | Replace legacy role catalogue | **Directed by the user:** retire the eight legacy roles, including `admin`, and use the source matrix's ten-role set and sixteen standard permissions. That source set included `hr_executive`; later migration `202605310011` retired that role. The current application catalogue has ten business roles and 39 permission keys (18 standard plus 21 HR). HR Executive uses the distinct key `hr_executive_reader` and originally received the four owner-authorized standard grants from column J; see D11 for the report-access change. | The role replacement is implemented in application code. This records source-decision lineage; it is not production account-migration approval. See [current roles](ROLES_AND_PERMISSIONS.md) and [the HR Executive retirement migration](../backend/alembic/versions/202605310011_retire_hr_executive.py). |
 | D02 | Report authoring without `reports:view` | Proposed source-aligned behavior: submitters can access only their own drafts and permitted evidence. | Implement narrowly and verify affected authorization behavior; any formal business acceptance is optional beta follow-up. |
 | D03 | Project scope and initial commercial setup | Proposed: Managing Director and Operations Director have company resource scope; Group/MEP Project Managers are membership-scoped; initial priced project setup remains director-only. | No company-wide scope for dashboard-only roles. Business confirmation remains pending. |
 | D04 | Company and private document scope | Proposed: company-wide director scope; other roles need active project membership. Unclassified evidence remains restricted until reviewed; it requires `financial:view` even for its depositor. Explicitly declared operational evidence uses existing resource scope. Financial evidence requires `financial:view`. | Do not broaden null-project document access. Classification review is implemented, but business confirmation of company/private scope remains pending. |
@@ -886,3 +886,14 @@ states remain manual review; no direct stock edit or automatic repair is
 authorized. Fully issued historical records stay untouched. See the
 [local execution receipts](HR_COMPLETION_LEDGER.md#garr-72-so-06-local-execution-2026-11-28)
 for the exact verified scope and remaining limits.
+
+## Quotation Register
+
+For the standalone register, the client-requested Project Manager and Engineer
+writers map to Group Project Manager and MEP Project Manager respectively. The
+MEP mapping follows the existing Site Engineer role mapping. Writers work on
+records they own. Managing Director and Operations Director receive company-wide
+read and PDF download access. The feature uses dedicated quotation permissions,
+free-text client names, the configured business currency and no project
+association. These are feature implementation decisions alongside the
+historical role matrix. [Quotation Register](QUOTATIONS.md)
