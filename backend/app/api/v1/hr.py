@@ -2886,7 +2886,24 @@ async def list_offboarding_cases(
     employee_id: Annotated[UUID | None, Query()] = None,
 ) -> OffboardingCaseListResponse:
     items, total = await HrService(session).list_offboarding_cases(employee_id=employee_id)
-    return OffboardingCaseListResponse(items=items, total=total)
+    employee_ids = {item.employee_id for item in items}
+    names = {}
+    if employee_ids:
+        result = await session.execute(
+            select(HrEmployee.id, HrEmployee.full_name).where(
+                HrEmployee.id.in_(employee_ids), HrEmployee.deleted_at.is_(None)
+            )
+        )
+        names = {employee_id: name for employee_id, name in result}
+    return OffboardingCaseListResponse(
+        items=[
+            OffboardingCaseResponse.model_validate(item).model_copy(
+                update={"employee_name": names.get(item.employee_id)}
+            )
+            for item in items
+        ],
+        total=total,
+    )
 
 
 @router.post(

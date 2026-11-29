@@ -20172,6 +20172,17 @@
             "title": "Employee Id",
             "type": "string"
           },
+          "employee_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Name"
+          },
           "exit_interview_notes": {
             "anyOf": [
               {

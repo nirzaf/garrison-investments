@@ -98,7 +98,8 @@ export function HROffboarding({
       {cases.map((record) => (
         <article key={record.id} className="space-y-2 rounded border border-theme-border p-3">
           <p className="font-semibold">
-            {employees.find((employee) => employee.id === record.employee_id)?.full_name ??
+            {record.employee_name ??
+              employees.find((employee) => employee.id === record.employee_id)?.full_name ??
               record.employee_id}
           </p>
           <p>

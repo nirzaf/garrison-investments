@@ -2615,6 +2615,7 @@ class ClearanceStepResponse(BaseModel):
 class OffboardingCaseResponse(BaseModel):
     id: UUID
     employee_id: UUID
+    employee_name: str | None = None
     separation_type: str
     notice_date: date | None
     last_working_date: date

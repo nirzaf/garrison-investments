@@ -14336,6 +14336,8 @@ export interface components {
              * Format: uuid
              */
             employee_id: string;
+            /** Employee Name */
+            employee_name?: string | null;
             /** Exit Interview Notes */
             exit_interview_notes: string | null;
             /**
