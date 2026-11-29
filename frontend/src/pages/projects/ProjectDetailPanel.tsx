@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { formatApiError } from '../../api/errors';
 import {
@@ -30,28 +31,45 @@ import { ProjectTimeline } from './ProjectTimeline';
 import { ProjectHrAssignments } from './ProjectHrAssignments';
 import { ProjectUserPicker } from './ProjectUserPicker';
 
-const tabs = ['Overview', 'Team', 'Timeline'] as const;
+const views = [
+  ['overview', 'Overview'],
+  ['boq', 'BOQ'],
+  ['team', 'Team'],
+  ['timeline', 'Timeline']
+] as const;
 
 export function ProjectDetailPanel({
   projectId,
   canManage,
-  onClose
+  onClose,
+  formOpenRef
 }: {
   projectId: string;
   canManage: boolean;
   onClose: () => void;
+  formOpenRef: RefObject<boolean>;
 }) {
   const { user } = useAuth();
   const canViewFinancial = user?.permissions?.includes('financial:view') ?? false;
   const isBoqDirector =
     user?.role === 'managing_director' || user?.role === 'operations_director';
-  const [tab, setTab] = useState<(typeof tabs)[number]>('Overview');
+  const [params, setParams] = useSearchParams();
+  const [editing, setEditing] = useState(false);
+  const [addingBoqItem, setAddingBoqItem] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const tab = views.find(([key]) => key === params.get('view'))?.[0] ?? 'overview';
   const detail = useQuery({
-    queryKey: ['project-detail', projectId],
+    queryKey: ['project-detail', projectId, user?.id],
     queryFn: () => getProject(projectId)
   });
   const project = detail.data;
   const canEdit = canManage && Boolean(project && !project.is_read_only);
+
+  useEffect(() => {
+    formOpenRef.current = editing || addingBoqItem;
+    return () => { formOpenRef.current = false; };
+  }, [addingBoqItem, editing, formOpenRef]);
+  useEffect(() => { heading.current?.focus(); }, [projectId]);
 
   return (
     <section
@@ -60,7 +78,7 @@ export function ProjectDetailPanel({
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-lg font-semibold">{project?.name ?? 'Project details'}</h3>
+          <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold">{project?.name ?? 'Project details'}</h3>
           {project && <p className="text-sm text-theme-text-secondary">{project.code}</p>}
         </div>
         <button className={projectActionClass} type="button" onClick={onClose}>
@@ -94,36 +112,54 @@ export function ProjectDetailPanel({
             </p>
           )}
           <nav className="flex flex-wrap gap-2" aria-label="Project detail views">
-            {tabs.map((name) => (
+            {views.map(([key, name]) => (
               <button
                 key={name}
-                aria-pressed={name === tab}
+                aria-pressed={key === tab}
                 type="button"
-                className={`${projectActionClass} ${name === tab ? 'border-brand-600 text-brand-600' : ''}`}
-                onClick={() => setTab(name)}
+                className={`${projectActionClass} ${key === tab ? 'border-brand-600 text-brand-600' : ''}`}
+                onClick={() => {
+                  if (key === tab) return;
+                  setParams((current) => {
+                    const next = new URLSearchParams(current);
+                    next.set('view', key);
+                    return next;
+                  });
+                }}
               >
                 {name}
               </button>
             ))}
           </nav>
-          <div hidden={tab !== 'Overview'}>
+          <div hidden={tab !== 'overview'}>
             <ProjectOverview
               project={project}
               canEdit={canEdit}
               canViewFinancial={canViewFinancial}
               canAddBoqItem={canEdit && canViewFinancial && isBoqDirector}
               refresh={() => void detail.refetch()}
+              editing={editing}
+              setEditing={setEditing}
             />
           </div>
-          <div hidden={tab !== 'Team'}>
+          <div hidden={tab !== 'boq'}>
+            <ProjectBoq
+              project={project}
+              canViewFinancial={canViewFinancial}
+              canAddBoqItem={canEdit && canViewFinancial && isBoqDirector}
+              addingBoqItem={addingBoqItem}
+              setAddingBoqItem={setAddingBoqItem}
+            />
+          </div>
+          <div hidden={tab !== 'team'}>
             <ProjectTeam
               project={project}
               canEdit={canEdit}
               canReviewHrRequests={canManage}
-              active={tab === 'Team'}
+              active={tab === 'team'}
             />
           </div>
-          <ProjectTimeline project={project} canEdit={canEdit} active={tab === 'Timeline'} />
+          <ProjectTimeline project={project} canEdit={canEdit} active={tab === 'timeline'} />
         </>
       )}
     </section>
@@ -135,17 +171,18 @@ function ProjectOverview({
   canEdit,
   canViewFinancial,
   canAddBoqItem,
-  refresh
+  refresh,
+  editing,
+  setEditing
 }: {
   project: ProjectDetail;
   canEdit: boolean;
   canViewFinancial: boolean;
   canAddBoqItem: boolean;
   refresh: () => void;
+  editing: boolean;
+  setEditing: (editing: boolean) => void;
 }) {
-  const [editing, setEditing] = useState(false);
-  const [addingBoqItem, setAddingBoqItem] = useState(false);
-  const milestoneNames = new Map(project.milestones.map((item) => [item.id, item.name]));
   const details = [
     ['Client', project.client_name],
     ['Contract', project.contract_number],
@@ -209,6 +246,20 @@ function ProjectOverview({
           <p className="text-sm">No milestones.</p>
         )}
       </div>
+    </div>
+  );
+}
+
+function ProjectBoq({ project, canViewFinancial, canAddBoqItem, addingBoqItem, setAddingBoqItem }: {
+  project: ProjectDetail;
+  canViewFinancial: boolean;
+  canAddBoqItem: boolean;
+  addingBoqItem: boolean;
+  setAddingBoqItem: (adding: boolean) => void;
+}) {
+  const milestoneNames = new Map(project.milestones.map((item) => [item.id, item.name]));
+  return (
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="font-semibold">Bill of quantities</h4>
         {canAddBoqItem && !addingBoqItem && (

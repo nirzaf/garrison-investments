@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { env } from 'node:process';
+import { fileURLToPath } from 'node:url';
 
 import { defineConfig } from '@playwright/test';
 
@@ -13,7 +14,9 @@ const previewCommand =
 const frontendCommand =
   env.BROWSER_TEST_PREBUILT === 'true'
     ? previewCommand
-    : `VITE_API_BASE_URL=/api/v1 npm run build && ${previewCommand}`;
+    : `npm run build && ${previewCommand}`;
+const backendDir = fileURLToPath(new URL('../backend/', import.meta.url));
+const fixturePython = env.BROWSER_TEST_PYTHON ?? 'python';
 
 export default defineConfig({
   testDir: './e2e',
@@ -26,19 +29,19 @@ export default defineConfig({
   },
   webServer: [
     {
-      cwd: '../backend',
+      cwd: backendDir,
       env: {
         // Each disposable API run has its own HR vault key.
         HR_ENCRYPTION_KEY: hrFixtureKey,
         SUPPORT_PORTAL_ENABLED: 'true',
         SUPPORT_RECOVERY_KEY: supportRecoveryFixtureKey
       },
-      command:
-        '"${BROWSER_TEST_PYTHON:-python}" -m tests.browser_fixtures serve --enable-fixture-payroll --enable-fixture-hr-cases',
+      command: `"${fixturePython}" -m tests.browser_fixtures serve --enable-fixture-payroll --enable-fixture-hr-cases`,
       url: 'http://127.0.0.1:8425/health/readiness'
     },
     {
       command: frontendCommand,
+      env: { VITE_API_BASE_URL: '/api/v1' },
       url: 'http://127.0.0.1:4325'
     }
   ]

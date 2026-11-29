@@ -89,6 +89,7 @@ import { HRBenefits } from './HRBenefits';
 import { HRReimbursements } from './HRReimbursements';
 import { HRPayroll } from './HRPayroll';
 import { StatusBadge } from '../../components/shared/StatusBadge';
+import { Dialog } from '../../components/shared/Dialog';
 import { useAuth } from '../../context/useAuth';
 
 type HrTab =
@@ -246,6 +247,7 @@ export function HRWorkspacePage() {
   const [restoreSupervisorRequest, setRestoreSupervisorRequest] =
     useState<LeaveRequestRecord | null>(null);
   const [restoreSupervisorReason, setRestoreSupervisorReason] = useState('');
+  const restorationReasonInput = useRef<HTMLTextAreaElement>(null);
   const leaveQueue = useQuery({
     queryKey: [...LEAVE_REQUESTS_KEY, user?.id, leaveStatus, leaveNeedsAttention, leaveOffset],
     queryFn: ({ signal }) => listLeaveRequests({
@@ -2488,19 +2490,17 @@ export function HRWorkspacePage() {
         </div>
       )}
       {restoreSupervisorRequest && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <section
-            aria-labelledby="leave-supervisor-restoration-title"
-            aria-modal="true"
-            className="w-full max-w-lg rounded-lg border border-theme-border bg-theme-card p-5 shadow-xl"
-            role="dialog"
-          >
-            <h3 className="text-lg font-semibold" id="leave-supervisor-restoration-title">
-              Restore the current supervisor
-            </h3>
-            <p className="mt-2 text-sm text-theme-text-muted">
-              Record why this temporary fallback should return to the currently assigned supervisor.
-            </p>
+        <Dialog
+          open
+          busy={pending}
+          title="Restore the current supervisor"
+          description="Record why this temporary fallback should return to the currently assigned supervisor."
+          initialFocus={restorationReasonInput}
+          onClose={() => {
+            setRestoreSupervisorRequest(null);
+            setRestoreSupervisorReason('');
+          }}
+        >
             <form
               className="mt-4 space-y-3"
               onSubmit={(event) => {
@@ -2521,7 +2521,7 @@ export function HRWorkspacePage() {
               <label className="block text-sm">
                 Restoration reason
                 <textarea
-                  autoFocus
+                  ref={restorationReasonInput}
                   className="mt-1 block w-full rounded border border-theme-border bg-theme-input p-2"
                   disabled={pending}
                   maxLength={500}
@@ -2552,8 +2552,7 @@ export function HRWorkspacePage() {
                 </button>
               </div>
             </form>
-          </section>
-        </div>
+        </Dialog>
       )}
     </div>
   );

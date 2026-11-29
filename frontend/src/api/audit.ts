@@ -14,9 +14,10 @@ export type AuditLogFilters = {
   offset?: number;
 };
 
-export async function getAuditLogs(filters: AuditLogFilters = {}) {
+export async function getAuditLogs(filters: AuditLogFilters = {}, signal?: AbortSignal) {
   const { data } = await apiClient.get<AuditLogListResponse>('/audit-logs', {
-    params: filters
+    params: filters,
+    signal
   });
   return data;
 }

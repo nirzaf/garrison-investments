@@ -1,6 +1,7 @@
 import { FilterBar } from '../../components/shared/FilterBar';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { DataTable } from '../../components/shared/DataTable';
 import { Pagination } from '../../components/shared/Pagination';
@@ -13,6 +14,7 @@ import { ProjectDetailPanel } from './ProjectDetailPanel';
 import { ProjectInput, ProjectSelect, projectActionClass } from './ProjectFields';
 
 const pageSize = 25;
+const projectIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
 export function ProjectListPage() {
   const { user } = useAuth();
@@ -27,7 +29,38 @@ export function ProjectListPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const [creating, setCreating] = useState(false);
-  const [projectId, setProjectId] = useState('');
+  const [params, setParams] = useSearchParams();
+  const requestedProject = params.get('projectId') ?? '';
+  const projectId = projectIdPattern.test(requestedProject) ? requestedProject : '';
+  const projectFormOpen = useRef(false);
+  const lastProject = useRef('');
+  const listRegion = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (projectId) {
+      lastProject.current = projectId;
+    } else if (lastProject.current) {
+      const controls = listRegion.current?.querySelectorAll<HTMLButtonElement>('[data-project]');
+      const control = Array.from(controls ?? []).find(
+        (button) => button.dataset.project === lastProject.current && button.getClientRects().length
+      );
+      (control ?? listRegion.current)?.focus();
+      lastProject.current = '';
+    }
+  }, [projectId]);
+
+  function setProjectId(id: string) {
+    if (id === projectId) return;
+    if (projectFormOpen.current && !window.confirm('Close the current project and discard unsaved edits?')) return;
+    projectFormOpen.current = false;
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (id) next.set('projectId', id);
+      else next.delete('projectId');
+      next.delete('view');
+      return next;
+    });
+  }
   const debouncedSearch = useDebouncedSearch(search);
   const list = useQuery({
     queryKey: ['projects', 'page', user?.id, status, debouncedSearch, page],
@@ -67,7 +100,8 @@ export function ProjectListPage() {
         />
       )}
       {createdNotice && <p role="status">{createdNotice}</p>}
-      <section className="overflow-hidden rounded-lg border border-theme-border bg-theme-card">
+      <section ref={listRegion} tabIndex={-1} aria-label="Project register"
+        className="overflow-hidden rounded-lg border border-theme-border bg-theme-card">
         <FilterBar label="Project filters">
           <ProjectInput
             label="Search projects"
@@ -123,7 +157,7 @@ export function ProjectListPage() {
               <DataTable label="Projects" rows={list.data.items} rowKey={(project) => project.id}
                 columns={[
                   { name: 'Project', cell: (project) => <>
-                    <button type="button" className="min-h-11 text-left font-semibold text-theme-link hover:underline"
+                    <button type="button" data-project={project.id} className="min-h-11 text-left font-semibold text-theme-link hover:underline"
                       onClick={() => setProjectId(project.id)}>{project.name}</button>
                     <p className="text-xs text-theme-text-secondary">{project.code}</p>
                   </> },
@@ -133,7 +167,7 @@ export function ProjectListPage() {
                   { name: 'Status', cell: (project) => project.status.replace(/_/g, ' ') }
                 ]}
                 mobileCard={(project) => <>
-                  <button type="button" className="min-h-11 break-words text-left font-semibold text-theme-link hover:underline"
+                  <button type="button" data-project={project.id} className="min-h-11 break-words text-left font-semibold text-theme-link hover:underline"
                     onClick={() => setProjectId(project.id)}>{project.name}</button>
                   <p className="text-sm text-theme-text-secondary">{project.code} · {project.client_name || '—'}</p>
                   <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
@@ -151,12 +185,16 @@ export function ProjectListPage() {
           </>
         )}
       </section>
+      {requestedProject && !projectId && (
+        <p role="alert" className="alert-error rounded-lg p-4">This project link is invalid.</p>
+      )}
       {projectId && (
         <ProjectDetailPanel
           key={projectId}
           projectId={projectId}
           canManage={canManage}
           onClose={() => setProjectId('')}
+          formOpenRef={projectFormOpen}
         />
       )}
     </div>

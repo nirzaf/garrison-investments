@@ -1042,6 +1042,8 @@ test('employees can open their own published payslip in My HR', async ({
     const employeeId = await link(contractor, owner);
     await link(colleague, other);
     await ownerPage.getByRole('link', { name: 'My HR', exact: true }).click();
+    await ownerPage.getByRole('navigation', { name: 'HR self-service sections' })
+      .getByRole('button', { name: 'Documents', exact: true }).click();
     await ownerPage.getByText('My payslips', { exact: true }).click();
     await expect(ownerPage.getByText('No payslips have been published for you.')).toBeVisible();
     const seedOutput = execFileSync(
@@ -1078,6 +1080,8 @@ test('employees can open their own published payslip in My HR', async ({
     await expect(slip).toHaveCount(0);
 
     await otherPage.getByRole('link', { name: 'My HR', exact: true }).click();
+    await otherPage.getByRole('navigation', { name: 'HR self-service sections' })
+      .getByRole('button', { name: 'Documents', exact: true }).click();
     await otherPage.getByText('My payslips', { exact: true }).click();
     await expect(otherPage.getByText('No payslips have been published for you.')).toBeVisible();
     const forbidden = await request.get(`/api/v1/hr/me/payslips/${runId}`, {
@@ -1183,6 +1187,8 @@ test('HR issues a salary confirmation from approved compensation', async ({ page
 
     await workerPage.getByRole('link', { name: 'My HR', exact: true }).click();
     await workerPage.reload();
+    await workerPage.getByRole('navigation', { name: 'HR self-service sections' })
+      .getByRole('button', { name: 'Documents', exact: true }).click();
     await workerPage.getByRole('button', { name: /Salary confirmation example · issued/ }).click();
     await expect(workerPage.getByText(text, { exact: true })).toBeVisible();
   } finally {
@@ -1258,7 +1264,11 @@ test('HR previews and retains a letter for independent issuance and employee ret
     await page.getByRole('button', { name: /Employment verification · draft/ }).click();
     await expect(page.getByRole('button', { name: 'Approve and issue letter' })).toHaveCount(0);
     await workerPage.getByRole('link', { name: 'My HR', exact: true }).click();
+    await workerPage.getByRole('navigation', { name: 'HR self-service sections' })
+      .getByRole('button', { name: 'Documents', exact: true }).click();
     await expect(workerPage.getByText('No HR letters are available.')).toBeVisible();
+    await workerPage.getByRole('navigation', { name: 'HR self-service sections' })
+      .getByRole('button', { name: 'Requests', exact: true }).click();
     const requestSubject = `Employment letter ${code}`;
     await workerPage.getByPlaceholder('Subject', { exact: true }).fill(requestSubject);
     await workerPage.getByRole('button', { name: 'Submit request', exact: true }).click();
@@ -1285,6 +1295,8 @@ test('HR previews and retains a letter for independent issuance and employee ret
     ).toBeVisible();
 
     await workerPage.reload();
+    await workerPage.getByRole('navigation', { name: 'HR self-service sections' })
+      .getByRole('button', { name: 'Documents', exact: true }).click();
     await workerPage.getByRole('button', { name: /Employment verification · issued/ }).click();
     await expect(
       workerPage.getByText(`Employee ${code} requests a <b>staff</b> record.`)
@@ -1325,6 +1337,8 @@ test('HR previews and retains a letter for independent issuance and employee ret
     await requestCard.getByRole('button', { name: 'Complete request' }).click();
     await expect(requestCard).toContainText('(completed)');
     await workerPage.reload();
+    await workerPage.getByRole('navigation', { name: 'HR self-service sections' })
+      .getByRole('button', { name: 'Requests', exact: true }).click();
     const completedRequest = workerPage.getByText(requestSubject).locator('..');
     await completedRequest.getByRole('button', { name: 'Open response letter' }).click();
     await expect(
@@ -2553,6 +2567,8 @@ test('a linked employee manages their own leave and reopens a completed HR reque
     await expect(
       workerPage.getByRole('heading', { name: 'My HR Profile', exact: true })
     ).toBeVisible();
+    await workerPage.getByRole('navigation', { name: 'HR self-service sections' })
+      .getByRole('button', { name: 'Leave', exact: true }).click();
     await workerPage.getByLabel('Leave type', { exact: true }).selectOption(leaveTypeId);
     await workerPage.getByLabel('Leave starts').fill('2026-12-04');
     await workerPage.getByLabel('Leave ends').fill('2026-12-04');
@@ -3135,7 +3151,7 @@ test('HR verifies training against an independently approved certificate', async
       data: { user_id: linked.userId }
     });
     expect(link.status()).toBe(200);
-    await workerPage.goto('/me/hr');
+    await workerPage.goto('/me/hr?tab=development');
     await workerPage.getByText('My training', { exact: true }).click();
     await expect(workerPage.getByText(`Safety ${marker} · completed`)).toBeVisible();
     await expect(workerPage.getByText('Certificate expired 2026-07-01')).toBeVisible();
@@ -3221,7 +3237,7 @@ test('employee and manager complete a scoped performance review with HR calibrat
     await page.getByRole('button', { name: 'Open draft review' }).click();
 
     async function openReview(target: Page, self: boolean) {
-      if (self) await target.goto('/me/hr');
+      if (self) await target.goto('/me/hr?tab=development');
       await target.getByText('Performance reviews', { exact: true }).click();
       await target
         .getByRole('button', { name: new RegExp(`Synthetic ${marker} employee`) })
@@ -3832,6 +3848,8 @@ test('policy replacement preserves the acknowledged file and requires a new rece
     await approveVersion(1);
     const firstId = await publish(1, yesterday);
     await employeePage.getByRole('link', { name: 'My HR', exact: true }).click();
+    await employeePage.getByRole('navigation', { name: 'HR self-service sections' })
+      .getByRole('button', { name: 'Documents', exact: true }).click();
     const current = employeePage.getByRole('article').filter({ hasText: `${marker} v1.0` });
     await current.getByRole('button', { name: 'Acknowledge policy edition' }).click();
     await expect(current).toContainText('Acknowledged');
@@ -4735,6 +4753,8 @@ test('payroll operators lock a reviewed snapshot and publish its employee paysli
 
 
     await employeePage.getByRole('link', { name: 'My HR', exact: true }).click();
+    await employeePage.getByRole('navigation', { name: 'HR self-service sections' })
+      .getByRole('button', { name: 'Documents', exact: true }).click();
     await employeePage.getByText('My payslips', { exact: true }).click();
     await employeePage.getByRole('button', { name: 'Open payslip for 2025-06-01 to 2025-06-30' }).click();
     await expect(employeePage.getByText('LKR 90.04', { exact: true })).toBeVisible();

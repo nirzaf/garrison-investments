@@ -669,14 +669,18 @@ test('My HR leave options load when the separate attendance request fails', asyn
     });
 
     await employeePage.getByRole('link', { name: 'My HR', exact: true }).click();
+    await employeePage.getByRole('navigation', { name: 'HR self-service sections' })
+      .getByRole('button', { name: 'Leave', exact: true }).click();
     const leaveSelect = employeePage.getByLabel('Leave type');
     await expect(leaveSelect.locator('option').first()).toHaveText('Loading leave types…');
     await expect(leaveSelect.locator('option', { hasText: `Dropdown Leave ${suffix}` })).toHaveCount(1);
+    await leaveSelect.selectOption(leaveType.id);
+    await expect(leaveSelect).toHaveValue(leaveType.id);
+    await employeePage.getByRole('navigation', { name: 'HR self-service sections' })
+      .getByRole('button', { name: 'Attendance', exact: true }).click();
     await expect(
       employeePage.locator('[role="alert"]').filter({ hasText: 'Attendance' })
     ).toBeVisible();
-    await leaveSelect.selectOption(leaveType.id);
-    await expect(leaveSelect).toHaveValue(leaveType.id);
 
     attendanceFailed = false;
     await employeePage.getByRole('button', { name: 'Retry Attendance', exact: true }).click();
@@ -684,6 +688,8 @@ test('My HR leave options load when the separate attendance request fails', asyn
       employeePage.locator('[role="alert"]').filter({ hasText: 'Attendance' })
     ).toHaveCount(0);
     await expect(employeePage.getByRole('heading', { name: 'My HR Profile' })).toBeVisible();
+    await employeePage.getByRole('navigation', { name: 'HR self-service sections' })
+      .getByRole('button', { name: 'Leave', exact: true }).click();
     await expect(leaveSelect).toHaveValue(leaveType.id);
 
     await employeePage.setViewportSize({ width: 390, height: 844 });
@@ -1029,7 +1035,7 @@ test('LM-12 HR is read-only on supervisor leave and employee sees own final resu
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await expect(page).toHaveURL(/\/login$/);
     await signIn(page, workerAccount);
-    await page.goto('/me/hr');
+    await page.goto('/me/hr?tab=leave');
     await expect(page.getByText('Final result: rejected', { exact: false })).toBeVisible();
     await expect(page.getByText('Synthetic LM-12 final rejection', { exact: true })).toBeVisible();
     await expect(page.getByText('Final decision by Browser Test Group Project Manager', { exact: false })).toHaveCount(0);
