@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.config import get_settings
+from app.database import AsyncSessionLocal
 from app.models.document import Document, DocumentVersion
 from app.models.user import User
 from app.repositories.document_repository import DocumentRepository
@@ -31,9 +32,15 @@ from app.services.evidence_classification import (
     ensure_evidence_classification_reviewer,
     operational_document_predicate,
 )
-from app.services.idempotency import bind, resolve_or_reserve
+from app.services.idempotency import bind, reserve_upload, upload_fingerprint
 from app.services.notification_service import NotificationService
-from app.services.storage_service import discard_new_uploads, minio_client, minio_signed_url_client
+from app.services.storage_service import (
+    discard_new_uploads,
+    minio_client,
+    minio_signed_url_client,
+    original_digest,
+    settle_storage_operation,
+)
 from app.utils.exceptions import AppException, NotFoundException
 from app.utils.links import append_link, document_url
 from app.utils.permissions import (
@@ -86,53 +93,71 @@ class DocumentService:
             if document_type.strip().lower() in FINANCIAL_DOCUMENT_TYPES
             else classification
         )
-        document = await self.documents.add_document(
-            Document(
-                title=title,
-                document_type=document_type,
-                classification=effective_classification,
-                project_id=project_id,
-                status="pending_approval",
-                active_version=None,
-                metadata_json={},
-                expiry_date=expiry_date,
-                uploaded_by=actor.id,
+        object_key = None
+        commit_attempted = False
+        try:
+            document = await self.documents.add_document(
+                Document(
+                    title=title,
+                    document_type=document_type,
+                    classification=effective_classification,
+                    project_id=project_id,
+                    status="pending_approval",
+                    active_version=None,
+                    metadata_json={},
+                    expiry_date=expiry_date,
+                    uploaded_by=actor.id,
+                )
             )
-        )
-        version = await self._store_version(
-            document,
-            1,
-            file.filename or "document",
-            mime_type,
-            data,
-            actor,
-            classification=effective_classification,
-        )
-        await self.audit.record(
-            action="documents.uploaded",
-            user_id=actor.id,
-            entity_type="documents",
-            entity_id=document.id,
-            new_values={
-                "version_id": str(version.id),
-                "status": document.status,
-                "classification": document.classification,
-            },
-        )
-        await self.notifications.create(
-            user_id=actor.id,
-            title="Document uploaded",
-            body=append_link(
-                f"{title} is pending approval.",
-                label="Open document",
-                url=document_url(document.id, version_id=version.id),
-            ),
-            notification_type="approval",
-            reference_type="document",
-            reference_id=document.id,
-        )
-        document_id = document.id
-        await self.session.commit()
+            document_id = document.id
+            object_key = self._version_object_key(document_id, 1, mime_type)
+            version = await self._store_version(
+                document,
+                1,
+                file.filename or "document",
+                mime_type,
+                data,
+                actor,
+                object_key,
+                classification=effective_classification,
+            )
+            await self.audit.record(
+                action="documents.uploaded",
+                user_id=actor.id,
+                entity_type="documents",
+                entity_id=document.id,
+                new_values={
+                    "version_id": str(version.id),
+                    "status": document.status,
+                    "classification": document.classification,
+                },
+            )
+            await self.notifications.create(
+                user_id=actor.id,
+                title="Document uploaded",
+                body=append_link(
+                    f"{title} is pending approval.",
+                    label="Open document",
+                    url=document_url(document.id, version_id=version.id),
+                ),
+                notification_type="approval",
+                reference_type="document",
+                reference_id=document.id,
+            )
+            commit_attempted = True
+            await settle_storage_operation(self.session.commit())
+        except BaseException as error:
+            await settle_storage_operation(
+                self._discard_uncommitted_version(object_key, commit_attempted=commit_attempted)
+            )
+            if not isinstance(error, Exception) or isinstance(error, AppException):
+                raise
+            logger.warning("document_upload_write_failed", error_type=type(error).__name__)
+            raise AppException(
+                "The document could not be saved.",
+                status_code=503,
+                error_code="DOCUMENT_UPLOAD_SAVE_FAILED",
+            ) from error
         self.session.expire_all()
         return await self._get_required(document_id)
 
@@ -159,35 +184,53 @@ class DocumentService:
             key={OPERATIONAL: 0, UNCLASSIFIED: 1, FINANCIAL: 2}.__getitem__,
         )
         route = f"documents.version:{document_id}"
-        existing_version_id = (
-            await resolve_or_reserve(
-                self.session, key=idempotency_key, user_id=actor.id, route=route
-            )
-            if idempotency_key
-            else None
-        )
-        if existing_version_id is not None:
-            existing_version = await self.documents.get_version(existing_version_id)
-            if (
-                existing_version is None
-                or existing_version.document_id != document_id
-                or existing_version.uploaded_by != actor.id
-                or existing_version.classification != version_classification
-            ):
-                raise AppException(
-                    "This upload key belongs to a different classification.",
-                    status_code=409,
-                    error_code="DOCUMENT_VERSION_KEY_CONFLICT",
-                )
-            return await self._get_required(document_id)
-        if document.status == "archived":
-            raise AppException("Archived documents cannot be versioned.", status_code=409)
         data = await file.read(MAX_DOCUMENT_SIZE + 1)
         original_name = file.filename or "document"
         mime_type = self._validate_file(original_name, data)
-        version_number = await self.documents.next_version(document.id)
-        object_key = self._version_object_key(document_id, version_number, mime_type)
+        if idempotency_key:
+            fingerprint, digest = await asyncio.to_thread(
+                upload_fingerprint, "document_version", actor.id, document_id,
+                original_name, mime_type, data, classification=version_classification,
+            )
+            receipt = await reserve_upload(
+                self.session, key=idempotency_key, user_id=actor.id, route=route,
+                fingerprint=fingerprint,
+            )
+            if receipt.resource_id is not None:
+                existing = await self.documents.get_version(receipt.resource_id)
+                conflict = AppException(
+                    "This upload key belongs to a different upload.",
+                    status_code=409, error_code="DOCUMENT_VERSION_KEY_CONFLICT",
+                )
+                if (
+                    receipt.resource_type != "document_version"
+                    or existing is None
+                    or existing.document_id != document_id
+                    or existing.uploaded_by != actor.id
+                    or existing.classification != version_classification
+                ):
+                    raise conflict
+                if receipt.request_fingerprint is not None:
+                    if receipt.request_fingerprint != fingerprint:
+                        raise conflict
+                else:
+                    if (existing.original_name, existing.mime_type, existing.size_bytes) != (
+                        original_name, mime_type, len(data)
+                    ):
+                        raise conflict
+                    if await original_digest(
+                        self._client(), self.settings.minio_bucket, existing.storage_path,
+                        existing.size_bytes, MAX_DOCUMENT_SIZE,
+                    ) != digest:
+                        raise conflict
+                return await self._get_required(document_id)
+        object_key = None
+        commit_attempted = False
         try:
+            if document.status == "archived":
+                raise AppException("Archived documents cannot be versioned.", status_code=409)
+            version_number = await self.documents.next_version(document.id)
+            object_key = self._version_object_key(document_id, version_number, mime_type)
             version = await self._store_version(
                 document,
                 version_number,
@@ -229,9 +272,14 @@ class DocumentService:
                     resource_type="document_version",
                     resource_id=version.id,
                 )
-            await self.session.commit()
-        except Exception as error:
-            await self._discard_uncommitted_version(object_key)
+            commit_attempted = True
+            await settle_storage_operation(self.session.commit())
+        except BaseException as error:
+            await settle_storage_operation(
+                self._discard_uncommitted_version(object_key, commit_attempted=commit_attempted)
+            )
+            if not isinstance(error, Exception) or isinstance(error, AppException):
+                raise
             logger.warning("document_version_write_failed", error_type=type(error).__name__)
             raise AppException(
                 "The replacement version could not be saved. Retry the upload.",
@@ -468,11 +516,12 @@ class DocumentService:
         mime_type: str,
         data: bytes,
         actor: User,
-        object_key: str | None = None,
+        object_key: str,
         classification: EvidenceClassification = UNCLASSIFIED,
     ) -> DocumentVersion:
-        object_key = object_key or self._version_object_key(document.id, version_number, mime_type)
-        await asyncio.to_thread(self._upload_object, object_key, data, mime_type)
+        await settle_storage_operation(
+            asyncio.to_thread(self._upload_object, object_key, data, mime_type)
+        )
         return await self.documents.add_version(
             DocumentVersion(
                 document_id=document.id,
@@ -493,13 +542,25 @@ class DocumentService:
         ]
         return f"documents/{document_id}/v{version}/{uuid4().hex}{extension}"
 
-    async def _discard_uncommitted_version(self, object_key: str) -> None:
+    async def _discard_uncommitted_version(
+        self, object_key: str | None, *, commit_attempted: bool
+    ) -> None:
         try:
             await self.session.rollback()
-            saved = await self.session.scalar(
-                select(DocumentVersion.id).where(DocumentVersion.storage_path == object_key)
-            )
-            if saved is None:
+            if object_key is None:
+                return
+            if commit_attempted:
+                logger.warning("document_version_cleanup_unverified", reason="commit_outcome")
+                return
+            async with AsyncSessionLocal() as verifier:
+                referenced = await verifier.scalar(
+                    select(
+                        select(DocumentVersion.id)
+                        .where(DocumentVersion.storage_path == object_key)
+                        .exists()
+                    )
+                )
+            if referenced is False:
                 await discard_new_uploads(self._client(), self.settings.minio_bucket, [object_key])
         except Exception as error:
             logger.warning("document_version_cleanup_unverified", error_type=type(error).__name__)

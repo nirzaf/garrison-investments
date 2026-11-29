@@ -19,3 +19,5 @@ business-roles.e2e.ts › HR Manager creates a draft in the workspace and it per
 business-roles.e2e.ts › revoking the HR role clears the open HR workspace and prevents access after sign-in
 business-roles.e2e.ts › a second HR Manager approves the exact candidate rejection letter
 business-roles.e2e.ts › HR requests a project assignment for a director to approve
+dashboard-readiness.e2e.ts › dashboard distinguishes missing summary and confirmed empty activity
+dashboard-readiness.e2e.ts › readiness requires the database field and verifies reconnect

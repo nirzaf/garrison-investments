@@ -41,8 +41,13 @@ from app.services.evidence_classification import (
     ensure_evidence_classification_reviewer,
     operational_document_predicate,
 )
-from app.services.idempotency import bind, resolve_or_reserve
-from app.services.storage_service import discard_new_uploads, minio_client, minio_signed_url_client
+from app.services.idempotency import bind, reserve_upload, upload_fingerprint
+from app.services.storage_service import (
+    discard_new_uploads,
+    minio_client,
+    minio_signed_url_client,
+    original_digest,
+)
 from app.utils.exceptions import AppException, NotFoundException
 from app.utils.permissions import (
     OFFICIAL_REPORT_AUTHOR_ROLES,
@@ -107,45 +112,50 @@ class PhotoService:
         if mime_type == "application/pdf":
             normalized_kind = "attachment"
         if idempotency_key:
-            # Reserve before any storage I/O so a replay never re-uploads the bytes.
-            existing_id = await resolve_or_reserve(
-                self.session,
-                key=idempotency_key,
-                user_id=actor.id,
-                route=IDEMPOTENCY_ROUTE,
+            original_name = file.filename or "upload"
+            fingerprint, digest = await asyncio.to_thread(
+                upload_fingerprint, "photo", actor.id, entity_id, original_name, mime_type, data,
+                entity_type=entity_type, kind=normalized_kind, caption=caption,
+                classification=classification, expected_report_revision=expected_report_revision,
             )
-            if existing_id is not None:
-                existing = await self.photos.get_by_id(existing_id)
+            receipt = await reserve_upload(
+                self.session, key=idempotency_key, user_id=actor.id, route=IDEMPOTENCY_ROUTE,
+                fingerprint=fingerprint,
+            )
+            if receipt.resource_id is not None:
+                existing = await self.photos.get_by_id(receipt.resource_id)
                 if existing is None:
                     raise NotFoundException("Photo")
+                conflict = AppException(
+                    "This upload key belongs to a different upload.",
+                    status_code=409, error_code="PHOTO_UPLOAD_KEY_CONFLICT",
+                )
                 if (
-                    (existing.entity_type, existing.entity_id, existing.kind)
-                    != (
-                        entity_type,
-                        entity_id,
-                        normalized_kind,
-                    )
-                    or existing.classification != classification
+                    receipt.resource_type != "photo"
+                    or (existing.entity_type, existing.entity_id) != (entity_type, entity_id)
                     or existing.uploaded_by != actor.id
                 ):
-                    raise AppException(
-                        "This upload key belongs to a different owner, file kind, "
-                        "or classification.",
-                        status_code=409,
-                        error_code="PHOTO_UPLOAD_KEY_CONFLICT",
-                    )
-                # A retry can arrive after the source draft was submitted. Do not
-                # repeat write-time draft/quota checks; revalidate current read
-                # scope and let the API return an opaque receipt if needed.
-                await ensure_entity_access(
-                    self.session, existing.entity_type, existing.entity_id, actor
-                )
-                if existing.uploaded_by != actor.id:
-                    await self._ensure_evidence_classification_access(existing, actor)
-                if expected_report_revision is not None and (
-                    existing.report_revision != expected_report_revision + 1
-                ):
-                    self._raise_revision_conflict()
+                    raise conflict
+                await ensure_entity_access(self.session, entity_type, entity_id, actor)
+                if receipt.request_fingerprint is not None:
+                    if receipt.request_fingerprint != fingerprint:
+                        raise conflict
+                else:
+                    if (
+                        (existing.original_name, existing.mime_type, existing.size_bytes)
+                        != (original_name, mime_type, len(data))
+                        or existing.kind != normalized_kind
+                        or existing.classification != classification
+                        or existing.caption != caption
+                        or (expected_report_revision is not None
+                            and existing.report_revision != expected_report_revision + 1)
+                    ):
+                        raise conflict
+                    if await original_digest(
+                        self._client(), self.settings.minio_bucket, existing.storage_path,
+                        existing.size_bytes, MAX_FILE_SIZE,
+                    ) != digest:
+                        raise conflict
                 return existing
         owner = await self._ensure_upload_allowed(entity_type, entity_id, normalized_kind, actor)
         if expected_report_revision is not None and (

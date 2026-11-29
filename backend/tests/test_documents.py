@@ -1,18 +1,23 @@
+import asyncio
 from io import BytesIO
+from threading import Event
 from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
 from fastapi import UploadFile
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import AsyncSessionLocal, engine
-from app.models.document import DocumentVersion
+from app.models.document import Document, DocumentVersion
+from app.models.idempotency_record import IdempotencyRecord
 from app.models.user import User
 from app.repositories.document_repository import DocumentRepository
 from app.services.document_service import DocumentService
 from app.services.storage_service import minio_client
+from app.utils.exceptions import AppException
 from tests.concurrency_helpers import race_sessions, status_counts
 from tests.test_daily_reports import (
     create_test_client,
@@ -289,6 +294,27 @@ async def test_document_replacements_serialize_and_keep_active_version() -> None
         )
         assert replay.status_code == 200
         assert len(replay.json()["versions"]) == 3
+        conflict = await client.post(
+            f"{path}/versions",
+            files={"file": ("revision-a.pdf", pdf_bytes("revision-x"), "application/pdf")},
+            headers={**uploader, "Idempotency-Key": "document-revision-a"},
+        )
+        assert conflict.status_code == 409
+        assert conflict.json()["error_code"] == "DOCUMENT_VERSION_KEY_CONFLICT"
+
+        async with AsyncSessionLocal.begin() as session:
+            legacy = (await session.execute(select(IdempotencyRecord).where(
+                IdempotencyRecord.key == "document-revision-a",
+                IdempotencyRecord.user_id == UUID(identity["id"]),
+            ))).scalar_one()
+            legacy.request_fingerprint = None
+        for label, status in (("revision-a", 200), ("revision-x", 409)):
+            replay = await client.post(
+                f"{path}/versions",
+                files={"file": ("revision-a.pdf", pdf_bytes(label), "application/pdf")},
+                headers={**uploader, "Idempotency-Key": "document-revision-a"},
+            )
+            assert replay.status_code == status
 
         selected = listed.json()["versions"][2]
         forbidden = await client.post(
@@ -532,3 +558,103 @@ async def test_restricted_document_version_keeps_parent_fail_closed() -> None:
         assert operational_document["id"] not in {
             item["id"] for item in listed.json()["items"]
         }
+
+
+async def test_initial_document_partial_put_is_compensated(monkeypatch) -> None:
+    await skip_if_database_unavailable()
+    keys: list[str] = []
+    upload = DocumentService._upload_object
+
+    def put_then_fail(service, key, data, content_type):
+        upload(service, key, data, content_type)
+        keys.append(key)
+        raise RuntimeError("Synthetic interrupted put")
+
+    async with create_test_client() as client:
+        email, password = await create_user("operations_director")
+        token = await login_for_token(client, email, password)
+        monkeypatch.setattr(DocumentService, "_upload_object", put_then_fail)
+        response = await client.post(
+            "/api/v1/documents",
+            data={"title": "Synthetic interrupted upload", "document_type": "drawing"},
+            files={"file": ("test.pdf", pdf_bytes(), "application/pdf")},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 503
+        assert response.json()["error_code"] == "DOCUMENT_UPLOAD_SAVE_FAILED"
+        assert len(keys) == 1
+        settings = get_settings()
+        assert not list(minio_client(settings).list_objects(
+            settings.minio_bucket, prefix=keys[0], recursive=True
+        ))
+
+
+async def test_initial_upload_waits_for_cancelled_put_before_cleanup(monkeypatch) -> None:
+    await skip_if_database_unavailable()
+    email, _ = await create_user("operations_director")
+    started = Event()
+    release = Event()
+    keys: list[str] = []
+    upload = DocumentService._upload_object
+
+    def delayed_put(service, key, data, content_type):
+        keys.append(key)
+        started.set()
+        if not release.wait(timeout=10):
+            raise RuntimeError("Synthetic put timed out")
+        upload(service, key, data, content_type)
+
+    monkeypatch.setattr(DocumentService, "_upload_object", delayed_put)
+    async with AsyncSessionLocal() as session:
+        actor = (await session.execute(select(User).where(User.email == email))).scalar_one()
+        task = asyncio.create_task(DocumentService(session).upload_document(
+            title="Synthetic cancelled upload", document_type="drawing", project_id=None,
+            expiry_date=None, file=UploadFile(BytesIO(pdf_bytes()), filename="test.pdf"),
+            actor=actor,
+        ))
+        try:
+            assert await asyncio.to_thread(started.wait, 5)
+            for _ in range(2):
+                task.cancel()
+                await asyncio.sleep(0)
+                assert not task.done()
+        finally:
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        assert not await session.scalar(
+            select(Document.id).where(Document.id == UUID(keys[0].split("/")[1]))
+        )
+        settings = get_settings()
+        assert not list(minio_client(settings).list_objects(
+            settings.minio_bucket, prefix=keys[0], recursive=True
+        ))
+
+
+async def test_lost_document_commit_acknowledgement_retains_object(monkeypatch) -> None:
+    await skip_if_database_unavailable()
+    email, _ = await create_user("operations_director")
+    async with AsyncSessionLocal() as session:
+        actor = (await session.execute(select(User).where(User.email == email))).scalar_one()
+        user_id = actor.id
+        commit = session.commit
+
+        async def lose_acknowledgement():
+            await commit()
+            raise RuntimeError("Synthetic lost commit acknowledgement")
+
+        monkeypatch.setattr(session, "commit", lose_acknowledgement)
+        with pytest.raises(AppException) as failed:
+            await DocumentService(session).upload_document(
+                title="Synthetic lost acknowledgement", document_type="drawing", project_id=None,
+                expiry_date=None, file=UploadFile(BytesIO(pdf_bytes()), filename="test.pdf"),
+                actor=actor,
+            )
+        assert failed.value.error_code == "DOCUMENT_UPLOAD_SAVE_FAILED"
+    async with AsyncSessionLocal() as session:
+        version = (await session.execute(select(DocumentVersion).where(
+            DocumentVersion.uploaded_by == user_id
+        ))).scalar_one()
+        settings = get_settings()
+        metadata = minio_client(settings).stat_object(settings.minio_bucket, version.storage_path)
+        assert metadata.size == len(pdf_bytes())

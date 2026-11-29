@@ -94,3 +94,9 @@ Chrome instructions for browser coverage. [Project verification](../README.md#ve
 
 The UI changes are isolated from the existing server and deployment
 configuration. Reverting the local UI commits restores the preceding frontend.
+
+Dashboard summary sections share one availability state. Celebrations load
+independently, and denied requests suppress cached values. The notification
+badge marks cached counts as stale when a refresh fails. The connectivity
+indicator requires a successful readiness response with both ready status and
+a connected database before it triggers queue recovery.

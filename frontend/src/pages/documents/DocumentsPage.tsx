@@ -55,7 +55,9 @@ export function DocumentsPage() {
   const [replacementFile, setReplacementFile] = useState<File | null>(null);
   const [pending, setPending] = useState(false);
   const pendingWrite = useRef(false);
-  const replacementKey = useRef('');
+  const replacementAttempt = useRef<{
+    documentId: string; file: File; classification: EvidenceClassification; key: string;
+  } | null>(null);
   const uploadFileInput = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState('');
   const [documentType, setDocumentType] = useState('wir');
@@ -198,12 +200,21 @@ export function DocumentsPage() {
     }
     void saveDocument(async () => {
       await validateDocumentFile(replacementFile);
-      await uploadDocumentVersion(
-        replacementDocumentId,
-        replacementFile,
-        replacementKey.current,
-        replacementClassification
-      );
+      const current = replacementAttempt.current;
+      if (current && (current.documentId !== replacementDocumentId || current.file !== replacementFile
+        || current.classification !== replacementClassification)) {
+        await getDocument(current.documentId);
+        await queryClient.invalidateQueries({ queryKey: ['documents'] }, { throwOnError: true });
+        replacementAttempt.current = null;
+        throw new Error('Document versions have been refreshed. Review them before submitting a different replacement.');
+      }
+      const attempt = current ?? {
+        documentId: replacementDocumentId, file: replacementFile,
+        classification: replacementClassification, key: crypto.randomUUID()
+      };
+      replacementAttempt.current = attempt;
+      await uploadDocumentVersion(attempt.documentId, attempt.file, attempt.key, attempt.classification);
+      replacementAttempt.current = null;
       setReplacementDocumentId(null);
       setReplacementFile(null);
       setReplacementClassification('');
@@ -578,7 +589,6 @@ export function DocumentsPage() {
                         disabled={pending}
                         onChange={(event) => {
                           setReplacementFile(event.target.files?.[0] ?? null);
-                          replacementKey.current = crypto.randomUUID();
                         }}
                         type="file"
                       />

@@ -1,7 +1,8 @@
 import asyncio
+import csv
 import json
 from decimal import Decimal
-from io import BytesIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -21,6 +22,7 @@ from app.models.inventory import (
     StorageLocation,
 )
 from app.models.project import Project
+from app.models.supplier import Supplier
 from app.models.user import User
 from app.repositories.user_repository import UserRepository
 from app.services.import_service import ImportService
@@ -191,7 +193,7 @@ async def test_import_template_permissions_follow_the_domain_matrix() -> None:
 
 async def test_hr_manager_user_import_cannot_assign_protected_director_roles(monkeypatch) -> None:
     service = ImportService.__new__(ImportService)
-    monkeypatch.setattr(service, "_validate_rows", lambda _template, _rows: [])
+    monkeypatch.setattr(service, "_normalize_rows", lambda _template, rows: (rows, []))
 
     errors = await service._validate_for_import(
         "users",
@@ -1150,3 +1152,114 @@ async def test_concurrent_outbox_dispatch_and_worker_terminal_failure_lock_order
         assert batch is not None and batch.status == "failed"
         assert outbox is not None and outbox.status == "failed"
         assert "content_ciphertext" not in (outbox.kwargs_json or {})
+
+
+@pytest.mark.parametrize("quantity", ["NaN", "sNaN", "Infinity", "0", "-1", "1.0001", "1e11"])
+async def test_import_boq_rejects_inexact_or_invalid_quantity(quantity: str) -> None:
+    from app.services.import_validation import normalize_import_row
+
+    row = {
+        "project_code": "P001", "item_code": "A", "description": "Synthetic items",
+        "discipline": "Civil", "phase": "Setup", "unit": "Nos",
+        "planned_quantity": quantity, "unit_rate": "1.00",
+    }
+    _, errors = normalize_import_row("boq", 2, row, list(row))
+    assert [(error.row, error.field) for error in errors] == [(2, "planned_quantity")]
+
+
+async def test_import_boq_preserves_cent_tie_and_trailing_zeroes() -> None:
+    from decimal import Decimal
+
+    from app.services.import_validation import normalize_import_row
+
+    row = {
+        "project_code": "P001", "item_code": "A", "description": "Synthetic items",
+        "discipline": "Civil", "phase": "Setup", "unit": "Nos",
+        "planned_quantity": "1.0050", "unit_rate": "1.000",
+    }
+    normalized, errors = normalize_import_row("boq", 2, row, list(row))
+    assert not errors
+    assert normalized["planned_amount"] == Decimal("1.01")
+
+
+@pytest.mark.parametrize("format_name", ["csv", "xlsx"])
+@pytest.mark.parametrize(
+    ("template", "field", "bad_value"),
+    [
+        ("users", "email", "invalid address"),
+        ("projects", "target_end_date", "1900-01-01"),
+        ("projects", "budget_amount", "-0.01"),
+        ("projects", "status", "unknown"),
+        ("suppliers", "compliance_status", "unknown"),
+        ("materials", "unit", "unknown"),
+        ("materials", "unit_cost", "Infinity"),
+        ("materials", "reorder_level", "0.00001"),
+        ("documents", "title", "D" * 256),
+        ("boq", "unit_rate", "-1"),
+        ("opening_stock", "quantity", "1e30"),
+    ],
+)
+async def test_source_validator_has_template_and_format_parity(
+    tmp_path: Path, format_name: str, template: str, field: str, bad_value: str
+) -> None:
+    from scripts.validate_import_sources import validate_source
+
+    source = Path(__file__).resolve().parents[2] / "docs" / "import_templates" / f"{template}.csv"
+    with source.open(newline="") as stream:
+        reader = csv.DictReader(stream)
+        headers = reader.fieldnames
+        assert headers is not None
+        row = next(reader)
+    destination = tmp_path / f"{template}.{format_name}"
+
+    def write():
+        if format_name == "xlsx":
+            destination.write_bytes(xlsx_bytes(headers, [row[name] for name in headers]))
+        else:
+            stream = StringIO(newline="")
+            writer = csv.DictWriter(stream, fieldnames=headers)
+            writer.writeheader()
+            writer.writerow(row)
+            destination.write_text(stream.getvalue())
+
+    write()
+    assert validate_source(template, destination).valid
+    row[field] = bad_value
+    write()
+    result = validate_source(template, destination)
+    assert [(error["row"], error["field"]) for error in result.errors] == [(2, field)]
+
+
+@pytest.mark.parametrize("duplicate", [False, True])
+async def test_material_import_rejects_inactive_and_ambiguous_suppliers(duplicate: bool) -> None:
+    await skip_if_database_unavailable()
+    actor = await create_admin()
+    suffix = uuid4().hex[:8]
+    supplier_name = f"Synthetic Supplier {suffix}"
+    code = f"MATERIAL-{suffix}"
+    async with AsyncSessionLocal() as session:
+        for index in range(2 if duplicate else 1):
+            session.add(Supplier(
+                name=supplier_name, category="Civil", rating="A", payment_terms="30 days",
+                contact_person="Fixture Contact", phone="000000", email="test@example.com",
+                address="Fixture", tax_registration_number=f"FIXTURE-{suffix}-{index}",
+                compliance_status="compliant", is_active=duplicate and index == 0,
+            ))
+        await session.commit()
+        data = csv_bytes(
+            "name,item_code,category,item_type,unit,minimum_stock,reorder_level,"
+            "unit_cost,supplier_name",
+            f"Synthetic Cement,{code},Civil,consumable,Nos,5,5,12.50,{supplier_name}",
+        )
+        service = ImportService(session)
+        preview = await service.preview("materials", data, actor)
+        assert not preview.valid
+        assert [(error.row, error.field) for error in preview.errors] == [(2, "supplier_name")]
+        result = await service.run_import(
+            template_type="materials", file_name="test.csv", content=data, actor=actor
+        )
+        assert result.status == "failed"
+        assert result.summary["errors"] == [error.model_dump() for error in preview.errors]
+        assert await session.scalar(select(InventoryItem.id).where(
+            InventoryItem.item_code == code
+        )) is None

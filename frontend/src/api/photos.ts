@@ -54,7 +54,8 @@ export async function uploadMediaFiles(
   for (const item of items) {
     const intent = {
       ...item,
-      expectedReportRevision: item.expectedReportRevision ?? reportRevision
+      expectedReportRevision: 'expectedReportRevision' in item
+        ? item.expectedReportRevision : reportRevision
     };
     try {
       const result = await uploadEntityFilesWithRevision({

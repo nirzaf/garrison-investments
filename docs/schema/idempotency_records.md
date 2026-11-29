@@ -38,3 +38,10 @@ The [idempotency service](../../backend/app/services/idempotency.py) scopes a ke
 | Index | Method | Keys | Unique | Predicate |
 | --- | --- | --- | --- | --- |
 | `idx_idempotency_records_created_at` | `btree` | `created_at` | No | — |
+
+Keyed document replacement and photo uploads store a SHA-256 fingerprint of the
+original bytes and normalized upload intent in the same transaction as the
+receipt. A reused key with different intent returns an upload-key conflict.
+For legacy receipts without a fingerprint, the service compares retained
+metadata and verifies the bounded original object. It leaves legacy fingerprints
+unset. An original that cannot be verified returns `UPLOAD_REPLAY_UNAVAILABLE`.

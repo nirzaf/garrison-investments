@@ -47,3 +47,8 @@ Document metadata, optional project association, evidence classification, expiry
 | `idx_documents_search` | `gin` | `to_tsvector('english'::regconfig, (title)::text)` | No | — |
 | `idx_documents_status` | `btree` | `status` | No | — |
 | `idx_documents_type` | `btree` | `document_type` | No | `(deleted_at IS NULL)` |
+
+Document upload compensation checks the exact attempt's object key after
+rollback in an independent database session. It retains the object if commit
+was attempted or a reference check cannot prove deletion is safe. A terminated
+process can still leave an object requiring controlled reconciliation.

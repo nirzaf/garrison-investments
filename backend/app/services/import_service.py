@@ -4,8 +4,6 @@ import posixpath
 import re
 import zipfile
 import zlib
-from datetime import date
-from decimal import Decimal
 from hashlib import sha256
 from io import BytesIO, StringIO
 from pathlib import Path
@@ -30,9 +28,10 @@ from app.models.task_outbox import TaskOutbox
 from app.models.user import User
 from app.repositories.user_repository import UserRepository, is_super_admin_only_account
 from app.schemas.imports import ImportErrorItem, ImportPreviewResponse, ImportRunResponse
-from app.schemas.inventory import MovementCreateRequest
+from app.schemas.inventory import InventoryItemCreateRequest, MovementCreateRequest
 from app.services.audit_service import AuditService
 from app.services.idempotency import resolve_or_reserve
+from app.services.import_validation import ImportRow, normalize_import_row
 from app.services.inventory_service import InventoryService
 from app.utils.exceptions import AppException, NotFoundException
 from app.utils.permissions import (
@@ -46,7 +45,7 @@ from app.utils.permissions import (
     ensure_permission,
     validate_role,
 )
-from app.utils.security import hash_password, validate_password_policy
+from app.utils.security import hash_password
 
 XLSX_NAMESPACE = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 XLSX_RELATIONSHIP_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -327,7 +326,8 @@ class ImportService:
                     error_code="IMPORT_BATCH_NOT_ELIGIBLE",
                 )
         rows = self._parse(template_type, content)
-        errors = await self._validate_for_import(template_type, rows, actor)
+        normalized: list[ImportRow] = []
+        errors = await self._validate_for_import(template_type, rows, actor, normalized=normalized)
         batch.status = "failed" if errors else "completed"
         batch.row_count = len(rows)
         batch.error_count = len(errors)
@@ -337,7 +337,7 @@ class ImportService:
         await self.session.flush()
         try:
             if not errors:
-                created = await self._import_rows(template_type, rows, actor, batch.id)
+                created = await self._import_rows(template_type, normalized, actor, batch.id)
                 batch.summary = {"created": created, "skipped": len(rows) - created}
             await self.audit.record(
                 action="imports.run",
@@ -467,7 +467,7 @@ class ImportService:
     async def _import_rows(
         self,
         template_type: str,
-        rows: list[dict[str, str]],
+        rows: list[ImportRow],
         actor: User,
         batch_id: UUID,
     ) -> int:
@@ -487,7 +487,7 @@ class ImportService:
             return await self._import_opening_stock(rows, actor, batch_id)
         raise AppException("Unknown import template.", status_code=404, error_code="IMPORT_UNKNOWN")
 
-    async def _import_users(self, rows: list[dict[str, str]], actor: User) -> int:
+    async def _import_users(self, rows: list[ImportRow], actor: User) -> int:
         created = 0
         for row in rows:
             role = validate_role(row["role"])
@@ -520,7 +520,7 @@ class ImportService:
             created += 1
         return created
 
-    async def _import_projects(self, rows: list[dict[str, str]], actor: User) -> int:
+    async def _import_projects(self, rows: list[ImportRow], actor: User) -> int:
         created = 0
         for row in rows:
             code = row["code"].strip()
@@ -537,9 +537,9 @@ class ImportService:
                     description=row.get("scope_of_work") or None,
                     scope_of_work=row["scope_of_work"],
                     status=row["status"],
-                    budget_amount=Decimal(row["budget_amount"]),
-                    start_date=date.fromisoformat(row["start_date"]),
-                    target_end_date=date.fromisoformat(row["target_end_date"]),
+                    budget_amount=row["budget_amount"],
+                    start_date=row["start_date"],
+                    target_end_date=row["target_end_date"],
                     client_name=row.get("client_name") or None,
                     contract_number=row.get("contract_number") or None,
                     created_by=actor.id,
@@ -548,7 +548,7 @@ class ImportService:
             created += 1
         return created
 
-    async def _import_suppliers(self, rows: list[dict[str, str]]) -> int:
+    async def _import_suppliers(self, rows: list[ImportRow]) -> int:
         created = 0
         for row in rows:
             existing = await self.session.scalar(
@@ -571,18 +571,14 @@ class ImportService:
                     address=row["address"],
                     tax_registration_number=row["tax_registration_number"],
                     tds_certificate_number=row.get("tds_certificate_number") or None,
-                    tds_expiry_date=(
-                        date.fromisoformat(row["tds_expiry_date"])
-                        if row.get("tds_expiry_date")
-                        else None
-                    ),
+                    tds_expiry_date=row["tds_expiry_date"],
                     compliance_status=row["compliance_status"],
                 )
             )
             created += 1
         return created
 
-    async def _import_materials(self, rows: list[dict[str, str]]) -> int:
+    async def _import_materials(self, rows: list[ImportRow]) -> int:
         created = 0
         for row in rows:
             item_code = row["item_code"].strip()
@@ -594,45 +590,19 @@ class ImportService:
             )
             if existing:
                 continue
-            supplier = await self.session.scalar(
-                select(Supplier).where(
-                    Supplier.name == row["supplier_name"],
-                    Supplier.deleted_at.is_(None),
-                )
-            )
-            if not supplier:
-                continue
-            self.session.add(
-                InventoryItem(
-                    name=row["name"],
-                    item_code=item_code,
-                    category=row["category"],
-                    item_type=row["item_type"],
-                    unit=row["unit"],
-                    minimum_stock=Decimal(row["minimum_stock"]),
-                    reorder_level=Decimal(row["reorder_level"]),
-                    unit_cost=Decimal(row["unit_cost"]),
-                    supplier_id=supplier.id,
-                )
-            )
+            item = InventoryItemCreateRequest.model_validate(row)
+            self.session.add(InventoryItem(**item.model_dump()))
             created += 1
         return created
 
-    async def _import_documents(self, rows: list[dict[str, str]], actor: User) -> int:
+    async def _import_documents(self, rows: list[ImportRow], actor: User) -> int:
         created = 0
         for row in rows:
-            project = await self.session.scalar(
-                select(Project).where(
-                    Project.code == row["project_code"],
-                    Project.deleted_at.is_(None),
-                )
-            )
-            if not project:
-                continue
+            project_id = row["project_code_id"]
             existing = await self.session.scalar(
                 select(Document).where(
                     Document.title == row["title"],
-                    Document.project_id == project.id,
+                    Document.project_id == project_id,
                     Document.deleted_at.is_(None),
                 )
             )
@@ -642,7 +612,7 @@ class ImportService:
                 Document(
                     title=row["title"],
                     document_type=row["document_type"],
-                    project_id=project.id,
+                    project_id=project_id,
                     status="pending_approval",
                     active_version=None,
                     metadata_json={
@@ -656,32 +626,25 @@ class ImportService:
             created += 1
         return created
 
-    async def _import_boq(self, rows: list[dict[str, str]]) -> int:
+    async def _import_boq(self, rows: list[ImportRow]) -> int:
         created = 0
         for row in rows:
-            project = await self.session.scalar(
-                select(Project).where(
-                    Project.code == row["project_code"],
-                    Project.deleted_at.is_(None),
-                )
-            )
-            if not project:
-                continue
+            project_id = row["project_code_id"]
             item_code = row["item_code"].strip()
             existing = await self.session.scalar(
                 select(BoqItem).where(
-                    BoqItem.project_id == project.id,
+                    BoqItem.project_id == project_id,
                     BoqItem.item_code == item_code,
                     BoqItem.deleted_at.is_(None),
                 )
             )
             if existing:
                 continue
-            planned_quantity = Decimal(row["planned_quantity"])
-            unit_rate = Decimal(row["unit_rate"])
+            planned_quantity = row["planned_quantity"]
+            unit_rate = row["unit_rate"]
             self.session.add(
                 BoqItem(
-                    project_id=project.id,
+                    project_id=project_id,
                     item_code=item_code,
                     description=row["description"],
                     discipline=row.get("discipline") or None,
@@ -689,14 +652,14 @@ class ImportService:
                     unit=row["unit"],
                     planned_quantity=planned_quantity,
                     unit_rate=unit_rate,
-                    planned_amount=planned_quantity * unit_rate,
+                    planned_amount=row["planned_amount"],
                 )
             )
             created += 1
         return created
 
     async def _import_opening_stock(
-        self, rows: list[dict[str, str]], actor: User, batch_id: UUID
+        self, rows: list[ImportRow], actor: User, batch_id: UUID
     ) -> int:
         created = 0
         inventory = InventoryService(self.session)
@@ -712,26 +675,12 @@ class ImportService:
         for row_index, row in enumerate(rows):
             if row_index in applied_rows:
                 continue
-            item = await self.session.scalar(
-                select(InventoryItem).where(
-                    InventoryItem.item_code == row["item_code"],
-                    InventoryItem.deleted_at.is_(None),
-                )
-            )
-            location = await self.session.scalar(
-                select(StorageLocation).where(
-                    StorageLocation.code == row["location_code"],
-                    StorageLocation.deleted_at.is_(None),
-                )
-            )
-            if not item or not location:
-                continue
             await inventory.create_movement(
                 MovementCreateRequest(
-                    item_id=item.id,
+                    item_id=row["item_code_id"],
                     movement_type="receive",
-                    quantity=Decimal(row["quantity"]),
-                    to_location_id=location.id,
+                    quantity=row["quantity"],
+                    to_location_id=row["location_code_id"],
                     notes=row.get("notes") or "Opening stock import",
                 ),
                 actor,
@@ -745,8 +694,20 @@ class ImportService:
         self._ensure_template(template_type)
         if content.startswith(b"PK"):
             return self._parse_xlsx(content)
-        text = content.decode("utf-8-sig")
-        return list(csv.DictReader(StringIO(text)))
+        try:
+            reader = csv.DictReader(StringIO(content.decode("utf-8-sig"), newline=""), strict=True)
+            rows = list(reader)
+            headers = reader.fieldnames or []
+            if len(headers) != len(set(headers)) or any(
+                None in row or any(value is None for value in row.values()) for row in rows
+            ):
+                raise csv.Error("Malformed CSV")
+            return rows
+        except (UnicodeDecodeError, csv.Error) as error:
+            raise AppException(
+                "Upload a well-formed UTF-8 CSV file.", status_code=422,
+                error_code="IMPORT_INVALID_CSV",
+            ) from error
 
     def _parse_xlsx(self, content: bytes) -> list[dict[str, str]]:
         try:
@@ -795,6 +756,11 @@ class ImportService:
         if not table:
             return []
         headers = table[0]
+        if len(headers) != len(set(headers)) or any(len(row) > len(headers) for row in table[1:]):
+            raise AppException(
+                "Upload a well-formed spreadsheet.", status_code=422,
+                error_code="IMPORT_INVALID_XLSX",
+            )
         return [
             {header: row[index] if index < len(row) else "" for index, header in enumerate(headers)}
             for row in table[1:]
@@ -873,26 +839,25 @@ class ImportService:
         return index - 1
 
     async def _validate_for_import(
-        self, template_type: str, rows: list[dict[str, str]], actor: User
+        self, template_type: str, rows: list[dict[str, str]], actor: User,
+        *, normalized: list[ImportRow] | None = None,
     ) -> list[ImportErrorItem]:
-        errors = self._validate_rows(template_type, rows)
-        if template_type == "users":
-            for index, row in enumerate(rows, start=2):
-                if not row.get("role"):
-                    continue
-                try:
-                    role = validate_role(row["role"])
-                except AppException:
-                    continue
-                if not can_assign_user_role(actor.role, role):
-                    errors.append(
-                        ImportErrorItem(
-                            row=index,
-                            field="role",
-                            message="Your role cannot assign this role.",
-                        )
-                    )
-        return errors or await self._validate_references(template_type, rows)
+        canonical, errors = self._normalize_rows(template_type, rows)
+        if template_type == "users" and not errors:
+            errors.extend(
+                ImportErrorItem(
+                    row=index, field="role", message="Your role cannot assign this role."
+                )
+                for index, row in enumerate(canonical, start=2)
+                if not can_assign_user_role(actor.role, row["role"])
+            )
+        if not errors:
+            errors = await self._validate_references(
+                template_type, canonical, lock=normalized is not None
+            )
+        if normalized is not None and not errors:
+            normalized.extend(canonical)
+        return errors
 
     @staticmethod
     def ensure_template_access(actor: User, template_type: str) -> None:
@@ -940,115 +905,64 @@ class ImportService:
     def _validate_rows(
         self, template_type: str, rows: list[dict[str, str]]
     ) -> list[ImportErrorItem]:
-        required = TEMPLATE_COLUMNS[template_type]
-        errors: list[ImportErrorItem] = []
-        for column in required:
-            if not rows or column not in rows[0]:
-                errors.append(
-                    ImportErrorItem(row=1, field=column, message="Required column missing.")
-                )
-        for index, row in enumerate(rows, start=2):
-            for column in required:
-                if column not in row or row[column] in {None, ""}:
-                    if column in {"tds_certificate_number", "tds_expiry_date", "notes"}:
-                        continue
-                    errors.append(
-                        ImportErrorItem(row=index, field=column, message="Value is required.")
-                    )
-            if template_type == "users":
-                for field, validate in (
-                    ("role", validate_role),
-                    ("temporary_password", validate_password_policy),
-                ):
-                    if not row.get(field):
-                        continue
-                    try:
-                        validate(row[field])
-                    except AppException as error:
-                        messages = [item["message"] for item in error.errors] or [error.message]
-                        errors.extend(
-                            ImportErrorItem(row=index, field=field, message=message)
-                            for message in messages
-                        )
-            if template_type == "opening_stock" and row.get("quantity"):
-                try:
-                    if Decimal(row["quantity"]) <= 0:
-                        raise ValueError
-                except Exception:
-                    errors.append(
-                        ImportErrorItem(
-                            row=index, field="quantity", message="Must be positive number."
-                        )
-                    )
-            for field in {
-                "budget_amount",
-                "minimum_stock",
-                "reorder_level",
-                "unit_cost",
-                "planned_quantity",
-                "unit_rate",
-            }.intersection(required):
-                if row.get(field):
-                    try:
-                        Decimal(row[field])
-                    except Exception:
-                        errors.append(
-                            ImportErrorItem(row=index, field=field, message="Must be a number.")
-                        )
-            for field in {"start_date", "target_end_date", "tds_expiry_date"}.intersection(
-                required
-            ):
-                if row.get(field):
-                    try:
-                        date.fromisoformat(row[field])
-                    except Exception:
-                        errors.append(
-                            ImportErrorItem(
-                                row=index,
-                                field=field,
-                                message="Must be an ISO date in YYYY-MM-DD format.",
-                            )
-                        )
-        return errors
+        return self._normalize_rows(template_type, rows)[1]
+
+    def _normalize_rows(
+        self, template_type: str, rows: list[dict[str, str]]
+    ) -> tuple[list[ImportRow], list[ImportErrorItem]]:
+        columns = TEMPLATE_COLUMNS[template_type]
+        errors = [
+            ImportErrorItem(row=1, field=column, message="Required column missing.")
+            for column in columns if not rows or column not in rows[0]
+        ]
+        normalized = []
+        for index, raw in enumerate(rows, start=2):
+            row, issues = normalize_import_row(template_type, index, raw, columns)
+            normalized.append(row)
+            errors.extend(issues)
+        return normalized, errors
 
     async def _validate_references(
-        self, template_type: str, rows: list[dict[str, str]]
+        self, template_type: str, rows: list[ImportRow], *, lock: bool = False
     ) -> list[ImportErrorItem]:
-        references: dict[
-            str,
-            list[
-                tuple[
-                    str,
-                    InstrumentedAttribute[str] | InstrumentedAttribute[str | None],
-                    InstrumentedAttribute,
-                ]
-            ],
-        ] = {
-            "materials": [("supplier_name", Supplier.name, Supplier.deleted_at)],
-            "documents": [("project_code", Project.code, Project.deleted_at)],
-            "boq": [("project_code", Project.code, Project.deleted_at)],
+        type ReferenceModel = (
+            type[Supplier] | type[StorageLocation] | type[InventoryItem] | type[Project]
+        )
+        references: dict[str, list[tuple[str, ReferenceModel, InstrumentedAttribute]]] = {
+            "materials": [("supplier_name", Supplier, Supplier.name)],
+            "documents": [("project_code", Project, Project.code)],
+            "boq": [("project_code", Project, Project.code)],
             "opening_stock": [
-                ("item_code", InventoryItem.item_code, InventoryItem.deleted_at),
-                ("location_code", StorageLocation.code, StorageLocation.deleted_at),
+                ("item_code", InventoryItem, InventoryItem.item_code),
+                ("location_code", StorageLocation, StorageLocation.code),
             ],
         }
         errors: list[ImportErrorItem] = []
-        for field, column, deleted_at in references.get(template_type, []):
-            # ANY keeps this lookup bounded to one bind parameter per reference.
+        for field, model, column in references.get(template_type, []):
             values = sorted({row[field] for row in rows})
-            existing = set(
-                await self.session.scalars(
-                    select(column).where(
-                        column == any_(literal(values, type_=ARRAY(String))),
-                        deleted_at.is_(None),
-                    )
-                )
+            eligible = (
+                model.is_active if model is Supplier or model is StorageLocation else literal(True)
             )
-            errors.extend(
-                ImportErrorItem(row=index, field=field, message="Referenced record not found.")
-                for index, row in enumerate(rows, start=2)
-                if row[field] not in existing
+            query = select(column, model.id, eligible).where(
+                column == any_(literal(values, type_=ARRAY(String))), model.deleted_at.is_(None)
             )
+            if lock:
+                query = query.order_by(model.id).with_for_update(read=True)
+            matches: dict[str, list[tuple[UUID, bool]]] = {}
+            for value, identifier, active in await self.session.execute(query):
+                matches.setdefault(value, []).append((identifier, active))
+            for index, row in enumerate(rows, start=2):
+                options = matches.get(row[field], [])
+                if len(options) == 1 and options[0][1]:
+                    key = "supplier_id" if field == "supplier_name" else f"{field}_id"
+                    row[key] = options[0][0]
+                else:
+                    errors.append(ImportErrorItem(
+                        row=index, field=field,
+                        message="Referenced record is ambiguous." if len(options) > 1
+                        else "Referenced record is inactive." if options
+                        else "Referenced record not found.",
+                    ))
         return errors
 
     def _ensure_template(self, template_type: str) -> None:

@@ -14,6 +14,8 @@ else won": roll the local transaction back and serve the winner's resource.
 
 from __future__ import annotations
 
+import json
+from hashlib import sha256
 from uuid import UUID
 
 from sqlalchemy import select
@@ -135,3 +137,26 @@ async def bind(
     record.resource_id = resource_id
     await session.flush()
     return resource_id
+def upload_fingerprint(
+    operation: str, actor: UUID, target: UUID, name: str, mime: str, data: bytes,
+    **parameters: str | int | None,
+) -> tuple[str, str]:
+    digest = sha256(data).hexdigest()
+    intent = {
+        "version": 1, "operation": operation, "actor": str(actor), "target": str(target),
+        "name": name, "mime": mime, "size": len(data), "digest": digest, **parameters,
+    }
+    encoded = json.dumps(intent, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return sha256(encoded.encode()).hexdigest(), digest
+
+
+async def reserve_upload(
+    session: AsyncSession, *, key: str, user_id: UUID, route: str, fingerprint: str
+) -> IdempotencyRecord:
+    await resolve_or_reserve(session, key=key, user_id=user_id, route=route)
+    record = (await session.execute(
+        _lookup(key, user_id, route).with_for_update().execution_options(populate_existing=True)
+    )).scalar_one()
+    if record.resource_id is None:
+        record.request_fingerprint = fingerprint
+    return record

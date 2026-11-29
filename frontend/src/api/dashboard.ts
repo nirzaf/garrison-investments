@@ -10,16 +10,16 @@ export async function getDashboardSummary(signal?: AbortSignal): Promise<Dashboa
   return response.data;
 }
 
-export async function getUpcomingBirthdays(offset = 0, limit = 25): Promise<BirthdayPage> {
+export async function getUpcomingBirthdays(offset = 0, limit = 25, signal?: AbortSignal): Promise<BirthdayPage> {
   const response = await apiClient.get<BirthdayPage>('/dashboard/birthdays', {
-    params: { offset, limit }
+    params: { offset, limit }, signal
   });
   return response.data;
 }
 
-export async function getUpcomingAnniversaries(offset = 0, limit = 25): Promise<AnniversaryPage> {
+export async function getUpcomingAnniversaries(offset = 0, limit = 25, signal?: AbortSignal): Promise<AnniversaryPage> {
   const response = await apiClient.get<AnniversaryPage>('/dashboard/anniversaries', {
-    params: { offset, limit }
+    params: { offset, limit }, signal
   });
   return response.data;
 }

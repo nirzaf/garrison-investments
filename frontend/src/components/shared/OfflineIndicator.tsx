@@ -17,7 +17,7 @@ export function OfflineIndicator({ scope }: { scope?: string }) {
 
   useEffect(() => {
     let state: Connection = navigator.onLine ? 'checking' : 'offline';
-    let probe: AbortController | undefined;
+    let probe: { controller: AbortController; timer: number } | undefined;
     let failures = 0;
     setConnection(state);
 
@@ -31,33 +31,41 @@ export function OfflineIndicator({ scope }: { scope?: string }) {
     const abortProbe = () => {
       const previous = probe;
       probe = undefined;
-      previous?.abort();
+      if (previous) {
+        window.clearTimeout(previous.timer);
+        previous.controller.abort();
+      }
     };
 
     const check = async () => {
       if (probe || !navigator.onLine || document.visibilityState !== 'visible') return;
       const current = new AbortController();
-      probe = current;
       const timer = window.setTimeout(() => current.abort(), 3_000);
+      const attempt = { controller: current, timer };
+      probe = attempt;
+      const isCurrent = () => probe === attempt && navigator.onLine
+        && document.visibilityState === 'visible';
       try {
-        const response = await fetch('/health/readiness', { cache: 'no-store', signal: current.signal });
+        const response = await fetch('/health/readiness', { cache: 'no-store', redirect: 'manual', signal: current.signal });
         const body: unknown = response.ok ? await response.json().catch(() => null) : null;
-        if (probe !== current) return;
+        if (!isCurrent()) return;
         if (current.signal.aborted) throw new Error('Readiness timed out');
         failures = 0;
         transition(body && typeof body === 'object' && 'status' in body && body.status === 'ready'
+          && 'database' in body && body.database === 'connected'
           ? 'connected' : 'server_unavailable');
       } catch {
-        if (probe !== current) return;
+        if (!isCurrent()) return;
         failures += 1;
         if (state !== 'connected' || failures >= 2) transition('server_unavailable');
       } finally {
         window.clearTimeout(timer);
-        if (probe === current) probe = undefined;
+        if (probe === attempt) probe = undefined;
       }
     };
 
     const online = () => {
+      abortProbe();
       failures = 0;
       transition('checking');
       void check();

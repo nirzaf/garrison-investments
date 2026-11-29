@@ -1,0 +1,69 @@
+import { execFileSync } from 'node:child_process';
+import { env } from 'node:process';
+import { fileURLToPath } from 'node:url';
+
+import { expect, test, type Page } from '@playwright/test';
+
+test.use({ serviceWorkers: 'block' });
+
+async function signIn(page: Page) {
+  const account = JSON.parse(execFileSync(
+    env.BROWSER_TEST_PYTHON ?? 'python',
+    ['-m', 'tests.browser_fixtures', 'seed', '--role', 'managing_director'],
+    { cwd: fileURLToPath(new URL('../../backend/', import.meta.url)), encoding: 'utf8' }
+  )) as { email: string; password: string };
+  await page.goto('/login');
+  await page.getByLabel('Email', { exact: true }).fill(account.email);
+  await page.getByLabel('Password', { exact: true }).fill(account.password);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  const code = (await page.getByText(/^Development code:/).innerText()).match(/\d{6}/)?.[0];
+  if (!code) throw new Error('Missing synthetic verification code.');
+  await page.getByLabel('Verification code').fill(code);
+  await page.getByRole('button', { name: 'Verify and sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
+}
+
+test('dashboard distinguishes missing summary and confirmed empty activity', async ({ page }) => {
+  let available = false;
+  await page.route('**/api/v1/dashboard/summary', (route) => available
+    ? route.fulfill({
+      json: {
+        active_projects: 0, pending_reports: 2, approved_reports: 0, pending_documents: 0,
+        unread_notifications: 0, recent_activity: []
+      }
+    })
+    : route.fulfill({ status: 500, json: { detail: 'Synthetic failure' } }));
+  await page.route('**/api/v1/dashboard/birthdays?*', (route) =>
+    route.fulfill({ status: 403, json: { detail: 'Synthetic denial' } }));
+  await page.route('**/api/v1/notifications/unread-count', (route) =>
+    route.fulfill({ status: 500, json: { detail: 'Synthetic failure' } }));
+
+  await signIn(page);
+  await expect(page.getByText('Could not load the operations overview.')).toBeVisible();
+  await expect(page.getByText('No recent activity')).toHaveCount(0);
+  await expect(page.getByText('Active projects', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: /Upcoming birthdays/ }).getByText('Access denied')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Notifications, unread count unavailable' })).toBeVisible();
+
+  available = true;
+  await page.getByRole('alert').filter({ hasText: 'Could not load the operations overview.' })
+    .getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText('Active projects', { exact: true })).toBeVisible();
+  await expect(page.getByText('No recent activity')).toBeVisible();
+});
+
+test('readiness requires the database field and verifies reconnect', async ({ page, context }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  let ready = false;
+  await page.route('**/health/readiness', (route) => route.fulfill({
+    json: ready ? { status: 'ready', database: 'connected' } : { status: 'ready' }
+  }));
+  await signIn(page);
+  await expect(page.getByText('Portal temporarily unavailable')).toBeVisible();
+  await context.setOffline(true);
+  await expect(page.getByText(/Offline — eligible drafts/)).toBeVisible();
+  ready = true;
+  await context.setOffline(false);
+  await expect(page.getByText('Portal temporarily unavailable')).toHaveCount(0);
+  await expect(page.getByText('Checking connection…')).toHaveCount(0);
+});

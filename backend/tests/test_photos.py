@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.database import AsyncSessionLocal, engine
 from app.models.daily_report import DailyReport
+from app.models.idempotency_record import IdempotencyRecord
 from app.models.photo import Photo
 from app.models.user import User
 from app.services.photo_service import PhotoService
@@ -120,6 +121,27 @@ async def test_photo_upload_download_url_and_delete_lock() -> None:
         assert replay.status_code == 201
         assert replay.json()[0]["id"] == photo["id"]
         assert replay.headers["X-Report-Revision"] == upload_response.headers["X-Report-Revision"]
+        conflict = await client.post(
+            "/api/v1/photos/upload",
+            data={**upload_payload, "caption": "Changed evidence caption"},
+            files={"files": ("site.jpg", jpeg_bytes(), "image/jpeg")},
+            headers=upload_headers,
+        )
+        assert conflict.status_code == 409
+        assert conflict.json()["error_code"] == "PHOTO_UPLOAD_KEY_CONFLICT"
+        async with AsyncSessionLocal.begin() as session:
+            legacy = (await session.execute(select(IdempotencyRecord).where(
+                IdempotencyRecord.resource_id == UUID(photo["id"])
+            ))).scalar_one()
+            legacy.request_fingerprint = None
+        legacy_replay = await client.post(
+            "/api/v1/photos/upload",
+            data=upload_payload,
+            files={"files": ("site.jpg", jpeg_bytes(), "image/jpeg")},
+            headers=upload_headers,
+        )
+        assert legacy_replay.status_code == 201
+        assert legacy_replay.json()[0]["id"] == photo["id"]
         delete_response = await client.delete(
             f"/api/v1/photos/{photo['id']}",
             headers={"Authorization": f"Bearer {setup['engineer_token']}"},

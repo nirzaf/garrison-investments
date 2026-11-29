@@ -32,6 +32,9 @@ export function uploadFailure(status, code, cancelled = false) {
       reason: 'The report changed or is no longer editable.'
     };
   }
+  if (code === 'PHOTO_UPLOAD_KEY_CONFLICT') {
+    return { state: 'blocked', reason: 'This queued upload no longer matches its original attempt. Review the saved evidence.' };
+  }
   if (code === 'REPORT_PHOTO_LIMIT_REACHED') {
     return { state: 'blocked', reason: 'The report already has five active photos.' };
   }

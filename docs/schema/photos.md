@@ -52,3 +52,8 @@ The [photo service](../../backend/app/services/photo_service.py) uses `entity_ty
 | --- | --- | --- | --- | --- |
 | `idx_photos_date` | `btree` | `created_at DESC` | No | — |
 | `idx_photos_entity` | `btree` | `entity_type, entity_id` | No | `(deleted_at IS NULL)` |
+
+Keyed photo retries preserve the originally sent report revision and other
+upload parameters. The API compares the original bytes and upload intent before
+returning a receipt, with bounded original-object verification for legacy
+receipts. Multi-file requests retain their per-file receipt and commit behavior.

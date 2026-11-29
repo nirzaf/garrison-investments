@@ -52,6 +52,31 @@ READ_ONLY_STATUSES = {"completed", "cancelled"}
 UNRESTRICTED_PROJECT_ROLES = COMPANY_RESOURCE_ROLES
 
 
+def planned_boq_amount(item: BoqItemCreateRequest, field: str) -> Decimal:
+    amount = (item.planned_quantity * item.unit_rate).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    if amount >= Decimal("10000000000000"):
+        raise ProjectService._invalid_field(
+            field, "The planned amount is too large.", "BOQ_AMOUNT_TOO_LARGE"
+        )
+    return amount
+
+
+def validate_project_status(status: str | None) -> None:
+    if status and status not in PROJECT_STATUSES:
+        raise AppException(
+            "Invalid project status.", status_code=422, error_code="INVALID_PROJECT_STATUS"
+        )
+
+
+def validate_project_dates(start: date | None, end: date | None, end_field: str) -> None:
+    if start is not None and end is not None and end < start:
+        raise ProjectService._invalid_field(
+            end_field, "End date must be on or after the start date.", "PROJECT_DATE_ORDER"
+        )
+
+
 class ProjectService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -486,14 +511,7 @@ class ProjectService:
         return amounts
 
     def _planned_boq_amount(self, item: BoqItemCreateRequest, field: str) -> Decimal:
-        amount = (item.planned_quantity * item.unit_rate).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP
-        )
-        if amount >= Decimal("10000000000000"):
-            raise self._invalid_field(
-                field, "The planned amount is too large.", "BOQ_AMOUNT_TOO_LARGE"
-            )
-        return amount
+        return planned_boq_amount(item, field)
 
     async def _validate_task_fields(
         self, project_id: UUID, fields: dict[str, Any], *, task: ProjectTask | None = None
@@ -622,12 +640,7 @@ class ProjectService:
         return f"{prefix}-{sequence:04d}"
 
     def _validate_status(self, status: str | None) -> None:
-        if status and status not in PROJECT_STATUSES:
-            raise AppException(
-                "Invalid project status.",
-                status_code=422,
-                error_code="INVALID_PROJECT_STATUS",
-            )
+        validate_project_status(status)
 
     def _validate_task_status(self, status: str | None) -> None:
         if status and status not in PROJECT_TASK_STATUSES:
@@ -647,10 +660,7 @@ class ProjectService:
             )
 
     def _validate_dates(self, start: date | None, end: date | None, end_field: str) -> None:
-        if start is not None and end is not None and end < start:
-            raise self._invalid_field(
-                end_field, "End date must be on or after the start date.", "PROJECT_DATE_ORDER"
-            )
+        validate_project_dates(start, end, end_field)
 
     @staticmethod
     def _invalid_field(field: str, message: str, error_code: str) -> AppException:

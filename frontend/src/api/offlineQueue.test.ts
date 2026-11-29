@@ -122,7 +122,10 @@ describe('queued report file rules shared with the worker', () => {
       conflict: true
     });
     expect(fileRules.uploadFailure(403)).toEqual({ state: 'suspended' });
-    expect(fileRules.uploadFailure(503)).toEqual({ state: 'retry' });
+    expect(fileRules.uploadFailure(503, 'UPLOAD_REPLAY_UNAVAILABLE')).toEqual({ state: 'retry' });
+    const mismatch = fileRules.uploadFailure(409, 'PHOTO_UPLOAD_KEY_CONFLICT');
+    expect(mismatch.state).toBe('blocked');
+    expect(mismatch).not.toHaveProperty('conflict');
   });
 
   it('caps automatic retry attempts and honors a new explicit retry', () => {

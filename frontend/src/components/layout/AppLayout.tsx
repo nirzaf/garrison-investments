@@ -11,6 +11,7 @@ import {
 import { useEffect, useId, useMemo, useRef, useState, Suspense } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 
+import { isAxiosError } from 'axios';
 import { useQuery } from '@tanstack/react-query';
 import { getBrowserSession } from '../../api/browserSession';
 import { getUnreadCount, notificationQueryKey } from '../../api/notifications';
@@ -89,12 +90,18 @@ export function AppLayout() {
   const { title: screenTitle, group } = resolveScreen(location.pathname);
 
   const unread = useQuery({
-    queryKey: [...notificationQueryKey(user?.id), 'unread'],
+    queryKey: [...notificationQueryKey(user?.id), 'unread', identity],
     queryFn: ({ signal }) => getUnreadCount(signal),
     enabled: isAuthenticated && Boolean(user?.id),
     refetchInterval: 60_000
   });
-  const unreadCount = unread.isError ? 0 : unread.data ?? 0;
+  const denied = isAxiosError(unread.error) && [401, 403].includes(unread.error.response?.status ?? 0);
+  const unreadCount = denied ? undefined : unread.data;
+  const staleUnread = unreadCount !== undefined && (unread.isError || unread.fetchStatus === 'paused');
+  const unreadLabel = unreadCount === undefined
+    ? `Notifications, unread count ${unread.isPending && unread.fetchStatus !== 'paused' ? 'loading' : 'unavailable'}`
+    : unreadCount === 0 && !staleUnread ? 'Notifications'
+    : `Notifications, ${unreadCount} unread${staleUnread ? ' (last known)' : ''}`;
 
   if (isLoading) {
     return (
@@ -150,14 +157,14 @@ export function AppLayout() {
             <div className="flex items-center gap-2">
               <FeedbackButton key={user?.id} screen={screenTitle} />
               <Link
-                aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
+                aria-label={unreadLabel}
                 className="relative grid size-11 place-items-center rounded-lg border border-theme-border-control text-theme-text-secondary hover:bg-theme-card-elevated"
                 to="/notifications"
               >
                 <Bell className="h-5 w-5" />
-                {unreadCount > 0 ? (
+                {unreadCount !== undefined && (unreadCount > 0 || staleUnread) ? (
                   <span className="absolute -right-2 -top-2 min-w-5 rounded-full bg-red-600 px-1 text-center text-xs font-semibold text-white">
-                    {unreadCount}
+                    {unreadCount}{staleUnread ? ' stale' : ''}
                   </span>
                 ) : null}
               </Link>

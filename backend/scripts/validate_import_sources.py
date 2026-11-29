@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from app.services.import_service import TEMPLATE_COLUMNS, ImportService
+from app.utils.exceptions import AppException
 
 
 @dataclass(frozen=True)
@@ -48,7 +49,13 @@ def validate_source(template_type: str, path: Path) -> ValidationResult:
             errors=[{"row": 1, "field": "file", "message": "File not found."}],
         )
     service = ImportService.__new__(ImportService)
-    rows = service._parse(template_type, resolved.read_bytes())
+    try:
+        rows = service._parse(template_type, resolved.read_bytes())
+    except AppException as error:
+        return ValidationResult(
+            template_type=template_type, path=resolved, row_count=0,
+            errors=[{"row": 1, "field": "file", "message": error.message}],
+        )
     errors = [error.model_dump() for error in service._validate_rows(template_type, rows)]
     return ValidationResult(
         template_type=template_type,

@@ -1,6 +1,6 @@
 import { MetricCard } from '../../components/shared/MetricCard';
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { Link } from 'react-router-dom';
 
@@ -12,31 +12,39 @@ import {
 import { preferredNavigation, visibleNavigation } from '../../components/layout/navigation';
 import { DataState } from '../../components/shared/DataState';
 import { PageHeader } from '../../components/shared/PageHeader';
+import { getBrowserSession } from '../../api/browserSession';
 import { useAuth } from '../../context/useAuth';
 import { EmptyState } from '../../components/shared/EmptyState';
 
 export function DashboardPage() {
   const { user } = useAuth();
+  const scope = [user?.id, user?.role, getBrowserSession()?.scope.generation];
+  return <DashboardContent key={JSON.stringify(scope)} />;
+}
+
+function DashboardContent() {
+  const { user } = useAuth();
+  const scope = [user?.id, user?.role, getBrowserSession()?.scope.generation];
   const [birthdayOffset, setBirthdayOffset] = useState(0);
   const [anniversaryOffset, setAnniversaryOffset] = useState(0);
   const birthdayQuery = useQuery({
-    queryKey: ['dashboard-celebrations', user?.id, 'birthdays', birthdayOffset],
-    queryFn: () => getUpcomingBirthdays(birthdayOffset),
+    queryKey: ['dashboard-celebrations', ...scope, 'birthdays', birthdayOffset],
+    queryFn: ({ signal }) => getUpcomingBirthdays(birthdayOffset, 25, signal),
     enabled: Boolean(user?.id),
     refetchOnWindowFocus: true,
     refetchInterval: 300_000,
-    retry: 1
+    retry: (count, error) => count < 1 && !accessDenied(error)
   });
   const anniversaryQuery = useQuery({
-    queryKey: ['dashboard-celebrations', user?.id, 'anniversaries', anniversaryOffset],
-    queryFn: () => getUpcomingAnniversaries(anniversaryOffset),
+    queryKey: ['dashboard-celebrations', ...scope, 'anniversaries', anniversaryOffset],
+    queryFn: ({ signal }) => getUpcomingAnniversaries(anniversaryOffset, 25, signal),
     enabled: Boolean(user?.id),
     refetchOnWindowFocus: true,
     refetchInterval: 300_000,
-    retry: 1
+    retry: (count, error) => count < 1 && !accessDenied(error)
   });
   const summary = useQuery({
-    queryKey: ['dashboard-summary', user?.id, user?.role],
+    queryKey: ['dashboard-summary', ...scope],
     queryFn: ({ signal }) => getDashboardSummary(signal),
     enabled: Boolean(user?.id),
     refetchInterval: 180_000,
@@ -81,25 +89,42 @@ export function DashboardPage() {
         </section>
       </div>
 
-      {denied ? <DataState status="forbidden" />
-        : summary.isPending ? <DataState status={summary.fetchStatus === 'paused' ? 'offline' : 'loading'} />
-        : summary.isError && data ? <DataState status="stale" updatedAt={summary.dataUpdatedAt} retry={() => void summary.refetch()}>{metrics}</DataState>
-        : summary.isError ? <DataState status="error" message="Could not load the operations overview." retry={() => void summary.refetch()} />
-        : <DataState status={summary.isFetching ? 'refreshing' : 'ready'}>{metrics}</DataState>}
+      <DashboardData query={summary} message="Could not load the operations overview.">
+        <div className="space-y-7">
+          {metrics}
+          {data?.site_operations && (
+            <section className="space-y-3">
+              <h3 className="font-semibold">Site workflow status</h3>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <MetricCard label="Confirmed site updates" value={data.site_operations.confirmed_progress} />
+                <MetricCard label="Site updates awaiting review" value={data.site_operations.progress_awaiting_review} />
+                <MetricCard label="Material requests awaiting review" value={data.site_operations.material_requests_awaiting_review} />
+                <MetricCard label="Registrations awaiting engineer review" value={data.site_operations.registrations_awaiting_review} />
+                <MetricCard label="Confirmed inventory registrations" value={data.site_operations.confirmed_registrations} />
+                <MetricCard label="Confirmed site workers present today" value={data.site_operations.confirmed_present_today} />
+              </div>
+            </section>
+          )}
 
-      {data?.site_operations && (
-        <section className="space-y-3">
-          <h3 className="font-semibold">Site workflow status</h3>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <MetricCard label="Confirmed site updates" value={data.site_operations.confirmed_progress} />
-            <MetricCard label="Site updates awaiting review" value={data.site_operations.progress_awaiting_review} />
-            <MetricCard label="Material requests awaiting review" value={data.site_operations.material_requests_awaiting_review} />
-            <MetricCard label="Registrations awaiting engineer review" value={data.site_operations.registrations_awaiting_review} />
-            <MetricCard label="Confirmed inventory registrations" value={data.site_operations.confirmed_registrations} />
-            <MetricCard label="Confirmed site workers present today" value={data.site_operations.confirmed_present_today} />
-          </div>
-        </section>
-      )}
+          {data?.recent_activity.length ? (
+            <section className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">
+              <h3 className="text-base font-semibold text-theme-text-primary">Recent Activity</h3>
+              <div className="mt-3 divide-y divide-theme-border">
+                {data.recent_activity.map((item) => (
+                  <p className="py-2 text-sm text-theme-text-secondary" key={item}>
+                    {item}
+                  </p>
+                ))}
+              </div>
+            </section>
+          ) : data && !summary.isError && summary.fetchStatus !== 'paused' ? (
+            <EmptyState
+              description="Operational activity will appear after reports or approvals are created."
+              title="No recent activity"
+            />
+          ) : null}
+        </div>
+      </DashboardData>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <CelebrationCard
@@ -115,8 +140,6 @@ export function DashboardPage() {
               </time>
             </li>
           )}
-          items={birthdayQuery.data?.items ?? []}
-          total={birthdayQuery.data?.total ?? 0}
         />
         <CelebrationCard
           title="Work anniversaries — 30 days"
@@ -129,28 +152,9 @@ export function DashboardPage() {
               <span>{formatDayMonth(person.month, person.day)} · {person.completed_years} {person.completed_years === 1 ? 'year' : 'years'}</span>
             </li>
           )}
-          items={anniversaryQuery.data?.items ?? []}
-          total={anniversaryQuery.data?.total ?? 0}
         />
       </div>
 
-      {data?.recent_activity.length ? (
-        <section className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">
-          <h3 className="text-base font-semibold text-theme-text-primary">Recent Activity</h3>
-          <div className="mt-3 divide-y divide-theme-border">
-            {data.recent_activity.map((item) => (
-              <p className="py-2 text-sm text-theme-text-secondary" key={item}>
-                {item}
-              </p>
-            ))}
-          </div>
-        </section>
-      ) : data ? (
-        <EmptyState
-          description="Operational activity will appear after reports or approvals are created."
-          title="No recent activity"
-        />
-      ) : null}
     </section>
   );
 }
@@ -163,45 +167,60 @@ function formatDayMonth(month: number, day: number): string {
 
 type CelebrationCardProps<T> = {
   title: string;
-  query: { isPending: boolean; isError: boolean; error: unknown; refetch: () => Promise<unknown> };
+  query: UseQueryResult<{ items: T[]; total: number }>;
   offset: number;
   setOffset: (offset: number) => void;
-  items: T[];
-  total: number;
   renderItem: (item: T) => React.ReactNode;
 };
 
 function CelebrationCard<T>({
-  title, query, offset, setOffset, items, total, renderItem
+  title, query, offset, setOffset, renderItem
 }: CelebrationCardProps<T>) {
   const pageSize = 25;
+  const total = query.data?.total ?? 0;
   return (
     <section aria-label={title} className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">
       <h3 className="font-semibold text-theme-text-primary">{title}</h3>
-      {query.isPending && <p role="status" className="mt-3 text-sm">Loading…</p>}
-      {query.isError && (
-        <p role="alert" className="mt-3 text-sm">
-          Could not load this list.{' '}
-          <button className="text-brand-600 underline" onClick={() => void query.refetch()} type="button">Retry</button>
-        </p>
-      )}
-      {!query.isPending && !query.isError && items.length === 0 && (
-        <p className="mt-3 text-sm text-theme-text-secondary">No upcoming dates.</p>
-      )}
-      {!accessDenied(query.error) && items.length > 0 && <ul className="mt-2 divide-y divide-theme-border">{items.map(renderItem)}</ul>}
-      {!accessDenied(query.error) && (offset > 0 || offset + pageSize < total) && (
-        <nav aria-label={`${title} pages`} className="mt-3 flex items-center justify-between text-sm">
-          <button type="button" className="text-brand-600 underline" disabled={offset === 0}
-            onClick={() => setOffset(Math.max(0, offset - pageSize))}>Previous</button>
-          <span>{Math.min(offset + 1, total)}–{Math.min(offset + pageSize, total)} of {total}</span>
-          <button type="button" className="text-brand-600 underline" disabled={offset + pageSize >= total}
-            onClick={() => setOffset(offset + pageSize)}>Next</button>
-        </nav>
-      )}
+      <DashboardData query={query} message="Could not load this list.">
+        {!query.isError && query.fetchStatus !== 'paused' && query.data?.items.length === 0 && (
+          <p className="mt-3 text-sm text-theme-text-secondary">No upcoming dates.</p>
+        )}
+        {query.data && query.data.items.length > 0 && (
+          <ul className="mt-2 divide-y divide-theme-border">{query.data.items.map(renderItem)}</ul>
+        )}
+        {query.data && !query.isError && query.fetchStatus !== 'paused' &&
+          (offset > 0 || offset + pageSize < query.data.total) && (
+          <nav aria-label={`${title} pages`} className="mt-3 flex items-center justify-between text-sm">
+            <button type="button" className="text-brand-600 underline" disabled={offset === 0}
+              onClick={() => setOffset(Math.max(0, offset - pageSize))}>Previous</button>
+            <span>{Math.min(offset + 1, total)}–{Math.min(offset + pageSize, total)} of {total}</span>
+            <button type="button" className="text-brand-600 underline" disabled={offset + pageSize >= total}
+              onClick={() => setOffset(offset + pageSize)}>Next</button>
+          </nav>
+        )}
+      </DashboardData>
     </section>
   );
 }
 
 function accessDenied(error: unknown) {
   return isAxiosError(error) && [401, 403].includes(error.response?.status ?? 0);
+}
+
+function DashboardData({ query, message, children }: {
+  query: UseQueryResult<unknown>;
+  message: string;
+  children: React.ReactNode;
+}) {
+  const retry = () => void query.refetch();
+  if (accessDenied(query.error)) return <DataState status="forbidden" />;
+  const paused = query.fetchStatus === 'paused';
+  if (query.data !== undefined) {
+    return query.isError || paused
+      ? <DataState status="stale" updatedAt={query.dataUpdatedAt} retry={retry}>{children}</DataState>
+      : <DataState status={query.isFetching ? 'refreshing' : 'ready'}>{children}</DataState>;
+  }
+  if (paused) return <DataState status="offline" />;
+  if (query.isError) return <DataState status="error" message={message} retry={retry} />;
+  return <DataState status="loading" />;
 }
