@@ -2205,7 +2205,7 @@ reasons to weaken the existing role or policy controls.
 | HR-01 | BLOCKED_POLICY / BLOCKED_AUTHORIZATION | GARR-73: existing restricted gates retained; 316 synthetic authorization/contract checks passed, including 128 new HR-01 cases. No runtime or role grant change. See [HR-01 receipts](#garr-73-hr-01-restricted-permissions-local-execution-2026-11-28). | CFG-10/15/16 approved named-account duty/scope mapping and a compatible scoped-grant design remain `BLOCKED_POLICY`; actual access, activation and readback remain `BLOCKED_AUTHORIZATION`. Separate Finance execution/closure and case decision/appeal independence are not established by the dormant paths. |
 | HR-02 | BLOCKED_POLICY | GARR-74: existing reviewed draft and frozen snapshot behavior retained; 122 synthetic local checks passed, including one version-isolation regression. See [HR-02 receipts](#garr-74-hr-02-payroll-policy-local-verification-2026-11-28). | Approved CFG-10 source, formulas, categories, currency, effective dates and worked examples remain unverified. Named independent authority is missing; actual policy/access activation is separately `BLOCKED_AUTHORIZATION`. |
 | HR-03 | BLOCKED_POLICY / BLOCKED_AUTHORIZATION | GARR-75: existing correction/closed-original safeguards retained; 76 synthetic local checks passed, including 34 new HR-03 cases. No runtime/grant/receipt change. See [HR-03 receipts](#garr-75-hr-03-retained-safeguards-local-verification-2026-11-28) and [local handoff](local-handoffs/GARR-75-HR-03.md). | CFG-10 correction scenario rules and HR-01 named independent Finance authority remain unapproved. Separate correction execution/recovery receipts and acceptance are absent; implementation, activation and all live actions remain unauthorized. |
-| HR-04 | PARTIAL | Existing closed-run original payslip read regression is covered by HR tests; original publication remains immutable | Replacement statement publication depends on approved correction/settlement policy. |
+| HR-04 | PARTIAL / BLOCKED_POLICY | GARR-76: original owner reads after legitimate publication and closure verified; 159 synthetic PostgreSQL/contract checks passed, including two focused authenticated regressions. The reported closure/read mismatch was not reproduced; no runtime fix. See [HR-04 receipts](#garr-76-hr-04-original-payslip-local-verification-2026-11-28) and [local handoff](local-handoffs/GARR-76-HR-04.md). | HR-03 approved Finance execution and CFG-10 correction/statement policy and independent publication authority remain absent. Replacement issuance, new routes/grants and activation remain unauthorized. |
 | HR-05 | BLOCKED_AUTHORIZATION | Existing compensation/payment authorization gates retained | Named Finance/HR capability assignments and duty matrix are absent. |
 | HR-06 | BLOCKED_POLICY | Existing restricted case scope and encrypted evidence retained | Approved case investigator/decision/appeal process is absent. |
 | HR-07 | BLOCKED_AUTHORIZATION | Reviewed manual employment-change application and reroute retained; no automatic actor introduced | Approved scheduled execution identity and authorization are absent. |
@@ -4963,3 +4963,128 @@ JUnit SHA-256:
   worktree or other task was started. The next input is the restricted approved
   scenario matrix and independently reviewed named-actor duty record, followed
   by a separate explicit assignment before implementation or activation.
+
+## GARR-76 HR-04 original payslip local verification (2026-11-28)
+
+**Original owner-read scope: `Verified`. Overall HR-04: `Partially Verified`;
+replacement issuance remains `BLOCKED_POLICY` and `BLOCKED_AUTHORIZATION`.**
+This entry concerns only HR-04 in the 60-finding queue. The separate 26-finding
+release-thread row remains unchanged. See the
+[local handoff](local-handoffs/GARR-76-HR-04.md) for exact commands, receipts,
+policy gaps and limitations.
+
+### Located behavior and reproduction outcome
+
+Used the existing Mac `main` checkout at
+`b2e3a300f84dfd4211684ea14b66b4f0e6d51b1f`, retaining cumulative work.
+Inspected the owning
+[workforce service](../backend/app/services/hr_workforce_service.py),
+[snapshot/publication/read service](../backend/app/services/hr_payroll_snapshot.py),
+[export service](../backend/app/services/hr_payroll_export.py),
+[settlement/closure service](../backend/app/services/hr_payroll_settlement.py),
+[models](../backend/app/models/hr.py),
+[employee routes](../backend/app/api/v1/hr.py),
+[HR middleware](../backend/app/main.py) and
+[existing payslip UI](../frontend/src/pages/hr/HRPayslips.tsx).
+
+**The documented mismatch was not reproduced through legitimate closure.**
+`close_payroll_period` writes an immutable `HrPayrollClosure` containing the
+reviewed snapshot, CSV and settlement digests; the period remains `locked` and
+the run remains `approved`. Therefore the existing `locked` list/detail
+filters still admit the original publication after actual service closure.
+The [owning guide](HR_WORKFORCE.md#payroll-verification)
+already describes the retained locked period. No historical row/status was
+rewritten to manufacture a failing reproduction. No compatibility relaxation
+or replacement implementation was warranted or made.
+
+Added only
+[`test_hr_payslip_closed_original.py`](../backend/tests/test_hr_payslip_closed_original.py)
+and task documentation. Two positive regressions start with fictional eligible
+employment/approved compensation and policy fixtures, then call the actual
+calculation, independent run approval, original publication, export/payment
+reconciliation and closure services. The positive-export case uses exact
+Decimal `100.05 / 10.01 / 90.04` in synthetic `XXX`; the zero-net case closes
+without inventing a payment or export receipt. Original publication and closure
+receipts are obtained from the services, never seeded or patched.
+
+Both cases verify linked-owner service reads and ordinary password/OTP login
+followed by the existing `/api/v1/hr/me/payslips` list/detail endpoints, bounded
+pagination and `no-store` responses. No authentication dependency is replaced.
+Only fictional maker/reviewer capability checks and the local database session
+factory are mocked; the current role catalogue remains unchanged. The tests
+assert unpublished-list invisibility, publication/closure replay, exact receipt
+digests and independent actor/timestamp evidence, unchanged owner amounts,
+original CSV equality and direct-SQL preservation of every stored column in
+the run, line, publication, export, settlement and closure tables. Three owner
+view audits per case contain no amount payload. This establishes local owner
+read behavior, not company policy approval or real payment evidence.
+
+### Executed verification and preservation
+
+Evidence: `/private/tmp/garr76-hr04-20261128-6gmea6q1/`. The sanitized harness
+disables `.env` loading and allows connections only to its own loopback PG19
+fixture. `LOG_PURGE_ENABLED=false`; no scheduler, Redis, object store or
+external provider was started. SMTP and rate limiting use in-process mocks.
+
+Final result: **159 passed, zero failures/errors/skips in 4.61 seconds**:
+
+- Two new positive PG19 owner-read cases.
+- 34 retained HR-03 correction/original/CLI boundaries.
+- 76 existing payroll-policy validation cases, 40 permission cases and two
+  canonical OpenAPI cases.
+- Five existing publication, export, settlement, correction and closure CLI
+  contract cases using mock transports.
+
+Scoped Ruff, formatting and Mypy passed; frontend `npm run api:types:check`
+passed without regeneration. The API/schema, generated contracts, UI, models,
+migrations, grants and runtime services were unchanged. `graphify update .`
+refreshed the ignored local graph AST-only. Task Markdown links/anchors and
+`git diff --check` passed.
+
+Read-only fixture readback confirmed PostgreSQL `19.0 (Homebrew)`, database
+`garr76_hr04`, port `63892`, head `202605310116`, zero rows in the 12 inspected
+payroll/employee/user/audit tables after rollback, no payroll role grants and
+all three revision-114 unique indexes valid and unique. Task-only PostgreSQL
+was stopped and its synthetic data/socket directories removed; receipts remain.
+No real audit history was purged.
+
+The initial 55 dirty-file fingerprints were retained. Unrelated concurrent
+edits to `test_hr_annual_block_basis.py` and `test_site_attendance.py` were
+separately fingerprinted and preserved. All other initially dirty files outside
+this ledger remain byte-identical; this ledger changes only its single
+60-finding HR-04 row and this appended entry. HEAD remains unchanged. Concurrent
+staging changed the index; that staging was preserved without alteration by
+this task, whose new tests/handoff and ledger delta remain unstaged. No branch/worktree,
+commit, remote write, push, merge, deployment or Plane change occurred.
+
+JUnit SHA-256:
+`13a90f3ddc4a09c9a4b999b7c4bc928c8365d6e7a45a3bce843b90793f06a6c6`.
+New regression SHA-256:
+`b1a357679f1e7be926203a68849502d7d532a260e3714ce46679169cfd250288`.
+Two initial new-fixture failures (compensation proposer field and a reserved
+email domain) were corrected in the new test. A preservation guard also
+stopped one run before collection for the concurrent edit. None established
+an application defect; all final checks above passed.
+
+### Missing policy and remaining acceptance
+
+- **`BLOCKED_POLICY`:** CFG-10 still lacks the approved controlled correction
+  and statement source/version/effective scope, exact positive/negative/zero-net
+  examples and explicit settlement/recovery disposition. HR-03 has no approved
+  correction-linked Finance execution/recovery/independent confirmation
+  contract. Named independent preparer, approver, Finance executor/reconciler
+  and original/replacement publisher duties, scope and effective windows are
+  absent. No role title, opaque reference or test actor supplies this authority.
+- **`BLOCKED_AUTHORIZATION`:** replacement statements, new publication receipts,
+  routes/grants, publication-authority changes, policy activation and every live
+  action remain outside this task. No original snapshot, publication, export or
+  closed payroll was overwritten, reopened or deleted. No exploit or access
+  bypass was attempted or produced.
+- Replacement revision/predecessor/supersession, immutable corrected amounts,
+  latest-version refusal, private historical reads, concurrency and correction
+  status versus cash settlement are unimplemented and unverified. Approval
+  alone does not establish payment. No browser/Computer Use, full-suite,
+  concurrency/load or production acceptance is claimed. The tests cover actual
+  service closure, not an invented historical `period.status="closed"` row.
+  The next dependency is restricted approved policy and independent duty
+  evidence, followed by separate authorization for downstream implementation.
