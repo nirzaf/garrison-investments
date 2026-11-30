@@ -549,10 +549,10 @@ async def test_narrow_project_options_do_not_require_projects_read_or_leak_budge
     class _ProjRepo:
         async def list_projects(
             self, *, unrestricted: bool, **kwargs: Any
-        ) -> tuple[list[Project], int]:
-            del kwargs
+        ) -> tuple[list[tuple[Project, bool]], int]:
+            assert not kwargs.get("include_own_planning")
             observed_unrestricted.append(unrestricted)
-            return [sample_project], 1
+            return [(sample_project, False)], 1
 
     service.projects = cast(Any, _ProjRepo())
 
