@@ -44,11 +44,11 @@ from app.utils.permissions import (
     PERMISSION_INVENTORY_MANAGE,
     PERMISSION_REPORTS_APPROVE,
     PERMISSION_REPORTS_SUBMIT,
+    PROJECT_ENGINEER_REVIEW_ROLES,
     REPORT_APPROVER_ROLES,
     ROLE_ADMINISTRATIVE_EXECUTIVE,
     ROLE_GROUP_PROJECT_MANAGER,
     ROLE_MANAGING_DIRECTOR,
-    ROLE_MEP_PROJECT_MANAGER,
     ROLE_OPERATIONS_DIRECTOR,
     ensure_permission,
     has_permission,
@@ -60,10 +60,10 @@ APPROVAL_PENDING_STATUSES = {"pending", "delegated", "escalated"}
 ENTITY_BACKED_REQUEST_TYPES = {"material_request", "invoice", "daily_report", "document"}
 OPERATING_CURRENCY_APPROVAL_TYPES = {"material_request", "invoice"}
 MATERIAL_STAGE_ROLES = {
-    1: ROLE_MEP_PROJECT_MANAGER,
-    2: ROLE_GROUP_PROJECT_MANAGER,
-    3: ROLE_OPERATIONS_DIRECTOR,
-    4: ROLE_MANAGING_DIRECTOR,
+    1: PROJECT_ENGINEER_REVIEW_ROLES,
+    2: (ROLE_GROUP_PROJECT_MANAGER,),
+    3: (ROLE_OPERATIONS_DIRECTOR,),
+    4: (ROLE_MANAGING_DIRECTOR,),
 }
 MATERIAL_STAGE_STATES = {
     1: "pending_engineer",
@@ -154,23 +154,24 @@ class ApprovalService:
                     "approval_stages": list(required_material_stages(payload.amount)),
                 }
             excluded = {material_submission.submitted_by, actor.id}
-            role = MATERIAL_STAGE_ROLES[step_order]
+            roles = MATERIAL_STAGE_ROLES[step_order]
             if step_order in (1, 2):
+                engineer_id = material_submission.engineer_id
+                manager_id = material_submission.manager_id
                 approver = await self.require_project_reviewer(
                     payload.project_id,
-                    role,
-                    approver_id={
-                        1: material_submission.engineer_id,
-                        2: material_submission.manager_id,
-                    }[step_order],
-                    excluded_user_ids=excluded,
+                    roles,
+                    approver_id=engineer_id if step_order == 1 else manager_id,
+                    excluded_user_ids=excluded | {manager_id if step_order == 1 else engineer_id},
                 )
             else:
                 earlier = await self._material_deciders(
                     payload.request_id, material_submission.submission_revision, step_order
                 )
                 director = await self._first_active_scoped_approver(
-                    payload.project_id, {role}, excluded_user_ids=excluded | set(earlier.values())
+                    payload.project_id,
+                    set(roles),
+                    excluded_user_ids=excluded | set(earlier.values()),
                 )
                 if director is None:
                     raise AppException(
@@ -266,7 +267,7 @@ class ApprovalService:
         if box == "inbox":
             request_types = {"daily_report"}
             if has_permission(actor, PERMISSION_INVENTORY_MANAGE) or (
-                actor.role in MATERIAL_STAGE_ROLES.values()
+                any(actor.role in roles for roles in MATERIAL_STAGE_ROLES.values())
             ):
                 request_types.add("material_request")
             if has_permission(actor, PERMISSION_DOCUMENTS_MANAGE):
@@ -655,12 +656,13 @@ class ApprovalService:
             )
         await self._ensure_entity_actionable(approval, actor)
         eligible = self._decision_roles(approval)
+        excluded = await self._material_delegation_exclusions(approval)
         query = select(User).where(
             business_user_visibility(),
             User.role.in_(eligible),
             User.is_active.is_(True),
             User.deleted_at.is_(None),
-            User.id != actor.id,
+            User.id.not_in(excluded | {actor.id}),
         )
         if approval.submitter_id:
             query = query.where(User.id != approval.submitter_id)
@@ -1128,8 +1130,7 @@ class ApprovalService:
     @staticmethod
     def _decision_roles(approval: Approval) -> frozenset[str]:
         if approval.submission_revision is not None:
-            role = MATERIAL_STAGE_ROLES.get(approval.step_order)
-            return frozenset({role}) if role else frozenset()
+            return frozenset(MATERIAL_STAGE_ROLES.get(approval.step_order, ()))
         return DELEGATION_ELIGIBLE_ROLES.get(approval.request_type, frozenset())
 
     async def _material_stage_is_open(self, approval: Approval) -> bool:
@@ -1153,18 +1154,19 @@ class ApprovalService:
     async def require_project_reviewer(
         self,
         project_id: UUID | None,
-        role: str,
+        role: str | tuple[str, ...],
         *,
         excluded_user_ids: set[UUID],
         approver_id: UUID | None = None,
     ) -> User:
+        roles = (role,) if isinstance(role, str) else role
         query = (
             select(User)
             .join(ProjectMember, ProjectMember.user_id == User.id)
             .where(
                 ProjectMember.project_id == project_id,
                 ProjectMember.deleted_at.is_(None),
-                User.role == role,
+                User.role.in_(roles),
                 User.is_active.is_(True),
                 User.deleted_at.is_(None),
                 User.id.not_in(excluded_user_ids),
@@ -1172,6 +1174,9 @@ class ApprovalService:
         )
         if approver_id is not None:
             query = query.where(User.id == approver_id)
+        if len(roles) > 1 and approver_id is None:
+            role_priority = {key: index for index, key in enumerate(roles)}
+            query = query.order_by(case(role_priority, value=User.role))
         reviewer = await self.session.scalar(
             query.order_by(ProjectMember.assigned_at, User.id)
             .limit(1)
@@ -1290,7 +1295,10 @@ class ApprovalService:
         ):
             return False
         if approval.request_type == "material_request":
-            if not await self._material_stage_is_open(approval):
+            if (
+                not await self._material_stage_is_open(approval)
+                or recipient.id in await self._material_delegation_exclusions(approval)
+            ):
                 return False
         elif approval.request_type == "daily_report":
             report = await self.session.scalar(
@@ -1324,6 +1332,20 @@ class ApprovalService:
                     ProjectMember.deleted_at.is_(None),
                 )
             )
+        )
+
+    async def _material_delegation_exclusions(self, approval: Approval) -> set[UUID]:
+        revision = approval.submission_revision
+        if approval.request_type != "material_request" or revision is None:
+            return set()
+        submission = await self.session.get(
+            MaterialRequestSubmission, (approval.request_id, revision)
+        )
+        if approval.step_order == 1:
+            return {submission.manager_id} if submission else set()
+        earlier = await self._material_deciders(approval.request_id, revision, approval.step_order)
+        return set(earlier.values()) | (
+            {submission.engineer_id} if submission and approval.step_order == 2 else set()
         )
 
     async def _ensure_delegate_eligible(
@@ -1360,6 +1382,12 @@ class ApprovalService:
         if delegate.role not in eligible:
             raise AppException(
                 "This user cannot approve this request type.",
+                status_code=403,
+                error_code="DELEGATION_ROLE_FORBIDDEN",
+            )
+        if delegate.id in await self._material_delegation_exclusions(approval):
+            raise AppException(
+                "Each material approval stage requires an independent reviewer.",
                 status_code=403,
                 error_code="DELEGATION_ROLE_FORBIDDEN",
             )
@@ -1554,18 +1582,25 @@ class ApprovalService:
                 status_code=409,
                 error_code="REQUEST_STATUS_INVALID",
             )
-        role = MATERIAL_STAGE_ROLES[stage]
+        roles = MATERIAL_STAGE_ROLES[stage]
         if stage in (1, 2):
+            other_id = submission.manager_id if stage == 1 else submission.engineer_id
+            if actor.id == other_id:
+                raise AppException(
+                    "You are not the independent reviewer assigned to this stage.",
+                    status_code=403,
+                    error_code="APPROVAL_FORBIDDEN",
+                )
             await self.require_project_reviewer(
                 request.project_id,
-                role,
+                roles,
                 approver_id=actor.id,
-                excluded_user_ids={submission.submitted_by},
+                excluded_user_ids={submission.submitted_by, other_id},
             )
         elif not await self.session.scalar(
             select(User.id).where(
                 User.id == actor.id,
-                User.role == role,
+                User.role.in_(roles),
                 User.is_active.is_(True),
                 User.deleted_at.is_(None),
                 User.id != submission.submitted_by,

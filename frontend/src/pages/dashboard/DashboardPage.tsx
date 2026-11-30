@@ -9,6 +9,7 @@ import {
   getUpcomingAnniversaries,
   getUpcomingBirthdays
 } from '../../api/dashboard';
+import { listProjects } from '../../api/projects';
 import { preferredNavigation, visibleNavigation } from '../../components/layout/navigation';
 import { DataState } from '../../components/shared/DataState';
 import { PageHeader } from '../../components/shared/PageHeader';
@@ -50,6 +51,14 @@ function DashboardContent() {
     refetchInterval: 180_000,
     retry: (count, error) => count < 1 && !accessDenied(error)
   });
+  const showProjects = Boolean(user?.id && user.permissions?.includes('projects:read')
+    && (user.role === 'group_project_manager' || user.role === 'mep_project_manager'));
+  const recentProjects = useQuery({
+    queryKey: ['projects', 'dashboard', ...scope],
+    queryFn: ({ signal }) => listProjects({ include_own_planning: true, limit: 5 }, signal),
+    enabled: showProjects,
+    retry: (count, error) => count < 1 && !accessDenied(error)
+  });
   const denied = accessDenied(summary.error);
   const data = denied ? undefined : summary.data;
   const visible = visibleNavigation(user?.permissions ?? [], user?.role ?? '');
@@ -88,6 +97,35 @@ function DashboardContent() {
           </div>
         </section>
       </div>
+
+      {showProjects && (
+        <section aria-labelledby="dashboard-recent-projects" className="rounded-lg border border-theme-border bg-theme-card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="dashboard-recent-projects" className="font-semibold">Recent projects</h2>
+            <Link className="button-secondary" to="/projects">View project register</Link>
+          </div>
+          <DashboardData query={recentProjects} message="Could not load recent projects.">
+            {recentProjects.data?.items.length ? (
+              <ul className="mt-2 divide-y divide-theme-border">
+                {recentProjects.data.items.map((project) => (
+                  <li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2" key={project.id}>
+                    {project.assignment_required ? (
+                      <span className="break-words font-medium">{project.name}</span>
+                    ) : (
+                      <Link className="break-words font-medium text-theme-link hover:underline" to={`/projects?projectId=${project.id}`}>
+                        {project.name}
+                      </Link>
+                    )}
+                    <span className="text-sm text-theme-text-secondary">
+                      {project.assignment_required ? 'Planning · Awaiting project assignment' : project.status.replace(/_/g, ' ')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="mt-2 text-sm text-theme-text-secondary">No projects to show.</p>}
+          </DashboardData>
+        </section>
+      )}
 
       <DashboardData query={summary} message="Could not load the operations overview.">
         <div className="space-y-7">

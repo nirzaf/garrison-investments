@@ -29,7 +29,7 @@ from app.utils.permissions import (
     OFFICIAL_REPORT_AUTHOR_ROLES,
     PERMISSION_REPORTS_SUBMIT,
     PERMISSION_REPORTS_VIEW,
-    ROLE_MEP_PROJECT_MANAGER,
+    PROJECT_ENGINEER_REVIEW_ROLES,
     ROLE_QUANTITY_SURVEYOR,
     SUPERVISOR_ROLES,
     ensure_permission,
@@ -347,7 +347,7 @@ class ReportingService:
             )
         reviewers = ApprovalService(self.session)
         engineer = await reviewers.require_project_reviewer(
-            update.project_id, ROLE_MEP_PROJECT_MANAGER, excluded_user_ids={actor.id}
+            update.project_id, PROJECT_ENGINEER_REVIEW_ROLES, excluded_user_ids={actor.id}
         )
         qs = None
         if update.completed_quantity is not None or update.completed_area:
@@ -391,8 +391,10 @@ class ReportingService:
     async def review_supervisor_update(
         self, update_id: UUID, payload: SupervisorUpdateDecisionRequest, actor: User
     ) -> SupervisorUpdate:
-        role = ROLE_QUANTITY_SURVEYOR if payload.stage == "qs" else ROLE_MEP_PROJECT_MANAGER
-        if actor.role != role:
+        roles = (
+            (ROLE_QUANTITY_SURVEYOR,) if payload.stage == "qs" else PROJECT_ENGINEER_REVIEW_ROLES
+        )
+        if actor.role not in roles:
             raise PermissionDeniedException("perform this progress review")
         await self.updates.lock_correction_roots([update_id])
         update = await self.updates.get_by_id(update_id, for_update=True)
@@ -419,7 +421,7 @@ class ReportingService:
         await self._ensure_active_project(update.project_id)
         await ApprovalService(self.session).require_project_reviewer(
             update.project_id,
-            role,
+            roles,
             approver_id=actor.id,
             excluded_user_ids={update.supervisor_id},
         )

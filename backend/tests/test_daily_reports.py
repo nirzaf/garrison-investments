@@ -124,14 +124,19 @@ async def setup_project_team(
     confirm_progress: bool = True,
     quantities: bool = False,
     supervisor_role: str = "site_supervisor",
+    progress_reviewer_role: str = "mep_project_manager",
 ) -> dict[str, str]:
     from tests.test_photos import jpeg_bytes
 
     op_email, op_password = await create_user("operations_director")
     engineer_email, engineer_password = await create_user("quantity_surveyor")
     supervisor_email, supervisor_password = await create_user(supervisor_role)
-    reviewer_email, reviewer_password = await create_user("mep_project_manager")
-    manager_email, manager_password = await create_user("group_project_manager")
+    reviewer_email, reviewer_password = await create_user(progress_reviewer_role)
+    manager_role = (
+        "group_project_manager" if progress_reviewer_role == "mep_project_manager"
+        else "managing_director"
+    )
+    manager_email, manager_password = await create_user(manager_role)
     non_submitter_email, non_submitter_password = await create_user("administrative_executive")
     op_token = await login_for_token(client, op_email, op_password)
     engineer_token = await login_for_token(client, engineer_email, engineer_password)
@@ -183,7 +188,7 @@ async def setup_project_team(
     reviewer = (await client.get("/api/v1/auth/me", headers=reviewer_headers)).json()
     assigned = await client.post(
         f"/api/v1/projects/{project['id']}/members",
-        json={"user_id": reviewer["id"], "role_in_project": "mep_project_manager"},
+        json={"user_id": reviewer["id"], "role_in_project": progress_reviewer_role},
         headers={"Authorization": f"Bearer {op_token}"},
     )
     assert assigned.is_success, assigned.text

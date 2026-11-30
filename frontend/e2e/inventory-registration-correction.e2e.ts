@@ -41,7 +41,7 @@ test('correction asset selector shows eligible assets and revalidates after cust
   browser, page, request
 }) => {
   const [director, supervisor, engineer] = seedProjectAccounts(
-    'managing_director', 'site_supervisor', 'mep_project_manager'
+    'managing_director', 'site_supervisor', 'group_project_manager'
   );
   const directorPage = await browser.newPage();
   const engineerPage = await browser.newPage();

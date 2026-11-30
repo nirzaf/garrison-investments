@@ -64,6 +64,18 @@ def test_discover_every_command_and_validate_global_arguments():
     assert code == 2 and envelope["changed"] is False
 
 
+def test_projects_list_can_include_own_planning_entries():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert request.url.path == "/api/v1/projects"
+        assert request.url.params["include_own_planning"] == "true"
+        return response({"items": [{"id": PROJECT, "assignment_required": True}], "total": 1})
+
+    code, envelope = invoke(["projects", "list", "--include-own-planning"], handler)
+    assert code == 0
+    assert envelope["data"]["items"] == [{"id": PROJECT, "assignment_required": True}]
+
+
 def test_otp_session_refresh_logout_and_output_are_private(tmp_path, monkeypatch):
     monkeypatch.delenv("GARRISON_ACCESS_TOKEN")
     tmp_path.chmod(0o700)

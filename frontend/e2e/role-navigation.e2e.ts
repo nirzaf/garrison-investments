@@ -86,6 +86,7 @@ const cases: RoleCase[] = [
       'Reports',
       'Supervisor updates',
       'Materials',
+      'Suppliers',
       'Finance',
       'Documents',
       'Quotations',

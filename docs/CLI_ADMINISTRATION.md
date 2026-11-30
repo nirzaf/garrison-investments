@@ -942,9 +942,16 @@ python -m scripts.garrisonctl users list --active --role quantity_surveyor \
   --limit 50 --offset 0 --json
 python -m scripts.garrisonctl users show --email qs@example.com --json
 python -m scripts.garrisonctl projects list --status active --search warehouse --json
+python -m scripts.garrisonctl projects list --include-own-planning --json
 python -m scripts.garrisonctl projects show --project-id "$PROJECT_ID" --json
 python -m scripts.garrisonctl projects members list --project-id "$PROJECT_ID" --json
 ```
+
+Use `roles permissions --role group_project_manager` to read the current grants,
+including `suppliers:manage`. `projects list --include-own-planning` includes
+the same limited Planning entries shown to Group and MEP Project Managers in
+the portal. Project detail and membership commands keep their existing scope.
+Supplier and site review actions use the existing portal/API workflows.
 
 Use the IDs returned by these reads as `USER_ID` and `PROJECT_ID` in the examples below. Review a member's company role with `users show --user-id "$USER_ID"` if you have user directory access. Compare the role permissions with project memberships to check assignment scope. List commands use `--limit` and `--offset` where supported.
 

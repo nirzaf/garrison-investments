@@ -109,7 +109,8 @@ HR_MANAGER_GRANTS = HR_MANAGER_CORE_GRANTS | {
 EFFECTIVE_GRANTS = {
     **{role: grants for role, grants in EXPECTED_GRANTS.items() if role != "hr_executive"},
     "hr_executive_reader": EXPECTED_GRANTS["hr_executive"] - {"reports:view"},
-    "group_project_manager": EXPECTED_GRANTS["group_project_manager"] | {"financial:view"},
+    "group_project_manager": EXPECTED_GRANTS["group_project_manager"]
+    | {"financial:view", "suppliers:manage"},
     "hr_manager": (
         EXPECTED_GRANTS["hr_manager"]
         - {"users:manage", "audit:view", "documents:view", "reports:view", "reports:approve"}
@@ -128,6 +129,11 @@ def test_exact_role_and_permission_catalogues_match_independent_matrix() -> None
     assert ALL_PERMISSIONS == set(PERMISSIONS + QUOTATION_PERMISSIONS)
     assert len(BUSINESS_ROLES) == 10
     assert len(ALL_PERMISSIONS) == 18
+    mep = ROLE_PERMISSIONS["mep_project_manager"]
+    gpm = ROLE_PERMISSIONS["group_project_manager"]
+    assert len(mep) == 12
+    assert len(gpm) == 13
+    assert gpm == mep | {"financial:view"}
 
 
 def test_independent_matrix_retains_source_hashes_and_coordinates() -> None:

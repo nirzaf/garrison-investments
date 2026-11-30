@@ -1139,7 +1139,8 @@ attendance date and status, arrival and departure when recorded, worked hours,
 overtime, and any exception notes.
 
 The assigned Site Engineer reviews the current submission before an independent
-HR Manager can verify it. Each reviewer can return it with an explanation.
+HR Manager can verify it. For new submissions, an eligible project-assigned MEP
+Project Manager is preferred, with an eligible Group Project Manager as fallback. Each reviewer can return it with an explanation.
 A correction creates a new version with a fresh review sequence. The site view
 shows submitted and HR-confirmed manpower counts separately. Ordinary HR
 attendance entry and import paths cannot skip the checks for a site worker.

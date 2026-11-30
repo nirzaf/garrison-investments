@@ -63,9 +63,10 @@ from app.utils.permissions import (
     COMPANY_RESOURCE_ROLES,
     PERMISSION_PROJECTS_READ,
     PERMISSION_REPORTS_APPROVE,
+    PERMISSION_SUPPLIERS_MANAGE,
+    PROJECT_ENGINEER_REVIEW_ROLES,
     PROTECTED_USER_ROLES,
     REPORT_APPROVER_ROLES,
-    ROLE_MEP_PROJECT_MANAGER,
     permissions_for_role,
 )
 from app.utils.portal_navigation import navigation_visibility
@@ -721,19 +722,41 @@ async def read_company_user_access(
                 )
             )
 
-        # MEP planning setup exception explanation
-        if user.role == ROLE_MEP_PROJECT_MANAGER:
+        if user.role in PROJECT_ENGINEER_REVIEW_ROLES:
             explanations.append(
                 SupportAccessExplanationItem(
                     subject_key="mep_planning_setup",
-                    label="MEP priced planning project creation",
+                    label="Planning project creation",
                     allowed=user.is_active,
                     category="allowed" if user.is_active else "account_inactive",
                     explanation=(
-                        "MEP Project Manager may create priced projects in 'planning' "
-                        "status, but creation does not automatically grant ongoing "
-                        "project membership or financial read authority."
+                        f"{role_label} may create unpriced Planning projects and see their "
+                        "own entries awaiting assignment. Project details require membership."
                     ),
+                )
+            )
+
+            explanations.append(
+                SupportAccessExplanationItem(
+                    subject_key="project_engineer_review",
+                    label="Site engineer review eligibility",
+                    allowed=user.is_active,
+                    category="allowed" if user.is_active else "account_inactive",
+                    explanation=(
+                        "An active project member can decide a technical stage when assigned "
+                        "to that submission. New assignments prefer an eligible MEP Project "
+                        "Manager. Material engineer and manager decisions require separate people."
+                    ),
+                )
+            )
+        if PERMISSION_SUPPLIERS_MANAGE in role_perms:
+            explanations.append(
+                SupportAccessExplanationItem(
+                    subject_key="supplier_management",
+                    label="Supplier management",
+                    allowed=user.is_active,
+                    category="allowed" if user.is_active else "account_inactive",
+                    explanation="Includes supplier registration, compliance and TDS documents.",
                 )
             )
 

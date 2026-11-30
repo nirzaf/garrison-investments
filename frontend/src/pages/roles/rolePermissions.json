@@ -88,6 +88,7 @@
       "reports:submit",
       "reports:approve",
       "inventory:view",
+      "suppliers:manage",
       "documents:view",
       "financial:view",
       "quotations:view",

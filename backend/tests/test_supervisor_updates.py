@@ -116,9 +116,16 @@ async def setup_assigned_supervisor_project(client: httpx.AsyncClient):
     return project, supervisor_token, engineer_token
 
 
-@pytest.mark.parametrize("supervisor_role", ["site_supervisor", "senior_site_supervisor"])
+@pytest.mark.parametrize(
+    ("supervisor_role", "reviewer_role"),
+    [
+        ("site_supervisor", "mep_project_manager"),
+        ("senior_site_supervisor", "mep_project_manager"),
+        ("site_supervisor", "group_project_manager"),
+    ],
+)
 async def test_supervisor_requires_photo_and_separate_site_confirmations(
-    supervisor_role: str,
+    supervisor_role: str, reviewer_role: str,
 ) -> None:
     await skip_if_database_unavailable()
     from tests.test_daily_reports import report_payload, setup_project_team
@@ -130,6 +137,7 @@ async def test_supervisor_requires_photo_and_separate_site_confirmations(
             confirm_progress=False,
             quantities=True,
             supervisor_role=supervisor_role,
+            progress_reviewer_role=reviewer_role,
         )
         owner = {"Authorization": f"Bearer {team['supervisor_token']}"}
         qs = {"Authorization": f"Bearer {team['engineer_token']}"}

@@ -78,6 +78,22 @@ function manualFor(role: string, permissions: string[]): Manual | undefined {
         'A permission does not provide access to every record. Project, report, document, and evidence access is limited by the applicable business scope.'
     }
   ];
+  if (granted.has('suppliers:manage')) {
+    sections.push({
+      id: 'supplier-management',
+      title: 'Manage suppliers and compliance',
+      icon: '📋',
+      content: 'Open Suppliers to register or update a supplier, manage compliance, and upload or retrieve TDS documents.'
+    });
+  }
+  if (role === 'mep_project_manager' || role === 'group_project_manager') {
+    sections.push({
+      id: 'project-engineer-reviews',
+      title: 'Engineering reviews',
+      icon: '🏗️',
+      content: 'Review assigned material requests, supervisor updates, inventory registrations, and site attendance in their respective workspaces. New technical assignments prefer an eligible MEP Project Manager. A different Group Project Manager must decide the manager stage of a material request if you verified the technical stage.'
+    });
+  }
   if (granted.has('quotations:view')) {
     sections.push({
       id: 'quotation-register',

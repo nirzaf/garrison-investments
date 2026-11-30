@@ -47,17 +47,23 @@ async def isolated_engine_pool():
     await engine.dispose()
 
 
-async def test_site_attendance_requires_independent_engineer_and_hr_checks() -> None:
+@pytest.mark.parametrize("reviewer_role", ["mep_project_manager", "group_project_manager"])
+async def test_site_attendance_requires_independent_engineer_and_hr_checks(
+    reviewer_role: str,
+) -> None:
     await skip_if_database_unavailable()
     supervisor, supervisor_password = await create_user("site_supervisor")
-    engineer, engineer_password = await create_user("mep_project_manager")
-    other_engineer, other_password = await create_user("mep_project_manager")
-    manager, _ = await create_user("group_project_manager")
+    engineer, engineer_password = await create_user(reviewer_role)
+    other_engineer, other_password = await create_user(reviewer_role)
+    manager, _ = await create_user(
+        "group_project_manager" if reviewer_role == "mep_project_manager" else "operations_director"
+    )
     hr_manager, hr_password = await create_user("hr_manager")
     project = await create_project(manager, engineer)
     day = business_today()
     period = HrPayrollPeriod(
-        id=uuid4(), period_code="site-test", period_start=day, period_end=day, pay_date=day
+        id=uuid4(), period_code=f"site-{uuid4().hex[:8]}",
+        period_start=day, period_end=day, pay_date=day
     )
 
     async with AsyncSessionLocal() as session:
@@ -1318,11 +1324,12 @@ async def so02_historical_site():
             ("hr", "hr_manager"),
             ("peer_recorder", "site_supervisor"),
             ("peer_engineer", "mep_project_manager"),
+            ("manager", "group_project_manager"),
             ("subject", "hr_manager"),
             ("foreign_engineer", "mep_project_manager"),
         )
     }
-    manager, _ = await create_user("group_project_manager")
+    manager = accounts["manager"][0]
     project = await create_project(manager, accounts["engineer"][0])
     await create_project(manager, accounts["foreign_engineer"][0])
     day = business_today() - timedelta(days=14)
@@ -1651,7 +1658,7 @@ async def test_so02_historical_correction_without_configured_reviewer_is_atomic(
     entry = returned.json()
     before = await _so02_receipts(client, entry["id"], headers["hr"])
     async with AsyncSessionLocal.begin() as session:
-        for name in ("engineer", "peer_engineer"):
+        for name in ("engineer", "peer_engineer", "manager"):
             actor = await session.get(User, accounts[name][0].id)
             assert actor is not None
             actor.is_active = False

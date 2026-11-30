@@ -94,7 +94,10 @@ export function InventoryRegistrationPanel({ items, locations, refreshStock }: I
           key={record.id}
           record={record}
           isOwner={supervisor && record.created_by === user?.id}
-          canReview={user?.role === 'mep_project_manager' && record.reviewer_id === user.id}
+          canReview={
+            !!user && ['mep_project_manager', 'group_project_manager'].includes(user.role)
+            && record.reviewer_id === user.id
+          }
           onCorrection={() => { setCorrection(record); setFormOpen(true); }}
           refresh={refresh}
         />

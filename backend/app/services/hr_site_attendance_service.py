@@ -44,9 +44,8 @@ from app.utils.links import append_link, build_frontend_url
 from app.utils.permissions import (
     COMPANY_RESOURCE_ROLES,
     PERMISSION_HR_ATTENDANCE_APPROVE,
-    ROLE_GROUP_PROJECT_MANAGER,
+    PROJECT_ENGINEER_REVIEW_ROLES,
     ROLE_HR_MANAGER,
-    ROLE_MEP_PROJECT_MANAGER,
     SUPERVISOR_ROLES,
     ensure_permission,
 )
@@ -56,11 +55,7 @@ from app.utils.time import business_today
 SITE_ATTENDANCE_ROLES = (
     SUPERVISOR_ROLES
     | COMPANY_RESOURCE_ROLES
-    | {
-        ROLE_MEP_PROJECT_MANAGER,
-        ROLE_GROUP_PROJECT_MANAGER,
-        ROLE_HR_MANAGER,
-    }
+    | {*PROJECT_ENGINEER_REVIEW_ROLES, ROLE_HR_MANAGER}
 )
 
 
@@ -395,8 +390,8 @@ class HrSiteAttendanceService:
     async def decide(
         self, entry_id: UUID, payload: SiteAttendanceDecisionRequest, actor: User
     ) -> SiteAttendanceResponse:
-        expected_role = ROLE_HR_MANAGER if payload.stage == "hr" else ROLE_MEP_PROJECT_MANAGER
-        if actor.role != expected_role:
+        roles = (ROLE_HR_MANAGER,) if payload.stage == "hr" else PROJECT_ENGINEER_REVIEW_ROLES
+        if actor.role not in roles:
             raise PermissionDeniedException("perform this site attendance review")
         if actor.role == ROLE_HR_MANAGER:
             ensure_permission(actor, PERMISSION_HR_ATTENDANCE_APPROVE)
@@ -430,7 +425,7 @@ class HrSiteAttendanceService:
         if payload.stage == "engineer":
             await ApprovalService(self.session).require_project_reviewer(
                 requirements.project_id,
-                ROLE_MEP_PROJECT_MANAGER,
+                PROJECT_ENGINEER_REVIEW_ROLES,
                 approver_id=actor.id,
                 excluded_user_ids={submission.submitted_by},
             )
@@ -508,7 +503,7 @@ class HrSiteAttendanceService:
             excluded.add(employee.user_id)
         engineer = await ApprovalService(self.session).require_project_reviewer(
             payload.project_id,
-            ROLE_MEP_PROJECT_MANAGER,
+            PROJECT_ENGINEER_REVIEW_ROLES,
             excluded_user_ids=excluded,
         )
         await self._hr_reviewers({*excluded, engineer.id})

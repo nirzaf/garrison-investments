@@ -310,7 +310,9 @@ function SiteAttendanceDetails({ record, userId, role, onCorrection, refresh }: 
   const [comments, setComments] = useState('');
   const submission = record.submission;
   const details = submission.requirements;
-  const isEngineer = record.stage === 'pending_engineer' && role === 'mep_project_manager' && submission.engineer_id === userId;
+  const isEngineer = record.stage === 'pending_engineer'
+    && (role === 'mep_project_manager' || role === 'group_project_manager')
+    && submission.engineer_id === userId;
   const isHR = record.stage === 'pending_hr' && role === 'hr_manager' && submission.engineer_id !== userId;
   const eligibleCorrection = isSupervisor(role) && submission.submitted_by === userId &&
     ['approved', 'returned', 'rejected'].includes(record.stage);

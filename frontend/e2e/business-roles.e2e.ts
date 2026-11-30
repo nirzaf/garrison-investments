@@ -4963,8 +4963,8 @@ test('reviewed recovery opens the reset confirmation without requesting another 
   await expect(page.getByRole('button', { name: 'Send reset code' })).toBeVisible();
 });
 
-test('site attendance remains unconfirmed until the assigned engineer and HR verify it', async ({ page, browser }) => {
-  const [supervisor, engineer, hr] = seedProjectAccounts('site_supervisor', 'mep_project_manager', 'hr_manager');
+test('site attendance remains unconfirmed until the assigned GPM and HR verify it', async ({ page, browser }) => {
+  const [supervisor, engineer, hr] = seedProjectAccounts('site_supervisor', 'group_project_manager', 'hr_manager');
   const worker: { id: string; code: string } = JSON.parse(execFileSync(
     PYTHON_BIN, ['-m', 'tests.browser_fixtures', 'seed-site-worker', '--project-id', supervisor.projectId],
     { cwd: BACKEND_DIR, encoding: 'utf8' }

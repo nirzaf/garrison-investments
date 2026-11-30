@@ -928,16 +928,19 @@ async def test_request_project_lookup_and_write_share_active_role_and_membership
                     assert expected in result.json()["detail"]
 
 
-async def test_registration_requires_evidence_and_confirms_one_receipt() -> None:
+@pytest.mark.parametrize("reviewer_role", ["mep_project_manager", "group_project_manager"])
+async def test_registration_requires_evidence_and_confirms_one_receipt(reviewer_role: str) -> None:
     await skip_if_database_unavailable()
     from sqlalchemy import func, select
 
     from app.models.inventory import InventoryAsset, InventoryLocationStock, InventoryMovement
     from tests.test_photos import jpeg_bytes
 
-    pm, _ = await create_user("group_project_manager")
-    engineer, engineer_password = await create_user("mep_project_manager")
-    outsider, outsider_password = await create_user("mep_project_manager")
+    pm, _ = await create_user(
+        "group_project_manager" if reviewer_role == "mep_project_manager" else "operations_director"
+    )
+    engineer, engineer_password = await create_user(reviewer_role)
+    outsider, outsider_password = await create_user(reviewer_role)
     supervisor, supervisor_password = await create_user("senior_site_supervisor")
     director, director_password = await create_user("operations_director")
     surveyor, surveyor_password = await create_user("quantity_surveyor")
@@ -1224,6 +1227,8 @@ async def test_registration_requires_evidence_and_confirms_one_receipt() -> None
     "op_threshold,md_threshold,cost,stages,scenario",
     [
         (None, None, "10000", (1, 2), ""),
+        (None, None, "10000", (1, 2), "gpm-technical"),
+        (None, None, "10000", (1, 2), "promoted-technical"),
         ("1000", None, "999.99", (1, 2), ""),
         ("1000", None, "1000", (1, 2, 3), ""),
         (None, "5000", "5000", (1, 2, 4), ""),
@@ -1248,6 +1253,8 @@ async def test_registration_requires_evidence_and_confirms_one_receipt() -> None
     ],
     ids=[
         "default",
+        "gpm-technical",
+        "promoted-technical",
         "below",
         "operations-boundary",
         "md-only",
@@ -1282,11 +1289,23 @@ async def test_material_director_stage_sequence(
     monkeypatch.setattr("app.services.approval_service.get_settings", lambda: policy)
     operations, ops_password = await create_user("operations_director")
     director, md_password = await create_user("managing_director")
-    engineer, engineer_password = await create_user("mep_project_manager")
+    engineer, engineer_password = await create_user(
+        "group_project_manager" if scenario == "gpm-technical" else "mep_project_manager"
+    )
     manager, manager_password = await create_user("group_project_manager")
     supervisor, supervisor_password = await create_user("site_supervisor")
     project = await create_project(manager, engineer)
     async with AsyncSessionLocal.begin() as session:
+        if scenario == "gpm-technical":
+            from sqlalchemy import select
+
+            assignment = await session.scalar(
+                select(ProjectMember).where(
+                    ProjectMember.project_id == project.id, ProjectMember.user_id == engineer.id
+                )
+            )
+            assert assignment is not None
+            assignment.assigned_at -= timedelta(days=1)
         session.add_all(
             [
                 ProjectMember(project_id=project.id, user_id=user.id)
@@ -1352,6 +1371,21 @@ async def test_material_director_stage_sequence(
             ],
         }
         owner_headers = {"Authorization": f"Bearer {owner}"}
+        if scenario == "gpm-technical":
+            async with AsyncSessionLocal.begin() as session:
+                manager_account = await session.get(User, manager.id)
+                assert manager_account is not None
+                manager_account.is_active = False
+            no_second_reviewer = await client.post(
+                "/api/v1/inventory/requests", json=payload, headers=owner_headers
+            )
+            assert no_second_reviewer.status_code == 409, no_second_reviewer.text
+            assert no_second_reviewer.json()["error_code"] == "APPROVER_NOT_CONFIGURED"
+            async with AsyncSessionLocal.begin() as session:
+                manager_account = await session.get(User, manager.id)
+                assert manager_account is not None
+                manager_account.is_active = True
+
         created = await client.post(
             "/api/v1/inventory/requests",
             json=payload,
@@ -1402,6 +1436,12 @@ async def test_material_director_stage_sequence(
                 material_operations_approval_threshold=next_operations,
                 material_md_approval_threshold=next_md,
             )
+        if scenario == "promoted-technical":
+            async with AsyncSessionLocal.begin() as session:
+                assigned_engineer = await session.get(User, engineer.id)
+                assert assigned_engineer is not None
+                assigned_engineer.role = "group_project_manager"
+
         tokens = {
             1: await login_for_token(client, engineer, engineer_password),
             2: await login_for_token(client, manager, manager_password),
@@ -1415,6 +1455,34 @@ async def test_material_director_stage_sequence(
             4: "pending_md",
         }
         for stage in stages:
+            if scenario.endswith("-technical"):
+                approval = await material_inbox_item(client, tokens[stage], request_id)
+                other_stage = 2 if stage == 1 else 1
+                other_reviewer = manager if stage == 1 else engineer
+                delegates = await client.get(
+                    f"/api/v1/approvals/{approval['id']}/delegates",
+                    headers={"Authorization": f"Bearer {tokens[stage]}"},
+                )
+                assert delegates.status_code == 200, delegates.text
+                assert str(other_reviewer.id) not in {
+                    delegate["id"] for delegate in delegates.json()["items"]
+                }
+                delegated = await client.post(
+                    f"/api/v1/approvals/{approval['id']}/delegate",
+                    json={
+                        "delegated_to_id": str(manager.id if stage == 1 else engineer.id),
+                        "reason": "Attempt to assign both material decisions to the same reviewer",
+                        "expected_submission_revision": 1,
+                    },
+                    headers={"Authorization": f"Bearer {tokens[stage]}"},
+                )
+                assert delegated.status_code == 403, delegated.text
+                denied = await client.post(
+                    f"/api/v1/approvals/{approval['id']}/approve",
+                    json={"expected_submission_revision": 1},
+                    headers={"Authorization": f"Bearer {tokens[other_stage]}"},
+                )
+                assert denied.status_code == 403, denied.text
             current = await client.get(
                 "/api/v1/inventory/requests", headers=headers, params={"request_id": request_id}
             )

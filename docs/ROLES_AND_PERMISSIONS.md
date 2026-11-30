@@ -88,7 +88,7 @@ See [feedback and triage](LOGGING_AND_REMOTE_CLI.md#user-feedback-and-triage).
 
 Managing Directors and Operations Directors may create projects with zero or more initial BOQ items and add priced BOQ items later from editable project details. Each later item is validated and audited while the project row is locked; existing items are preserved. Existing director-only CSV/XLSX project and priced BOQ imports remain unchanged. Financial values continue to require `financial:view`.
 
-Group and MEP Project Managers may create Planning projects with milestones and no budget or initial BOQ items. Their Projects register shows limited summaries of Planning projects they created that are still awaiting their first assignment. This also applies to Planning projects created before a change between the two roles. The summary gives no financial details, project detail or edit access. Active membership is still required for project detail and related workflows, and explicit revocation removes the entry. Directors continue to control project assignment and priced project setup.
+Group and MEP Project Managers may create Planning projects with milestones and no budget or initial BOQ items. Their Projects register shows limited summaries of Planning projects they created that are still awaiting their first assignment. This also applies to Planning projects created before a change between the two roles. The summary gives no financial details, project detail or edit access. Active membership is still required for project detail and related workflows, and explicit revocation removes the entry. The dashboard’s Recent projects panel uses the same scope and labels unassigned drafts separately from active projects. Directors continue to control project assignment and priced project setup.
 
 Rollback: revert the BOQ route/service and matching frontend/API contract changes together using the supported release process. Keep persisted project and BOQ records intact.
 
@@ -138,7 +138,7 @@ or an actor's role. Actual review/application remains blocked by
 | `reports:approve` | ✓ | ✓ | ✓ | ✓ | | | | | | |
 | `inventory:view` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ | |
 | `inventory:manage` | ✓ | ✓ | | | | | | | | |
-| `suppliers:manage` | ✓ | ✓ | | ✓ | ✓ | | | | ✓ | |
+| `suppliers:manage` | ✓ | ✓ | ✓ | ✓ | ✓ | | | | ✓ | |
 | `documents:view` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ | ✓ |
 | `documents:manage` | ✓ | ✓ | | | | | | | | |
 | `financial:view` | ✓ | ✓ | ✓ | | | | | | | |
@@ -150,7 +150,9 @@ for Group and MEP Project Managers. [Quotation Register](QUOTATIONS.md#access)
 
 MD = Managing Director; OD = Operations Director; Group PM = Group Project Manager; MEP PM = MEP Project Manager; QS =
 Quantity Surveyor. The grant sets are explicit: a permission does not imply another
-permission, and a role receives no future permission by default.
+permission. Group Project Manager has the 12 MEP Project Manager grants plus
+assigned-project `financial:view`. The shared `suppliers:manage` grant covers
+supplier registration, updates, compliance and TDS documents.
 
 ## HR permissions
 
@@ -205,8 +207,8 @@ current portal role. [Permission definitions and grants](../backend/app/utils/pe
 - Managing Director and Operations Director retain general inventory management.
   Both supervisor roles can create and correct their own material requests and
   register inventory on assigned projects. They can save and resume private drafts
-  and select eligible assets from the registration chain. The assigned MEP Project Manager
-  verifies a submitted material request, and the assigned Group Project Manager
+  and select eligible assets from the registration chain. The assigned site engineer
+  verifies a submitted material request. A different assigned Group Project Manager
   then reviews it. When a configured threshold applies, the designated director
   reviews the later stage. Overdue visibility does not confer decision authority.
   Directors and assigned Administrative Executives can
@@ -227,8 +229,10 @@ current portal role. [Permission definitions and grants](../backend/app/utils/pe
   self-approval and requires project membership for non-director decisions.
   [Role eligibility](../backend/app/utils/permissions.py) · [Report service](../backend/app/services/report_service.py) · [Supervisor service](../backend/app/services/reporting_service.py)
 - Assigned Quantity Surveyors review applicable area and quantity evidence and
-  assigned MEP Project Managers confirm technical progress. The assigned engineer
-  reviews staged inventory and site attendance. An independent HR Manager verifies
+  the assigned site engineer confirms technical progress and reviews staged inventory
+  and site attendance. New submissions prefer an eligible MEP Project Manager and can
+  select an eligible Group Project Manager when needed. Pending submissions retain
+  their reviewer assignments. An independent HR Manager verifies
   attendance after the engineer. Site attendance access does not grant access to
   other employees’ personnel records or change payroll policy.
 - Approval visibility and action eligibility differ. Normal self-approval and

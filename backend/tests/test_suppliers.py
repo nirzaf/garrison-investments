@@ -86,11 +86,12 @@ class FakeMinioClient:
         return f"https://files.example.test/{object_key}"
 
 
-async def test_operation_manager_can_create_update_filter_deactivate_and_download_tds(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("role", ["operations_director", "group_project_manager"])
+async def test_supplier_manager_can_create_update_filter_deactivate_and_download_tds(
+    monkeypatch: pytest.MonkeyPatch, role: str,
 ) -> None:
     await skip_if_database_unavailable()
-    operations_director, password = await create_user("operations_director")
+    manager, password = await create_user(role)
     monkeypatch.setattr(
         "app.services.supplier_service.SupplierService._upload_object",
         lambda self, object_key, data, content_type: None,
@@ -105,7 +106,7 @@ async def test_operation_manager_can_create_update_filter_deactivate_and_downloa
     )
 
     async with create_test_client() as client:
-        token = await login_for_token(client, operations_director, password)
+        token = await login_for_token(client, manager, password)
         created = await client.post(
             "/api/v1/suppliers",
             json={
@@ -146,7 +147,7 @@ async def test_operation_manager_can_create_update_filter_deactivate_and_downloa
             await SupplierService(session).update_supplier(
                 UUID(supplier["id"]),
                 SupplierUpdateRequest(rating=rating, expected_revision=updated.json()["revision"]),
-                operations_director,
+                manager,
             )
             return 200
 

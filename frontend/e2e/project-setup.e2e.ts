@@ -446,5 +446,11 @@ for (const role of ['mep_project_manager', 'group_project_manager'] as const) {
     const row = page.getByRole('row').filter({ hasText: name });
     await expect(row).toContainText('Awaiting project assignment');
     await expect(row.getByRole('button', { name })).toHaveCount(0);
+
+    await page.goto('/dashboard');
+    const dashboardProjects = page.getByRole('region', { name: 'Recent projects' });
+    const dashboardProject = dashboardProjects.getByRole('listitem').filter({ hasText: name });
+    await expect(dashboardProject).toContainText('Planning · Awaiting project assignment');
+    await expect(dashboardProject.getByRole('link')).toHaveCount(0);
   });
 }

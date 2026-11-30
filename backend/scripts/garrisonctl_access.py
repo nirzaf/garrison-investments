@@ -345,12 +345,14 @@ def register(registry: Registry) -> None:
                 "status",
                 "limit",
                 "offset",
+                "include_own_planning",
             ),
         ),
         permission="projects:read",
     )
     parser.add_argument("--search")
     parser.add_argument("--status")
+    parser.add_argument("--include-own-planning", action="store_true", default=None)
     page(parser)
     for command, suffix in (("show", ""), ("members list", "/members")):
 

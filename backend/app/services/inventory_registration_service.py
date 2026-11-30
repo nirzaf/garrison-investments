@@ -35,7 +35,7 @@ from app.services.notification_service import NotificationService
 from app.services.supplier_service import SupplierService
 from app.utils.exceptions import AppException, NotFoundException, PermissionDeniedException
 from app.utils.links import append_link, build_frontend_url
-from app.utils.permissions import ROLE_MEP_PROJECT_MANAGER, SUPERVISOR_ROLES
+from app.utils.permissions import PROJECT_ENGINEER_REVIEW_ROLES, SUPERVISOR_ROLES
 from app.utils.security import utc_now
 
 
@@ -204,7 +204,7 @@ class InventoryRegistrationService:
                 error_code="REGISTRATION_PHOTO_REQUIRED",
             )
         reviewer = await ApprovalService(self.session).require_project_reviewer(
-            row.project_id, ROLE_MEP_PROJECT_MANAGER, excluded_user_ids={actor.id}
+            row.project_id, PROJECT_ENGINEER_REVIEW_ROLES, excluded_user_ids={actor.id}
         )
         row.status = "pending_engineer"
         row.reviewer_id = reviewer.id
@@ -223,7 +223,7 @@ class InventoryRegistrationService:
     async def decide(
         self, registration_id: UUID, payload: InventoryRegistrationDecisionRequest, actor: User
     ) -> InventoryRegistration:
-        if actor.role != ROLE_MEP_PROJECT_MANAGER:
+        if actor.role not in PROJECT_ENGINEER_REVIEW_ROLES:
             raise PermissionDeniedException("decide inventory registrations")
         row = await self._get(registration_id, lock=True)
         await ensure_inventory_registration_access(self.session, row, actor)
@@ -234,7 +234,7 @@ class InventoryRegistrationService:
             raise self._state_conflict()
         await ApprovalService(self.session).require_project_reviewer(
             row.project_id,
-            ROLE_MEP_PROJECT_MANAGER,
+            PROJECT_ENGINEER_REVIEW_ROLES,
             approver_id=actor.id,
             excluded_user_ids={row.created_by},
         )

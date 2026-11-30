@@ -816,6 +816,7 @@ class InventoryService:
         engineer = await approvals.require_project_reviewer(
             project.id, MATERIAL_STAGE_ROLES[1], excluded_user_ids={actor.id}
         )
+        # A GPM may fill the technical stage, so the manager must be selected separately.
         manager = await approvals.require_project_reviewer(
             project.id, MATERIAL_STAGE_ROLES[2], excluded_user_ids={actor.id, engineer.id}
         )

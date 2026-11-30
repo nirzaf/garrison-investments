@@ -24,6 +24,7 @@ candidate remain technical issues under the [beta release policy](BETA_RELEASE_P
 | D11 | HR Executive site-report access | PDF §10 supersedes the D01 site-report grant. Retain `hr_executive_reader` with exactly `users:read`, `dashboard:scoped`, and `documents:view`; withhold `reports:view`. Dashboard and document resource scope still require project membership. | Owner sign-off remains pending (`BLOCKED_POLICY`). Approved HR identity mapping is unavailable; actual account verification is `BLOCKED_AUTHORIZATION` under this task's synthetic-only boundary. See [CFG-13 receipts](#cfg-13-local-verification-28-november-2026). |
 | D12 | Optional material director approval thresholds | Operations Director and Managing Director stages use their independently configured cost thresholds. The required stages are fixed when each submission is created. | Management-approved production values are pending. Both settings default to disabled. See [CFG-11 local verification](#cfg-11-local-verification-28-november-2026). |
 | D13 | Leave approval and employee celebrations | **User-provided HR requirement (2026-11-25):** the current direct supervisor makes the final leave decision; HR can see requests and is the fallback approver when the supervisor is unavailable. Send portal and email notifications. Show birthdays for seven days and work anniversaries for 30 days with completed service years. | Implemented through the existing scoped manager review and HR leave permissions; no role grants changed. Exact second-year annual brackets and the seven-day-block basis require HR-entered reviewed values. Sick/maternity rules and employee opening balances require HR data and review before policy activation. |
+| D14 | Group Project Manager operational extension | The user authorized Group Project Manager to retain its existing capabilities and cover the MEP Project Manager's workflows. Its 13 grants are the MEP role's 12 plus assigned-project `financial:view`. The newly added grant is `suppliers:manage`. New technical review assignments prefer eligible project-assigned MEP Project Managers and fall back to eligible Group Project Managers. | Pending reviewer assignments and historical decisions are retained. Engineer and manager stages of one material submission require different people. Project scope, priced setup, and financial write restrictions remain in force. See [role permissions](ROLES_AND_PERMISSIONS.md). |
 
 ## Provenance and limits
 
@@ -286,8 +287,9 @@ unchanged.
 ## Site workflow role mapping
 
 The PDF gap-closure specification retains the ten business-role keys. A
-project-assigned MEP Project Manager is the Site Engineer for the specified
-site workflows. The Quantity Surveyor is the Site QS. Both supervisor roles
+project-assigned MEP Project Manager is preferred as Site Engineer for the
+specified workflows. An eligible project-assigned Group Project Manager may
+serve when an eligible MEP Project Manager is unavailable under D14. The Quantity Surveyor is the Site QS. Both supervisor roles
 are eligible for site submissions within their project assignments. Secondary
 site-attendance checking belongs to HR Manager. HR Manager no longer has
 site-report read or approval grants. These are implementation decisions for
