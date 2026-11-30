@@ -1,5 +1,7 @@
 import { onBrowserSessionCleared } from '../../api/browserSession';
-import { downloadProtectedBlob } from '../../api/fileUrls';
+import { downloadProtectedBlob, ProtectedContentError, type ContentProgress } from '../../api/fileUrls';
+import { ApiErrorNotice } from '../../components/shared/ApiErrorNotice';
+import { Button } from '../../components/shared/Button';
 import { Dialog } from '../../components/shared/Dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, Download, Eye, FileUp, Search } from 'lucide-react';
@@ -17,7 +19,7 @@ import {
   type DocumentListResponse,
   type DocumentRecord
 } from '../../api/documents';
-import { formatApiError } from '../../api/errors';
+import { formatApiError, normalizeApiError, type NormalizedApiError } from '../../api/errors';
 import { PDF_IMAGE_ACCEPT, validateDocumentFile } from '../../api/fileValidation';
 import { listDocumentProjectOptions, type ProjectOption } from '../../api/projects';
 import { EmptyState } from '../../components/shared/EmptyState';
@@ -92,6 +94,8 @@ export function DocumentsPage() {
   const [previewError, setPreviewError] = useState<string | null>(null);
   const previewRequest = useRef<AbortController>(null);
   const downloadRequest = useRef<AbortController>(null);
+  const [downloadProgress, setDownloadProgress] = useState<ContentProgress>();
+  const [downloadError, setDownloadError] = useState<NormalizedApiError>();
   const previewBlob = useRef<string>(null);
   const activePreview = useRef<{ documentId: string; versionId: string; title: string }>(null);
 
@@ -105,6 +109,7 @@ export function DocumentsPage() {
     const unsubscribe = onBrowserSessionCleared(() => {
       clearPreview();
       downloadRequest.current?.abort();
+      setDownloadError(undefined);
       activePreview.current = null;
       setPreview(null);
     });
@@ -112,6 +117,7 @@ export function DocumentsPage() {
       unsubscribe();
       clearPreview();
       downloadRequest.current?.abort();
+      downloadRequest.current = null;
     };
   }, []);
   const documentRefs = useRef<Record<string, HTMLElement | null>>({});
@@ -344,17 +350,28 @@ export function DocumentsPage() {
   }
 
   async function download(document: DocumentRecord, versionId?: string) {
-    downloadRequest.current?.abort();
+    if (downloadRequest.current) return;
     const controller = new AbortController();
     downloadRequest.current = controller;
+    setDownloadError(undefined);
+    setDownloadProgress({ received: 0 });
     try {
-      const response = await getDocumentFile(document.id, versionId, controller.signal);
+      const response = await getDocumentFile(document.id, versionId, controller.signal, (progress) => {
+        if (downloadRequest.current === controller && !controller.signal.aborted) setDownloadProgress(progress);
+      });
+      if (controller.signal.aborted) return;
       if (response.superseded_warning) {
         setNotice('This is a superseded document version.');
       }
-      if (!controller.signal.aborted) downloadProtectedBlob(response.blob, response.filename);
+      downloadProtectedBlob(response.blob, response.filename);
     } catch (reason) {
-      setError(formatApiError(reason, 'Unable to create download link.'));
+      if (!controller.signal.aborted) setDownloadError(normalizeApiError(reason,
+        reason instanceof ProtectedContentError ? reason.message : 'Unable to create download link.'));
+    } finally {
+      if (downloadRequest.current === controller) {
+        downloadRequest.current = null;
+        setDownloadProgress(undefined);
+      }
     }
   }
 
@@ -457,6 +474,13 @@ export function DocumentsPage() {
 
       {notice ? <Alert tone="success" message={notice} /> : null}
       {error ? <Alert tone="error" message={error} /> : null}
+      {downloadError && <ApiErrorNotice error={downloadError} />}
+      {downloadProgress && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-theme-border bg-theme-card p-3">
+        <span role="status" className="text-sm">Downloading document…</span>
+        <progress aria-label="Document download progress" max={downloadProgress.total || undefined}
+          value={downloadProgress.total ? downloadProgress.received : undefined} />
+        <Button onClick={() => downloadRequest.current?.abort()}>Cancel download</Button>
+      </div>}
       {projectsQuery.isError ? (
         <Alert tone="error" message={formatApiError(projectsQuery.error, 'Unable to load project options.')} />
       ) : null}
@@ -667,7 +691,7 @@ export function DocumentsPage() {
                     {active ? (
                       <>
                         <button
-                          className="inline-flex min-h-10 items-center gap-2 rounded-md border border-theme-border px-3 py-2 text-sm font-semibold text-theme-text-secondary"
+                          className="inline-flex min-h-11 items-center gap-2 rounded-md border border-theme-border-control px-3 py-2 text-sm font-semibold text-theme-text-secondary md:min-h-10"
                           disabled={previewPending}
                           onClick={() => void openPreview(document.id, active.id, document.title)}
                           type="button"
@@ -676,7 +700,8 @@ export function DocumentsPage() {
                           View
                         </button>
                         <button
-                          className="inline-flex min-h-10 items-center gap-2 rounded-md border border-theme-border px-3 py-2 text-sm font-semibold text-theme-text-secondary"
+                          className="inline-flex min-h-11 items-center gap-2 rounded-md border border-theme-border-control px-3 py-2 text-sm font-semibold text-theme-text-secondary md:min-h-10"
+                          disabled={Boolean(downloadProgress)}
                           onClick={() => void download(document)}
                           type="button"
                         >

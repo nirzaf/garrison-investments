@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { CanceledError, type AxiosRequestConfig } from 'axios';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { fetchKnownProtectedContent, fetchProtectedDocument } from './fileUrls';
 
@@ -11,6 +12,28 @@ const documentId = '74310f71-3738-4a50-af0d-cce26fc886bf';
 const versionId = '561fb82c-8d62-4e2e-85fa-e910a3e406e1';
 const path = `/documents/${documentId}/download/content?version_id=${versionId}`;
 const locator = { url: `/api/v1${path}`, expires_in_seconds: 0, requires_auth: true };
+
+function mockTransfer() {
+  let config: AxiosRequestConfig;
+  let close: () => void;
+  get.mockImplementationOnce((_path: string, request: AxiosRequestConfig) => {
+    config = request;
+    return new Promise((resolve, reject) => {
+      const cancel = () => reject(new CanceledError());
+      request.signal?.addEventListener?.('abort', cancel);
+      close = () => {
+        request.signal?.removeEventListener?.('abort', cancel);
+        resolve({ data: new Blob(['data']), headers: {} });
+      };
+    });
+  });
+  return {
+    complete: () => close(),
+    progress: (loaded: number) => config.onDownloadProgress?.({ loaded, bytes: loaded, lengthComputable: false })
+  };
+}
+
+afterEach(() => vi.useRealTimers());
 
 describe('protected content locators', () => {
   it.each([
@@ -40,7 +63,66 @@ describe('protected content locators', () => {
       blob, filename: 'test evidence.pdf'
     });
     expect(get).toHaveBeenLastCalledWith(path, expect.objectContaining({
-      adapter: 'fetch', responseType: 'blob', fetchOptions: { redirect: 'error' }
+      adapter: 'fetch', responseType: 'blob', fetchOptions: { redirect: 'error' },
+      timeout: 0, 'axios-retry': { retries: 0 }
     }));
+  });
+
+  it('allows a progressing transfer past the default client timeout and releases both timers', async () => {
+    vi.useFakeTimers();
+    const transfer = mockTransfer();
+    const onProgress = vi.fn();
+    const result = fetchProtectedDocument(locator, documentId, versionId, undefined, onProgress);
+    await vi.advanceTimersByTimeAsync(20_000);
+    transfer.progress(1);
+    await vi.advanceTimersByTimeAsync(20_000);
+    transfer.complete();
+    await expect(result).resolves.toMatchObject({ filename: 'evidence' });
+    expect(onProgress).toHaveBeenCalledWith({ received: 1, total: undefined });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('stops a stalled transfer even when duplicate progress events arrive', async () => {
+    vi.useFakeTimers();
+    const transfer = mockTransfer();
+    const result = expect(fetchProtectedDocument(locator, documentId, versionId))
+      .rejects.toThrow('No file bytes arrived for 30 seconds');
+    transfer.progress(1);
+    await vi.advanceTimersByTimeAsync(20_000);
+    transfer.progress(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await result;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('enforces the absolute deadline even while bytes arrive', async () => {
+    vi.useFakeTimers();
+    const transfer = mockTransfer();
+    const result = expect(fetchProtectedDocument(locator, documentId, versionId))
+      .rejects.toThrow('The download reached its time limit');
+    for (let step = 1; step < 30; step += 1) {
+      await vi.advanceTimersByTimeAsync(20_000);
+      transfer.progress(step);
+    }
+    await vi.advanceTimersByTimeAsync(20_000);
+    await result;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('preserves explicit cancellation and the file size limit', async () => {
+    vi.useFakeTimers();
+    mockTransfer();
+    const controller = new AbortController();
+    const canceled = expect(fetchProtectedDocument(locator, documentId, versionId, controller.signal))
+      .rejects.toBeInstanceOf(CanceledError);
+    controller.abort();
+    await canceled;
+
+    const transfer = mockTransfer();
+    const tooLarge = expect(fetchProtectedDocument(locator, documentId, versionId))
+      .rejects.toThrow('The file exceeds the allowed size');
+    transfer.progress(60 * 1024 * 1024 + 1);
+    await tooLarge;
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

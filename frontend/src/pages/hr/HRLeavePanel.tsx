@@ -1,0 +1,329 @@
+import type { UseQueryResult } from '@tanstack/react-query';
+import type { Dispatch, SetStateAction } from 'react';
+import type { HrSchemas, LeaveRequestRecord, listLeaveRequests } from '../../api/hr';
+import { isAccessDenied, normalizeApiError } from '../../api/errors';
+import { ApiErrorNotice } from '../../components/shared/ApiErrorNotice';
+import { hrInputClass } from './HRAccessForms';
+
+export const LEAVE_PAGE_SIZE = 25;
+
+function leaveDecisionTimestamp(value: string) {
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short'
+  }).format(new Date(value));
+}
+
+export function HRLeavePanel({
+  leaveQueue,
+  leaveOffset,
+  leaveStatus,
+  leaveNeedsAttention,
+  pending,
+  leaveDecisionNotes,
+  setLeaveOffset,
+  setLeaveStatus,
+  setLeaveNeedsAttention,
+  setLeaveDecisionNotes,
+  setError,
+  onDecision,
+  onFallback,
+  onRefreshRoute,
+  onRestoreSupervisor
+}: {
+  leaveQueue: UseQueryResult<Awaited<ReturnType<typeof listLeaveRequests>>>;
+  leaveOffset: number;
+  leaveStatus: string;
+  leaveNeedsAttention: boolean;
+  pending: boolean;
+  leaveDecisionNotes: Record<string, string>;
+  setLeaveOffset: (value: number) => void;
+  setLeaveStatus: (value: string) => void;
+  setLeaveNeedsAttention: (value: boolean) => void;
+  setLeaveDecisionNotes: Dispatch<SetStateAction<Record<string, string>>>;
+  setError: (message: string) => void;
+  onDecision: (
+    id: string,
+    payload: HrSchemas['LeaveRequestDecisionRequest'],
+    fallback: string
+  ) => void;
+  onFallback: (id: string, payload: HrSchemas['LeaveFallbackRequest'], fallback: string) => void;
+  onRefreshRoute: (id: string, payload: HrSchemas['LeaveRouteRefreshRequest']) => void;
+  onRestoreSupervisor: (record: LeaveRequestRecord) => void;
+}) {
+  const queueData = isAccessDenied(leaveQueue.error) ? undefined : leaveQueue.data;
+  return (
+    <div className="rounded-lg border border-theme-border bg-theme-card p-5 space-y-3">
+      <h3 className="text-base font-semibold">
+        Leave Requests{queueData && ` (${queueData.total})`}
+      </h3>
+      <label className="block">
+        Request status
+        <select
+          className={hrInputClass}
+          value={leaveStatus}
+          disabled={pending || leaveNeedsAttention}
+          onChange={(event) => {
+            setLeaveOffset(0);
+            setLeaveStatus(event.target.value);
+          }}
+        >
+          <option value="">All statuses</option>
+          <option value="draft">Draft</option>
+          <option value="submitted">Submitted</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </label>
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={leaveNeedsAttention}
+          disabled={pending}
+          onChange={(event) => {
+            setLeaveOffset(0);
+            if (event.target.checked) setLeaveStatus('');
+            setLeaveNeedsAttention(event.target.checked);
+          }}
+        />
+        Needs rerouting or setup
+      </label>
+      {leaveNeedsAttention && (
+        <p className="text-xs text-theme-text-muted">This view includes submitted requests only.</p>
+      )}
+      {leaveQueue.isPending && <p role="status">Loading leave requests…</p>}
+      {leaveQueue.isError && (
+        <ApiErrorNotice
+          error={normalizeApiError(leaveQueue.error, 'Could not load leave requests.')}
+          pending={leaveQueue.isFetching}
+          actions={[{ label: 'Retry', onClick: () => void leaveQueue.refetch(), retry: true }]}
+        />
+      )}
+      {queueData?.items.length === 0 && <p>No matching requests on this page.</p>}
+      {queueData?.items.map((lr) => (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded border border-theme-border p-2.5 text-xs"
+          key={lr.id}
+          data-testid={`leave-request-${lr.id}`}
+        >
+          <div className="min-w-0 break-words">
+            {lr.start_date} → {lr.end_date} ({lr.days_requested}d) · {lr.status}
+            {lr.status === 'submitted' &&
+              lr.approval_route &&
+              lr.route_status !== 'refresh_required' &&
+              ` · Pending decision: ${lr.approval_route === 'supervisor' ? 'direct supervisor' : 'HR fallback'}`}
+            {['approved', 'rejected', 'cancelled'].includes(lr.status) &&
+              ` · Final decision by ${lr.decided_by_name ?? 'actor unavailable'} · ${lr.decided_at ? leaveDecisionTimestamp(lr.decided_at) : 'time unavailable'}`}
+            {lr.setup_error_code === 'LEAVE_APPROVER_NOT_CONFIGURED' &&
+              ' · HR fallback is not staffed; the request remains submitted.'}
+            {lr.current_reviewer_name && ` · Current reviewer: ${lr.current_reviewer_name}`}
+            {lr.route_status === 'refresh_required' && ' · Review assignment needs refreshing.'}
+            {lr.fallback_reason_code && ` · Route reason: ${lr.fallback_reason_code}`}
+            {lr.fallback_until && ` · Fallback through ${lr.fallback_until}`}
+            {lr.reconciliation_status === 'required' && ' · Historical dates need reconciliation.'}
+            {(lr.manager_recommendation || lr.requires_manager_recommendation) && (
+              <details>
+                <summary>Historical manager advisory</summary>
+                {lr.manager_recommendation ?? 'No advisory was recorded.'}
+              </details>
+            )}
+          </div>
+          {(lr.allowed_actions?.includes('approve') || lr.allowed_actions?.includes('reject')) &&
+            lr.approval_route === 'hr_fallback' && (
+              <div className="flex flex-wrap gap-2">
+                <label>
+                  Rejection reason{' '}
+                  <input
+                    className="rounded border border-theme-border bg-theme-input"
+                    value={leaveDecisionNotes[lr.id] ?? ''}
+                    onChange={(event) =>
+                      setLeaveDecisionNotes((notes) => ({
+                        ...notes,
+                        [lr.id]: event.target.value
+                      }))
+                    }
+                  />
+                </label>
+                {lr.allowed_actions?.includes('approve') && (
+                  <button
+                    className="rounded bg-brand-600 px-2 py-1 text-white"
+                    disabled={pending}
+                    onClick={() =>
+                      void onDecision(
+                        lr.id,
+                        { decision: 'approved', expected_revision: lr.record_revision },
+                        'Could not approve leave.'
+                      )
+                    }
+                    type="button"
+                  >
+                    Approve
+                  </button>
+                )}
+                {lr.allowed_actions?.includes('reject') && (
+                  <button
+                    className="rounded border border-theme-border px-2 py-1"
+                    disabled={pending || !leaveDecisionNotes[lr.id]?.trim()}
+                    onClick={() =>
+                      void onDecision(
+                        lr.id,
+                        {
+                          decision: 'rejected',
+                          notes: leaveDecisionNotes[lr.id],
+                          expected_revision: lr.record_revision
+                        },
+                        'Could not reject leave.'
+                      )
+                    }
+                    type="button"
+                  >
+                    Reject
+                  </button>
+                )}
+              </div>
+            )}
+          {lr.allowed_actions?.includes('route_to_hr_fallback') &&
+            lr.approval_route !== 'hr_fallback' && (
+              <details>
+                <summary className="cursor-pointer">Record HR fallback</summary>
+                <form
+                  className="mt-2 flex flex-wrap items-end gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const fields = new FormData(event.currentTarget);
+                    const reasonCode = String(
+                      fields.get('reason_code')
+                    ) as HrSchemas['LeaveFallbackRequest']['reason_code'];
+                    const until = String(fields.get('until') ?? '');
+                    if (reasonCode === 'manager_temporarily_unavailable' && !until) {
+                      setError('Set an end date for temporary HR fallback.');
+                      return;
+                    }
+                    void onFallback(
+                      lr.id,
+                      {
+                        reason_code: reasonCode,
+                        reason: String(fields.get('reason') ?? '').trim(),
+                        expected_revision: lr.record_revision,
+                        until: until || null
+                      },
+                      'Could not route leave to HR fallback.'
+                    );
+                  }}
+                >
+                  <label className="block">
+                    Fallback reason
+                    <select
+                      className={hrInputClass}
+                      name="reason_code"
+                      defaultValue="manager_temporarily_unavailable"
+                    >
+                      <option value="manager_missing">No direct supervisor assigned</option>
+                      <option value="manager_ineligible">Direct supervisor is ineligible</option>
+                      <option value="manager_absent">Direct supervisor is on approved leave</option>
+                      <option value="manager_temporarily_unavailable">
+                        Temporary unavailability
+                      </option>
+                    </select>
+                  </label>
+                  <label className="block">
+                    Temporary fallback through
+                    <input className={hrInputClass} name="until" type="date" />
+                  </label>
+                  <label className="block">
+                    Reason (recorded in the audit trail)
+                    <input className={hrInputClass} name="reason" maxLength={500} required />
+                  </label>
+                  <button
+                    className="rounded border border-theme-border px-2 py-1"
+                    disabled={pending}
+                    type="submit"
+                  >
+                    Route to HR
+                  </button>
+                </form>
+              </details>
+            )}
+          {lr.allowed_actions?.includes('restore_supervisor') && (
+            <button
+              className="rounded border border-theme-border px-2 py-1"
+              disabled={pending}
+              onClick={() => onRestoreSupervisor(lr)}
+              type="button"
+            >
+              Restore current supervisor
+            </button>
+          )}
+          {lr.allowed_actions?.includes('refresh_route') &&
+            !lr.allowed_actions?.includes('restore_supervisor') && (
+              <button
+                className="rounded border border-theme-border px-2 py-1"
+                disabled={pending}
+                onClick={() =>
+                  void onRefreshRoute(lr.id, {
+                    expected_revision: lr.record_revision
+                  })
+                }
+                type="button"
+              >
+                Refresh review assignment
+              </button>
+            )}
+          {lr.allowed_actions?.includes('cancel') && lr.status === 'approved' && (
+            <details>
+              <summary className="cursor-pointer">Reverse approved leave</summary>
+              <form
+                className="mt-2 flex flex-wrap items-end gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (pending) return;
+                  const reason = String(new FormData(event.currentTarget).get('reason')).trim();
+                  void onDecision(
+                    lr.id,
+                    {
+                      decision: 'cancelled',
+                      notes: reason,
+                      expected_revision: lr.record_revision
+                    },
+                    'Could not reverse approved leave.'
+                  );
+                }}
+              >
+                <label className="block">
+                  Reversal reason (visible to employee)
+                  <input className={hrInputClass} name="reason" maxLength={500} required />
+                </label>
+                <button
+                  className="rounded border border-theme-border px-2 py-1"
+                  disabled={pending}
+                  type="submit"
+                >
+                  Confirm reversal
+                </button>
+              </form>
+            </details>
+          )}
+        </div>
+      ))}
+      {(leaveOffset > 0 || (queueData?.total ?? 0) > LEAVE_PAGE_SIZE) && (
+        <nav className="flex gap-3" aria-label="Leave request pages">
+          <button
+            type="button"
+            disabled={pending || leaveOffset === 0}
+            onClick={() => setLeaveOffset(leaveOffset - LEAVE_PAGE_SIZE)}
+          >
+            Previous requests
+          </button>
+          <button
+            type="button"
+            disabled={pending || leaveOffset + LEAVE_PAGE_SIZE >= (queueData?.total ?? 0)}
+            onClick={() => setLeaveOffset(leaveOffset + LEAVE_PAGE_SIZE)}
+          >
+            Next requests
+          </button>
+        </nav>
+      )}
+    </div>
+  );
+}

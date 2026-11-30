@@ -5,13 +5,10 @@ import {
   type TextareaHTMLAttributes
 } from 'react';
 
-const fieldClass =
-  'w-full rounded-md border border-theme-border bg-theme-card px-3 py-2 text-sm text-theme-text-primary';
+const fieldClass = 'form-field';
 
-export const projectActionClass =
-  'rounded-md border border-theme-border px-3 py-2 text-sm font-medium text-theme-text-primary disabled:opacity-50';
-export const projectSubmitClass =
-  'rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50';
+export const projectActionClass = 'button-secondary text-theme-text-primary';
+export const projectSubmitClass = 'form-button';
 
 export function ProjectInput({
   label,
@@ -27,7 +24,7 @@ export function ProjectInput({
           aria-invalid={issue ? true : props['aria-invalid']}
           aria-describedby={[props['aria-describedby'], issue && issueId].filter(Boolean).join(' ') || undefined} />
       </label>
-      {issue && <span id={issueId} className="block text-red-700 dark:text-red-300">{issue}</span>}
+      {issue && <span id={issueId} className="block text-[var(--status-error-text)]">{issue}</span>}
     </div>
   );
 }
@@ -48,7 +45,7 @@ export function ProjectSelect({
       <select id={controlId} className={fieldClass} {...props}
         aria-invalid={issue ? true : props['aria-invalid']}
         aria-describedby={[props['aria-describedby'], issue && `${controlId}-issue`].filter(Boolean).join(' ') || undefined} />
-      {issue && <p id={`${controlId}-issue`} className="text-red-700 dark:text-red-300">{issue}</p>}
+      {issue && <p id={`${controlId}-issue`} className="text-[var(--status-error-text)]">{issue}</p>}
     </div>
   );
 }
@@ -76,7 +73,7 @@ export function ProjectTextArea({
           aria-invalid={issue ? true : props['aria-invalid']}
           aria-describedby={[props['aria-describedby'], issue && issueId].filter(Boolean).join(' ') || undefined} />
       </label>
-      {issue && <span id={issueId} className="block text-red-700 dark:text-red-300">{issue}</span>}
+      {issue && <span id={issueId} className="block text-[var(--status-error-text)]">{issue}</span>}
     </div>
   );
 }

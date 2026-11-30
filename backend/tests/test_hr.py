@@ -19,7 +19,7 @@ import pytest
 from cryptography.fernet import Fernet
 from fastapi import UploadFile
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -43,6 +43,7 @@ from app.models.hr import (
     HrLeaveType,
     HrOffer,
     HrOnboardingCase,
+    HrPosition,
     HrRequisition,
     HrServiceRequest,
     HrShiftAssignment,
@@ -96,6 +97,65 @@ def hr_fernet_env(monkeypatch):
 async def skip_if_database_unavailable() -> None:
     if not await check_database():
         pytest.skip("database is not available")
+
+
+@pytest.mark.asyncio
+async def test_employee_directory_limits_catalogue_reads_to_page_ids() -> None:
+    await skip_if_database_unavailable()
+    prefix = f"DIR-{uuid4().hex[:8]}"
+    async with AsyncSessionLocal() as session:
+        active_department = HrDepartment(code=f"{prefix}-D1", name="Directory active")
+        deleted_department = HrDepartment(
+            code=f"{prefix}-D2", name="Directory deleted", deleted_at=datetime.now(UTC)
+        )
+        active_position = HrPosition(code=f"{prefix}-P1", title="Directory active")
+        deleted_position = HrPosition(
+            code=f"{prefix}-P2", title="Directory deleted", deleted_at=datetime.now(UTC)
+        )
+        session.add_all([active_department, deleted_department, active_position, deleted_position])
+        await session.flush()
+        for index, (department, position) in enumerate([
+            (active_department.id, active_position.id),
+            (deleted_department.id, deleted_position.id),
+            (None, None),
+        ]):
+            session.add(HrEmployee(
+                employee_code=f"{prefix}-{index}", first_name="Directory", last_name="Fixture",
+                full_name="Directory Fixture", department_id=department, position_id=position,
+            ))
+        await session.flush()
+
+        lookup_sql: list[str] = []
+
+        def capture(conn, cursor, statement, parameters, context, executemany):
+            if "FROM hr_departments" in statement or "FROM hr_positions" in statement:
+                lookup_sql.append(statement)
+
+        event.listen(engine.sync_engine, "before_cursor_execute", capture)
+        try:
+            service = HrService(session)
+            first, total = await service.list_employees(search=prefix, limit=1)
+            assert total == 3
+            assert [(row.department_name, row.position_title) for row in first] == [
+                ("Directory active", "Directory active")
+            ]
+            assert len(lookup_sql) == 2
+            assert all(".id IN (" in statement for statement in lookup_sql)
+            lookup_sql.clear()
+            full, total = await service.list_employees(search=prefix, limit=25)
+            assert [row.employee_code for row in full] == [f"{prefix}-{i}" for i in range(total)]
+            assert [(row.department_name, row.position_title) for row in full[1:]] == [
+                (None, None), (None, None)
+            ]
+            assert len(lookup_sql) == 2
+            lookup_sql.clear()
+            unassigned, _ = await service.list_employees(search=prefix, limit=1, offset=2)
+            assert len(unassigned) == 1 and unassigned[0].department_id is None
+            empty, total = await service.list_employees(search=prefix, limit=1, offset=3)
+            assert empty == [] and total == 3
+            assert lookup_sql == []
+        finally:
+            event.remove(engine.sync_engine, "before_cursor_execute", capture)
 
 
 def test_leave_route_refresh_reason_is_optional_and_nonblank() -> None:

@@ -1,17 +1,17 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 
-import { isAxiosError } from 'axios';
-
-import { formatApiError } from '../../api/errors';
+import { normalizeApiError, type NormalizedApiError } from '../../api/errors';
 import {
   normalizeProjectCreate,
   plannedBoqTotal,
+  projectFieldPath,
   projectSetupIssues,
   type BoqDraft,
   type MilestoneDraft,
   type ProjectSetupDraft
 } from '../../api/projectSetup';
 import { createProject, type ProjectRecord } from '../../api/projects';
+import { ApiErrorNotice } from '../../components/shared/ApiErrorNotice';
 import {
   ProjectInput,
   ProjectSelect,
@@ -63,7 +63,7 @@ export function ProjectCreateForm({
 }) {
   const [draft, setDraft] = useState(initialDraft);
   const [issues, setIssues] = useState<ReturnType<typeof projectSetupIssues>>([]);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<NormalizedApiError | null>(null);
   const [pending, setPending] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
   const attempt = useRef<{ key: string; payload: ReturnType<typeof normalizeProjectCreate> }>(null);
@@ -72,29 +72,35 @@ export function ProjectCreateForm({
   const initialStatusHint = useId();
   const plannedTotal = plannedBoqTotal(draft.boq_items);
 
-  function setField<K extends keyof ProjectSetupDraft>(field: K, value: ProjectSetupDraft[K]) {
+  function setField<K extends keyof ProjectSetupDraft>(field: K, value: ProjectSetupDraft[K], changedPaths: string[] = [field]) {
     setDraft((current) => ({ ...current, [field]: value }));
-    setIssues([]);
-    setError('');
+    setIssues((current) => current.filter(({ field: issuePath }) => {
+      const path = projectFieldPath(issuePath);
+      return !changedPaths.some((changed) => path === changed || path.startsWith(`${changed}.`));
+    }));
+    setError(null);
   }
 
   function editMilestone(rowId: string, fields: Partial<MilestoneDraft>) {
     setField(
       'milestones',
-      draft.milestones.map((row) => (row.rowId === rowId ? { ...row, ...fields } : row))
+      draft.milestones.map((row) => (row.rowId === rowId ? { ...row, ...fields } : row)),
+      Object.keys(fields).map((field) => `milestones.${draft.milestones.findIndex((row) => row.rowId === rowId)}.${field}`)
     );
   }
 
   function editBoqItem(rowId: string, fields: Partial<BoqDraft>) {
     setField(
       'boq_items',
-      draft.boq_items.map((row) => (row.rowId === rowId ? { ...row, ...fields } : row))
+      draft.boq_items.map((row) => (row.rowId === rowId ? { ...row, ...fields } : row)),
+      Object.keys(fields).map((field) =>
+        `boq_items.${draft.boq_items.findIndex((row) => row.rowId === rowId)}.${field === 'milestoneId' ? 'milestone_name' : field}`)
     );
   }
 
   function removeMilestone(rowId: string) {
     if (draft.boq_items.some((row) => row.milestoneId === rowId)) {
-      setError('Clear or change the milestone selection on its BOQ items before removing it.');
+      setError(normalizeApiError(null, 'Clear or change the milestone selection on its BOQ items before removing it.'));
       return;
     }
     setField(
@@ -111,22 +117,28 @@ export function ProjectCreateForm({
 
   function rowIssues(path: string) {
     return issues
-      .filter(({ field }) => field === path)
+      .filter(({ field }) => projectFieldPath(field) === projectFieldPath(path))
       .map(({ field, message }, index) => (
-        <p key={`${field}-${index}`} className="text-sm text-red-700 dark:text-red-300">
+        <p key={`${field}-${index}`} className="text-sm text-[var(--status-error-text)]">
           {message}
         </p>
       ));
   }
 
-  const issueFor = (field: string) => issues.find((issue) => issue.field === field)?.message;
+  const issueFor = (field: string) => issues.find((issue) => projectFieldPath(issue.field) === projectFieldPath(field))?.message;
+
+  function focusIssue() {
+    requestAnimationFrame(() => (formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)') ??
+      formRef.current?.querySelector<HTMLElement>('[data-api-error-summary]'))?.focus());
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current) return;
+    if (submitting.current || (unconfirmed && (!error?.retryable || error.retryAfterTooLong ||
+        (error.retryAfter !== undefined && error.retryAfter > Date.now())))) return;
     submitting.current = true;
     setPending(true);
-    setError('');
+    setError(null);
     setIssues([]);
     try {
       attempt.current ??= { payload: normalizeProjectCreate(draft), key: crypto.randomUUID() };
@@ -136,24 +148,30 @@ export function ProjectCreateForm({
       setDraft(initialDraft());
       onCreated(project);
     } catch (failure) {
-      const status = isAxiosError(failure) ? failure.response?.status : undefined;
-      if (attempt.current && (unconfirmed || status === undefined || status === 408 ||
-          status === 429 || status >= 500)) {
+      const problem = normalizeApiError(failure, 'Unable to create project.');
+      if (problem.cancelled) return;
+      if (attempt.current && (unconfirmed || problem.status === undefined || problem.retryable ||
+          problem.code === 'PROJECT_CREATE_KEY_CONFLICT')) {
         setUnconfirmed(true);
-        setError('Save not confirmed — retry the same attempt or review the project register.');
+        setError(problem.code === 'PROJECT_CREATE_KEY_CONFLICT' ||
+          (problem.status !== undefined && !problem.retryable) ? problem : {
+            ...problem,
+            message: 'Save not confirmed — retry the same attempt or review the project register.',
+            retryable: true
+          });
+        focusIssue();
         return;
       }
       attempt.current = null;
-      const fieldIssues = projectSetupIssues(failure);
-      setIssues(fieldIssues);
-      setError(
-        fieldIssues.length
-          ? 'Correct the project fields below and try again.'
-          : formatApiError(failure, 'Unable to create project.')
-      );
-      if (fieldIssues.length) requestAnimationFrame(() => {
-        formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      const fieldIssues = projectSetupIssues(failure).filter(({ field }) => {
+        const path = projectFieldPath(field);
+        return (allowFinancialSetup || (path !== 'budget_amount' && !/^boq_items(?:\.|$)/.test(path))) &&
+          (!planningOnly || path !== 'status');
       });
+      setIssues(fieldIssues);
+      setError({ ...problem, message: fieldIssues.length
+        ? 'Correct the project fields below and try again.' : problem.message, fieldIssues: [] });
+      focusIssue();
     } finally {
       submitting.current = false;
       setPending(false);
@@ -167,11 +185,9 @@ export function ProjectCreateForm({
       className="rounded-lg border border-theme-border bg-theme-card p-4"
     >
       <h3 className="text-lg font-semibold">New project</h3>
-      {error && (
-        <p role="alert" className="alert-error mt-3 rounded-md p-3 text-sm">
-          {error}
-        </p>
-      )}
+      {error && <ApiErrorNotice error={error} pending={pending} className="mt-3" actions={unconfirmed ? [{
+        label: 'Retry project save', onClick: () => formRef.current?.requestSubmit(), retry: true
+      }] : []} />}
       <fieldset disabled={pending || unconfirmed} className="space-y-5 pt-3">
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <div>
@@ -473,9 +489,9 @@ export function ProjectCreateForm({
           )}
       </fieldset>
         <div className="mt-5 flex flex-wrap gap-2">
-          <button className={projectSubmitClass} type="submit" disabled={pending}>
-            {pending ? 'Creating…' : unconfirmed ? 'Retry project save' : 'Create project'}
-          </button>
+          {!unconfirmed && <button className={projectSubmitClass} type="submit" disabled={pending}>
+            {pending ? 'Creating…' : 'Create project'}
+          </button>}
           <button className={projectActionClass} type="button" onClick={onCancel} disabled={pending}>
             {unconfirmed ? 'Review project register' : 'Cancel project setup'}
           </button>

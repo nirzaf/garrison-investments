@@ -6,6 +6,10 @@ export type NormalizedApiError = ErrorGuidance & {
   code: string | null;
   fieldIssues: ApiFieldIssue[];
   retryable: boolean;
+  status?: number;
+  retryAfter?: number;
+  retryAfterTooLong?: boolean;
+  cancelled?: boolean;
 };
 
 export function isAccessDenied(error: unknown): boolean {
@@ -17,6 +21,21 @@ const guidance: Record<string, ErrorGuidance> = {
     message: 'This save key already belongs to another project request.',
     reason: 'The earlier saved request used different project details.',
     resolution: 'Review the project register before starting another save.'
+  },
+  REPORT_CREATE_KEY_CONFLICT: {
+    message: 'This save key already belongs to another report request.',
+    reason: 'The earlier request used different report details.',
+    resolution: 'Review the saved report and keep this draft until the result is confirmed.'
+  },
+  PHOTO_UPLOAD_KEY_CONFLICT: {
+    message: 'This upload key already belongs to another upload request.',
+    reason: 'The saved upload intent differs from this request.',
+    resolution: 'Review the saved attachments before trying to upload again.'
+  },
+  DAILY_REPORT_REVISION_CONFLICT: {
+    message: 'This report changed.',
+    reason: 'The saved report has a newer revision.',
+    resolution: 'Review the saved report before submitting any changes.'
   },
   VALIDATION_ERROR: {
     message: 'Check the highlighted fields.',
@@ -208,22 +227,51 @@ function ownValue<T>(values: Record<string, T>, key: string | null): T | undefin
   return key && Object.prototype.hasOwnProperty.call(values, key) ? values[key] : undefined;
 }
 
+const reservedFieldSegments = new Set(['__proto__', 'constructor', 'prototype']);
+const fieldName = /^[a-zA-Z_][\w-]{0,79}$/;
+const fieldIndex = /^\d{1,6}$/;
+
+function safeFieldPath(value: string): boolean {
+  if (value.length > 160 || !/^[a-zA-Z_][\w-]*(?:\[\d{1,6}\]|\.[\w-]+)*$/.test(value)) {
+    return false;
+  }
+  const segments = value.replace(/\[(\d+)\]/g, '.$1').split('.');
+  return segments.length <= 16 && segments.every((segment) =>
+    !reservedFieldSegments.has(segment) && (fieldName.test(segment) || fieldIndex.test(segment)));
+}
+
+const MAX_RETRY_AFTER_MS = 24 * 60 * 60 * 1000;
+
+function retryWindow(value: unknown): Pick<NormalizedApiError, 'retryAfter' | 'retryAfterTooLong'> {
+  if (typeof value !== 'string' || value.length > 40) return {};
+  const header = value.trim();
+  const now = Date.now();
+  const delay = /^\d{1,10}$/.test(header) ? Number(header) * 1000
+    : /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(header)
+      ? Date.parse(header) - now : NaN;
+  if (!Number.isFinite(delay)) return {};
+  if (delay > MAX_RETRY_AFTER_MS) return { retryAfterTooLong: true };
+  return { retryAfter: now + Math.max(0, delay) };
+}
+
 function fieldIssue(entry: unknown, code: string | null): ApiFieldIssue[] {
   if (entry === null || typeof entry !== 'object') return [];
   if ('loc' in entry && Array.isArray(entry.loc) &&
       'msg' in entry && typeof entry.msg === 'string' && entry.msg.trim()) {
+    if (entry.loc.length > 17) return [];
     const path: unknown[] = [...entry.loc];
-    if (['body', 'query', 'path', 'header'].includes(String(path[0]))) path.shift();
+    if (typeof path[0] === 'string' && ['body', 'query', 'path', 'header'].includes(path[0])) path.shift();
     if (!path.every((part) => typeof part === 'number'
-      ? Number.isSafeInteger(part) && part >= 0
-      : typeof part === 'string' && /^[a-zA-Z_][\w-]{0,79}$/.test(part))) return [];
+      ? Number.isSafeInteger(part) && part >= 0 && part <= 999999
+      : typeof part === 'string' && fieldName.test(part))) return [];
+    const field = path.join('.');
+    if (field && !safeFieldPath(field)) return [];
     const kind = 'type' in entry && typeof entry.type === 'string' ? entry.type : '';
     const message = ownValue(validationMessages, kind) ?? safeLegacyMessage(entry.msg) ?? 'Check this value.';
-    return [{ field: path.join('.'), message }];
+    return [{ field, message }];
   }
   if (!('field' in entry) || typeof entry.field !== 'string' ||
-      !/^[a-zA-Z_][\w-]*(?:\[\d{1,6}\]|\.[\w-]+)*$/.test(entry.field) ||
-      entry.field.length > 160 || !('message' in entry) || typeof entry.message !== 'string') {
+      !safeFieldPath(entry.field) || !('message' in entry) || typeof entry.message !== 'string') {
     return [];
   }
   const field = entry.field;
@@ -240,20 +288,26 @@ export function normalizeApiError(error: unknown, fallback: string): NormalizedA
   const normalized: NormalizedApiError = {
     code: null, message: fallback, reason: '', resolution: '', fieldIssues: [], retryable: false
   };
+  if ((error instanceof DOMException && error.name === 'AbortError') ||
+      (isAxiosError(error) && error.code === 'ERR_CANCELED')) {
+    return { ...normalized, message: '', cancelled: true };
+  }
   if (!isAxiosError<{ detail?: unknown; error_code?: unknown; errors?: unknown }>(error)) {
     return normalized;
   }
   const data = error.response?.data;
-  const status = error.response?.status;
+  const responseStatus = error.response?.status;
+  const status = typeof responseStatus === 'number' && Number.isInteger(responseStatus) &&
+    responseStatus >= 100 && responseStatus <= 599 ? responseStatus : undefined;
   const code = typeof data?.error_code === 'string' && /^[A-Z0-9_ ]{1,80}$/.test(data.error_code)
     ? data.error_code : null;
+  if (status === 404) return { ...normalized, ...unavailable, status, code };
   const entries = Array.isArray(data?.errors) ? data.errors
     : Array.isArray(data?.detail) ? data.detail : [];
   const fieldIssues = entries.slice(0, 50).flatMap((entry) => fieldIssue(entry, code));
   const known = ownValue(guidance, code);
   const fallbackGuidance = status === 401 ? guidance.AUTH_REQUIRED
     : status === 403 ? guidance.PERMISSION_DENIED
-    : status === 404 ? unavailable
     : status === 409 ? {
         ...normalized,
         reason: 'The current record or its state may have changed.',
@@ -262,9 +316,9 @@ export function normalizeApiError(error: unknown, fallback: string): NormalizedA
     : status === 422 ? guidance.VALIDATION_ERROR
     : status === 429 ? guidance.RATE_LIMITED
     : status !== undefined && status >= 500 ? guidance.INTERNAL_SERVER_ERROR
-    : !error.response ? {
+    : !error.response || status === 408 ? {
         ...normalized,
-        reason: 'No response was received from the portal.',
+        reason: status === 408 ? 'The request timed out.' : 'No response was received from the portal.',
         resolution: 'Check your connection. Refresh to confirm any save before you retry.'
       } : normalized;
 
@@ -278,7 +332,9 @@ export function normalizeApiError(error: unknown, fallback: string): NormalizedA
     code,
     message,
     fieldIssues,
-    retryable: !error.response || status === 429 || (status !== undefined && status >= 500)
+    status,
+    ...(status === 429 || status === 503 ? retryWindow(error.response?.headers?.['retry-after']) : {}),
+    retryable: !error.response || status === 408 || status === 429 || (status !== undefined && status >= 500)
   };
 }
 

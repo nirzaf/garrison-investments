@@ -1,12 +1,13 @@
+import { WorkflowNotice } from '../../components/shared/WorkflowNotice';
 import { WorkflowTimeline } from '../../components/shared/WorkflowTimeline';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Check, Plus, Save, Send, Trash2 } from 'lucide-react';
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Check, Save, Send } from 'lucide-react';
+import { FormEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
 import { getBrowserSession } from '../../api/browserSession';
 import { sameScope, type OfflineScope } from '../../api/offlineDb';
-import { formatApiError } from '../../api/errors';
+import { formatApiError, isAccessDenied, normalizeApiError } from '../../api/errors';
 import { MAX_REPORT_PHOTOS, PDF_IMAGE_ACCEPT, REPORT_PHOTO_ACCEPT } from '../../api/fileValidation';
 import {
   clearReportDraft,
@@ -24,7 +25,6 @@ import {
   registerBackgroundSync,
   removeQueuedUploadIssue,
   saveReportDraft,
-  type LocalReportDraft,
   type QueuedUploadIssue
 } from '../../api/offlineQueue';
 import {
@@ -48,7 +48,6 @@ import {
   listSupervisorUpdates,
   type SupervisorUpdateRecord
 } from '../../api/supervisorUpdates';
-import { businessDate } from '../../businessDate';
 import { EmptyState } from '../../components/shared/EmptyState';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import {
@@ -56,148 +55,16 @@ import {
   type EvidenceClassification
 } from '../../components/evidence/EvidenceClassificationField';
 import { useAuth } from '../../context/useAuth';
+import { createEmptyPayload, emptyPayload, extraValue, formHasDraftContent, parseRefs, reportForm,
+  withManpowerTotals, type ReportExtraField } from './dailyReportForm';
+import { DynamicRows, Field, RemoveButton, ReportMetadata, SectionHeader } from './DailyReportFormSections';
+import { DailyReportDraftStatus, type DraftStatus } from './DailyReportDraftStatus';
 
 const storageFullMessage =
   'Browser storage is full. Your changes are still in this form. Free space and retry before closing this page.';
 
-const emptyPayload: DailyReportPayload = {
-  project_id: '',
-  report_date: '',
-  work_location: '',
-  manpower_total: 0,
-  overtime_hours: '0',
-  work_completed: '',
-  progress_percentage: '0',
-  safety_incidents: 0,
-  safety_notes: '',
-  wir_status: 'pending',
-  inspection_status: 'pending',
-  delay_notes: '',
-  next_day_plan: '',
-  supervisor_update_ids: [],
-  photo_refs: [],
-  attachment_refs: [],
-  manpower_entries: [{ trade: '', count: 0, overtime_hours: '0' }],
-  equipment_entries: [],
-  material_consumption: [],
-  extra_fields: {
-    day_type: 'weekday',
-    weather_condition: '',
-    site_visitors: '',
-    subcontractors: '',
-    wir_number: ''
-  }
-};
-
-function createEmptyPayload(): DailyReportPayload {
-  return { ...emptyPayload, report_date: businessDate() };
-}
-
-type ReportExtraField =
-  'day_type' | 'weather_condition' | 'site_visitors' | 'subcontractors' | 'wir_number';
-
-function extraValue(form: DailyReportPayload, key: ReportExtraField) {
-  const value = form.extra_fields?.[key];
-  return typeof value === 'string' ? value : '';
-}
-
-function parseRefs(value: string, kind: string) {
-  return value
-    .split('\n')
-    .map((name) => name.trim())
-    .filter(Boolean)
-    .map((name) => ({ name, kind }));
-}
-
-function restoreRefs(refs: DailyReportRecord['photo_refs'], defaultKind: string) {
-  return refs.flatMap(({ name, kind }) =>
-    typeof name === 'string' ? [{ name, kind: typeof kind === 'string' ? kind : defaultKind }] : []
-  );
-}
-
-function reportForm(report: DailyReportRecord): DailyReportPayload {
-  return {
-    project_id: report.project_id,
-    report_date: report.report_date,
-    work_location: report.work_location,
-    manpower_total: report.manpower_total,
-    overtime_hours: report.overtime_hours,
-    work_completed: report.work_completed,
-    progress_percentage: report.progress_percentage,
-    safety_incidents: report.safety_incidents,
-    safety_notes: report.safety_notes,
-    wir_status: report.wir_status,
-    inspection_status: report.inspection_status,
-    delay_notes: report.delay_notes,
-    next_day_plan: report.next_day_plan,
-    supervisor_update_ids: report.supervisor_update_ids,
-    photo_refs: restoreRefs(report.photo_refs, 'photo'),
-    attachment_refs: restoreRefs(report.attachment_refs, 'file'),
-    manpower_entries: report.manpower_entries.map(({ trade, count, overtime_hours }) => ({
-      trade,
-      count,
-      overtime_hours
-    })),
-    equipment_entries: report.equipment_entries.map(
-      ({ equipment_name, quantity, hours_used, remarks }) => ({
-        equipment_name,
-        quantity,
-        hours_used,
-        remarks
-      })
-    ),
-    material_consumption: report.material_consumption.map(
-      ({ boq_item_id, material_name, quantity, unit, remarks }) => ({
-        boq_item_id,
-        material_name,
-        quantity,
-        unit,
-        remarks
-      })
-    ),
-    extra_fields: { ...emptyPayload.extra_fields, ...report.extra_fields }
-  };
-}
-
-function withManpowerTotals(form: DailyReportPayload): DailyReportPayload {
-  const totals = form.manpower_entries.reduce(
-    (total, entry) => ({
-      count: total.count + Number(entry.count || 0),
-      hours: total.hours + Number(entry.overtime_hours || 0)
-    }),
-    { count: 0, hours: 0 }
-  );
-  return { ...form, manpower_total: totals.count, overtime_hours: String(totals.hours) };
-}
-
-function formHasDraftContent(payload: DailyReportPayload) {
-  return Boolean(
-    payload.project_id ||
-    payload.work_location.trim() ||
-    payload.work_completed.trim() ||
-    payload.delay_notes?.trim() ||
-    payload.next_day_plan.trim() ||
-    payload.safety_notes?.trim() ||
-    payload.report_date !== businessDate() ||
-    payload.progress_percentage !== emptyPayload.progress_percentage ||
-    payload.safety_incidents !== emptyPayload.safety_incidents ||
-    payload.supervisor_update_ids.length > 0 ||
-    payload.photo_refs.length > 0 ||
-    payload.attachment_refs.length > 0 ||
-    payload.equipment_entries.length > 0 ||
-    payload.material_consumption.length > 0 ||
-    payload.manpower_entries.some(
-      (entry) =>
-        entry.trade.trim() || Number(entry.count || 0) > 0 || Number(entry.overtime_hours || 0) > 0
-    ) ||
-    Object.entries(payload.extra_fields ?? {}).some(([key, value]) => {
-      if (key === 'day_type') return value !== emptyPayload.extra_fields?.day_type;
-      return typeof value === 'string' ? value.trim() : Boolean(value);
-    })
-  );
-}
-
 const t = (str: string) => str;
+const emptyReports: DailyReportRecord[] = [];
 
 export function DailyReportPage() {
   const { user } = useAuth();
@@ -208,10 +75,16 @@ export function DailyReportPage() {
   const focusedReportId = searchParams.get('reportId');
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [supervisorUpdates, setSupervisorUpdates] = useState<SupervisorUpdateRecord[]>([]);
-  const [reportList, setReports] = useState<DailyReportRecord[]>([]);
+  const [form, setForm] = useState(createEmptyPayload);
+  const [reportResult, setReportResult] = useState<{ scope: OfflineScope; projectId: string; items: DailyReportRecord[] }>();
+  const reportList = reportResult?.projectId === form.project_id && sameScope(scope, reportResult.scope)
+    ? reportResult.items : emptyReports;
+  const reportRequest = useRef<AbortController | null>(null);
+  const currentProject = useRef(form.project_id);
+  useLayoutEffect(() => { currentProject.current = form.project_id; }, [form.project_id]);
   const focusedReport = useQuery({
     queryKey: ['daily-report', 'detail', currentUserId, focusedReportId],
-    queryFn: () => getDailyReport(focusedReportId!, scope),
+    queryFn: ({ signal }) => getDailyReport(focusedReportId!, scope, signal),
     enabled: Boolean(
       currentUserId && focusedReportId && !reportList.some((report) => report.id === focusedReportId)
     ),
@@ -227,7 +100,6 @@ export function DailyReportPage() {
   const linkedReportError = focusedReport.isError
     ? formatApiError(focusedReport.error, 'Unable to open linked report.')
     : null;
-  const [form, setForm] = useState(createEmptyPayload);
   const [photoNames, setPhotoNames] = useState('');
   const [attachmentNames, setAttachmentNames] = useState('');
   const [uploadedFiles, setUploadedFiles] = useState<PhotoRecord[]>([]);
@@ -244,9 +116,7 @@ export function DailyReportPage() {
   const [error, setError] = useState<string | null>(null);
   const [savedReportId, setSavedReportId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [draftStatus, setDraftStatus] = useState<
-    LocalReportDraft['syncState'] | 'idle' | 'syncing' | 'storage-full'
-  >('idle');
+  const [draftStatus, setDraftStatus] = useState<DraftStatus>('idle');
   const [queuedUploads, setQueuedUploads] = useState(0);
   const [syncConflicts, setSyncConflicts] = useState(0);
   const [queuedUploadIssues, setQueuedUploadIssues] = useState<QueuedUploadIssue[]>([]);
@@ -295,19 +165,44 @@ export function DailyReportPage() {
     }
   }, []);
 
-  const loadReports = useCallback(async (projectId?: string) => {
-    const response = await listDailyReports({ project_id: projectId || undefined });
-    setReports(response.items);
-  }, []);
+  const loadReports = useCallback(async (projectId = '') => {
+    if (!scope || currentProject.current !== projectId) return;
+    reportRequest.current?.abort();
+    const controller = new AbortController();
+    reportRequest.current = controller;
+    try {
+      const response = await listDailyReports({ project_id: projectId || undefined }, controller.signal);
+      if (!controller.signal.aborted && sameScope(getBrowserSession()?.scope, scope)) {
+        setReportResult({ scope, projectId, items: response.items });
+      }
+    } catch (failure) {
+      if (controller.signal.aborted || !sameScope(getBrowserSession()?.scope, scope)) return;
+      if (isAccessDenied(failure)) setReportResult(undefined);
+      throw failure;
+    }
+  }, [scope]);
 
   useEffect(() => {
-    Promise.all([listReportProjectOptions({ limit: 100 }), listDailyReports({})])
-      .then(([projectResponse, reportResponse]) => {
-        setProjects(projectResponse.items);
-        setReports(reportResponse.items);
-      })
-      .catch(() => setError('Unable to load report data.'));
-  }, []);
+    if (!scope) return;
+    const controller = new AbortController();
+    void listReportProjectOptions({ limit: 100 }, controller.signal)
+      .then(({ items }) => { if (!controller.signal.aborted) setProjects(items); })
+      .catch((failure) => {
+        if (!controller.signal.aborted && !normalizeApiError(failure, '').cancelled) {
+          if (isAccessDenied(failure)) setProjects([]);
+          setError(formatApiError(failure, 'Unable to load report projects.'));
+        }
+      });
+    return () => controller.abort();
+  }, [scope]);
+
+  useEffect(() => {
+    let active = true;
+    void loadReports(form.project_id).catch((failure) => {
+      if (active) setError(formatApiError(failure, 'Unable to load reports.'));
+    });
+    return () => { active = false; reportRequest.current?.abort(); };
+  }, [form.project_id, loadReports]);
 
   useEffect(() => {
     if (!scope) return;
@@ -358,7 +253,7 @@ export function DailyReportPage() {
           setAttachmentNames('');
           setUploadedFiles([]);
           setFailedUpload(null);
-          setReports((rows) => rows.filter((row) => row.project_id !== deniedProject));
+          setReportResult((result) => result && { ...result, items: result.items.filter((row) => row.project_id !== deniedProject) });
           setProjects((rows) => rows.filter((row) => row.id !== deniedProject));
           setQueuedDraftPhotos(0);
           setQueuedUploadIssues([]);
@@ -553,10 +448,10 @@ export function DailyReportPage() {
       return;
     }
     let active = true;
+    const controller = new AbortController();
     void Promise.all([
-      listSupervisorUpdates({ project_id: form.project_id, status: 'verified' }),
-      savedReportId ? listReportSupervisorUpdates(savedReportId) : Promise.resolve([]),
-      loadReports(form.project_id)
+      listSupervisorUpdates({ project_id: form.project_id, status: 'verified' }, controller.signal),
+      savedReportId ? listReportSupervisorUpdates(savedReportId, controller.signal) : Promise.resolve([])
     ])
       .then(([submitted, linked]) => {
         if (!active) return;
@@ -569,13 +464,16 @@ export function DailyReportPage() {
         }
         setSupervisorUpdates([...updates.values()]);
       })
-      .catch(() => {
-        if (active) setError('Unable to load supervisor updates.');
+      .catch((failure) => {
+        if (!active || normalizeApiError(failure, '').cancelled) return;
+        if (isAccessDenied(failure)) setSupervisorUpdates([]);
+        setError(formatApiError(failure, 'Unable to load supervisor updates.'));
       });
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [form.project_id, loadReports, savedReportId]);
+  }, [form.project_id, savedReportId]);
 
   useEffect(() => {
     if (!focusedReportId) return;
@@ -621,7 +519,17 @@ export function DailyReportPage() {
     };
   }
 
+  function clearFieldError(field: string) {
+    setErrors((current) => {
+      if (!current[field]) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+  }
+
   function updateExtraField(key: ReportExtraField, value: string) {
+    clearFieldError(key);
     setForm({
       ...form,
       extra_fields: {
@@ -1105,180 +1013,27 @@ export function DailyReportPage() {
         {notice ? <Alert tone="success" message={notice} /> : null}
         {error ? <Alert tone="error" message={error} /> : null}
         {linkedReportError ? <Alert tone="error" message={linkedReportError} /> : null}
-        {draftStatus === 'conflict' || syncConflicts > 0 ? (
-          <div
-            className="alert-warning rounded-md border border-[var(--status-warning-border)] px-3 py-2 text-sm"
-            role="alert"
-          >
-            The server report changed. Your local draft and queued uploads are still saved on this
-            device.
-            <div className="mt-2 flex flex-wrap gap-2">
-              {savedReportId ? (
-                <button
-                  className="button-secondary"
-                  type="button"
-                  onClick={() => void reloadServerDraft()}
-                >
-                  Reload server draft
-                </button>
-              ) : null}
-              <button className="button-secondary" type="button" onClick={copyDraftText}>
-                Copy text into new draft
-              </button>
-            </div>
-          </div>
-        ) : null}
-        {draftStatus === 'syncing' ? <p role="status">Syncing draft…</p> : null}
-        {draftStatus === 'saved' ? <p role="status">Draft saved to server.</p> : null}
-        {isOnline &&
-        (draftStatus === 'local' || draftStatus === 'retry' || draftStatus === 'blocked') ? (
-          <div role="status" className="flex flex-wrap items-center gap-2">
-            <p>
-              {draftStatus === 'blocked'
-                ? 'Draft sync needs attention.'
-                : 'Draft saved on this device.'}
-            </p>
-            <button
-              className="button-secondary"
-              type="button"
-              disabled={isSaving}
-              onClick={() => void saveDraft()}
-            >
-              Retry sync
-            </button>
-          </div>
-        ) : null}
-        {draftHydrated && queuedUploadIssues.length ? (
-          <section
-            aria-label="Queued uploads needing attention"
-            className="alert-warning rounded-md border border-[var(--status-warning-border)] px-3 py-2 text-sm"
-          >
-            <h3 className="font-semibold">Queued uploads needing attention</h3>
-            <ul className="mt-2 space-y-2">
-              {queuedUploadIssues.map((issue) => (
-                <li key={issue.id} className="flex flex-wrap items-center gap-2">
-                  <span>
-                    {issue.name}. {issue.reason}
-                  </span>
-                  <button
-                    aria-label={`Remove queued file ${issue.name}`}
-                    className="button-secondary"
-                    disabled={queuedUploadPending}
-                    type="button"
-                    onClick={() => void removeQueuedUpload(issue)}
-                  >
-                    Remove
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {queuedUploadIssues.some((issue) => issue.canRetry) ? (
-              <button
-                className="button-secondary mt-2"
-                type="button"
-                disabled={!isOnline || queuedUploadPending}
-                onClick={() => void retryQueuedUploads()}
-              >
-                Retry pending uploads
-              </button>
-            ) : null}
-          </section>
-        ) : null}
-        {!isOnline &&
-        draftStatus !== 'storage-full' &&
-        (draftStatus === 'local' || queuedUploads > 0) ? (
-          <div className="alert-warning rounded-md border border-[var(--status-warning-border)] px-3 py-2 text-sm">
-            Local draft active
-            {queuedUploads > 0
-              ? `, ${queuedUploads} upload${queuedUploads > 1 ? 's' : ''} queued`
-              : ''}
-            . Sync resumes automatically when the connection is available.
-          </div>
-        ) : null}
-
-        {!draftHydrated && draftAccessMessage && (
-          <div className="alert-warning rounded-md p-3" role="alert">
-            <p>{draftAccessMessage}</p>
-            <button type="button" className="button-secondary mt-2" onClick={() => {
-              setDraftAccessMessage(null);
-              setDraftAccessAttempt((attempt) => attempt + 1);
-            }}>Check draft access</button>
-          </div>
-        )}
-        {!draftHydrated && !draftAccessMessage && <p role="status">Checking saved draft access…</p>}
+        <DailyReportDraftStatus draftStatus={draftStatus} syncConflicts={syncConflicts}
+          savedReportId={savedReportId} isOnline={isOnline} isSaving={isSaving} draftHydrated={draftHydrated}
+          queuedUploadIssues={queuedUploadIssues} queuedUploadPending={queuedUploadPending} queuedUploads={queuedUploads}
+          draftAccessMessage={draftAccessMessage} reloadServerDraft={() => void reloadServerDraft()}
+          copyDraftText={copyDraftText} saveDraft={() => void saveDraft()}
+          removeQueuedUpload={(issue) => void removeQueuedUpload(issue)} retryQueuedUploads={() => void retryQueuedUploads()}
+          checkDraftAccess={() => {
+            setDraftAccessMessage(null);
+            setDraftAccessAttempt((attempt) => attempt + 1);
+          }} />
         {draftHydrated && <form className="space-y-4" onSubmit={submitReport}>
-          <section className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">
-            <div className="grid gap-4 md:grid-cols-2">
-              <Field label="Project" error={errors.project_id}>
-                <select
-                  className="form-field"
-                  onChange={(event) => setForm({ ...form, project_id: event.target.value })}
-                  value={form.project_id}
-                >
-                  <option value="">Select project</option>
-                  {projects.map((project) => (
-                    <option key={project.id} value={project.id}>
-                      {project.code} - {project.name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Report date" error={errors.report_date}>
-                <input
-                  className="form-field"
-                  onChange={(event) => setForm({ ...form, report_date: event.target.value })}
-                  type="date"
-                  value={form.report_date}
-                />
-              </Field>
-              <Field label="Work area / location" error={errors.work_location}>
-                <input
-                  className="form-field"
-                  onChange={(event) => setForm({ ...form, work_location: event.target.value })}
-                  value={form.work_location}
-                />
-              </Field>
-              <Field label="Progress %" error={errors.progress_percentage}>
-                <input
-                  className="form-field"
-                  max="100"
-                  min="0"
-                  onChange={(event) =>
-                    setForm({ ...form, progress_percentage: event.target.value })
-                  }
-                  type="number"
-                  value={form.progress_percentage}
-                />
-              </Field>
-              <Field label="Day type">
-                <select
-                  className="form-field"
-                  onChange={(event) => updateExtraField('day_type', event.target.value)}
-                  value={extraValue(form, 'day_type') || 'weekday'}
-                >
-                  <option value="weekday">{t('Weekday')}</option>
-                  <option value="friday">{t('Friday')}</option>
-                  <option value="public_holiday">{t('Public holiday')}</option>
-                </select>
-              </Field>
-              <Field label="Weather" error={errors.weather_condition}>
-                <input
-                  className="form-field"
-                  list="weather-options"
-                  onChange={(event) => updateExtraField('weather_condition', event.target.value)}
-                  placeholder={t('Sunny, cloudy, rainy, windy')}
-                  value={extraValue(form, 'weather_condition')}
-                />
-                <datalist id="weather-options">
-                  <option value="Sunny" />
-                  <option value="Cloudy" />
-                  <option value="Rainy" />
-                  <option value="Windy" />
-                  <option value="Dusty" />
-                </datalist>
-              </Field>
-            </div>
-          </section>
+          {!form.project_id && <WorkflowNotice stage="Report setup"
+            prerequisites={[
+              'Choose an eligible project and enter the report date, work location, completed work, and next-day plan.',
+              'Choose an evidence classification before uploading files.'
+            ]} />}
+          <ReportMetadata form={form} projects={projects} errors={errors}
+            onChange={(field, value) => {
+              setForm((current) => ({ ...current, [field]: value }));
+              clearFieldError(field);
+            }} onExtraChange={updateExtraField} />
 
           <section className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">
             <SectionHeader title="Supervisor Updates" />
@@ -1834,76 +1589,5 @@ function Alert({ message, tone }: { message: string; tone: 'error' | 'success' }
       <Icon className="h-4 w-4" />
       <span>{message}</span>
     </div>
-  );
-}
-
-function SectionHeader({ title }: { title: string }) {
-  return <h3 className="mb-3 text-base font-semibold text-theme-text-primary">{title}</h3>;
-}
-
-function Field({
-  children,
-  error,
-  label
-}: {
-  children: React.ReactNode;
-  error?: string;
-  label: string;
-}) {
-  return (
-    <label className="block">
-      <span className="mb-1 block text-sm font-medium text-theme-text-secondary">{label}</span>
-      {children}
-      {error ? (
-        <span className="mt-1 block text-xs text-[var(--status-error-text)]">{error}</span>
-      ) : null}
-    </label>
-  );
-}
-
-function DynamicRows<T>({
-  addLabel,
-  error,
-  onAdd,
-  render,
-  rows,
-  title
-}: {
-  addLabel: string;
-  error?: string;
-  onAdd: () => void;
-  render: (row: T, index: number) => React.ReactNode;
-  rows: T[];
-  title: string;
-}) {
-  return (
-    <section className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <h3 className="text-base font-semibold text-theme-text-primary">{title}</h3>
-        <button
-          className="inline-flex items-center gap-2 rounded-md border border-theme-border px-3 py-2 text-sm font-semibold text-theme-text-secondary hover:bg-theme-main"
-          onClick={onAdd}
-          type="button"
-        >
-          <Plus className="h-4 w-4" />
-          {addLabel}
-        </button>
-      </div>
-      {error ? <p className="mb-2 text-xs text-[var(--status-error-text)]">{error}</p> : null}
-      <div className="space-y-3">{rows.map((row, index) => render(row, index))}</div>
-    </section>
-  );
-}
-
-function RemoveButton({ onClick }: { onClick: () => void }) {
-  return (
-    <button
-      aria-label="Remove row"
-      className="inline-flex min-h-10 items-center justify-center rounded-md border border-theme-border px-3 text-theme-text-secondary hover:bg-theme-main"
-      onClick={onClick}
-      type="button"
-    >
-      <Trash2 className="h-4 w-4" />
-    </button>
   );
 }

@@ -150,6 +150,51 @@ test('a lost project-create response retries the exact committed attempt', async
   expect(records.items.map((project: { id: string }) => project.id)).toEqual([committedId]);
 });
 
+test('project setup focuses validation and retains unrelated field issues until corrected', async ({ page }) => {
+  await signIn(page, seedAdministrator());
+  const name = `Validation ${randomUUID().slice(0, 8)}`;
+  await openSetup(page, name);
+  await page.route('**/api/v1/projects', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await route.fulfill({ status: 422, json: {
+      error_code: 'VALIDATION_ERROR', detail: 'SECRET-FIXTURE',
+      errors: [
+        { loc: ['body', 'name'], msg: 'SECRET-FIXTURE', type: 'string_too_short' },
+        { loc: ['body', 'location'], msg: 'SECRET-FIXTURE', type: 'string_too_long' }
+      ]
+    } });
+  });
+  await page.getByRole('button', { name: 'Create project', exact: true }).click();
+  const nameInput = page.getByLabel('Project name', { exact: true });
+  const location = page.getByLabel('Location', { exact: true });
+  await expect(nameInput).toBeFocused();
+  await expect(nameInput).toHaveValue(name);
+  await expect(location).toHaveAccessibleDescription('Shorten this value.');
+  await expect(page.getByText('SECRET-FIXTURE')).toHaveCount(0);
+  await nameInput.fill(`${name} corrected`);
+  await expect(nameInput).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(location).toHaveAttribute('aria-invalid', 'true');
+  await location.fill('Fixture site');
+  await expect(location).not.toHaveAttribute('aria-invalid', 'true');
+});
+
+test('project save-key conflict retains the attempt and offers reconciliation only', async ({ page }) => {
+  await signIn(page, seedAdministrator());
+  await openSetup(page, `Conflict ${randomUUID().slice(0, 8)}`);
+  let requests = 0;
+  await page.route('**/api/v1/projects', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    requests += 1;
+    await route.fulfill({ status: 409, json: { error_code: 'PROJECT_CREATE_KEY_CONFLICT' } });
+  });
+  await page.getByRole('button', { name: 'Create project', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Review the project register');
+  await expect(page.getByRole('button', { name: 'Retry project save' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Review project register' })).toBeVisible();
+  await page.getByLabel('Project name', { exact: true }).evaluate((input: HTMLInputElement) => input.form?.requestSubmit());
+  expect(requests).toBe(1);
+});
+
 test('minimal project setup recovers validation, persists a renamed milestone, and sends one create', async ({
   page
 }) => {

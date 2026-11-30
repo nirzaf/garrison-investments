@@ -52,9 +52,9 @@ export async function listReportProjectOptions(params: {
   search?: string;
   limit?: number;
   offset?: number;
-} = {}): Promise<ProjectOptionListResponse> {
+} = {}, signal?: AbortSignal): Promise<ProjectOptionListResponse> {
   const response = await apiClient.get<ProjectOptionListResponse>('/reports/project-options', {
-    params
+    params, signal
   });
   return response.data;
 }
@@ -92,8 +92,8 @@ export async function createProjectBoqItem(
   return response.data;
 }
 
-export async function getProject(projectId: string): Promise<ProjectDetail> {
-  const response = await apiClient.get<ProjectDetail>(`/projects/${projectId}`);
+export async function getProject(projectId: string, signal?: AbortSignal): Promise<ProjectDetail> {
+  const response = await apiClient.get<ProjectDetail>(`/projects/${projectId}`, { signal });
   return response.data;
 }
 
@@ -105,8 +105,8 @@ export async function updateProject(
   return response.data;
 }
 
-export async function listProjectMembers(projectId: string): Promise<ProjectMember[]> {
-  const response = await apiClient.get<ProjectMember[]>(`/projects/${projectId}/members`);
+export async function listProjectMembers(projectId: string, signal?: AbortSignal): Promise<ProjectMember[]> {
+  const response = await apiClient.get<ProjectMember[]>(`/projects/${projectId}/members`, { signal });
   return response.data;
 }
 

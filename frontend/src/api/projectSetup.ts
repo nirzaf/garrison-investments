@@ -28,6 +28,10 @@ export function projectSetupIssues(error: unknown): FieldIssue[] {
   return normalizeApiError(error, 'Check the project fields.').fieldIssues;
 }
 
+export function projectFieldPath(field: string): string {
+  return field.replace(/\[(\d+)\]/g, '.$1');
+}
+
 const optionalText = (value?: string | null) => value?.trim() || null;
 
 function scaledDecimal(value: string, wholeDigits: number, scale: number): bigint | undefined {

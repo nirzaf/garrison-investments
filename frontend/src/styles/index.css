@@ -126,6 +126,10 @@ body {
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-primary) 10%, transparent);
   }
 
+  .form-field[aria-invalid='true'] {
+    border-color: var(--status-error-text);
+  }
+
   .form-field:disabled {
     background: var(--bg-card-elevated);
     color: var(--text-muted);

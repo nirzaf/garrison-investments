@@ -1,8 +1,10 @@
+import { WorkflowNotice } from '../../components/shared/WorkflowNotice';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
-import { formatApiError } from '../../api/errors';
+import { formatApiError, normalizeApiError } from '../../api/errors';
+import { ApiErrorNotice } from '../../components/shared/ApiErrorNotice';
 import { listHrAssignmentProjects } from '../../api/hr';
 import { listReportProjectOptions } from '../../api/projects';
 import {
@@ -117,10 +119,12 @@ export function SiteAttendancePage() {
                 }} />
                 Record historical attendance using dated employment and project-assignment evidence
               </label>
-              {historical && <p className="text-sm">
-                Choose a past work date and an active or completed project. Verify the worker’s
-                dated employment and assignment evidence, and give a reason before submitting.
-              </p>}
+              {historical ? <WorkflowNotice stage="Historical attendance"
+                prerequisites={[
+                  'Choose a past work date and an active or completed project.',
+                  'Verify dated employment and project-assignment evidence and enter a reason.'
+                ]} /> : <WorkflowNotice stage="Current attendance"
+                prerequisites={['Choose an eligible active project and workers from its roster.']} />}
             </div>
           )}
           <label>Attendance date
@@ -191,7 +195,7 @@ export function SiteAttendancePage() {
           onSuccess={() => { unsaved.current = false; refresh(); }} />
       )}
       {entries.isPending && <p role="status">Loading attendance…</p>}
-      {entries.isError && <p role="alert">{formatApiError(entries.error, 'Unable to load attendance.')}</p>}
+      {entries.isError && <ApiErrorNotice error={normalizeApiError(entries.error, 'Unable to load attendance.')} />}
       {entries.isSuccess && !focusedEntry && (
         <p>Present submitted: {entries.data.submitted_present} · Present confirmed by HR: {entries.data.confirmed_present}</p>
       )}
@@ -341,7 +345,7 @@ function AttendanceForm({ projectId, workDate, correction, historical, onCancel,
           {onCancel && <button type="button" onClick={onCancel}>Cancel</button>}
         </div>
       </fieldset>
-      {submit.isError && <p role="alert">{formatApiError(submit.error, 'Unable to submit attendance.')}</p>}
+      {submit.isError && <ApiErrorNotice error={normalizeApiError(submit.error, 'Unable to submit attendance.')} />}
     </form>
   );
 }
@@ -417,7 +421,7 @@ function SiteAttendanceDetails({ record, userId, role, onCorrection, refresh }: 
                 onClick={() => review.mutate(decision)}>{label}</button>
             ))}
           </div>
-          {review.isError && <p role="alert">{formatApiError(review.error, 'Unable to review attendance.')}</p>}
+          {review.isError && <ApiErrorNotice error={normalizeApiError(review.error, 'Unable to review attendance.')} />}
         </>}
       </div>
     </details>

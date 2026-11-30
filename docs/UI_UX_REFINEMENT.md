@@ -1,5 +1,38 @@
 # Garrisons UI and workflow refinement
 
+## Unified errors and guided workflows
+
+Project setup and editing use normalized API errors with field-level feedback and a
+keyboard-focusable summary. Correcting an input clears only that input’s issue.
+Operational managers receive guidance for the fields they are authorized to edit.
+When a project save may have reached the server, **Retry project save** uses the
+original payload and key. A key conflict gives a project-register reconciliation
+step. A revision conflict requires reviewing the current saved project before
+explicitly saving again.
+
+Workflow notices cover project finalization, daily report entry, material
+request review and processing, site attendance, and the read-only finance
+workspace. These notices describe prerequisites and existing stages. Available
+controls continue to use the current workflow’s permissions and record actions.
+
+The HR workspace keeps tab, selection, and mutations in the route. Directory
+and leave presentation are feature-local, and the core data loader cancels
+obsolete reads. The daily report form keeps its single local draft and sync
+lifecycle. After project access is revoked, the user sees generic unavailable
+guidance and the offline workflow can still identify and remove the affected
+project’s protected draft and queued files.
+
+Document Library downloads show received progress where size is known, an
+indeterminate progress bar otherwise, and a cancel action. Protected content
+stops after 30 seconds without new bytes or after 600 seconds in total. A
+stopped transfer requires an explicit new download. The file request still
+uses authenticated content, current access checks, and the existing byte limit.
+
+The [UI performance benchmark](UI_PERFORMANCE_BENCHMARK.md) records the scope of
+this work, local measurements, test evidence, and remaining surface coverage.
+
+## Previous refinement baseline
+
 The local implementation started at `d3fd94f`. That checkout included the
 quotation refinements and PostgreSQL 19 work. The first review candidate
 was recorded at `1fcd994`. The follow-up code is recorded at `fb320ba`.

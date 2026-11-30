@@ -1,3 +1,4 @@
+import { WorkflowNotice } from '../../components/shared/WorkflowNotice';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -93,10 +94,9 @@ export function FinancePage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-2xl font-semibold text-theme-text-primary">Invoices and payments</h2>
       </div>
-      <p className="text-sm text-theme-text-secondary">
-        Finance is read-only under the current role policy. Invoice changes and payments are
-        disabled.
-      </p>
+      <WorkflowNotice stage="Read-only finance"
+        blockedReason="Finance is read-only under the current role policy. Invoice changes and payments are disabled."
+        resolution="Use the approved finance process to request a correction." />
       {currency && <p className="text-sm">Operating currency {currency}</p>}
       {policy.isError && <p role="status">Currency information is unavailable.</p>}
       {creating && (

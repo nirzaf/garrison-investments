@@ -6,7 +6,8 @@ import {
   listEmployees,
   type EmployeeDirectoryRecord
 } from '../../api/hr';
-import { formatApiError } from '../../api/errors';
+import { isAccessDenied, normalizeApiError, type NormalizedApiError } from '../../api/errors';
+import { ApiErrorNotice } from '../../components/shared/ApiErrorNotice';
 import { useAuth } from '../../context/useAuth';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
 
@@ -31,7 +32,12 @@ function formatEmployeeLabel(employee: Pick<EmployeeDirectoryRecord, 'full_name'
   return `${employee.full_name} (${employee.employee_code})`;
 }
 
-export function HREmployeePicker({
+export function HREmployeePicker(props: HREmployeePickerProps) {
+  const { user } = useAuth();
+  return <ScopedEmployeePicker key={JSON.stringify([user?.id, user?.role, user?.permissions])} {...props} />;
+}
+
+function ScopedEmployeePicker({
   label,
   name,
   required,
@@ -45,7 +51,6 @@ export function HREmployeePicker({
   className = 'mt-1 w-full rounded border border-theme-border bg-theme-input px-2.5 py-2 text-sm text-theme-text-primary',
   onChange
 }: HREmployeePickerProps) {
-  const { user } = useAuth();
   const pickerId = useId();
   const searchInputId = useId();
   const [search, setSearch] = useState('');
@@ -54,22 +59,15 @@ export function HREmployeePicker({
   const [items, setItems] = useState<EmployeeDirectoryRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<NormalizedApiError | null>(null);
   const [internalValue, setInternalValue] = useState(defaultValue);
-  const [retainedLabels, setRetainedLabels] = useState<Record<string, string>>({});
+  const [retained, setRetained] = useState<{ id: string; label: string }>();
+  const [listDenied, setListDenied] = useState(false);
+  const [deniedId, setDeniedId] = useState<string>();
   const activeController = useRef<AbortController | null>(null);
+  const detailController = useRef<AbortController | null>(null);
 
   const selectedId = value !== undefined ? value : internalValue;
-
-  // Reset picker caches on account switch.
-  useEffect(() => {
-    setItems([]);
-    setTotal(0);
-    setError(null);
-    setRetainedLabels({});
-    setOffset(0);
-    setSearch('');
-  }, [user?.id]);
 
   useEffect(() => {
     if (value === undefined) {
@@ -96,17 +94,18 @@ export function HREmployeePicker({
         if (controller.signal.aborted) return;
         setItems(result.items);
         setTotal(result.total);
-        setRetainedLabels((current) => {
-          const next = { ...current };
-          for (const emp of result.items) {
-            next[emp.id] = formatEmployeeLabel(emp);
-          }
-          return next;
-        });
+        setListDenied(false);
       })
       .catch((failure: unknown) => {
         if (controller.signal.aborted || isAbortError(failure)) return;
-        setError(formatApiError(failure, 'Unable to load employees.'));
+        if (isAccessDenied(failure)) {
+          detailController.current?.abort();
+          setListDenied(true);
+          setItems([]);
+          setTotal(0);
+          setRetained(undefined);
+        }
+        setError(normalizeApiError(failure, 'Unable to load employees.'));
       })
       .finally(() => {
         if (!controller.signal.aborted) {
@@ -114,29 +113,37 @@ export function HREmployeePicker({
         }
       });
     return () => controller.abort();
-  }, [user?.id, debouncedSearch, search, offset]);
+  }, [debouncedSearch, search, offset]);
 
   // Resolve preselected IDs that fall outside the first fetched page.
+  const listed = items.find((item) => item.id === selectedId);
+  const retainedLabel = retained?.id === selectedId ? retained.label : undefined;
   useEffect(() => {
-    if (!selectedId || retainedLabels[selectedId]) return;
+    if (!selectedId || listDenied || deniedId === selectedId) return;
+    if (listed) {
+      setRetained({ id: listed.id, label: formatEmployeeLabel(listed) });
+      return;
+    }
+    if (retainedLabel) return;
     const controller = new AbortController();
+    detailController.current = controller;
     void getEmployee(selectedId, controller.signal)
       .then((detail) => {
         if (controller.signal.aborted) return;
-        setRetainedLabels((current) => ({
-          ...current,
-          [detail.id]: formatEmployeeLabel(detail)
-        }));
+        setRetained({ id: detail.id, label: formatEmployeeLabel(detail) });
       })
-      .catch(() => {
-        // Ignore abort/lookup errors; the raw option fallback keeps selection intact.
+      .catch((failure: unknown) => {
+        if (controller.signal.aborted || !isAccessDenied(failure)) return;
+        setDeniedId(selectedId);
+        setRetained(undefined);
       });
     return () => controller.abort();
-  }, [selectedId, retainedLabels]);
+  }, [selectedId, listed, retainedLabel, listDenied, deniedId]);
 
-  const visibleItems = excludeId ? items.filter((emp) => emp.id !== excludeId) : items;
+  const selectableId = listDenied || deniedId === selectedId ? '' : selectedId;
+  const visibleItems = listDenied ? [] : items.filter((emp) => emp.id !== excludeId && emp.id !== deniedId);
   const selectedMissingFromPage =
-    Boolean(selectedId) && !visibleItems.some((emp) => emp.id === selectedId);
+    Boolean(selectableId && retainedLabel) && !visibleItems.some((emp) => emp.id === selectableId);
 
   return (
     <div className="min-w-0 space-y-1.5">
@@ -147,7 +154,7 @@ export function HREmployeePicker({
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
           <input
             aria-label={`Search ${label}`}
-            className="min-h-9 min-w-0 max-w-full rounded border border-theme-border bg-theme-input px-2 py-1 text-xs text-theme-text-primary"
+            className="min-h-11 min-w-0 max-w-full rounded border border-theme-border-control bg-theme-input px-2 py-1 text-xs text-theme-text-primary md:min-h-9"
             disabled={disabled}
             id={searchInputId}
             onChange={(event) => {
@@ -185,7 +192,7 @@ export function HREmployeePicker({
 
       <select
         className={`min-w-0 max-w-full ${className ?? ""}`}
-        disabled={disabled}
+        disabled={disabled || listDenied}
         id={pickerId}
         name={name}
         onChange={(event) => {
@@ -193,15 +200,12 @@ export function HREmployeePicker({
           if (value === undefined) setInternalValue(nextId);
           const matched = visibleItems.find((emp) => emp.id === nextId);
           if (matched) {
-            setRetainedLabels((current) => ({
-              ...current,
-              [matched.id]: formatEmployeeLabel(matched)
-            }));
+            setRetained({ id: matched.id, label: formatEmployeeLabel(matched) });
           }
           onChange?.(nextId, matched);
         }}
         required={required}
-        value={selectedId}
+        value={selectedMissingFromPage || visibleItems.some((item) => item.id === selectableId) ? selectableId : ''}
       >
         {allowEmpty ? (
           <option value="">{emptyLabel}</option>
@@ -211,7 +215,7 @@ export function HREmployeePicker({
           </option>
         )}
         {selectedMissingFromPage ? (
-          <option value={selectedId}>{retainedLabels[selectedId] ?? selectedId}</option>
+          <option value={selectableId}>{retainedLabel}</option>
         ) : null}
         {visibleItems.map((emp) => (
           <option key={emp.id} value={emp.id}>
@@ -224,9 +228,7 @@ export function HREmployeePicker({
         {loading ? (
           <span role="status">Loading employees…</span>
         ) : error ? (
-          <span role="alert" className="text-[var(--status-error-text)]">
-            {error}
-          </span>
+          <ApiErrorNotice error={error} />
         ) : (
           <span>
             {total === 0

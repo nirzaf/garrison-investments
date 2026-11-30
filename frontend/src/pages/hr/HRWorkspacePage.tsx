@@ -1,6 +1,6 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChangeEvent, FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 
 import {
   applyHrWorkbook,
@@ -23,18 +23,8 @@ import {
   getHrDocumentFile,
   hrServiceRequestTypes,
   isAbortError,
-  listAccessRequests,
-  listDepartments,
   listEmployeeDataQualityIssues,
-  listEmployees,
-  listExpiringCompliance,
-  listHrDocuments,
   listLeaveRequests,
-  listLeaveTypes,
-  listOffboardingCases,
-  listPolicies,
-  listPositions,
-  listRequisitions,
   listServiceRequestAssignees,
   listServiceRequests,
   previewHrWorkbook,
@@ -43,28 +33,19 @@ import {
   transitionEmployeeStatus,
   uploadHrDocument,
   upsertEmployeePrivate,
-  type AccessRequestRecord,
   type OrgChartNode,
   type EmploymentHistoryRecord,
-  type DepartmentRecord,
   type EmployeeDetailRecord,
-  type EmployeeDirectoryRecord,
   type LeaveRequestRecord,
   type EmployeeSensitiveRecord,
-  type ExpiringComplianceResponse,
-  type HrDocumentRecord,
   type HrServiceRequestType,
   type HrSchemas,
-  type LeaveTypeRecord,
-  type OffboardingCaseRecord,
-  type PolicyDocumentRecord,
-  type PositionRecord,
-  type RequisitionRecord,
   type WorkbookApplyResponse,
   type WorkbookPreviewResponse
 } from '../../api/hr';
 import { downloadProtectedBlob } from '../../api/fileUrls';
 import { formatApiError as errMsg } from '../../api/errors';
+import { ApiErrorNotice } from '../../components/shared/ApiErrorNotice';
 import { HRAccessForms, hrInputClass } from './HRAccessForms';
 import { HREmployeePicker } from './HREmployeePicker';
 import { HROffboarding } from './HROffboarding';
@@ -91,92 +72,17 @@ import { HRAdvances } from './HRAdvances';
 import { HRBenefits } from './HRBenefits';
 import { HRReimbursements } from './HRReimbursements';
 import { HRPayroll } from './HRPayroll';
-import { StatusBadge } from '../../components/shared/StatusBadge';
 import { Dialog } from '../../components/shared/Dialog';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
 import { useAuth } from '../../context/useAuth';
 
-type HrTab =
-  | 'overview'
-  | 'directory'
-  | 'access'
-  | 'recruitment'
-  | 'documents'
-  | 'attendance'
-  | 'leave'
-  | 'operations'
-  | 'training'
-  | 'payroll'
-  | 'performance';
+import { useHRWorkspaceData, tabResources, type HrTab, type CoreResource } from './useHRWorkspaceData';
 
-const LEAVE_PAGE_SIZE = 25;
+import { HRDirectoryPanel } from './HRDirectoryPanel';
+import { HRLeavePanel, LEAVE_PAGE_SIZE } from './HRLeavePanel';
 const LEAVE_REQUESTS_KEY = ['hr', 'leave-requests'];
 const SERVICE_REQUEST_PAGE_SIZE = 25;
 const SERVICE_REQUESTS_KEY = ['hr', 'service-requests'];
-type CoreResource =
-  | 'departments'
-  | 'positions'
-  | 'employees'
-  | 'accessRequests'
-  | 'compliance'
-  | 'requisitions'
-  | 'documents'
-  | 'leaveTypes'
-  | 'policies'
-  | 'offboarding';
-
-const coreResourceLabels: Record<CoreResource, string> = {
-  departments: 'Departments',
-  positions: 'Positions',
-  employees: 'Employee directory',
-  accessRequests: 'Access requests',
-  compliance: 'Compliance records',
-  requisitions: 'Recruitment requisitions',
-  documents: 'HR documents',
-  leaveTypes: 'Leave types',
-  policies: 'HR policies',
-  offboarding: 'Offboarding cases'
-};
-
-const tabResources: Partial<Record<HrTab, CoreResource[]>> = {
-  overview: ['departments'],
-  directory: ['departments', 'positions', 'employees'],
-  access: ['accessRequests'],
-  recruitment: ['requisitions'],
-  documents: ['documents', 'compliance'],
-  attendance: [],
-  leave: ['leaveTypes'],
-  operations: ['policies', 'offboarding']
-};
-
-function OrgBranch({ node }: { node: OrgChartNode }) {
-  return (
-    <li className="space-y-1">
-      <p>
-        {node.full_name} · {node.position_title ?? 'Unassigned position'} ·{' '}
-        {node.department_name ?? 'Unassigned department'}
-        {node.work_location && ` · ${node.work_location}`}
-        {node.primary_assignment === 'active' && ' · Active primary project membership'}
-        {node.primary_assignment === 'inactive' && ' · No active primary project membership'}
-      </p>
-      {node.direct_reports?.length ? (
-        <ul className="ml-4 border-l border-theme-border pl-3">
-          {node.direct_reports.map((child) => (
-            <OrgBranch node={child} key={child.employee_id} />
-          ))}
-        </ul>
-      ) : null}
-    </li>
-  );
-}
-
-function leaveDecisionTimestamp(value: string) {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short'
-  }).format(new Date(value));
-}
-
 export function HRWorkspacePage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -216,16 +122,8 @@ export function HRWorkspacePage() {
 
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [coreLoading, setCoreLoading] = useState<Partial<Record<CoreResource, boolean>>>({});
-  const [coreErrors, setCoreErrors] = useState<Partial<Record<CoreResource, string>>>({});
-  const coreRequests = useRef<Partial<Record<CoreResource, number>>>({});
-  const coreControllers = useRef<Partial<Record<CoreResource, AbortController>>>({});
   const employeeController = useRef<AbortController | null>(null);
-  const automaticLoad = useRef<{ scope: string; search: string; offset: number } | undefined>(undefined);
 
-  const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
-  const [positions, setPositions] = useState<PositionRecord[]>([]);
-  const [employees, setEmployees] = useState<EmployeeDirectoryRecord[]>([]);
   const [selectedEmp, setSelectedEmp] = useState<EmployeeDetailRecord | null>(null);
   const [orgRoots, setOrgRoots] = useState<OrgChartNode[] | null>(null);
   const [employmentHistory, setEmploymentHistory] = useState<EmploymentHistoryRecord[] | null>(
@@ -236,17 +134,12 @@ export function HRWorkspacePage() {
   const [vaultPending, setVaultPending] = useState(false);
   const employeeSelection = useRef(0);
 
-  const [accessRequests, setAccessRequests] = useState<AccessRequestRecord[]>([]);
   const [wbFile, setWbFile] = useState<File | null>(null);
   const [wbOverrides, setWbOverrides] = useState('{}');
   const [wbPreview, setWbPreview] = useState<WorkbookPreviewResponse | null>(null);
   const [wbApplyResult, setWbApplyResult] = useState<WorkbookApplyResponse | null>(null);
   const [wbPending, setWbPending] = useState(false);
 
-  const [requisitions, setRequisitions] = useState<RequisitionRecord[]>([]);
-  const [documents, setDocuments] = useState<HrDocumentRecord[]>([]);
-  const [compliance, setCompliance] = useState<ExpiringComplianceResponse | null>(null);
-  const [leaveTypes, setLeaveTypes] = useState<LeaveTypeRecord[]>([]);
   const [leaveStatus, setLeaveStatus] = useState('');
   const [leaveNeedsAttention, setLeaveNeedsAttention] = useState(false);
   const [leaveOffset, setLeaveOffset] = useState(0);
@@ -262,6 +155,7 @@ export function HRWorkspacePage() {
       needs_attention: leaveNeedsAttention || undefined
     }, signal),
     enabled: tab === 'leave' && hasPerm('hr:leave:manage'),
+    retry: false,
     gcTime: 0
   });
   const employeeDataQuality = useQuery({
@@ -270,7 +164,6 @@ export function HRWorkspacePage() {
     enabled: tab === 'directory' && hasPerm('hr:employees:sensitive'),
     gcTime: 0
   });
-  const [policies, setPolicies] = useState<PolicyDocumentRecord[]>([]);
   const [requestStatus, setRequestStatus] = useState('');
   const [requestOffset, setRequestOffset] = useState(0);
   const canLoadServiceRequests = tab === 'operations' && hasPerm('hr:requests:process');
@@ -293,7 +186,6 @@ export function HRWorkspacePage() {
   const requestAssignees = assignees.data ?? [];
   const [requestLetters, setRequestLetters] = useState<Record<string, string>>({});
   const [requestResponses, setRequestResponses] = useState<Record<string, string>>({});
-  const [offboarding, setOffboarding] = useState<OffboardingCaseRecord[]>([]);
 
   // Forms
   const [deptCode, setDeptCode] = useState('');
@@ -310,7 +202,11 @@ export function HRWorkspacePage() {
   const [employeeSearch, setEmployeeSearch] = useState('');
   const debouncedEmployeeSearch = useDebouncedSearch(employeeSearch);
   const [employeeOffset, setEmployeeOffset] = useState(0);
-  const [employeeTotal, setEmployeeTotal] = useState(0);
+  const { coreLoading, coreErrors, departments, positions, employees, accessRequests, requisitions,
+    documents, compliance, leaveTypes, policies, offboarding, employeeTotal, loadCore } = useHRWorkspaceData({
+    tab, userId: user?.id, role: user?.role, permissions: perms, employeeOffset,
+    employeeSearch, debouncedEmployeeSearch
+  });
   const [pending, setPending] = useState(false);
   const [docDecisionNotes, setDocDecisionNotes] = useState<Record<string, string>>({});
   const [leaveDecisionNotes, setLeaveDecisionNotes] = useState<Record<string, string>>({});
@@ -337,147 +233,23 @@ export function HRWorkspacePage() {
   useEffect(() => {
     if (previousUserId.current === user?.id) return;
     previousUserId.current = user?.id;
-    Object.values(coreControllers.current).forEach((controller) => controller?.abort());
-    coreControllers.current = {};
     employeeController.current?.abort();
     employeeController.current = null;
     ++employeeSelection.current;
-    automaticLoad.current = undefined;
-    setDepartments([]);
-    setPositions([]);
-    setEmployees([]);
-    setEmployeeTotal(0);
     setSelectedEmp(null);
     setOrgRoots(null);
     setEmploymentHistory(null);
     setPrivateVault(null);
     setVaultPending(false);
-    setAccessRequests([]);
-    setRequisitions([]);
-    setDocuments([]);
-    setCompliance(null);
-    setLeaveTypes([]);
-    setPolicies([]);
-    setOffboarding([]);
-    setCoreLoading({});
-    setCoreErrors({});
     setOpeningBalanceEmp('');
   }, [user?.id]);
 
   useEffect(() => {
-    const controllers = coreControllers;
     const empController = employeeController;
     return () => {
-      Object.values(controllers.current).forEach((controller) => controller?.abort());
       empController.current?.abort();
     };
   }, []);
-
-  const loadCore = useCallback(async (only?: CoreResource) => {
-    const load = async <T,>(
-      resource: CoreResource,
-      request: (signal: AbortSignal) => Promise<T>,
-      accept: (result: T) => void
-    ) => {
-      if (only && only !== resource) return;
-      coreControllers.current[resource]?.abort();
-      const controller = new AbortController();
-      coreControllers.current[resource] = controller;
-      const version = (coreRequests.current[resource] ?? 0) + 1;
-      coreRequests.current[resource] = version;
-      setCoreLoading((current) => ({ ...current, [resource]: true }));
-      setCoreErrors((current) => ({ ...current, [resource]: undefined }));
-      try {
-        const result = await request(controller.signal);
-        if (controller.signal.aborted || coreRequests.current[resource] !== version) return;
-        accept(result);
-      } catch (failure) {
-        if (
-          controller.signal.aborted ||
-          isAbortError(failure) ||
-          coreRequests.current[resource] !== version
-        ) {
-          return;
-        }
-        setCoreErrors((current) => ({
-          ...current,
-          [resource]: errMsg(
-            failure,
-            `Unable to load ${coreResourceLabels[resource].toLowerCase()}.`
-          )
-        }));
-      } finally {
-        if (coreControllers.current[resource] === controller) {
-          setCoreLoading((current) => ({ ...current, [resource]: false }));
-        }
-      }
-    };
-
-    const requests: Promise<void>[] = [];
-    if ((tab === 'overview' || tab === 'directory') && hasPerm('hr:employees:read')) {
-      requests.push(load('departments', (signal) => listDepartments(signal), (result) => setDepartments(result.items)));
-    }
-    if (tab === 'directory' && hasPerm('hr:employees:read')) {
-      requests.push(
-        load('positions', (signal) => listPositions(signal), (result) => setPositions(result.items))
-      );
-      requests.push(
-        load(
-          'employees',
-          (signal) =>
-            listEmployees(
-              {
-                search: debouncedEmployeeSearch || undefined,
-                offset: employeeOffset,
-                limit: 50
-              },
-              signal
-            ),
-          (result) => {
-            setEmployees(result.items);
-            setEmployeeTotal(result.total);
-          }
-        )
-      );
-    }
-    if (tab === 'access' && (hasPerm('hr:employees:read') || hasPerm('users:manage'))) {
-      requests.push(load('accessRequests', (signal) => listAccessRequests(undefined, signal), (result) => setAccessRequests(result.items)));
-    }
-    if (tab === 'documents' && hasPerm('hr:compliance:manage')) {
-      requests.push(load('compliance', (signal) => listExpiringCompliance(60, signal), setCompliance));
-    }
-    if (tab === 'recruitment' && hasPerm('hr:recruitment:manage')) {
-      requests.push(load('requisitions', (signal) => listRequisitions(signal), (result) => setRequisitions(result.items)));
-    }
-    if (tab === 'documents' && hasPerm('hr:documents:manage')) {
-      requests.push(load('documents', (signal) => listHrDocuments(undefined, signal), (result) => setDocuments(result.items)));
-    }
-    if (tab === 'leave' && hasPerm('hr:leave:manage')) {
-      requests.push(load('leaveTypes', (signal) => listLeaveTypes(signal), (result) => setLeaveTypes(result.items)));
-    }
-    if (tab === 'operations' && hasPerm('hr:employees:read')) {
-      requests.push(load('policies', (signal) => listPolicies(signal), (result) => setPolicies(result.items)));
-    }
-    if (tab === 'operations' && hasPerm('hr:offboarding:manage')) {
-      requests.push(load('offboarding', (signal) => listOffboardingCases(undefined, signal), (result) => setOffboarding(result.items)));
-    }
-    await Promise.all(requests);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [perms.join('|'), user?.id, user?.role, tab, debouncedEmployeeSearch, employeeOffset]);
-
-  const resourceScope = JSON.stringify([tab, user?.id, user?.role, perms]);
-  useEffect(() => {
-    const previous = automaticLoad.current;
-    const sameScope = previous?.scope === resourceScope;
-    if (!sameScope && previous !== undefined) {
-      Object.values(coreControllers.current).forEach((controller) => controller?.abort());
-      coreControllers.current = {};
-    }
-    if (tab === 'directory' && employeeSearch.trim() !== debouncedEmployeeSearch) return;
-    if (previous && sameScope && previous.search === debouncedEmployeeSearch && previous.offset === employeeOffset) return;
-    automaticLoad.current = { scope: resourceScope, search: debouncedEmployeeSearch, offset: employeeOffset };
-    if (!sameScope || tab === 'directory') void loadCore(sameScope ? 'employees' : undefined);
-  }, [loadCore, resourceScope, tab, employeeSearch, debouncedEmployeeSearch, employeeOffset]);
 
   async function selectEmployee(empId: string) {
     employeeController.current?.abort();
@@ -777,14 +549,14 @@ export function HRWorkspacePage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-sm font-medium text-brand-600">Human Resources</p>
+          <p className="text-sm font-medium text-theme-link">Human Resources</p>
           <h2 className="text-2xl font-semibold text-theme-text-primary">HR & Workforce Hub</h2>
           <p className="text-sm text-theme-text-muted">
             Manage workforce records and access requests.
           </p>
         </div>
         <button
-          className="rounded-md border border-theme-border bg-theme-card px-3 py-1.5 text-sm font-medium text-theme-text-primary hover:bg-theme-card-elevated"
+          className="button-secondary bg-theme-card text-theme-text-primary"
           onClick={() => {
             void loadCore();
             void queryClient.invalidateQueries({ queryKey: ['hr', 'report-summary'] });
@@ -796,12 +568,12 @@ export function HRWorkspacePage() {
       </div>
 
       {notice ? (
-        <div className="rounded-md border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-4 py-2 text-sm text-[var(--status-success-text)]">
+        <div role="status" className="alert-success rounded-md border border-theme-status-success-border px-4 py-2 text-sm">
           {notice}
         </div>
       ) : null}
       {error ? (
-        <div className="rounded-md border border-[var(--status-error-border)] bg-[var(--status-error-bg)] px-4 py-2 text-sm text-[var(--status-error-text)]">
+        <div role="alert" className="alert-error rounded-md border border-theme-status-error-border px-4 py-2 text-sm">
           {error}
         </div>
       ) : null}
@@ -810,34 +582,21 @@ export function HRWorkspacePage() {
           Loading HR workspace data…
         </p>
       )}
-      {Object.entries(coreErrors).map(([resource, message]) =>
-        message && tab && tabResources[tab]?.includes(resource as CoreResource) ? (
-          <div
-            key={resource}
-            role="alert"
-            className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--status-error-border)] bg-[var(--status-error-bg)] px-4 py-2 text-sm text-[var(--status-error-text)]"
-          >
-            <span>
-              {coreResourceLabels[resource as CoreResource]}: {message}
-            </span>
-            <button
-              className="font-semibold underline"
-              type="button"
-              onClick={() => void loadCore(resource as CoreResource)}
-            >
-              Retry HR data
-            </button>
-          </div>
+      {Object.entries(coreErrors).map(([resource, problem]) =>
+        problem && tab && tabResources[tab]?.includes(resource as CoreResource) ? (
+          <ApiErrorNotice key={resource} error={problem} actions={[{
+            label: 'Retry HR data', onClick: () => void loadCore(resource as CoreResource), retry: true
+          }]} />
         ) : null
       )}
 
       <div className="flex flex-wrap gap-2 border-b border-theme-border pb-3">
         {visibleTabs.map((t) => (
             <button
-              className={`rounded-md px-3 py-1.5 text-sm font-medium ${
+              className={`min-h-11 rounded-md px-3 py-1.5 text-sm font-medium md:min-h-10 ${
                 tab === t.key
                   ? 'bg-brand-600 text-white'
-                  : 'border border-theme-border bg-theme-card text-theme-text-secondary hover:bg-theme-card-elevated'
+                  : 'border border-theme-border-control bg-theme-card text-theme-text-secondary hover:bg-theme-card-elevated'
               }`}
               key={t.key}
               aria-pressed={tab === t.key}
@@ -1084,104 +843,13 @@ export function HRWorkspacePage() {
           )}
 
           <div className="grid gap-6 lg:grid-cols-3">
-            <div className="min-w-0 lg:col-span-2 rounded-lg border border-theme-border bg-theme-card p-4">
-              <h3 className="text-base font-semibold">
-                Employee Directory ({employeeTotal}) · {departments.length} Depts ·{' '}
-                {positions.length} Positions
-              </h3>
-              <details
-                className="mt-2 text-sm"
-                onToggle={(event) => {
-                  if (event.currentTarget.open)
-                    void runChange(
-                      async () => setOrgRoots((await getOrgChart()).roots),
-                      'Could not load organization chart.',
-                      false
-                    );
-                }}
-              >
-                <summary>Organization chart</summary>
-                {orgRoots?.length === 0 && <p>No reporting lines yet.</p>}
-                <ul className="mt-2 space-y-2">
-                  {orgRoots?.map((node) => (
-                    <OrgBranch node={node} key={node.employee_id} />
-                  ))}
-                </ul>
-              </details>
-              <label className="mt-3 block text-sm">
-                Search employees
-                <input
-                  className="ml-2 rounded border border-theme-border bg-theme-input px-2 py-1"
-                  value={employeeSearch}
-                  onChange={(event) => {
-                    setEmployeeSearch(event.target.value);
-                    setEmployeeOffset(0);
-                  }}
-                />
-              </label>
-              <div className="flex gap-3 py-2 text-sm">
-                <button
-                  type="button"
-                  disabled={employeeOffset === 0}
-                  onClick={() => setEmployeeOffset((offset) => Math.max(0, offset - 50))}
-                >
-                  Previous
-                </button>
-                <button
-                  type="button"
-                  disabled={employeeOffset + 50 >= employeeTotal}
-                  onClick={() => setEmployeeOffset((offset) => offset + 50)}
-                >
-                  Next
-                </button>
-              </div>
-              <div
-                className="mt-3 overflow-x-auto focus-visible:outline-2 focus-visible:outline-brand-600"
-                role="region"
-                aria-label="Employee directory"
-                tabIndex={0}
-              >
-                {coreLoading.employees && <p role="status">Loading employees…</p>}
-                {!coreLoading.employees &&
-                  !coreErrors.employees &&
-                  employees.length === 0 && <p>No employees match this directory page.</p>}
-                <table className="min-w-full text-left text-sm">
-                  <thead className="border-b border-theme-border text-xs uppercase text-theme-text-muted">
-                    <tr>
-                      <th className="py-2 pr-3">Code</th>
-                      <th className="py-2 pr-3">Name</th>
-                      <th className="py-2 pr-3">Status</th>
-                      <th className="py-2">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-theme-border">
-                    {employees.map((e) => (
-                      <tr key={e.id}>
-                        <td className="py-2 pr-3 font-mono text-xs">{e.employee_code}</td>
-                        <td className="py-2 pr-3">
-                          {e.full_name}
-                          <div className="text-xs text-theme-text-muted">
-                            {e.work_email || 'No work email'}
-                          </div>
-                        </td>
-                        <td className="py-2 pr-3">
-                          <StatusBadge tone="neutral">{e.employment_status}</StatusBadge>
-                        </td>
-                        <td className="py-2">
-                          <button
-                            className="inline-flex min-h-11 items-center text-xs font-semibold text-theme-link hover:underline"
-                            onClick={() => void selectEmployee(e.id)}
-                            type="button"
-                          >
-                            Inspect
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <HRDirectoryPanel employees={employees} total={employeeTotal} departmentCount={departments.length}
+              positionCount={positions.length} orgRoots={orgRoots} search={employeeSearch} offset={employeeOffset}
+              loading={coreLoading.employees} failed={Boolean(coreErrors.employees)}
+              onOrgOpen={() => void runChange(async () => setOrgRoots((await getOrgChart()).roots),
+                'Could not load organization chart.', false)}
+              onSearch={(value) => { setEmployeeSearch(value); setEmployeeOffset(0); }}
+              onOffsetChange={setEmployeeOffset} onInspect={(id) => void selectEmployee(id)} />
 
             <div className="min-w-0 rounded-lg border border-theme-border bg-theme-card p-4 space-y-4">
               <h3 className="text-base font-semibold">Selected Employee</h3>
@@ -2090,254 +1758,15 @@ export function HRWorkspacePage() {
           </div>
 
           {user && <HRLeaveDateEvidence key={user.id} actorId={user.id} />}
-          <div className="rounded-lg border border-theme-border bg-theme-card p-5 space-y-3">
-            <h3 className="text-base font-semibold">
-              Leave Requests{leaveQueue.data && ` (${leaveQueue.data.total})`}
-            </h3>
-            <label className="block">
-              Request status
-              <select
-                className={hrInputClass}
-                value={leaveStatus}
-                disabled={pending || leaveNeedsAttention}
-                onChange={(event) => {
-                  setLeaveOffset(0);
-                  setLeaveStatus(event.target.value);
-                }}
-              >
-                <option value="">All statuses</option>
-                <option value="draft">Draft</option>
-                <option value="submitted">Submitted</option>
-                <option value="approved">Approved</option>
-                <option value="rejected">Rejected</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
-            </label>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={leaveNeedsAttention} disabled={pending}
-                onChange={(event) => {
-                  setLeaveOffset(0);
-                  if (event.target.checked) setLeaveStatus('');
-                  setLeaveNeedsAttention(event.target.checked);
-                }} />
-              Needs rerouting or setup
-            </label>
-            {leaveNeedsAttention && (
-              <p className="text-xs text-theme-text-muted">
-                This view includes submitted requests only.
-              </p>
-            )}
-            {leaveQueue.isPending && <p role="status">Loading leave requests…</p>}
-            {leaveQueue.isError && (
-              <p role="alert">
-                {errMsg(leaveQueue.error, 'Could not load leave requests.')}
-                {' '}<button type="button" onClick={() => void leaveQueue.refetch()}>Retry</button>
-              </p>
-            )}
-            {leaveQueue.data?.items.length === 0 && <p>No matching requests on this page.</p>}
-            {leaveQueue.data?.items.map((lr) => (
-              <div
-                className="flex flex-wrap items-center justify-between gap-2 rounded border border-theme-border p-2.5 text-xs"
-                key={lr.id}
-                data-testid={`leave-request-${lr.id}`}
-              >
-                <div className="min-w-0">
-                  {lr.start_date} → {lr.end_date} ({lr.days_requested}d) · {lr.status}
-                  {lr.status === 'submitted' && lr.approval_route && lr.route_status !== 'refresh_required' &&
-                    ` · Pending decision: ${lr.approval_route === 'supervisor' ? 'direct supervisor' : 'HR fallback'}`}
-                  {['approved', 'rejected', 'cancelled'].includes(lr.status) &&
-                    ` · Final decision by ${lr.decided_by_name ?? 'actor unavailable'} · ${lr.decided_at ? leaveDecisionTimestamp(lr.decided_at) : 'time unavailable'}`}
-                  {lr.setup_error_code === 'LEAVE_APPROVER_NOT_CONFIGURED' &&
-                    ' · HR fallback is not staffed; the request remains submitted.'}
-                  {lr.current_reviewer_name && ` · Current reviewer: ${lr.current_reviewer_name}`}
-                  {lr.route_status === 'refresh_required' && ' · Review assignment needs refreshing.'}
-                  {lr.fallback_reason_code && ` · Route reason: ${lr.fallback_reason_code}`}
-                  {lr.fallback_until && ` · Fallback through ${lr.fallback_until}`}
-                  {lr.reconciliation_status === 'required' && ' · Historical dates need reconciliation.'}
-                  {(lr.manager_recommendation || lr.requires_manager_recommendation) && (
-                    <details>
-                      <summary>Historical manager advisory</summary>
-                      {lr.manager_recommendation ?? 'No advisory was recorded.'}
-                    </details>
-                  )}
-                </div>
-                {(lr.allowed_actions?.includes('approve') || lr.allowed_actions?.includes('reject')) &&
-                  lr.approval_route === 'hr_fallback' && (
-                  <div className="flex flex-wrap gap-2">
-                    <label>
-                      Rejection reason{' '}
-                      <input
-                        className="rounded border border-theme-border bg-theme-input"
-                        value={leaveDecisionNotes[lr.id] ?? ''}
-                        onChange={(event) =>
-                          setLeaveDecisionNotes((notes) => ({
-                            ...notes,
-                            [lr.id]: event.target.value
-                          }))
-                        }
-                      />
-                    </label>
-                    {lr.allowed_actions?.includes('approve') && <button
-                      className="rounded bg-brand-600 px-2 py-1 text-white"
-                      disabled={pending}
-                      onClick={() =>
-                        void runLeaveDecision(
-                          lr.id,
-                          { decision: 'approved', expected_revision: lr.record_revision },
-                          'Could not approve leave.'
-                        )
-                      }
-                      type="button"
-                    >
-                      Approve
-                    </button>}
-                    {lr.allowed_actions?.includes('reject') && <button
-                      className="rounded border border-theme-border px-2 py-1"
-                      disabled={pending || !leaveDecisionNotes[lr.id]?.trim()}
-                      onClick={() =>
-                        void runLeaveDecision(
-                          lr.id,
-                          {
-                            decision: 'rejected',
-                            notes: leaveDecisionNotes[lr.id],
-                            expected_revision: lr.record_revision
-                          },
-                          'Could not reject leave.'
-                        )
-                      }
-                      type="button"
-                    >
-                      Reject
-                    </button>}
-                  </div>
-                )}
-                {lr.allowed_actions?.includes('route_to_hr_fallback') &&
-                  lr.approval_route !== 'hr_fallback' && (
-                    <details>
-                      <summary className="cursor-pointer">Record HR fallback</summary>
-                      <form
-                        className="mt-2 flex flex-wrap items-end gap-2"
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          const fields = new FormData(event.currentTarget);
-                          const reasonCode = String(fields.get('reason_code')) as
-                            HrSchemas['LeaveFallbackRequest']['reason_code'];
-                          const until = String(fields.get('until') ?? '');
-                          if (reasonCode === 'manager_temporarily_unavailable' && !until) {
-                            setError('Set an end date for temporary HR fallback.');
-                            return;
-                          }
-                          void runLeaveFallback(
-                            lr.id,
-                            {
-                              reason_code: reasonCode,
-                              reason: String(fields.get('reason') ?? '').trim(),
-                              expected_revision: lr.record_revision,
-                              until: until || null
-                            },
-                            'Could not route leave to HR fallback.'
-                          );
-                        }}
-                      >
-                        <label className="block">
-                          Fallback reason
-                          <select className={hrInputClass} name="reason_code" defaultValue="manager_temporarily_unavailable">
-                            <option value="manager_missing">No direct supervisor assigned</option>
-                            <option value="manager_ineligible">Direct supervisor is ineligible</option>
-                            <option value="manager_absent">Direct supervisor is on approved leave</option>
-                            <option value="manager_temporarily_unavailable">Temporary unavailability</option>
-                          </select>
-                        </label>
-                        <label className="block">
-                          Temporary fallback through
-                          <input className={hrInputClass} name="until" type="date" />
-                        </label>
-                        <label className="block">
-                          Reason (recorded in the audit trail)
-                          <input className={hrInputClass} name="reason" maxLength={500} required />
-                        </label>
-                        <button className="rounded border border-theme-border px-2 py-1" disabled={pending} type="submit">
-                          Route to HR
-                        </button>
-                      </form>
-                    </details>
-                  )}
-                {lr.allowed_actions?.includes('restore_supervisor') && (
-                  <button
-                    className="rounded border border-theme-border px-2 py-1"
-                    disabled={pending}
-                    onClick={() => {
-                      setRestoreSupervisorReason('');
-                      setRestoreSupervisorRequest(lr);
-                    }}
-                    type="button"
-                  >
-                    Restore current supervisor
-                  </button>
-                )}
-                {lr.allowed_actions?.includes('refresh_route') &&
-                  !lr.allowed_actions?.includes('restore_supervisor') && (
-                  <button
-                    className="rounded border border-theme-border px-2 py-1"
-                    disabled={pending}
-                    onClick={() => void runLeaveRouteRefresh(lr.id, {
-                      expected_revision: lr.record_revision
-                    })}
-                    type="button"
-                  >
-                    Refresh review assignment
-                  </button>
-                )}
-                {lr.allowed_actions?.includes('cancel') && lr.status === 'approved' && (
-                  <details>
-                    <summary className="cursor-pointer">Reverse approved leave</summary>
-                    <form
-                      className="mt-2 flex flex-wrap items-end gap-2"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        if (pending) return;
-                        const reason = String(new FormData(event.currentTarget).get('reason')).trim();
-                        void runLeaveDecision(
-                          lr.id,
-                          {
-                            decision: 'cancelled',
-                            notes: reason,
-                            expected_revision: lr.record_revision
-                          },
-                          'Could not reverse approved leave.'
-                        );
-                      }}
-                    >
-                      <label className="block">
-                        Reversal reason (visible to employee)
-                        <input className={hrInputClass} name="reason" maxLength={500} required />
-                      </label>
-                      <button
-                        className="rounded border border-theme-border px-2 py-1"
-                        disabled={pending}
-                        type="submit"
-                      >
-                        Confirm reversal
-                      </button>
-                    </form>
-                  </details>
-                )}
-              </div>
-            ))}
-            {(leaveOffset > 0 || (leaveQueue.data?.total ?? 0) > LEAVE_PAGE_SIZE) && (
-              <nav className="flex gap-3" aria-label="Leave request pages">
-                <button type="button" disabled={pending || leaveOffset === 0}
-                  onClick={() => setLeaveOffset(leaveOffset - LEAVE_PAGE_SIZE)}>
-                  Previous requests
-                </button>
-                <button type="button"
-                  disabled={pending || leaveOffset + LEAVE_PAGE_SIZE >= (leaveQueue.data?.total ?? 0)}
-                  onClick={() => setLeaveOffset(leaveOffset + LEAVE_PAGE_SIZE)}>
-                  Next requests
-                </button>
-              </nav>
-            )}
-          </div>
+          <HRLeavePanel leaveQueue={leaveQueue} leaveOffset={leaveOffset} leaveStatus={leaveStatus}
+            leaveNeedsAttention={leaveNeedsAttention} pending={pending} leaveDecisionNotes={leaveDecisionNotes}
+            setLeaveOffset={setLeaveOffset} setLeaveStatus={setLeaveStatus} setLeaveNeedsAttention={setLeaveNeedsAttention}
+            setLeaveDecisionNotes={setLeaveDecisionNotes} setError={setError}
+            onDecision={runLeaveDecision} onFallback={runLeaveFallback} onRefreshRoute={runLeaveRouteRefresh}
+            onRestoreSupervisor={(request) => {
+              setRestoreSupervisorReason('');
+              setRestoreSupervisorRequest(request);
+            }} />
         </div>
       )}
 

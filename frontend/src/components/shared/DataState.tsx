@@ -1,10 +1,15 @@
 import type { ReactNode } from 'react';
+import type { NormalizedApiError } from '../../api/errors';
+import { ApiErrorNotice } from './ApiErrorNotice';
 import { Button } from './Button';
 import { EmptyState } from './EmptyState';
 
 type View =
   | { status: 'loading' }
-  | { status: 'error'; message: string; reason?: string; resolution?: string; retry?: () => void }
+  | ({ status: 'error'; retry?: () => void; pending?: boolean } & (
+      | { error: NormalizedApiError }
+      | { message: string; reason?: string; resolution?: string }
+    ))
   | { status: 'empty'; title: string; message: string; action?: ReactNode }
   | { status: 'ready' | 'refreshing'; children: ReactNode }
   | { status: 'stale'; children: ReactNode; updatedAt: number; retry: () => void }
@@ -24,14 +29,10 @@ export function DataState(view: View) {
         <div aria-hidden="true" className="mt-4 h-3 w-2/3 rounded-full bg-theme-card-elevated" />
       </div>;
     case 'error':
-      return <div role="alert" className="alert-error flex flex-wrap items-center justify-between gap-3 rounded-lg p-4 text-sm">
-        <div>
-          <p>{view.message}</p>
-          {view.reason && <p>{view.reason}</p>}
-          {view.resolution && <p>{view.resolution}</p>}
-        </div>
-        {view.retry && <Button onClick={view.retry}>Retry</Button>}
-      </div>;
+      return <ApiErrorNotice error={'error' in view ? view.error : {
+        code: null, message: view.message, reason: view.reason ?? '', resolution: view.resolution ?? '',
+        retryable: Boolean(view.retry), fieldIssues: []
+      }} pending={view.pending} actions={view.retry ? [{ label: 'Retry', onClick: view.retry, retry: true }] : []} />;
     case 'empty':
       return <EmptyState title={view.title} description={view.message} action={view.action} />;
     case 'ready':

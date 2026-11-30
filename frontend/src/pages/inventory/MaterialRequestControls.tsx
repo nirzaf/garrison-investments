@@ -1,3 +1,4 @@
+import { WorkflowNotice } from '../../components/shared/WorkflowNotice';
 import { downloadProtectedBlob } from '../../api/fileUrls';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
@@ -237,6 +238,9 @@ export function MaterialRequestForm({
         {correction ? 'Correct material request' : 'Material request'}
       </h3>
       {!correction && <>
+      {!project && <WorkflowNotice stage="Request setup"
+        prerequisites={['Choose an eligible project and enter the requested items and quantities.']}
+        resolution="An assigned technical reviewer and a separate project manager review the submitted request." />}
       <label className="block text-sm">
         Search eligible projects
         <input

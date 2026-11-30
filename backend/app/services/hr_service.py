@@ -533,18 +533,24 @@ class HrService(HrWorkforceService):
             )
         )
         total = int(await self.session.scalar(count_stmt) or 0)
-        depts = {
-            d.id: d.name
-            for d in await self.session.scalars(
-                select(HrDepartment).where(HrDepartment.deleted_at.is_(None))
+        department_ids = {row.department_id for row in rows if row.department_id is not None}
+        position_ids = {row.position_id for row in rows if row.position_id is not None}
+        depts = {}
+        if department_ids:
+            result = await self.session.execute(
+                select(HrDepartment.id, HrDepartment.name).where(
+                    HrDepartment.id.in_(department_ids), HrDepartment.deleted_at.is_(None)
+                )
             )
-        }
-        positions = {
-            p.id: p.title
-            for p in await self.session.scalars(
-                select(HrPosition).where(HrPosition.deleted_at.is_(None))
+            depts = {record.id: record.name for record in result}
+        positions = {}
+        if position_ids:
+            result = await self.session.execute(
+                select(HrPosition.id, HrPosition.title).where(
+                    HrPosition.id.in_(position_ids), HrPosition.deleted_at.is_(None)
+                )
             )
-        }
+            positions = {record.id: record.title for record in result}
         items = [
             EmployeeDirectoryResponse(
                 id=e.id,

@@ -25,10 +25,11 @@ export async function listSupervisorUpdates(params: {
 }
 
 export async function listReportSupervisorUpdates(
-  reportId: string
+  reportId: string,
+  signal?: AbortSignal
 ): Promise<SupervisorUpdateRecord[]> {
   const response = await apiClient.get<SupervisorUpdateRecord[]>(
-    `/reports/${reportId}/supervisor-updates`
+    `/reports/${reportId}/supervisor-updates`, { signal }
   );
   return response.data;
 }

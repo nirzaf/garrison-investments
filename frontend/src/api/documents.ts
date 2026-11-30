@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import { fetchProtectedDocument } from './fileUrls';
+import { fetchProtectedDocument, type ContentProgress } from './fileUrls';
 import type { components } from './schema';
 
 export type DocumentVersionRecord = components['schemas']['DocumentVersionResponse'];
@@ -122,8 +122,9 @@ export async function getDocumentDownloadUrl(
   return response.data;
 }
 
-export async function getDocumentFile(documentId: string, versionId?: string, signal?: AbortSignal) {
+export async function getDocumentFile(documentId: string, versionId?: string, signal?: AbortSignal,
+  onProgress?: (progress: ContentProgress) => void) {
   const locator = await getDocumentDownloadUrl(documentId, versionId, signal);
-  const file = await fetchProtectedDocument(locator, documentId, versionId, signal);
+  const file = await fetchProtectedDocument(locator, documentId, versionId, signal, onProgress);
   return { ...file, superseded_warning: locator.superseded_warning };
 }
