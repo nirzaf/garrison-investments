@@ -739,6 +739,7 @@ test('My HR leave options load when the separate attendance request fails', asyn
     await expect(employeePage.getByText('Scheduled leave days: 1.00')).toBeVisible();
 
     noTypesForSelectedDates = true;
+    await employeePage.getByLabel('Leave ends').fill('2027-01-07');
     await employeePage.getByLabel('Leave starts').fill('2027-01-07');
     await expect(leaveSelect).toHaveValue('');
     await expect(
