@@ -395,6 +395,7 @@ async def test_baseline_remains_blocked_without_an_approved_complete_policy(
     async with AsyncSessionLocal() as session:
         policy = await session.get(HrLeavePolicy, baseline.policy.id)
         assert policy is not None
+        original_rules = policy.entitlement_rules
         if policy_state == "draft":
             policy.status = "draft"
             policy.approved_at = None
@@ -404,11 +405,18 @@ async def test_baseline_remains_blocked_without_an_approved_complete_policy(
         else:
             policy.entitlement_rules = {"profile": "garrisons_annual_v1"}
         await session.commit()
-    response = await baseline.client.post(
-        f"{BASE}/preview", headers=baseline.headers(), json=baseline.payload(),
-    )
-    assert response.status_code == 409, response.text
-    assert await counts(baseline) == (2, 0, 0)
+    try:
+        response = await baseline.client.post(
+            f"{BASE}/preview", headers=baseline.headers(), json=baseline.payload(),
+        )
+        assert response.status_code == 409, response.text
+        assert await counts(baseline) == (2, 0, 0)
+    finally:
+        if policy_state == "incomplete":
+            # Leave the shared disposable database with a serializable policy.
+            async with AsyncSessionLocal.begin() as session:
+                policy = await session.get_one(HrLeavePolicy, baseline.policy.id)
+                policy.entitlement_rules = original_rules
 
 
 @pytest.mark.parametrize("change", ["ledger", "employee_revision", "policy_revision"])
