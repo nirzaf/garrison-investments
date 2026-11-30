@@ -15,7 +15,8 @@ type BrowserSession = {
 };
 
 let session: BrowserSession | null = null;
-const listeners = new Set<() => void>();
+export type SessionEndReason = 'logout' | 'access-changed';
+const listeners = new Set<(reason: SessionEndReason) => void>();
 let localLock: Promise<unknown> = Promise.resolve();
 
 export function getBrowserSession(): BrowserSession | null {
@@ -31,14 +32,16 @@ export function startBrowserSession(scope: OfflineScope, accessToken: string): v
   session = { scope, accessToken, controller: new AbortController() };
 }
 
-export function clearBrowserSession(expected?: BrowserSession): void {
+export function clearBrowserSession(
+  expected?: BrowserSession, reason: SessionEndReason = 'access-changed'
+): void {
   if (!session || (expected && expected !== session)) return;
   session.controller.abort();
   session = null;
-  listeners.forEach((listener) => listener());
+  listeners.forEach((listener) => listener(reason));
 }
 
-export function onBrowserSessionCleared(listener: () => void): () => void {
+export function onBrowserSessionCleared(listener: (reason: SessionEndReason) => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
@@ -64,9 +67,11 @@ export function listenForSessionChanges(): () => void {
   const check = () => {
     const current = session;
     if (!current) return;
-    void isActiveOfflineScope(current.scope).then((active) => {
-      if (!active) clearBrowserSession(current);
-    });
+    void readOfflineSession(current.scope.namespace).then((state) => {
+      if (state?.state !== 'active' || !sameScope(state, current.scope)) {
+        clearBrowserSession(current, state?.state === 'signed-out' ? 'logout' : 'access-changed');
+      }
+    }).catch(() => clearBrowserSession(current));
   };
   const storage = (event: StorageEvent) => {
     if (event.key === SESSION_STORAGE_KEY) check();

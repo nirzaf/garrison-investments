@@ -116,6 +116,18 @@ export async function assignProjectMember(
   return response.data;
 }
 
+export async function revokeProjectMember(
+  projectId: string,
+  userId: string,
+  expectedRevision: number
+): Promise<components['schemas']['ProjectMemberRevocationResponse']> {
+  const response = await apiClient.delete<components['schemas']['ProjectMemberRevocationResponse']>(
+    `/projects/${projectId}/members/${userId}`,
+    { params: { expected_revision: expectedRevision } }
+  );
+  return response.data;
+}
+
 export async function getProjectTimeline(projectId: string): Promise<ProjectTimelineResponse> {
   const response = await apiClient.get<ProjectTimelineResponse>(`/projects/${projectId}/timeline`);
   return response.data;

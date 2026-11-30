@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
-import { formatApiError } from '../../api/errors';
+import { formatApiError, isAccessDenied } from '../../api/errors';
 import {
   classifyPhoto,
   deletePhoto,
@@ -30,15 +30,27 @@ export function PhotosPage() {
   const [classification, setClassification] = useState<'operational' | 'financial'>('operational');
   const [classificationReason, setClassificationReason] = useState('');
   const [classificationPending, setClassificationPending] = useState(false);
+  const [concealedPhotos, setConcealedPhotos] = useState<Set<string>>(new Set());
   const canReviewClassification = user?.permissions?.includes('documents:manage') ?? false;
   const canViewFinancial = user?.permissions?.includes('financial:view') ?? false;
   const photos = useQuery({
-    queryKey: ['photos', kind, page],
+    queryKey: ['photos', user?.id, user?.role, kind, page],
     queryFn: ({ signal }) => listPhotos({
       kind: kind || undefined, limit: pageSize, offset: page * pageSize
     }, signal)
   });
+  const galleryDenied = isAccessDenied(photos.error ?? photos.failureReason);
+  const visiblePhotos = galleryDenied ? [] :
+    photos.data?.items.filter((photo) => !concealedPhotos.has(photo.id)) ?? [];
   const pageCount = Math.max(1, Math.ceil((photos.data?.total ?? 0) / pageSize));
+
+  function removeDeniedPhoto(photoId: string, failure: unknown) {
+    if (!isAccessDenied(failure)) return;
+    setConcealedPhotos((current) => new Set([...current, photoId]));
+    setPendingDecision(null);
+    setClassificationTarget(null);
+    void queryClient.invalidateQueries({ queryKey: ['photos'] });
+  }
 
   const updateMedia = useMutation({
     mutationFn: (photo: PhotoRecord) => deletePhoto(photo.id),
@@ -52,7 +64,10 @@ export function PhotosPage() {
       setNotice(`${photo.original_name} removed.`);
       await queryClient.invalidateQueries({ queryKey: ['photos'] });
     },
-    onError: (failure) => setError(formatApiError(failure, 'Unable to update the media record.'))
+    onError: (failure, photo) => {
+      removeDeniedPhoto(photo.id, failure);
+      setError(formatApiError(failure, 'Unable to update the media record.'));
+    }
   });
 
   async function openUrl(photoId: string, variant: 'thumbnail' | 'download') {
@@ -64,6 +79,7 @@ export function PhotosPage() {
         : await getPhotoDownloadUrl(photoId);
       window.open(url, '_blank', 'noopener,noreferrer');
     } catch (failure) {
+      removeDeniedPhoto(photoId, failure);
       setError(formatApiError(failure, 'Unable to open this file.'));
     } finally {
       setPendingLink(null);
@@ -96,6 +112,7 @@ export function PhotosPage() {
       setNotice('Evidence classification reviewed.');
       await queryClient.invalidateQueries({ queryKey: ['photos'] });
     } catch (failure) {
+      removeDeniedPhoto(classificationTarget.id, failure);
       setError(formatApiError(failure, 'Unable to review evidence classification.'));
     } finally {
       setClassificationPending(false);
@@ -135,12 +152,12 @@ export function PhotosPage() {
         </div>
       ) : null}
       {photos.isPending ? <EmptyState title="Loading media" description="Fetching files." /> : null}
-      {photos.data?.items.length === 0 && !photos.isError ? (
+      {photos.isSuccess && visiblePhotos.length === 0 ? (
         <EmptyState title="No media found" description="Files that match this view will appear here." />
       ) : null}
-      {photos.data?.items.length ? (
+      {visiblePhotos.length ? (
         <div className="divide-y divide-theme-border rounded-lg border border-theme-border bg-theme-card">
-          {photos.data.items.map((photo) => {
+          {visiblePhotos.map((photo) => {
             const owner = photo.entity_type.replace(/_/g, ' ');
             return (
               <article className="flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-sm" key={photo.id}>
@@ -215,7 +232,7 @@ export function PhotosPage() {
         </nav>
       ) : null}
 
-      {pendingDecision ? (
+      {pendingDecision && !galleryDenied ? (
         <Dialog open title={`Remove ${pendingDecision.original_name}?`} busy={updateMedia.isPending} onClose={() => { setPendingDecision(null); setError(''); }}>
           <form className="w-full max-w-md space-y-4 rounded-lg bg-theme-card p-5" onSubmit={confirmDecision}>
             <p className="text-sm text-theme-text-secondary">
@@ -234,7 +251,7 @@ export function PhotosPage() {
           </form>
         </Dialog>
       ) : null}
-      {classificationTarget ? (
+      {classificationTarget && !galleryDenied ? (
         <Dialog open title={`Review ${classificationTarget.original_name ?? 'evidence'}`} busy={classificationPending} onClose={() => setClassificationTarget(null)}>
           <form className="w-full max-w-lg space-y-4 rounded-lg bg-theme-card p-5" onSubmit={reviewClassification}>
             <p className="text-sm text-theme-text-secondary">The original, metadata and previews remain restricted until classification is reviewed.</p>

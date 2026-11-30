@@ -279,7 +279,8 @@ print(json.dumps(asyncio.run(seed())))
   await expect(include).not.toBeChecked();
   await include.check();
   await dialog.getByRole('button', { name: 'Send report' }).click();
-  await expect(dialog.getByRole('alert')).toContainText('temporary submission failure');
+  await expect(dialog.getByRole('alert')).toContainText('The portal could not complete the request.');
+  await expect(dialog.getByRole('alert')).not.toContainText('temporary submission failure');
   await expect(dialog.getByLabel('Details')).toHaveValue(description);
   await dialog.getByRole('button', { name: 'Send report' }).click();
   await expect(dialog.getByRole('status')).toContainText('1 failed request summary attached');

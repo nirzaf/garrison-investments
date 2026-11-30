@@ -604,6 +604,74 @@ test('quantity_surveyor submits daily reports via report-options without reports
   }
 });
 
+test('a Quantity Surveyor submits a material request from an assigned project', async ({
+  browser, page, request
+}) => {
+  const [director, qs, engineer, manager] = seedProjectAccounts(
+    'managing_director', 'quantity_surveyor', 'mep_project_manager', 'group_project_manager'
+  );
+  expect(engineer.projectId).toBe(manager.projectId);
+  const setup = await browser.newPage();
+  let itemId: string;
+  let locationId: string;
+  try {
+    const session = await signIn(setup, director);
+    const headers = { Authorization: `Bearer ${session.accessToken}` };
+    await assignUserToProject(request, session.accessToken, director.projectId, qs.email, 'quantity_surveyor');
+    const supplier = await request.post('/api/v1/suppliers', {
+      headers, data: {
+        name: 'Synthetic material supplier', category: 'Materials', rating: 'A',
+        payment_terms: '30 days', contact_person: 'Test contact', phone: '0000',
+        email: `${director.projectCode.toLowerCase()}@example.com`, address: 'Test site',
+        tax_registration_number: director.projectCode, compliance_status: 'compliant'
+      }
+    });
+    expect(supplier.status()).toBe(201);
+    const [item, location] = await Promise.all([
+      request.post('/api/v1/inventory/items', {
+        headers, data: {
+          name: 'Synthetic request item', category: 'Materials', item_type: 'consumable',
+          item_code: director.projectCode, unit: 'Nos', unit_cost: '2.50',
+          supplier_id: (await supplier.json()).id
+        }
+      }),
+      request.post('/api/v1/inventory/locations', {
+        headers, data: {
+          name: 'Synthetic project store', code: director.projectCode,
+          location_type: 'project_site', project_id: director.projectId
+        }
+      })
+    ]);
+    expect(item.status()).toBe(201);
+    expect(location.status()).toBe(201);
+    itemId = (await item.json()).id;
+    locationId = (await location.json()).id;
+  } finally {
+    await setup.close();
+  }
+  await signIn(page, qs);
+  await page.getByRole('link', { name: 'Materials', exact: true }).click();
+  const form = page.locator('form').filter({ hasText: 'Search eligible projects' });
+  await form.getByLabel('Request project').selectOption(director.projectId);
+  await form.getByLabel('Source location').selectOption(locationId);
+  await form.getByLabel('Item 1', { exact: true }).selectOption(itemId);
+  await form.getByLabel('Quantity 1', { exact: true }).fill('2');
+  await form.getByLabel('Required delivery date').fill(
+    new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
+  );
+  await form.getByLabel('Purpose and work scope').fill('Confirm the required materials.');
+  await form.getByLabel('Material description and specification').fill('Synthetic material specification');
+  const response = page.waitForResponse((result) =>
+    result.url().endsWith('/api/v1/inventory/requests') && result.request().method() === 'POST'
+  );
+  await form.getByRole('button', { name: 'Submit request', exact: true }).click();
+  const submitted = await response;
+  expect(submitted.status()).toBe(201);
+  expect(await submitted.json()).toMatchObject({
+    project_id: director.projectId, status: 'pending_engineer', total_estimated_cost: null
+  });
+});
+
 test('supervisors navigate to supervisor updates via report-options including mobile navigation', async ({
   browser
 }) => {
@@ -2627,12 +2695,19 @@ test('a linked employee manages their own leave and reopens a completed HR reque
     await workerPage.getByLabel('Leave starts').fill('2026-12-16');
     await workerPage.getByLabel('Leave ends').fill('2026-12-16');
     await expect(workerPage.getByText('Scheduled leave days: 1', { exact: true })).toBeVisible();
+    const secondLeaveResponse = workerPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/v1/hr/me/leave-requests' &&
+      response.request().method() === 'POST'
+    );
     await workerPage.getByRole('button', { name: 'Submit leave request' }).click();
+    const secondLeave = await secondLeaveResponse;
+    expect(secondLeave.status()).toBe(201);
+    const { id: secondLeaveId } = await secondLeave.json() as { id: string };
     await expect(workerPage.getByText('Leave request submitted.', { exact: true })).toBeVisible();
 
     await reviewerPage.reload();
     await reviewerPage.getByRole('button', { name: 'Leave', exact: true }).click();
-    const approvedLeave = reviewerPage.getByText(/^2026-12-16 → 2026-12-16/).locator('..');
+    const approvedLeave = reviewerPage.getByTestId(`leave-request-${secondLeaveId}`);
     await approvedLeave.getByRole('button', { name: 'Approve', exact: true }).click();
     await expect(approvedLeave).toContainText('approved');
     await approvedLeave.getByText('Reverse approved leave', { exact: true }).click();
@@ -4978,6 +5053,17 @@ test('site attendance remains unconfirmed until the assigned GPM and HR verify i
 
   await signIn(page, supervisor);
   await page.goto('/hr/site-attendance');
+  const historicalMode = page.getByRole('checkbox', { name: /Record historical attendance/ });
+  const historicalProjects = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/v1/hr/site-attendance/project-options' &&
+      url.searchParams.get('historical') === 'true';
+  });
+  await historicalMode.check();
+  await expect(page.getByText('Choose a past date for historical attendance.', { exact: true })).toBeVisible();
+  expect((await historicalProjects).status()).toBe(200);
+  await expect(page.getByRole('button', { name: 'Submit site attendance' })).toHaveCount(0);
+  await historicalMode.uncheck();
   await page.getByLabel('Attendance project').selectOption(supervisor.projectId);
   await page.getByLabel('Site worker').selectOption(worker.id);
   await page.getByLabel('Worked hours').fill('8');

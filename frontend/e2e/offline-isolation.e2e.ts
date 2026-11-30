@@ -248,10 +248,12 @@ test('a supervisor draft survives session expiry for its owner and legacy data s
   const nextTab = await context.newPage();
   await signIn(nextTab, second);
   await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByText('Your session ended or your access changed. Sign in again to continue.')).toBeVisible();
   await nextTab.getByRole('link', { name: 'Reports', exact: true }).click();
   await expect(nextTab.getByLabel('Progress notes')).toHaveValue('');
   await expect.poll(() => ownedRecordCount(nextTab, 'ownedSupervisorDrafts')).toBe(1);
   await signOut(nextTab, 'Site Supervisor');
+  await expect(nextTab.getByText('Your session ended or your access changed. Sign in again to continue.')).toHaveCount(0);
   await signIn(nextTab, first);
   await nextTab.getByRole('link', { name: 'Reports', exact: true }).click();
   await expect(nextTab.getByLabel('Progress notes')).toHaveValue('First supervisor local notes');

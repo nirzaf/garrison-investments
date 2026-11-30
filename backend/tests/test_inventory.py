@@ -819,6 +819,62 @@ async def test_reserve_request_concurrency() -> None:
         assert issue_success == 1, f"Expected exactly 1 successful issuance, got {issue_success}."
 
 
+async def test_quantity_surveyor_submits_material_request_for_independent_review() -> None:
+    await skip_if_database_unavailable()
+    director, director_password = await create_user("operations_director")
+    engineer, engineer_password = await create_user("mep_project_manager")
+    manager, manager_password = await create_user("group_project_manager")
+    surveyor, surveyor_password = await create_user("quantity_surveyor")
+    project = await create_project(manager, engineer)
+    item = InventoryItem(
+        name="Request test item", item_code=f"QS-{uuid4().hex[:8]}",
+        category="Materials", item_type="consumable", unit="Nos", unit_cost=Decimal("2.50"),
+    )
+    async with AsyncSessionLocal() as session:
+        session.add(ProjectMember(project_id=project.id, user_id=surveyor.id))
+        session.add(item)
+        await session.commit()
+    async with create_test_client() as client:
+        director_headers = {
+            "Authorization": f"Bearer {await login_for_token(client, director, director_password)}"
+        }
+        headers = {
+            "Authorization": f"Bearer {await login_for_token(client, surveyor, surveyor_password)}"
+        }
+        location = await client.post(
+            "/api/v1/inventory/locations",
+            json={
+                "name": "Request test warehouse", "code": f"QS-{uuid4().hex[:8]}",
+                "location_type": "warehouse",
+            },
+            headers=director_headers,
+        )
+        assert location.status_code == 201, location.text
+        payload = {
+            "project_id": str(project.id),
+            "from_location_id": location.json()["id"],
+            "requirements": material_requirements(),
+            "lines": [{"item_id": str(item.id), "quantity": "2"}],
+        }
+        submitted = await client.post("/api/v1/inventory/requests", json=payload, headers=headers)
+        assert submitted.status_code == 201, submitted.text
+        request = submitted.json()
+        assert request["requester_id"] == str(surveyor.id)
+        assert request["total_estimated_cost"] is None
+        assert request["submission_revision"] == 1
+        engineer_token = await login_for_token(client, engineer, engineer_password)
+        manager_token = await login_for_token(client, manager, manager_password)
+        approval = await material_inbox_item(client, engineer_token, request["id"])
+        denied = await client.post(
+            f"/api/v1/approvals/{approval['id']}/approve",
+            json={"expected_submission_revision": 1},
+            headers=headers,
+        )
+        assert denied.status_code in (403, 404)
+        await approve_material_stage(client, engineer_token, request["id"], 1)
+        await approve_material_stage(client, manager_token, request["id"], 2)
+
+
 async def test_request_project_lookup_and_write_share_active_role_and_membership_scope() -> None:
     await skip_if_database_unavailable()
     roles = (
@@ -849,6 +905,7 @@ async def test_request_project_lookup_and_write_share_active_role_and_membership
         await session.commit()
 
     company_creators = {"managing_director", "operations_director"}
+    project_requesters = {"site_supervisor", "senior_site_supervisor", "quantity_surveyor"}
     inventory_viewers = {
         "managing_director",
         "operations_director",
@@ -916,7 +973,7 @@ async def test_request_project_lookup_and_write_share_active_role_and_membership
                         "lines": [{"item_id": str(uuid4()), "quantity": "1.000"}],
                     },
                 )
-                if role not in company_creators | {"site_supervisor", "senior_site_supervisor"}:
+                if role not in company_creators | project_requesters:
                     assert result.status_code == 403
                 else:
                     assert result.status_code == 404

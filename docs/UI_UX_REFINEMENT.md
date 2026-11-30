@@ -70,6 +70,11 @@ longer delays feedback that a file was saved locally.
 
 ## Verification and rollback
 
+See the [role parity audit](role-parity-audit.md) for the later project team
+confirmation, assignment guidance, analytics controls, historical attendance
+selection, session recovery, and protected evidence behavior. The audit
+distinguishes source traces from executed browser and PostgreSQL evidence.
+
 ### Follow-up verification
 
 The follow-up frontend passed lint, the generated API type check, the

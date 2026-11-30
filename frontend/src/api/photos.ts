@@ -1,5 +1,5 @@
 import { apiClient, sessionRequestConfig } from './client';
-import { formatApiError } from './errors';
+import { formatApiError, isAccessDenied } from './errors';
 import { classifyReportFile, type ReportFileKind } from './fileValidation';
 import type { OfflineScope } from './offlineDb';
 import { normalizeProtectedFileUrl } from './fileUrls';
@@ -73,6 +73,7 @@ export async function uploadMediaFiles(
         reportRevision = result.reportRevision;
       }
     } catch (error) {
+      if (entityType === 'supervisor_update' && isAccessDenied(error)) throw error;
       failed.push(intent);
       errors.push(`${item.file.name} — ${formatApiError(error, 'Unable to upload file.')}`);
     }

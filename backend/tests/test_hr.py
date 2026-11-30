@@ -2639,6 +2639,7 @@ async def test_hr_project_assignment_uses_project_permissions_and_atomic_decisio
     admin_id, admin_email, password = await _create_portal_user("managing_director")
     _, hr_email, _ = await _create_portal_user("hr_manager", password)
     worker_id, worker_email, _ = await _create_portal_user("group_project_manager", password)
+    reviewer_id, reviewer_email, _ = await _create_portal_user("mep_project_manager", password)
     async with AsyncSessionLocal() as session:
         projects = [
             Project(
@@ -2654,12 +2655,14 @@ async def test_hr_project_assignment_uses_project_permissions_and_atomic_decisio
         session.add_all(projects)
         await session.flush()
         project_id, other_project = [str(project.id) for project in projects]
+        session.add(ProjectMember(project_id=UUID(project_id), user_id=UUID(reviewer_id)))
         await session.commit()
 
     async with _client() as client:
         admin = _auth(await _login(client, admin_email, password))
         hr = _auth(await _login(client, hr_email, password))
         worker = _auth(await _login(client, worker_email, password))
+        reviewer = _auth(await _login(client, reviewer_email, password))
         projects_url = f"/api/v1/projects/{project_id}"
         queue = f"{projects_url}/hr-assignment-requests"
         assert (await client.get(projects_url, headers=worker)).status_code == 404
@@ -2726,7 +2729,7 @@ async def test_hr_project_assignment_uses_project_permissions_and_atomic_decisio
         assert stale.status_code == 409
         assert (await client.get(queue, headers=admin)).json()["items"][0]["status"] == "pending"
         decisions = await asyncio.gather(
-            *(client.post(decision_endpoint, json=approve, headers=admin) for _ in range(2))
+            *(client.post(decision_endpoint, json=approve, headers=reviewer) for _ in range(2))
         )
         assert sorted(response.status_code for response in decisions) == [200, 409]
         assert (await client.get(projects_url, headers=worker)).status_code == 200

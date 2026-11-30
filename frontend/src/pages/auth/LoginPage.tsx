@@ -10,7 +10,9 @@ import { useAuth } from '../../context/useAuth';
 export function LoginPage() {
   const { isAuthenticated, login, verifyOtp } = useAuth();
   const location = useLocation();
-  const returnState = location.state as { returnTo?: unknown; loginNavigationId?: string } | null;
+  const returnState = location.state as {
+    returnTo?: unknown; loginNavigationId?: string; sessionEnded?: boolean
+  } | null;
   const returnTo = safeReturnPath(
     returnState?.loginNavigationId === loginNavigationId ? returnState.returnTo : undefined
   );
@@ -76,6 +78,11 @@ export function LoginPage() {
         />
         <p className="mt-5 text-sm font-medium text-brand-600">Construction Internal Portal</p>
         <h1 className="mt-2 text-2xl font-semibold text-theme-text-primary">Sign in</h1>
+        {returnState?.loginNavigationId === loginNavigationId && returnState.sessionEnded === true && (
+          <p role="status" className="mt-3 text-sm text-theme-text-secondary">
+            Your session ended or your access changed. Sign in again to continue.
+          </p>
+        )}
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
           <label className="block">
             <span className="text-sm font-medium text-theme-text-secondary">Email</span>

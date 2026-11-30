@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { isAxiosError } from 'axios';
 import { Download } from 'lucide-react';
-import { lazy, Suspense, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 
 import {
   downloadExport,
@@ -11,7 +10,8 @@ import {
   type AnalyticsSummary
 } from '../../api/analytics';
 import { labelledAmount, useBusinessPolicy } from '../../api/businessPolicy';
-import { formatApiError } from '../../api/errors';
+import { getBrowserSession } from '../../api/browserSession';
+import { formatApiError, isAccessDenied, normalizeApiError } from '../../api/errors';
 import { listProjects } from '../../api/projects';
 import { EmptyState } from '../../components/shared/EmptyState';
 import { ErrorBoundary } from '../../components/shared/ErrorBoundary';
@@ -41,9 +41,20 @@ const filterFields = [
 
 export function AnalyticsPage() {
   const { user } = useAuth();
+  const identity = JSON.stringify([
+    user?.id, user?.role, user?.permissions, getBrowserSession()?.scope.generation
+  ]);
+  return <AnalyticsContent key={identity} identity={identity} />;
+}
+
+function AnalyticsContent({ identity }: { identity: string }) {
+  const { user } = useAuth();
+  const canFilterProject = user?.permissions?.includes('projects:read') ?? false;
+  const canViewInventory = user?.permissions?.includes('inventory:view') ?? false;
+  const canViewFinancial = user?.permissions?.includes('financial:view') ?? false;
+  const companyAnalytics = user?.permissions?.includes('dashboard:company') ?? false;
   const policy = useBusinessPolicy();
   const [lastSuccessful, setLastSuccessful] = useState<{
-    ownerId: string | undefined;
     data: AnalyticsSummary;
     filters: AnalyticsFilters;
     projectName: string;
@@ -56,28 +67,36 @@ export function AnalyticsPage() {
   const [dateError, setDateError] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const exporting = useRef(new Set<AnalyticsExport>());
+  const exportController = useRef<AbortController>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    exportController.current = controller;
+    return () => controller.abort();
+  }, []);
   const [pending, setPending] = useState<AnalyticsExport[]>([]);
   const search = useDebouncedSearch(projectSearch);
   const projects = useQuery({
-    queryKey: ['analytics-projects', search],
-    queryFn: () => listProjects({ search: search || undefined })
+    queryKey: ['analytics-projects', identity, search],
+    queryFn: ({ signal }) => listProjects({ search: search || undefined }, signal),
+    enabled: canFilterProject
   });
   const summary = useQuery({
-    queryKey: ['analytics-summary', filters],
-    queryFn: () => getAnalyticsSummary(filters)
+    queryKey: ['analytics-summary', identity, filters],
+    queryFn: ({ signal }) => getAnalyticsSummary(filters, signal)
   });
 
-  const failureStatus = isAxiosError(summary.error) ? summary.error.response?.status : undefined;
-  const accessDenied = failureStatus === 401 || failureStatus === 403;
-  const previous = lastSuccessful?.ownerId === user?.id ? lastSuccessful : null;
-  if ((accessDenied || !previous) && lastSuccessful) {
+  const accessDenied = isAccessDenied(summary.error ?? summary.failureReason);
+  const projectFilterDenied = accessDenied || isAccessDenied(projects.error ?? projects.failureReason);
+  const projectOptions = projectFilterDenied ? [] : projects.data?.items ?? [];
+  const summaryError = normalizeApiError(summary.error, 'Unable to load analytics.');
+  const previous = lastSuccessful;
+  if (accessDenied && lastSuccessful) {
     setLastSuccessful(null);
   } else if (
     summary.isSuccess &&
     (previous?.data !== summary.data || previous.filters !== filters)
   ) {
     setLastSuccessful({
-      ownerId: user?.id,
       data: summary.data,
       filters,
       projectName: appliedProjectName
@@ -93,9 +112,15 @@ export function AnalyticsPage() {
       return;
     }
     setDateError(null);
-    setAppliedProjectName(draft.project_id ? selectedProjectName : '');
+    const projectId = canFilterProject && !projectFilterDenied ? draft.project_id || undefined : undefined;
+    if (projectFilterDenied) {
+      setDraft({ ...draft, project_id: undefined });
+      setSelectedProjectName('');
+      if (canFilterProject) void projects.refetch();
+    }
+    setAppliedProjectName(projectId ? selectedProjectName : '');
     setFilters({
-      project_id: draft.project_id || undefined,
+      project_id: projectId,
       date_from: draft.date_from || undefined,
       date_to: draft.date_to || undefined,
       location: draft.location?.trim() || undefined,
@@ -104,17 +129,19 @@ export function AnalyticsPage() {
   }
 
   async function exportData(path: AnalyticsExport) {
-    if (!summary.isSuccess || exporting.current.has(path)) return;
+    const signal = exportController.current?.signal;
+    if (!summary.isSuccess || accessDenied || !signal || signal.aborted ||
+        exporting.current.has(path) || (path === 'material-usage' && !canViewInventory)) return;
     exporting.current.add(path);
     setPending([...exporting.current]);
     setExportError(null);
     try {
-      await downloadExport(path, filters);
+      await downloadExport(path, filters, signal);
     } catch (cause) {
-      setExportError(formatApiError(cause, 'Unable to download the export.'));
+      if (!signal.aborted) setExportError(formatApiError(cause, 'Unable to download the export.'));
     } finally {
       exporting.current.delete(path);
-      setPending([...exporting.current]);
+      if (!signal.aborted) setPending([...exporting.current]);
     }
   }
 
@@ -139,10 +166,10 @@ export function AnalyticsPage() {
           <h2 className="text-2xl font-semibold text-theme-text-primary">Analytics And Exports</h2>
         </div>
         <div className="flex flex-wrap gap-2">
-          {exportOptions.map(([path, label]) => (
+          {exportOptions.filter(([path]) => path !== 'material-usage' || canViewInventory).map(([path, label]) => (
             <button
               className="inline-flex items-center gap-2 rounded-md border border-theme-border px-3 py-2 text-sm font-semibold text-theme-text-secondary disabled:opacity-50"
-              disabled={pending.includes(path) || !summary.isSuccess}
+              disabled={pending.includes(path) || !summary.isSuccess || accessDenied}
               key={path}
               onClick={() => void exportData(path)}
               type="button"
@@ -159,6 +186,7 @@ export function AnalyticsPage() {
         onSubmit={applyFilters}
       >
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {canFilterProject && <>
           <label className="text-sm">
             Search projects
             <input
@@ -171,25 +199,27 @@ export function AnalyticsPage() {
             Project
             <select
               className="form-field"
-              value={draft.project_id ?? ''}
+              disabled={projectFilterDenied}
+              value={projectFilterDenied ? '' : draft.project_id ?? ''}
               onChange={(event) => {
-                const project = projects.data?.items.find((item) => item.id === event.target.value);
+                const project = projectOptions.find((item) => item.id === event.target.value);
                 setSelectedProjectName(project?.name ?? '');
                 setDraft({ ...draft, project_id: event.target.value });
               }}
             >
               <option value="">All accessible projects</option>
-              {draft.project_id &&
-                !projects.data?.items.some((item) => item.id === draft.project_id) && (
+              {!projectFilterDenied && draft.project_id &&
+                !projectOptions.some((item) => item.id === draft.project_id) && (
                   <option value={draft.project_id}>{selectedProjectName}</option>
                 )}
-              {projects.data?.items.map((item) => (
+              {projectOptions.map((item) => (
                 <option value={item.id} key={item.id}>
                   {item.name}
                 </option>
               ))}
             </select>
           </label>
+          </>}
           {filterFields.map(([field, label, type]) => (
             <label className="text-sm" key={field}>
               {label}
@@ -203,8 +233,11 @@ export function AnalyticsPage() {
             </label>
           ))}
         </div>
-        {projects.isPending && <p role="status">Loading projects…</p>}
-        {projects.isError && <p role="alert">Unable to load projects.</p>}
+        {canFilterProject && projects.isPending && <p role="status">Loading projects…</p>}
+        {canFilterProject && projects.isError && <p role="alert">Unable to load projects.</p>}
+        {!canFilterProject && companyAnalytics && (
+          <p className="text-sm">Company analytics are available; the project register is not included in your role.</p>
+        )}
         {dateError && <p role="alert">{dateError}</p>}
         <div className="flex gap-3">
           <button className="form-button" type="submit">
@@ -217,8 +250,10 @@ export function AnalyticsPage() {
               setDraft({});
               setFilters({});
               setAppliedProjectName('');
+              setSelectedProjectName('');
               setDateError(null);
               setProjectSearch('');
+              if (canFilterProject && projectFilterDenied) void projects.refetch();
             }}
           >
             Clear
@@ -255,10 +290,13 @@ export function AnalyticsPage() {
       )}
       {summary.isError && (
         <div className="alert-error px-3 py-2" role="alert">
-          {formatApiError(summary.error, 'Unable to load analytics.')}
-          <button className="ml-3 underline" type="button" onClick={() => void summary.refetch()}>
-            Retry
-          </button>
+          <p>{summaryError.message}</p>
+          {summaryError.resolution && <p>{summaryError.resolution}</p>}
+          {!accessDenied && (
+            <button className="mt-2 underline" type="button" onClick={() => void summary.refetch()}>
+              Retry
+            </button>
+          )}
         </div>
       )}
       {displayed ? (
@@ -275,10 +313,9 @@ export function AnalyticsPage() {
                 <div className="mt-2 space-y-2">
                   {displayed.projects.map((project) => (
                     <p className="text-xs text-theme-text-muted" key={project.project_id}>
-                      {project.project_name}: {project.report_count} reports,{' '}
-                      {project.invoice_total == null
-                        ? 'invoice total unavailable'
-                        : `${labelledAmount(project.invoice_total, policy.data?.business_currency)} invoiced`}
+                      {project.project_name}: {project.report_count} reports
+                      {canViewFinancial && project.invoice_total != null &&
+                        `, ${labelledAmount(project.invoice_total, policy.data?.business_currency)} invoiced`}
                     </p>
                   ))}
                 </div>
@@ -286,12 +323,12 @@ export function AnalyticsPage() {
             ) : (
               <EmptyState
                 title="No project data"
-                description="Project progress will appear once reports are submitted."
+                description="There are no accessible projects for these filters. The project export will be empty."
               />
             )}
           </div>
 
-          <div className="rounded-lg border border-theme-border bg-theme-card p-4">
+          {canViewInventory && <div className="rounded-lg border border-theme-border bg-theme-card p-4">
             <h3 className="text-base font-semibold text-theme-text-primary">Material usage</h3>
             {materialData.length > 0 ? (
               <div className="mt-4">
@@ -304,10 +341,10 @@ export function AnalyticsPage() {
             ) : (
               <EmptyState
                 title="No material usage"
-                description="Inventory movements will appear in this summary."
+                description="There are no accessible inventory movements for these filters. The material export will be empty."
               />
             )}
-          </div>
+          </div>}
         </div>
       ) : summary.isPending ? (
         <EmptyState title="Loading analytics" description="Management summaries are loading." />

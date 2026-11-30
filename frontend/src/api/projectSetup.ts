@@ -1,5 +1,4 @@
-import { isAxiosError } from 'axios';
-
+import { normalizeApiError, type ApiFieldIssue } from './errors';
 import type { components } from './schema';
 
 type CreateRequest = components['schemas']['ProjectCreateRequest'];
@@ -16,7 +15,7 @@ export type ProjectSetupDraft = Omit<CreateRequest, 'milestones' | 'boq_items'> 
   boq_items: BoqDraft[];
 };
 
-type FieldIssue = { field: string; message: string };
+type FieldIssue = ApiFieldIssue;
 
 class ProjectSetupError extends Error {
   constructor(readonly issues: FieldIssue[]) {
@@ -26,34 +25,7 @@ class ProjectSetupError extends Error {
 
 export function projectSetupIssues(error: unknown): FieldIssue[] {
   if (error instanceof ProjectSetupError) return error.issues;
-  if (!isAxiosError<{ errors?: unknown }>(error)) return [];
-  const errors = error.response?.data?.errors;
-  if (!Array.isArray(errors)) return [];
-  return errors.flatMap((issue: unknown) => {
-    if (typeof issue !== 'object' || issue === null) return [];
-    if (
-      'field' in issue &&
-      typeof issue.field === 'string' &&
-      'message' in issue &&
-      typeof issue.message === 'string'
-    ) {
-      return [{ field: issue.field, message: issue.message }];
-    }
-    if (
-      'loc' in issue &&
-      Array.isArray(issue.loc) &&
-      'msg' in issue &&
-      typeof issue.msg === 'string'
-    ) {
-      return [
-        {
-          field: issue.loc.filter((part: unknown) => part !== 'body').join('.'),
-          message: issue.msg
-        }
-      ];
-    }
-    return [];
-  });
+  return normalizeApiError(error, 'Check the project fields.').fieldIssues;
 }
 
 const optionalText = (value?: string | null) => value?.trim() || null;

@@ -1,7 +1,9 @@
 from datetime import timedelta
 from io import BytesIO
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 from fastapi import UploadFile
 from PIL import Image
@@ -13,10 +15,12 @@ from app.database import AsyncSessionLocal, engine
 from app.models.daily_report import DailyReport
 from app.models.idempotency_record import IdempotencyRecord
 from app.models.photo import Photo
+from app.models.project import Project
 from app.models.user import User
 from app.services.photo_service import PhotoService
 from app.services.report_service import ReportService
 from app.services.storage_service import minio_client
+from app.utils.security import utc_now
 from tests.concurrency_helpers import error_codes, race_sessions, status_counts
 from tests.test_daily_reports import (
     business_today,
@@ -406,6 +410,123 @@ async def test_supervisor_photo_quota_and_final_state_are_checked() -> None:
         )
         assert upload.status_code == 409
         assert upload.json()["error_code"] == "PHOTO_UPLOAD_LOCKED"
+
+
+@pytest.mark.parametrize("role", ["site_supervisor", "senior_site_supervisor"])
+async def test_supervisor_evidence_requires_current_project_membership(role: str) -> None:
+    await skip_if_database_unavailable()
+    async with create_test_client() as client:
+        team = await setup_project_team(client, confirm_progress=False)
+        credentials = await create_user(role)
+        actor = {"Authorization": f"Bearer {await login_for_token(client, *credentials)}"}
+        director = {"Authorization": f"Bearer {team['op_token']}"}
+        reviewer = {"Authorization": f"Bearer {team['progress_reviewer_token']}"}
+        outsider = {"Authorization": f"Bearer {team['supervisor_token']}"}
+        project_url = f"/api/v1/projects/{team['project_id']}"
+        user_id = (await client.get("/api/v1/auth/me", headers=actor)).json()["id"]
+        assigned = await client.post(
+            f"{project_url}/members", json={"user_id": user_id}, headers=director
+        )
+        assert assigned.status_code == 201, assigned.text
+        response = await client.post(
+            "/api/v1/supervisor-updates",
+            json={
+                "project_id": team["project_id"],
+                "update_date": str(business_today()),
+                "day_type": "weekday",
+                "work_location": "Test site",
+                "attendance_count": 1,
+                "overtime_hours": "0",
+                "activity_scope": "Inspection",
+                "remaining_work": "Finish inspection",
+                "progress_notes": "Synthetic progress.",
+                "required_notes": "No incidents.",
+            },
+            headers=actor,
+        )
+        assert response.status_code == 201, response.text
+        update = response.json()
+        photo_params = {"entity_type": "supervisor_update", "entity_id": update["id"]}
+        photo_data = {**photo_params, "classification": "operational"}
+        photo_files = {"files": ("progress.jpg", jpeg_bytes(), "image/jpeg")}
+        replay = {"Idempotency-Key": "current-project-evidence"}
+        response = await client.post(
+            "/api/v1/photos/upload", headers={**actor, **replay},
+            data=photo_data, files=photo_files,
+        )
+        assert response.status_code == 201, response.text
+        photo_id = response.json()[0]["id"]
+        path = f"/api/v1/photos/{photo_id}"
+        detail_paths = (path, f"{path}/thumbnail", f"{path}/download")
+        assert (await client.get("/api/v1/photos", headers=actor, params=photo_params)).json()[
+            "total"
+        ] == 1
+        for detail_path in detail_paths:
+            assert (await client.get(detail_path, headers=actor)).status_code == 200
+            assert (await client.get(detail_path, headers=outsider)).status_code == 404
+        issued = await client.get(f"{path}/download", headers=actor)
+        assert issued.json()["expires_in_seconds"] == 300
+        assert issued.headers["cache-control"] == "no-store"
+        submitted = await client.post(
+            f"/api/v1/supervisor-updates/{update['id']}/submit",
+            json={"expected_revision": update["revision"]},
+            headers=actor,
+        )
+        assert submitted.status_code == 200, submitted.text
+        assert (await client.get(f"{path}/download", headers=reviewer)).status_code == 200
+        project = (await client.get(project_url, headers=director)).json()
+        result = await client.delete(
+            f"{project_url}/members/{user_id}",
+            params={"expected_revision": project["revision"]},
+            headers=director,
+        )
+        assert result.status_code == 200, result.text
+        issued_url = issued.json()["url"]
+        signed = urlsplit(issued_url)
+        assert parse_qs(signed.query)["X-Amz-Expires"] == ["300"]
+        if signed.hostname in {"127.0.0.1", "localhost"}:
+            async with httpx.AsyncClient(trust_env=False) as object_store:
+                prior_link = await object_store.get(issued_url)
+                assert prior_link.status_code == 200
+        fresh = {"Authorization": f"Bearer {await login_for_token(client, *credentials)}"}
+        for headers in (actor, fresh):
+            listing = await client.get("/api/v1/photos", headers=headers, params=photo_params)
+            assert listing.status_code == 404, listing.text
+            for detail_path in detail_paths:
+                assert (await client.get(detail_path, headers=headers)).status_code == 404
+            assert (await client.delete(path, headers=headers)).status_code == 404
+            repeated = await client.post(
+                "/api/v1/photos/upload", headers={**headers, **replay},
+                data=photo_data, files=photo_files,
+            )
+            assert repeated.status_code == 404
+        assert (await client.get(f"{path}/download", headers=reviewer)).status_code == 200
+
+
+async def test_deleted_supervisor_project_hides_update_and_linked_evidence() -> None:
+    await skip_if_database_unavailable()
+    async with create_test_client() as client:
+        team = await setup_project_team(client)
+        reviewer = {"Authorization": f"Bearer {team['progress_reviewer_token']}"}
+        params = {"entity_type": "supervisor_update", "entity_id": team["supervisor_update_id"]}
+        photos = await client.get("/api/v1/photos", params=params, headers=reviewer)
+        assert photos.status_code == 200
+        photo_id = photos.json()["items"][0]["id"]
+        async with AsyncSessionLocal() as session:
+            project = await session.get(Project, UUID(team["project_id"]))
+            assert project is not None
+            project.deleted_at = utc_now()
+            await session.commit()
+        listing = await client.get("/api/v1/photos", params=params, headers=reviewer)
+        assert listing.status_code == 404
+        assert (await client.get(f"/api/v1/photos/{photo_id}", headers=reviewer)).status_code == 404
+        result = await client.get(
+            "/api/v1/supervisor-updates",
+            headers=reviewer,
+            params={"update_id": team["supervisor_update_id"]},
+        )
+        assert result.status_code == 200
+        assert result.json()["total"] == 0
 
 
 async def test_director_cannot_use_retired_admin_media_override() -> None:

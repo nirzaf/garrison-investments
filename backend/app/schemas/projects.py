@@ -1,5 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -245,6 +246,7 @@ class ProjectDetailResponse(ProjectResponse):
     milestones: list[MilestoneResponse]
     boq_items: list[BoqItemResponse]
     is_read_only: bool
+    allowed_member_actions: list[Literal["assign", "revoke"]] = Field(default_factory=list)
 
 
 class ProjectTimelineResponse(BaseModel):

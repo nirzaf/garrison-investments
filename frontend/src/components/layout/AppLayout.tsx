@@ -26,12 +26,11 @@ import { Drawer } from '../shared/Drawer';
 import { DataState } from '../shared/DataState';
 
 export function AppLayout() {
-  const { isAuthenticated, isLoading, logout, user } = useAuth();
+  const { isAuthenticated, isLoading, logout, sessionEndReason, user } = useAuth();
   const [sidebarLocation, setSidebarLocation] = useState<string>();
   const [collapsedFor, setCollapsedFor] = useState<string>();
   const accountButton = useRef<HTMLButtonElement>(null);
   const accountMenu = useRef<HTMLDivElement>(null);
-  const [hadAuthenticatedSession, setHadAuthenticatedSession] = useState(isAuthenticated);
   const accountMenuId = useId();
   const [accountMenuLocation, setAccountMenuLocation] = useState<string>();
   const [signOutError, setSignOutError] = useState(false);
@@ -44,10 +43,6 @@ export function AppLayout() {
   const collapsed = Boolean(user && collapsedFor === identity);
   const showSidebar = () => setSidebarLocation(sidebarKey);
   const closeSidebar = () => setSidebarLocation(undefined);
-
-  useEffect(() => {
-    if (isAuthenticated) setHadAuthenticatedSession(true);
-  }, [isAuthenticated]);
 
   useEffect(() => {
     if (!isUserMenuOpen) return;
@@ -114,8 +109,11 @@ export function AppLayout() {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace state={hadAuthenticatedSession
-      ? undefined : { returnTo: safeReturnPath(location.pathname + location.search), loginNavigationId }} />;
+    return <Navigate to="/login" replace state={sessionEndReason === 'logout' ? undefined : {
+      returnTo: safeReturnPath(location.pathname + location.search),
+      loginNavigationId,
+      sessionEnded: sessionEndReason === 'access-changed'
+    }} />;
   }
 
   return (

@@ -164,6 +164,17 @@ class HrProjectAssignmentService:
         employee = await self._employee(request.employee_id, include_deleted=True)
         if payload.decision == "reject" and not payload.note:
             raise AppException("Provide a reason for rejecting the request.", status_code=422)
+        if payload.decision == "approve":
+            project = await self.projects._get_editable_project(project_id, actor)
+        else:
+            project = await self.projects._get_authorized_project(
+                project_id, actor, for_update=True
+            )
+        self.projects._check_revision(
+            project.revision, payload.expected_project_revision, "PROJECT_REVISION_CONFLICT"
+        )
+        targets = (request.linked_user_id,) if payload.decision == "approve" else ()
+        users = await self.projects._lock_membership_users(actor, *targets)
 
         request.status = "approved" if payload.decision == "approve" else "rejected"
         request.decision_note = payload.note or None
@@ -176,19 +187,16 @@ class HrProjectAssignmentService:
             entity_id=request.id,
             new_values={"status": request.status, "project_id": str(project.id)},
         )
-        if payload.decision == "reject":
-            await self.projects._lock_membership_users(actor)
-            await self.session.commit()
-        else:
+        if payload.decision == "approve":
             linked_user = await self._validate_employee(employee, request.action)
             if request.linked_user_id != linked_user.id:
                 raise AppException(
                     "The linked account changed. Request the assignment again.", status_code=409
                 )
-            # ProjectService commits the decision, both audit events and the membership together.
             if request.action == "assign":
-                await self.projects.assign_member(
-                    project.id,
+                await self.projects._assign_member(
+                    project,
+                    users.get(linked_user.id),
                     ProjectMemberCreateRequest(
                         user_id=linked_user.id,
                         role_in_project=request.role_in_project,
@@ -197,9 +205,10 @@ class HrProjectAssignmentService:
                     actor,
                 )
             else:
-                await self.projects.revoke_member(
-                    project.id, linked_user.id, payload.expected_project_revision, actor
+                await self.projects._revoke_member(
+                    project, linked_user.id, users.get(linked_user.id), actor
                 )
+        await self.session.commit()
         return self._response(request, employee, project)
 
     async def _employee(self, employee_id: UUID, *, include_deleted: bool = False) -> HrEmployee:

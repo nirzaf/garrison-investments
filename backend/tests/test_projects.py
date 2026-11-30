@@ -762,6 +762,57 @@ async def test_revoke_project_member_is_scoped_revision_checked_and_audited() ->
         assert event.new_values == {"revision": revoked["revision"]}
 
 
+@pytest.mark.parametrize("role", ["group_project_manager", "mep_project_manager"])
+async def test_project_manager_cannot_manually_change_assigned_project_team(role: str) -> None:
+    await skip_if_database_unavailable()
+    director = await create_user("managing_director")
+    manager = await create_user(role)
+    target = await create_user("site_supervisor")
+    async with create_test_client() as client:
+        director_headers = {"Authorization": f"Bearer {await login_for_token(client, *director)}"}
+        manager_headers = {"Authorization": f"Bearer {await login_for_token(client, *manager)}"}
+        target_headers = {"Authorization": f"Bearer {await login_for_token(client, *target)}"}
+        manager_id = (await client.get("/api/v1/auth/me", headers=manager_headers)).json()["id"]
+        target_id = (await client.get("/api/v1/auth/me", headers=target_headers)).json()["id"]
+        response = await client.post(
+            "/api/v1/projects", json=project_payload(), headers=director_headers
+        )
+        assert response.status_code == 201, response.text
+        project = response.json()
+        path = f"/api/v1/projects/{project['id']}"
+        director_id = (await client.get("/api/v1/auth/me", headers=director_headers)).json()["id"]
+        self_assignment = await client.post(
+            f"{path}/members",
+            json={"user_id": director_id, "expected_revision": project["revision"]},
+            headers=director_headers,
+        )
+        assert self_assignment.status_code == 403
+        assigned = await client.post(
+            f"{path}/members",
+            json={"user_id": manager_id, "expected_revision": project["revision"]},
+            headers=director_headers,
+        )
+        assert assigned.status_code == 201, assigned.text
+        current = await client.get(path, headers=manager_headers)
+        assert current.json()["allowed_member_actions"] == []
+        revision = current.json()["revision"]
+        denied = await client.post(
+            f"{path}/members", json={"user_id": target_id, "expected_revision": revision},
+            headers=manager_headers,
+        )
+        denied_revocation = await client.delete(
+            f"{path}/members/{manager_id}", params={"expected_revision": revision},
+            headers=manager_headers,
+        )
+        for response in (denied, denied_revocation):
+            assert response.status_code == 403
+            assert response.json()["error_code"] == "PERMISSION_DENIED"
+        saved = await client.get(path, headers=director_headers)
+        assert saved.json()["revision"] == revision
+        assert saved.json()["allowed_member_actions"] == ["assign", "revoke"]
+        assert [member["user_id"] for member in saved.json()["members"]] == [manager_id]
+
+
 @pytest.mark.parametrize("final_status", ["completed", "cancelled"])
 async def test_closed_project_is_read_only(final_status: str) -> None:
     await skip_if_database_unavailable()
@@ -770,6 +821,12 @@ async def test_closed_project_is_read_only(final_status: str) -> None:
 
     async with create_test_client() as client:
         token = await login_for_token(client, op_email, op_password)
+        denied_creation = await client.post(
+            "/api/v1/projects", json={**project_payload(), "status": final_status},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert denied_creation.status_code == 422
+        assert denied_creation.json()["error_code"] == "INVALID_PROJECT_STATUS"
         project = (
             await client.post(
                 "/api/v1/projects",

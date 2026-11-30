@@ -11,7 +11,7 @@ import { useAuth } from '../../context/useAuth';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
 import { ProjectCreateForm } from './ProjectCreateForm';
 import { ProjectDetailPanel } from './ProjectDetailPanel';
-import { ProjectInput, ProjectSelect, projectActionClass } from './ProjectFields';
+import { ProjectAssignmentNotice, ProjectInput, ProjectSelect, projectActionClass } from './ProjectFields';
 
 const pageSize = 25;
 const projectIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
@@ -170,7 +170,7 @@ export function ProjectListPage() {
                       <button type="button" data-project={project.id} className="min-h-11 text-left font-semibold text-theme-link hover:underline"
                         onClick={() => setProjectId(project.id)}>{project.name}</button>
                     )}
-                    {project.assignment_required && <p className="text-xs">Awaiting project assignment</p>}
+                    {project.assignment_required && <ProjectAssignmentNotice />}
                     <p className="text-xs text-theme-text-secondary">{project.code}</p>
                   </> },
                   { name: 'Client', cell: (project) => project.client_name || '—' },
@@ -185,7 +185,7 @@ export function ProjectListPage() {
                     <button type="button" data-project={project.id} className="min-h-11 break-words text-left font-semibold text-theme-link hover:underline"
                       onClick={() => setProjectId(project.id)}>{project.name}</button>
                   )}
-                  {project.assignment_required && <p className="text-xs">Awaiting project assignment</p>}
+                  {project.assignment_required && <ProjectAssignmentNotice />}
                   <p className="text-sm text-theme-text-secondary">{project.code} · {project.client_name || '—'}</p>
                   <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
                     <dt>Deadline</dt><dd>{project.target_end_date}</dd>

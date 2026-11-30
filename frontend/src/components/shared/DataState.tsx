@@ -4,11 +4,11 @@ import { EmptyState } from './EmptyState';
 
 type View =
   | { status: 'loading' }
-  | { status: 'error'; message: string; retry?: () => void }
+  | { status: 'error'; message: string; reason?: string; resolution?: string; retry?: () => void }
   | { status: 'empty'; title: string; message: string; action?: ReactNode }
   | { status: 'ready' | 'refreshing'; children: ReactNode }
   | { status: 'stale'; children: ReactNode; updatedAt: number; retry: () => void }
-  | { status: 'offline' | 'forbidden' | 'notFound'; action?: ReactNode };
+  | { status: 'offline' | 'forbidden' | 'notFound'; reason?: string; resolution?: string; action?: ReactNode };
 
 const unavailable = {
   offline: ['Offline', 'This view requires a connection to the portal.'],
@@ -25,7 +25,11 @@ export function DataState(view: View) {
       </div>;
     case 'error':
       return <div role="alert" className="alert-error flex flex-wrap items-center justify-between gap-3 rounded-lg p-4 text-sm">
-        <p>{view.message}</p>
+        <div>
+          <p>{view.message}</p>
+          {view.reason && <p>{view.reason}</p>}
+          {view.resolution && <p>{view.resolution}</p>}
+        </div>
         {view.retry && <Button onClick={view.retry}>Retry</Button>}
       </div>;
     case 'empty':
@@ -44,7 +48,7 @@ export function DataState(view: View) {
       </>;
     default: {
       const [title, description] = unavailable[view.status];
-      return <EmptyState title={title} description={description} action={view.action} />;
+      return <EmptyState title={title} description={[view.reason ?? description, view.resolution].filter(Boolean).join(' ')} action={view.action} />;
     }
   }
 }

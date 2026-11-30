@@ -423,7 +423,8 @@ export function SupportShell({
           <SupportFeedbackInbox onExpired={onExpired} />
         ) : (
           <p role="alert" className="text-sm text-theme-text-secondary">
-            Your session cannot read the feedback inbox.
+            Your technical session lacks permission to review feedback. Return to an available
+            support section or request access through the approved operator-management process.
           </p>
         ))}
 

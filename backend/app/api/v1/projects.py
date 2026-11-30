@@ -136,6 +136,12 @@ async def get_project(
         milestones=[MilestoneResponse.model_validate(milestone) for milestone in milestones],
         boq_items=_boq_responses(boq_items, current_user),
         is_read_only=project.status in READ_ONLY_STATUSES,
+        allowed_member_actions=(
+            ["assign", "revoke"]
+            if project.status not in READ_ONLY_STATUSES
+            and ProjectService.can_manage_manual_membership(current_user)
+            else []
+        ),
     )
 
 

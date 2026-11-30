@@ -18,7 +18,8 @@ import {
   OFFLINE_NAMESPACE,
   onBrowserSessionCleared,
   startBrowserSession,
-  withSessionLock
+  withSessionLock,
+  type SessionEndReason
 } from '../api/browserSession';
 import { readOfflineSession, writeOfflineSession, type OfflineSession } from '../api/offlineDb';
 import { AuthContext, type AuthContextValue, type LoginResult } from './auth-context';
@@ -59,12 +60,14 @@ async function refreshSessionWithRetry() {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [sessionEndReason, setSessionEndReason] = useState<SessionEndReason>();
   const queryClient = useQueryClient();
 
-  const resetSessionView = useCallback(() => {
+  const resetSessionView = useCallback((reason?: SessionEndReason) => {
     void queryClient.cancelQueries();
     queryClient.clear();
     setUser(null);
+    setSessionEndReason(reason);
   }, [queryClient]);
 
   useEffect(() => {
@@ -94,6 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       if (!active) return;
       startBrowserSession(scope, restored.access_token);
+      setSessionEndReason(undefined);
       setUser(restored.user);
     })
       .catch(() => {
@@ -135,6 +139,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         clearBrowserSession();
         resetSessionView();
         startBrowserSession(scope, verified.access_token);
+        setSessionEndReason(undefined);
         setUser(verified.user);
         notifySessionChange();
       });
@@ -182,7 +187,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       departing.scope.generation,
       departing.scope
     );
-    clearBrowserSession(departing);
+    clearBrowserSession(departing, 'logout');
     if (!applied) return;
     notifySessionChange();
     await withSessionLock(async () => {
@@ -199,12 +204,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       isAuthenticated: Boolean(user),
       isLoading,
+      sessionEndReason,
       login,
       verifyOtp,
       changePassword,
       logout
     }),
-    [changePassword, isLoading, login, logout, user, verifyOtp]
+    [changePassword, isLoading, login, logout, sessionEndReason, user, verifyOtp]
   );
 
   return (

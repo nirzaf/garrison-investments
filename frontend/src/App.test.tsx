@@ -154,6 +154,25 @@ describe('App route smoke tests', () => {
     expect(html).toContain('Analytics And Exports');
   });
 
+  it('exposes scoped analytics without offering unavailable exports or project filters', async () => {
+    const html = await renderApp({
+      route: '/analytics', role: 'hr_executive_reader', permissions: ['dashboard:scoped']
+    });
+    expect(html).toContain('Analytics And Exports');
+    expect(html).toContain('Project XLSX');
+    expect(html).not.toContain('Material XLSX');
+    expect(html).not.toContain('Search projects');
+  });
+
+  it('routes submit-only surveyors to their own reports from the unavailable gallery', async () => {
+    const html = await renderApp({
+      route: '/photos', role: 'quantity_surveyor', permissions: ['reports:submit']
+    });
+    expect(html).toContain('The recent photo gallery requires report viewing access.');
+    expect(html).toContain('Open daily reports');
+    expect(html).not.toContain('Photos and attachments');
+  });
+
   it('renders inventory route for materials users', async () => {
     const html = await renderApp({ route: '/materials', permissions: ['inventory:view'] });
 

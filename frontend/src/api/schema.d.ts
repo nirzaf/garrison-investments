@@ -16491,6 +16491,8 @@ export interface components {
         ProjectDetailResponse: {
             /** Actual End Date */
             actual_end_date: string | null;
+            /** Allowed Member Actions */
+            allowed_member_actions?: ("assign" | "revoke")[];
             /** Boq Items */
             boq_items: components["schemas"]["BoqItemResponse"][];
             /** Budget Amount */

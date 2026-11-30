@@ -1,9 +1,10 @@
 import { Suspense } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Link, Navigate, Route, Routes } from 'react-router-dom';
 
 import { RouteUnavailable } from './components/shared/RouteUnavailable';
 import { AppLayout } from './components/layout/AppLayout';
 import { RequirePermission } from './components/layout/RequirePermission';
+import navigationPolicy from './components/layout/portalNavigation.json';
 import { lazyWithRetry } from './components/shared/lazyWithRetry';
 import { useAuth } from './context/useAuth';
 import { LoginPage } from './pages/auth/LoginPage';
@@ -82,6 +83,19 @@ function SiteAttendanceRoute() {
   const { user } = useAuth();
   if (!user || !siteAttendanceRoles.has(user.role)) return <RouteUnavailable status="forbidden" />;
   return <SiteAttendancePage />;
+}
+
+function PhotosRoute() {
+  const { user } = useAuth();
+  if (user?.permissions?.includes('reports:view')) return <PhotosPage />;
+  if (!user?.permissions?.includes('reports:submit')) return <RouteUnavailable status="forbidden" />;
+  const supervisor = ['senior_site_supervisor', 'site_supervisor'].includes(user.role);
+  return <RouteUnavailable status="forbidden"
+    reason="The recent photo gallery requires report viewing access."
+    resolution="Open your own site records to work with their attachments."
+    action={<Link className="button-secondary" to={supervisor ? '/reports/supervisor-update' : '/reports/daily'}>
+      {supervisor ? 'Open supervisor updates' : 'Open daily reports'}
+    </Link>} />;
 }
 
 function HRRoute({ selfService = false }: { selfService?: boolean }) {
@@ -183,14 +197,7 @@ export function App() {
             </RequirePermission>
           }
         />
-        <Route
-          path="/photos"
-          element={
-            <RequirePermission permission={['reports:view', 'reports:submit']}>
-              <PhotosPage />
-            </RequirePermission>
-          }
-        />
+        <Route path="/photos" element={<PhotosRoute />} />
         <Route
           path="/materials"
           element={
@@ -218,7 +225,7 @@ export function App() {
         <Route
           path="/analytics"
           element={
-            <RequirePermission permission="dashboard:company">
+            <RequirePermission permission={navigationPolicy.analytics.any_permissions}>
               <AnalyticsPage />
             </RequirePermission>
           }

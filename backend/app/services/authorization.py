@@ -18,6 +18,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.document import Document
 from app.models.inventory import InventoryRegistration, MaterialRequest
+from app.models.project import Project
 from app.models.supervisor_update import SupervisorUpdate, SupervisorUpdateSubmission
 from app.models.user import User
 from app.repositories.project_repository import ProjectRepository
@@ -128,18 +129,22 @@ async def ensure_entity_access(
         return
     if entity_type == "supervisor_update":
         update = await session.scalar(
-            select(SupervisorUpdate).where(
-                SupervisorUpdate.id == entity_id,
-                SupervisorUpdate.deleted_at.is_(None),
+            select(SupervisorUpdate)
+            .join(Project, Project.id == SupervisorUpdate.project_id)
+            .where(
+                SupervisorUpdate.id == entity_id, SupervisorUpdate.deleted_at.is_(None),
+                Project.deleted_at.is_(None),
             )
         )
         if update is None:
             raise NotFoundException("Supervisor update")
+        project_ids = await accessible_project_ids(session, actor)
+        if project_ids is not None and update.project_id not in project_ids:
+            raise NotFoundException("Supervisor update")
         if update.supervisor_id == actor.id and has_permission(actor, PERMISSION_REPORTS_SUBMIT):
             return
         if actor.role == ROLE_QUANTITY_SURVEYOR and update.status != "draft":
-            project_ids = await accessible_project_ids(session, actor) or []
-            if update.project_id in project_ids and await session.scalar(
+            if await session.scalar(
                 select(SupervisorUpdateSubmission.update_id).where(
                     SupervisorUpdateSubmission.update_id == update.id,
                     SupervisorUpdateSubmission.submission_revision == update.submission_revision,
@@ -150,11 +155,6 @@ async def ensure_entity_access(
         if not has_permission(actor, PERMISSION_REPORTS_VIEW):
             raise NotFoundException("Supervisor update")
         if update.status == "draft" or actor.role in SUPERVISOR_ROLES:
-            raise NotFoundException("Supervisor update")
-        if actor.role in COMPANY_WIDE_ROLES:
-            return
-        project_ids = await accessible_project_ids(session, actor) or []
-        if update.project_id not in project_ids:
             raise NotFoundException("Supervisor update")
         return
     if entity_type == "document":

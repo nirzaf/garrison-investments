@@ -28,6 +28,11 @@ candidate remain technical issues under the [beta release policy](BETA_RELEASE_P
 
 ## Provenance and limits
 
+The [role parity remediation](role-parity-audit.md) records the later local
+implementation contract, its nine decisions, and the separately confirmed
+Quantity Surveyor material-request action. It retains this historical register
+and the independent source fixture.
+
 The input guideline records source hashes `14908d4dd6137a7fec539f384cbdbf75604575d94369f445ae87a6da1bc4fdcc`
 and `facb5c27a718eeeec8ab9329444f3f9681bc11c2b9f7b9bd47c7a381caad6a3b` and an
 original review status of **Pending review**. D01 is separately recorded as the

@@ -45,7 +45,9 @@
   },
   "analytics": {
     "any_permissions": [
-      "dashboard:company"
+      "dashboard:company",
+      "dashboard:scoped",
+      "financial:view"
     ],
     "excluded_roles": []
   },

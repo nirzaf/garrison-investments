@@ -21,5 +21,9 @@ describe('portal navigation', () => {
     expect(safeReturnPath(`/approvals?approvalId=${id}&tab=reports&token=private`))
       .toBe(`/approvals?approvalId=${id}&tab=reports`);
     expect(safeReturnPath('/finance?invoiceId=invalid&invoiceId=second')).toBe('/finance');
+    expect(safeReturnPath(`/projects?projectId=${id}&view=team&returnTo=https://example.com`))
+      .toBe(`/projects?projectId=${id}`);
+    expect(safeReturnPath(`/projects?projectId=${id}&projectId=${id}`)).toBe('/projects');
+    expect(safeReturnPath('/projects?projectId=invalid')).toBe('/projects');
   });
 });

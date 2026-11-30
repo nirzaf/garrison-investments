@@ -374,7 +374,7 @@ test('analytics preserves labelled results and filters through a failed refresh'
     return route.continue();
   });
   await page.goto('/analytics');
-  await expect(page.getByRole('alert').filter({ hasText: 'Analytics unavailable' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Unable to load analytics.' })).toBeVisible();
   expect(chartRequests).toBe(0);
   failure = null;
   const fixtureSummary = page.getByText(`${projectName}: 0 reports, USD 0 invoiced`, { exact: true });
@@ -391,7 +391,7 @@ test('analytics preserves labelled results and filters through a failed refresh'
   failure = 'filter';
   await page.getByLabel('Project-panel location').fill('Unknown fixture location');
   await page.getByRole('button', { name: 'Apply filters' }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'Analytics unavailable' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Unable to load analytics.' })).toBeVisible();
   await expect(
     page
       .getByRole('status')
@@ -422,9 +422,11 @@ test('analytics preserves labelled results and filters through a failed refresh'
   await page.getByLabel('Project-panel location').fill('Denied fixture location');
   await page.getByRole('button', { name: 'Apply filters' }).click();
   await expect(
-    page.getByRole('alert').filter({ hasText: 'Access to analytics was removed' })
+    page.getByRole('alert').filter({ hasText: 'Your account cannot perform this action.' })
   ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Project progress' })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Project', exact: true })).toBeDisabled();
+  await expect(page.getByRole('option', { name: projectName, exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Summary PDF' })).toBeDisabled();
   await page.close();
 });

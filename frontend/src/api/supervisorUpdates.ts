@@ -17,9 +17,9 @@ export async function listSupervisorUpdates(params: {
   offset?: number;
   review_only?: boolean;
   update_id?: string;
-}): Promise<SupervisorUpdateListResponse> {
+}, signal?: AbortSignal): Promise<SupervisorUpdateListResponse> {
   const response = await apiClient.get<SupervisorUpdateListResponse>('/supervisor-updates', {
-    params
+    params, signal
   });
   return response.data;
 }

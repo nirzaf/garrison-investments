@@ -16,6 +16,7 @@ import { PageHeader } from '../../components/shared/PageHeader';
 import { getBrowserSession } from '../../api/browserSession';
 import { useAuth } from '../../context/useAuth';
 import { EmptyState } from '../../components/shared/EmptyState';
+import { ProjectAssignmentNotice } from '../projects/ProjectFields';
 
 export function DashboardPage() {
   const { user } = useAuth();
@@ -116,11 +117,15 @@ function DashboardContent() {
                         {project.name}
                       </Link>
                     )}
-                    <span className="text-sm text-theme-text-secondary">
-                      {project.assignment_required
-                        ? `${project.status.charAt(0).toUpperCase()}${project.status.slice(1).replace(/_/g, ' ')} · Awaiting project assignment`
-                        : project.status.replace(/_/g, ' ')}
-                    </span>
+                    {project.assignment_required ? (
+                      <ProjectAssignmentNotice
+                        status={`${project.status.charAt(0).toUpperCase()}${project.status.slice(1).replace(/_/g, ' ')}`}
+                      />
+                    ) : (
+                      <span className="text-sm text-theme-text-secondary">
+                        {project.status.replace(/_/g, ' ')}
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>

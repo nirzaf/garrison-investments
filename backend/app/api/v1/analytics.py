@@ -19,12 +19,14 @@ PDF_MEDIA_TYPE = "application/pdf"
 async def analytics_summary(
     current_user: CurrentUser,
     session: DbSession,
+    response: Response,
     project_id: Annotated[UUID | None, Query()] = None,
     date_from: Annotated[date | None, Query()] = None,
     date_to: Annotated[date | None, Query()] = None,
     location: Annotated[str | None, Query(max_length=100)] = None,
     department: Annotated[str | None, Query(max_length=100)] = None,
 ) -> AnalyticsSummaryResponse:
+    response.headers["Cache-Control"] = "no-store"
     return await AnalyticsService(session).summary(
         current_user,
         project_id=project_id,

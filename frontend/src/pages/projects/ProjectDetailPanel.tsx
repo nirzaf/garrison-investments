@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
-import { formatApiError } from '../../api/errors';
+import { formatApiError, normalizeApiError, type NormalizedApiError } from '../../api/errors';
 import {
   normalizeProjectCreate,
   projectSetupIssues,
@@ -14,12 +15,14 @@ import {
   createProjectBoqItem,
   getProject,
   listProjectMembers,
+  revokeProjectMember,
   updateProject,
   type ProjectBoqItemPayload,
   type ProjectDetail,
   type ProjectUpdatePayload
 } from '../../api/projects';
 import { useAuth } from '../../context/useAuth';
+import { Dialog } from '../../components/shared/Dialog';
 import {
   ProjectInput,
   ProjectSelect,
@@ -37,6 +40,10 @@ const views = [
   ['team', 'Team'],
   ['timeline', 'Timeline']
 ] as const;
+
+function accessDenied(error: unknown): boolean {
+  return isAxiosError(error) && [401, 403, 404].includes(error.response?.status ?? 0);
+}
 
 export function ProjectDetailPanel({
   projectId,
@@ -62,7 +69,7 @@ export function ProjectDetailPanel({
     queryKey: ['project-detail', projectId, user?.id],
     queryFn: () => getProject(projectId)
   });
-  const project = detail.data;
+  const project = accessDenied(detail.error) ? undefined : detail.data;
   const canEdit = canManage && Boolean(project && !project.is_read_only);
 
   useEffect(() => {
@@ -108,7 +115,7 @@ export function ProjectDetailPanel({
           {detail.isError && <p className="text-sm">Showing the last loaded details.</p>}
           {project.is_read_only && (
             <p className="text-sm text-theme-text-secondary">
-              Completed and cancelled projects are read-only.
+              This project is finalized and cannot be edited. Contact a director if a correction is required.
             </p>
           )}
           <nav className="flex flex-wrap gap-2" aria-label="Project detail views">
@@ -525,6 +532,22 @@ function ProjectBoqItemForm({
   );
 }
 
+const editableProjectFields = {
+  name: 'Project name',
+  client_name: 'Client',
+  contract_number: 'Contract number',
+  location: 'Location',
+  scope_of_work: 'Scope of work',
+  description: 'Description',
+  start_date: 'Start date',
+  target_end_date: 'Target end date',
+  actual_end_date: 'Actual end date',
+  budget_amount: 'Budget',
+  status: 'Status'
+} as const;
+type ProjectField = keyof typeof editableProjectFields;
+const editorFields = Object.keys(editableProjectFields) as ProjectField[];
+
 function ProjectEditor({
   project,
   canSave,
@@ -553,19 +576,38 @@ function ProjectEditor({
     budget_amount: project.budget_amount ?? '',
     status: project.status
   });
-  const [error, setError] = useState('');
+  const [error, setError] = useState<NormalizedApiError | null>(null);
+  const [needsComparison, setNeedsComparison] = useState(false);
+  const [reviewReady, setReviewReady] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   const [pending, setPending] = useState(false);
   const locked = useRef(false);
+  const isStale = draft.expected_revision !== project.revision;
+  const differences = editorFields.filter((field) =>
+    (field !== 'budget_amount' || canEditFinancial) && draft[field] !== (project[field] ?? '')
+  );
+  const issueFor = (field: ProjectField) => error?.fieldIssues.find((issue) => issue.field === field)?.message;
+
+  async function refreshComparison() {
+    setReviewReady(false);
+    try {
+      await queryClient.refetchQueries(
+        { queryKey: ['project-detail', project.id], type: 'active' }, { throwOnError: true }
+      );
+      setReviewReady(true);
+    } catch {
+      // The detail query displays the read failure. The draft stays disabled until it can be compared.
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (locked.current || !canSave) return;
+    if (locked.current || !canSave || isStale || needsComparison) return;
     locked.current = true;
     setPending(true);
-    setError('');
-    const { budget_amount: budget, ...operationalFields } = draft;
+    setError(null);
     const payload: ProjectUpdatePayload = {
-      ...operationalFields,
+      expected_revision: draft.expected_revision,
       name: draft.name.trim(),
       scope_of_work: draft.scope_of_work.trim(),
       client_name: draft.client_name.trim() || null,
@@ -573,8 +615,10 @@ function ProjectEditor({
       location: draft.location.trim() || null,
       description: draft.description.trim() || null,
       start_date: draft.start_date || null,
+      target_end_date: draft.target_end_date,
       actual_end_date: draft.actual_end_date || null,
-      ...(canEditFinancial ? { budget_amount: budget.trim() || null } : {})
+      status: draft.status,
+      ...(canEditFinancial ? { budget_amount: draft.budget_amount.trim() || null } : {})
     };
     try {
       await updateProject(project.id, payload);
@@ -585,7 +629,15 @@ function ProjectEditor({
       void queryClient.invalidateQueries({ queryKey: ['finance', 'budget', project.id] });
       onClose();
     } catch (failure) {
-      setError(formatApiError(failure, 'Unable to save project.'));
+      const problem = normalizeApiError(failure, 'Unable to save project.');
+      setError(problem);
+      if (problem.code === 'PROJECT_REVISION_CONFLICT' || problem.retryable) {
+        setNeedsComparison(true);
+        await refreshComparison();
+      }
+      if (problem.fieldIssues.length) requestAnimationFrame(() => {
+        form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      });
     } finally {
       locked.current = false;
       setPending(false);
@@ -594,24 +646,39 @@ function ProjectEditor({
 
   return (
     <form
+      ref={form}
       onSubmit={(event) => void submit(event)}
       className="space-y-3 rounded-md border border-theme-border p-3"
     >
       <h5 className="font-semibold">Edit project</h5>
       {error && (
         <p className="alert-error rounded-md p-2 text-sm" role="alert">
-          {error}
+          {error.message} {error.resolution}
         </p>
       )}
-      {project.revision !== draft.expected_revision && (
-        <p role="status" className="text-sm">
-          Compare your draft with the saved details above. Discard this draft to edit the latest
-          version.
-        </p>
+      {(isStale || needsComparison) && (
+        <section className="space-y-2 text-sm" aria-label="Review changes before retrying">
+          <p role="status">Compare the saved project details and your draft before retrying.</p>
+          <ul className="space-y-1">
+            {differences.map((field) => <li key={field}>
+              <strong>{editableProjectFields[field]}</strong> · Saved {project[field] ?? '—'} · Draft {draft[field] || '—'}
+            </li>)}
+          </ul>
+          <button type="button" className={projectActionClass}
+            disabled={!canSave || pending || (needsComparison && !reviewReady)}
+            onClick={() => {
+              setDraft((current) => ({ ...current, expected_revision: project.revision }));
+              setNeedsComparison(false);
+              setError(null);
+            }}>
+            Use reviewed draft
+          </button>
+        </section>
       )}
       <fieldset disabled={pending} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <ProjectInput
           label="Project name"
+          issue={issueFor('name')}
           required
           maxLength={200}
           value={draft.name}
@@ -619,29 +686,34 @@ function ProjectEditor({
         />
         <ProjectInput
           label="Client"
+          issue={issueFor('client_name')}
           maxLength={200}
           value={draft.client_name}
           onChange={(e) => setDraft({ ...draft, client_name: e.target.value })}
         />
         <ProjectInput
           label="Contract number"
+          issue={issueFor('contract_number')}
           maxLength={50}
           value={draft.contract_number}
           onChange={(e) => setDraft({ ...draft, contract_number: e.target.value })}
         />
         <ProjectInput
           label="Location"
+          issue={issueFor('location')}
           value={draft.location}
           onChange={(e) => setDraft({ ...draft, location: e.target.value })}
         />
         <ProjectInput
           label="Start date"
+          issue={issueFor('start_date')}
           type="date"
           value={draft.start_date}
           onChange={(e) => setDraft({ ...draft, start_date: e.target.value })}
         />
         <ProjectInput
           label="Target end date"
+          issue={issueFor('target_end_date')}
           required
           type="date"
           value={draft.target_end_date}
@@ -649,6 +721,7 @@ function ProjectEditor({
         />
         <ProjectInput
           label="Actual end date"
+          issue={issueFor('actual_end_date')}
           type="date"
           value={draft.actual_end_date}
           onChange={(e) => setDraft({ ...draft, actual_end_date: e.target.value })}
@@ -656,6 +729,7 @@ function ProjectEditor({
         {canEditFinancial && (
           <ProjectInput
             label="Budget"
+            issue={issueFor('budget_amount')}
             inputMode="decimal"
             value={draft.budget_amount}
             onChange={(e) => setDraft({ ...draft, budget_amount: e.target.value })}
@@ -663,6 +737,7 @@ function ProjectEditor({
         )}
         <ProjectSelect
           label="Status"
+          issue={issueFor('status')}
           value={draft.status}
           onChange={(e) => setDraft({ ...draft, status: e.target.value })}
         >
@@ -674,25 +749,28 @@ function ProjectEditor({
         </ProjectSelect>
         <ProjectTextArea
           label="Scope of work"
+          issue={issueFor('scope_of_work')}
           required
           value={draft.scope_of_work}
           onChange={(e) => setDraft({ ...draft, scope_of_work: e.target.value })}
         />
         <ProjectTextArea
           label="Description"
+          issue={issueFor('description')}
           value={draft.description}
           onChange={(e) => setDraft({ ...draft, description: e.target.value })}
         />
         <div className="flex flex-wrap items-end gap-2 sm:col-span-2 lg:col-span-3">
           <button
             className={projectSubmitClass}
-            disabled={!canSave || draft.expected_revision !== project.revision}
+            disabled={!canSave || isStale || needsComparison}
             type="submit"
           >
             {pending ? 'Saving…' : 'Save project'}
           </button>
           {error && (
-            <button className={projectActionClass} type="button" onClick={refresh}>
+            <button className={projectActionClass} type="button"
+              onClick={() => { if (needsComparison) void refreshComparison(); else refresh(); }}>
               Compare saved details
             </button>
           )}
@@ -717,6 +795,7 @@ function ProjectTeam({
   active: boolean;
 }) {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
   const members = useQuery({
     queryKey: ['project-members', project.id],
     queryFn: () => listProjectMembers(project.id),
@@ -726,11 +805,34 @@ function ProjectTeam({
   const [role, setRole] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [confirmedRevision, setConfirmedRevision] = useState(0);
+  const [removal, setRemoval] = useState<{ userId: string; name: string; revision: number }>();
+  const [reviewRequired, setReviewRequired] = useState(false);
+  const cancelRemoval = useRef<HTMLButtonElement>(null);
   const locked = useRef(false);
+  const currentMembers = accessDenied(members.error) ? undefined : members.data;
+  const canAssign = project.allowed_member_actions?.includes('assign') ?? false;
+  const canRevoke = project.allowed_member_actions?.includes('revoke') ?? false;
+  const removalMember = currentMembers?.find((member) => member.user_id === removal?.userId);
+  const needsReview = reviewRequired || removal?.revision !== project.revision;
+  const currentRevisionReady = project.revision >= confirmedRevision;
+
+  async function refreshTeam() {
+    await Promise.all([
+      ['project-members', project.id],
+      ['project-detail', project.id],
+      ['project-timeline', project.id],
+      ['project-hr-assignment-requests', project.id],
+      ['hr', 'assignment-requests'],
+      ['projects'],
+      ['dashboard-summary']
+    ].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+  }
 
   async function assign(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (locked.current || !canEdit || !selectedUser) return;
+    if (locked.current || !canAssign || !selectedUser || !currentRevisionReady) return;
     locked.current = true;
     setPending(true);
     setError('');
@@ -742,12 +844,58 @@ function ProjectTeam({
       });
       setSelectedUser('');
       setRole('');
-      void queryClient.invalidateQueries({ queryKey: ['project-members', project.id] });
-      void queryClient.invalidateQueries({ queryKey: ['project-detail', project.id] });
-      void queryClient.invalidateQueries({ queryKey: ['projects'] });
+      await refreshTeam();
     } catch (failure) {
       setError(formatApiError(failure, 'Unable to assign this member.'));
       void queryClient.invalidateQueries({ queryKey: ['project-detail', project.id] });
+    } finally {
+      locked.current = false;
+      setPending(false);
+    }
+  }
+
+  async function revoke() {
+    if (!removal || !removalMember || !canRevoke || needsReview || locked.current) return;
+    locked.current = true;
+    setPending(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await revokeProjectMember(project.id, removal.userId, removal.revision);
+      setConfirmedRevision(result.revision);
+      setRemoval(undefined);
+      setNotice('Project access removed.');
+    } catch (failure) {
+      setError(formatApiError(failure, 'Could not confirm project access removal. Review the current team before retrying.'));
+      setReviewRequired(true);
+    } finally {
+      await refreshTeam();
+      locked.current = false;
+      setPending(false);
+    }
+  }
+
+  async function reviewRemoval() {
+    if (!removal || locked.current) return;
+    locked.current = true;
+    setPending(true);
+    setError('');
+    const detailKey = ['project-detail', project.id, user?.id];
+    try {
+      const [, refreshedMembers] = await Promise.all([
+        queryClient.refetchQueries({ queryKey: detailKey, exact: true }, { throwOnError: true }),
+        members.refetch({ throwOnError: true })
+      ]);
+      const current = queryClient.getQueryData<ProjectDetail>(detailKey);
+      const target = refreshedMembers.data?.find((member) => member.user_id === removal.userId);
+      if (!current?.allowed_member_actions?.includes('revoke') || !target) {
+        setRemoval(undefined);
+        return;
+      }
+      setRemoval({ userId: target.user_id, name: target.user_name || 'this member', revision: current.revision });
+      setReviewRequired(false);
+    } catch (failure) {
+      setError(formatApiError(failure, 'Unable to refresh the project team. Review the removal again to retry.'));
     } finally {
       locked.current = false;
       setPending(false);
@@ -786,30 +934,68 @@ function ProjectTeam({
           </button>
         </div>
       )}
-      {members.data?.length ? (
+      {notice && <p role="status">{notice}</p>}
+      {currentMembers?.length ? (
         <ul className="divide-y divide-theme-border">
-          {members.data.map((member) => (
+          {currentMembers.map((member) => (
             <li className="py-2 text-sm" key={member.id}>
               <strong>{member.user_name || 'Unavailable user'}</strong>
               {member.role_in_project && ` · ${member.role_in_project}`}
+              {canRevoke && (
+                <button type="button" className={projectActionClass}
+                  aria-label={`Remove ${member.user_name || 'member'}`}
+                  disabled={pending || !currentRevisionReady}
+                  onClick={() => {
+                    setError('');
+                    setNotice('');
+                    setReviewRequired(false);
+                    setRemoval({
+                      userId: member.user_id,
+                      name: member.user_name || 'this member',
+                      revision: project.revision
+                    });
+                  }}>
+                  Remove
+                </button>
+              )}
             </li>
           ))}
         </ul>
       ) : (
         members.isSuccess && <p className="text-sm">No assigned team members.</p>
       )}
-      {canEdit && active && (
+      <Dialog open={Boolean(removal && canRevoke && currentMembers)}
+        onClose={() => setRemoval(undefined)} title="Remove project access"
+        description={removal ? `${removal.name} will lose access to this project. Their portal account will remain in place.` : undefined}
+        busy={pending} initialFocus={cancelRemoval}>
+        {error && <p role="alert">{error}</p>}
+        {!removalMember && <p role="status">This member is no longer listed on the team.</p>}
+        {removalMember && needsReview && (
+          <button type="button" className={projectActionClass}
+            disabled={pending || members.isFetching || !currentRevisionReady}
+            onClick={() => void reviewRemoval()}>
+            Review removal again
+          </button>
+        )}
+        <button type="button" className={projectActionClass}
+          disabled={pending || !removalMember || needsReview} onClick={() => void revoke()}>
+          Remove access
+        </button>
+        <button ref={cancelRemoval} type="button" className={projectActionClass}
+          disabled={pending} onClick={() => setRemoval(undefined)}>Cancel</button>
+      </Dialog>
+      {canAssign && active && (
         <form
           onSubmit={(event) => void assign(event)}
           className="rounded-md border border-theme-border p-3"
         >
           <h5 className="mb-2 font-semibold">Assign team member</h5>
-          {error && (
+          {error && !removal && (
             <p role="alert" className="alert-error mb-2 rounded-md p-2 text-sm">
               {error}
             </p>
           )}
-          <fieldset disabled={pending} className="grid gap-3 sm:grid-cols-2">
+          <fieldset disabled={pending || !currentRevisionReady} className="grid gap-3 sm:grid-cols-2">
             <ProjectUserPicker
               label="Team member"
               value={selectedUser}

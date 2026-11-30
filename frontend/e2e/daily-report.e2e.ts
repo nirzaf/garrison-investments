@@ -354,7 +354,7 @@ test('offline report photos and verified supervisor evidence survive rejection a
   const unrelated = await browser.newPage();
   const unrelatedHeaders = await signIn(unrelated, seed('seed', '--role', 'group_project_manager'));
   await unrelated.goto(`/reports/daily?reportId=${original.id}`);
-  await expect(unrelated.getByRole('alert')).toContainText('not found');
+  await expect(unrelated.getByRole('alert')).toContainText('This page or record is unavailable.');
   await expect(unrelated.getByRole('heading', { name: number, exact: true })).toHaveCount(0);
   expect((await request.get(`/api/v1/reports/${original.id}/pdf`, {
     headers: unrelatedHeaders

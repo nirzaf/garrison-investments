@@ -15,7 +15,7 @@ import {
   getSupervisorDraft,
   saveSupervisorDraft
 } from '../../api/offlineQueue';
-import { formatApiError } from '../../api/errors';
+import { formatApiError, isAccessDenied, normalizeApiError } from '../../api/errors';
 import { MAX_REPORT_PHOTOS, PDF_IMAGE_ACCEPT, REPORT_PHOTO_ACCEPT } from '../../api/fileValidation';
 import {
   deletePhoto,
@@ -68,6 +68,12 @@ const updateSchema = z.object({
 
 type UpdateFormInput = z.input<typeof updateSchema>;
 type UpdateFormValues = z.output<typeof updateSchema>;
+
+function projectAccessEnded(failure: unknown) {
+  return ['PROJECT_FORBIDDEN', 'PROJECT_NOT_FOUND', 'SUPERVISOR UPDATE_NOT_FOUND'].includes(
+    normalizeApiError(failure, '').code ?? ''
+  );
+}
 
 function createDefaultValues(): UpdateFormValues {
   return {
@@ -163,6 +169,7 @@ export function SupervisorUpdatePage() {
     items: MediaUploadIntent[];
   } | null>(null);
   const mediaWrite = useRef(false);
+  const updatesRequest = useRef<AbortController>(null);
 
   const [draftHydrated, setDraftHydrated] = useState(false);
 
@@ -179,25 +186,41 @@ export function SupervisorUpdatePage() {
   });
 
   const selectedProjectId = watch('project_id');
+  const clearInaccessibleDraft = useCallback((projectId: string) => {
+    updatesRequest.current?.abort();
+    if (projectId) setUpdates((current) => current.filter((record) => record.project_id !== projectId));
+    setSavedDraft(null);
+    setUploadedFiles([]);
+    setFailedUpload(null);
+    setCorrectionTarget(null);
+    setLastAutosavedAt(null);
+    setNotice(null);
+    reset(createDefaultValues());
+    if (scope) void clearSupervisorDraft(scope).catch(() => {
+      setError('Project access ended. Connect and sign in before opening any saved draft.');
+    });
+  }, [reset, scope]);
 
   const loadUpdates = useCallback(
     async (projectId?: string) => {
+      updatesRequest.current?.abort();
+      const controller = new AbortController();
+      updatesRequest.current = controller;
       const response = await listSupervisorUpdates({
         project_id: projectId || undefined,
         update_id: focusedUpdateId
-      });
-      setUpdates(response.items);
+      }, controller.signal);
+      if (!controller.signal.aborted) setUpdates(response.items);
     },
     [focusedUpdateId]
   );
 
   useEffect(() => {
     let active = true;
-    Promise.all([listReportProjectOptions({ limit: 100 }), listSupervisorUpdates({ update_id: focusedUpdateId })])
-      .then(([projectResponse, updateResponse]) => {
+    listReportProjectOptions({ limit: 100 })
+      .then((projectResponse) => {
         if (!active) return;
         setProjects(projectResponse.items);
-        setUpdates(updateResponse.items);
       })
       .catch(() => {
         if (active) {
@@ -212,13 +235,25 @@ export function SupervisorUpdatePage() {
     return () => {
       active = false;
     };
-  }, [focusedUpdateId]);
+  }, []);
 
   useEffect(() => {
     if (!scope) return;
     let active = true;
     void getSupervisorDraft<UpdateFormInput>(scope)
-      .then((stored) => {
+      .then(async (stored) => {
+        if (!active || !sameScope(getBrowserSession()?.scope, scope)) return;
+        if (stored?.project_id) {
+          try {
+            await listSupervisorUpdates({ project_id: stored.project_id, limit: 1 });
+          } catch (failure) {
+            if (!active || !sameScope(getBrowserSession()?.scope, scope)) return;
+            if (projectAccessEnded(failure)) clearInaccessibleDraft(stored.project_id);
+            setError(isAccessDenied(failure) ? 'This project is unavailable to your account.'
+              : 'Connect to the portal to verify project access before restoring this draft.');
+            return;
+          }
+        }
         if (!active || !sameScope(getBrowserSession()?.scope, scope)) return;
         if (stored) reset({ ...createDefaultValues(), ...stored });
         setDraftHydrated(true);
@@ -229,7 +264,7 @@ export function SupervisorUpdatePage() {
     return () => {
       active = false;
     };
-  }, [reset, scope]);
+  }, [clearInaccessibleDraft, reset, scope]);
 
   useEffect(() => {
     if (!scope || !draftHydrated) return;
@@ -263,20 +298,34 @@ export function SupervisorUpdatePage() {
           setSavedDraft(update);
           setLastAutosavedAt(new Date().toLocaleTimeString());
         })
-        .catch(() =>
-          saveSupervisorDraft(scope, getValues()).catch(() => {
+        .catch((failure) => {
+          if (projectAccessEnded(failure)) {
+            clearInaccessibleDraft(parsed.data.project_id);
+            setError('This project is unavailable to your account.');
+            return;
+          }
+          return saveSupervisorDraft(scope, getValues()).catch(() => {
             if (sameScope(getBrowserSession()?.scope, scope))
               setError('Unable to save the local site update draft.');
-          })
-        )
+          });
+        })
         .finally(() => setIsSaving(false));
     }, 30000);
     return () => window.clearInterval(interval);
-  }, [draftHydrated, getValues, isDirty, isSaving, savedDraft, scope]);
+  }, [clearInaccessibleDraft, draftHydrated, getValues, isDirty, isSaving, savedDraft, scope]);
 
   useEffect(() => {
-    void loadUpdates(selectedProjectId);
-  }, [loadUpdates, selectedProjectId]);
+    let active = true;
+    void loadUpdates(selectedProjectId).catch((failure) => {
+      if (!active) return;
+      if (selectedProjectId && projectAccessEnded(failure)) clearInaccessibleDraft(selectedProjectId);
+      setError(formatApiError(failure, 'Unable to load site updates.'));
+    });
+    return () => {
+      active = false;
+      updatesRequest.current?.abort();
+    };
+  }, [clearInaccessibleDraft, loadUpdates, selectedProjectId]);
 
   async function resumeDraft(update: SupervisorUpdateRecord) {
     const { day_type } = update;
@@ -313,6 +362,7 @@ export function SupervisorUpdatePage() {
       const files = await listPhotos({ entityType: 'supervisor_update', entityId: update.id });
       setUploadedFiles(files.items);
     } catch (loadError) {
+      if (projectAccessEnded(loadError)) clearInaccessibleDraft(update.project_id);
       setError(formatApiError(loadError, 'Unable to load existing attachments.'));
     } finally {
       setIsSaving(false);
@@ -353,6 +403,11 @@ export function SupervisorUpdatePage() {
     try {
       await action();
     } catch (failure) {
+      if (projectAccessEnded(failure)) clearInaccessibleDraft(savedDraft?.project_id ?? selectedProjectId);
+      else if (isAccessDenied(failure)) {
+        setUploadedFiles([]);
+        setFailedUpload(null);
+      }
       setError(formatApiError(failure, 'Unable to update site evidence.'));
     } finally {
       mediaWrite.current = false;
@@ -401,6 +456,8 @@ export function SupervisorUpdatePage() {
       const url = preview ? await getPhotoThumbnailUrl(file.id) : await getPhotoDownloadUrl(file.id);
       window.open(url, '_blank', 'noopener,noreferrer');
     } catch (failure) {
+      if (projectAccessEnded(failure)) clearInaccessibleDraft(savedDraft?.project_id ?? selectedProjectId);
+      else if (isAccessDenied(failure)) setUploadedFiles((current) => current.filter((item) => item.id !== file.id));
       setError(formatApiError(failure, 'Unable to open this file.'));
     } finally {
       setOpeningFile(false);
@@ -420,6 +477,7 @@ export function SupervisorUpdatePage() {
       await loadUpdates(values.project_id);
       return update.id;
     } catch (saveError) {
+      if (projectAccessEnded(saveError)) clearInaccessibleDraft(values.project_id);
       setError(formatApiError(saveError, 'Unable to save the site update.'));
       return null;
     } finally {
@@ -446,6 +504,7 @@ export function SupervisorUpdatePage() {
       setNotice('Site update submitted.');
       await loadUpdates(values.project_id);
     } catch (submitError) {
+      if (projectAccessEnded(submitError)) clearInaccessibleDraft(values.project_id);
       setError(formatApiError(submitError, 'Unable to submit the site update.'));
     } finally {
       setIsSaving(false);

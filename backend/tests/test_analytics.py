@@ -79,6 +79,32 @@ async def login_for_token(client: httpx.AsyncClient, user: User, password: str) 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("role", "material_status"),
+    [
+        ("managing_director", 200), ("operations_director", 200),
+        ("group_project_manager", 200), ("mep_project_manager", 200),
+        ("quantity_surveyor", 200), ("senior_site_supervisor", 200), ("site_supervisor", 200),
+        ("hr_manager", 403), ("hr_executive_reader", 403), ("administrative_executive", 200),
+    ],
+)
+async def test_analytics_and_exports_align_with_business_role_eligibility(
+    role: str, material_status: int
+) -> None:
+    await skip_if_database_unavailable()
+    user, password = await create_user(role)
+    async with create_test_client() as client:
+        headers = {"Authorization": f"Bearer {await login_for_token(client, user, password)}"}
+        for path, expected in zip(ANALYTICS_PATHS, (200, 200, material_status, 200), strict=True):
+            response = await client.get(path, headers=headers)
+            assert response.status_code == expected, (role, path, response.text[:120])
+            if expected == 200:
+                assert response.headers["cache-control"] == "no-store"
+            else:
+                assert response.json()["error_code"] == "INVENTORY_ANALYTICS_FORBIDDEN"
+
+
+@pytest.mark.asyncio
 async def test_scoped_dashboard_analytics_requires_no_general_project_access() -> None:
     await skip_if_database_unavailable()
     manager, manager_password = await create_user("operations_director")

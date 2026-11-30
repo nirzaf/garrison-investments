@@ -229,7 +229,7 @@ test('document type filtering and replacement preserve the active version', asyn
     json: { detail: 'Document version not found' }
   }), { times: 1 });
   await refresh.click();
-  await expect(dialog.getByRole('alert')).toHaveText('Document version not found');
+  await expect(dialog.getByRole('alert')).toHaveText('This page or record is unavailable.');
   await expect(preview).toHaveCount(0);
 
   const refreshed = waitForLink();
@@ -257,7 +257,7 @@ test('document type filtering and replacement preserve the active version', asyn
   const other = await browser.newPage();
   const { headers: unrelated } = await signIn(other, 'seed', '--role', 'group_project_manager');
   await other.goto(`/documents?documentId=${document.id}`);
-  await expect(other.getByRole('alert')).toContainText('Document not found');
+  await expect(other.getByRole('alert')).toContainText('This page or record is unavailable.');
   await expect(other.getByRole('heading', { name: title, exact: true })).toHaveCount(0);
   expect((await request.get(downloadPath, { headers: unrelated })).status()).toBe(404);
   await approverPage.close();

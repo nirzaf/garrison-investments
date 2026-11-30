@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
 import { formatApiError } from '../../api/errors';
@@ -29,19 +29,25 @@ export function SiteAttendancePage() {
   const [params] = useSearchParams();
   const focusedEntry = params.get('attendanceId') ?? undefined;
   const [workDate, setWorkDate] = useState(businessDate);
-  const [project, setProject] = useState<{ id: string; name: string }>();
+  const [project, setProject] = useState<{ id: string; name: string; status?: string }>();
   const [projectSearch, setProjectSearch] = useState('');
   const [offset, setOffset] = useState(0);
   const [correction, setCorrection] = useState<SiteAttendanceRecord>();
   const [historical, setHistorical] = useState(false);
+  const unsaved = useRef(false);
+  const supervisor = isSupervisor(user?.role);
+  const historicalDateValid = Boolean(workDate && workDate < businessDate());
+  const validSubmissionDate = Boolean(workDate && (!historical || historicalDateValid));
+  const eligibleProject = project?.status === 'active' ||
+    (historical && project?.status === 'completed');
   const queryClient = useQueryClient();
   const term = useDebouncedSearch(projectSearch);
   const projectChoices = useQuery({
-    queryKey: ['site-attendance-projects', user?.id, term, historical],
+    queryKey: ['site-attendance-projects', user?.id, user?.role, term, historical],
     queryFn: async () => {
-      if (historical) {
+      if (supervisor) {
         return listSiteAttendanceProjectOptions({
-          historical: true, search: term || undefined, limit: pageSize, offset: 0
+          historical, search: term || undefined, limit: pageSize, offset: 0
         });
       }
       return user?.role === 'hr_manager'
@@ -67,9 +73,22 @@ export function SiteAttendancePage() {
     queryFn: () => getSiteAttendanceCompleteness({
       project_id: project!.id, work_date: workDate, limit: pageSize, offset: missingOffset
     }),
-    enabled: Boolean(project && workDate && !focusedEntry)
+    enabled: Boolean(project && workDate && !focusedEntry &&
+      (!supervisor || (eligibleProject && validSubmissionDate)))
   });
-  const maySubmit = isSupervisor(user?.role) && Boolean(project && workDate && !focusedEntry);
+  const maySubmit = supervisor && eligibleProject && validSubmissionDate && !focusedEntry;
+
+  function resetSelection() {
+    if ((unsaved.current || correction) &&
+        !window.confirm('Changing this selection will discard unsaved attendance details. Continue?')) {
+      return false;
+    }
+    unsaved.current = false;
+    setMissingOffset(0);
+    setOffset(0);
+    setCorrection(undefined);
+    return true;
+  }
 
   function refresh() {
     void queryClient.invalidateQueries({ queryKey: ['site-attendance'] });
@@ -84,9 +103,36 @@ export function SiteAttendancePage() {
         <Link to="/hr/site-attendance" className="text-brand-600 underline">All site attendance</Link>
       ) : (
         <div className="grid gap-3 sm:grid-cols-3">
+          {supervisor && (
+            <div className="space-y-1 sm:col-span-3">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={historical} onChange={(event) => {
+                  const next = event.target.checked;
+                  if ((correction || (next && !historicalDateValid) ||
+                      (!next && project?.status === 'completed')) && !resetSelection()) return;
+                  if (!next && project?.status === 'completed') setProject(undefined);
+                  setMissingOffset(0);
+                  setOffset(0);
+                  setHistorical(next);
+                }} />
+                Record historical attendance using dated employment and project-assignment evidence
+              </label>
+              {historical && <p className="text-sm">
+                Choose a past work date and an active or completed project. Verify the worker’s
+                dated employment and assignment evidence, and give a reason before submitting.
+              </p>}
+            </div>
+          )}
           <label>Attendance date
             <input className="form-field" type="date" value={workDate}
-              onChange={(event) => { setWorkDate(event.target.value); setMissingOffset(0); setOffset(0); setCorrection(undefined); setHistorical(false); }} />
+              aria-invalid={historical && !historicalDateValid}
+              aria-describedby={historical && !historicalDateValid ? 'attendance-date-error' : undefined}
+              onChange={(event) => {
+                if (resetSelection()) setWorkDate(event.target.value);
+              }} />
+            {historical && !historicalDateValid && (
+              <span id="attendance-date-error" role="alert">Choose a past date for historical attendance.</span>
+            )}
           </label>
           <>
             <label>Search projects
@@ -96,11 +142,9 @@ export function SiteAttendancePage() {
             <label>Attendance project
               <select className="form-field" value={project?.id ?? ''}
                 onChange={(event) => {
-                  setProject(projectChoices.data?.items.find((row) => row.id === event.target.value));
-                  setMissingOffset(0);
-                  setOffset(0);
-                  setCorrection(undefined);
-                  setHistorical(false);
+                  if (resetSelection()) {
+                    setProject(projectChoices.data?.items.find((row) => row.id === event.target.value));
+                  }
                 }}>
                 <option value="">All accessible projects</option>
                 {project && !projectChoices.data?.items.some((row) => row.id === project.id) && (
@@ -113,11 +157,6 @@ export function SiteAttendancePage() {
           </>
         </div>
       )}
-      {!focusedEntry && isSupervisor(user?.role) && project && <label className="flex items-center gap-2">
-        <input type="checkbox" checked={historical} disabled={workDate >= businessDate()}
-          onChange={(event) => setHistorical(event.target.checked)} />
-        Record historical attendance using dated employment and project-assignment evidence
-      </label>}
       {project && !focusedEntry && completeness.isError && <p role="alert">Unable to load attendance completeness.</p>}
       {completeness.data && (
         <section aria-label="Attendance completeness" className="space-y-2">
@@ -143,12 +182,13 @@ export function SiteAttendancePage() {
           workDate={correction.submission.requirements.work_date}
           correction={correction}
           historical={Boolean(correction.submission.requirements.historical_reason)}
-          onCancel={() => setCorrection(undefined)}
-          onSuccess={() => { setCorrection(undefined); refresh(); }}
+          onCancel={() => { unsaved.current = false; setCorrection(undefined); }}
+          onSuccess={() => { unsaved.current = false; setCorrection(undefined); refresh(); }}
         />
       ) : maySubmit && project && (
         <AttendanceForm key={`${project.id}:${workDate}`} projectId={project.id}
-          workDate={workDate} historical={historical} onSuccess={refresh} />
+          workDate={workDate} historical={historical} onEdit={() => { unsaved.current = true; }}
+          onSuccess={() => { unsaved.current = false; refresh(); }} />
       )}
       {entries.isPending && <p role="status">Loading attendance…</p>}
       {entries.isError && <p role="alert">{formatApiError(entries.error, 'Unable to load attendance.')}</p>}
@@ -172,12 +212,13 @@ export function SiteAttendancePage() {
   );
 }
 
-function AttendanceForm({ projectId, workDate, correction, historical, onCancel, onSuccess }: {
+function AttendanceForm({ projectId, workDate, correction, historical, onCancel, onEdit, onSuccess }: {
   projectId: string;
   workDate: string;
   correction?: SiteAttendanceRecord;
   historical?: boolean;
   onCancel?: () => void;
+  onEdit?: () => void;
   onSuccess: () => void;
 }) {
   const [workerSearch, setWorkerSearch] = useState('');
@@ -223,7 +264,13 @@ function AttendanceForm({ projectId, workDate, correction, historical, onCancel,
   });
   return (
     <form className="rounded-lg border border-theme-border bg-theme-card p-4"
-      onSubmit={(event) => { event.preventDefault(); if (!submit.isPending && worker.id) submit.mutate(); }}>
+      onChange={onEdit}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!submit.isPending && worker.id && (!historicalMode || historicalReason.trim().length >= 2)) {
+          submit.mutate();
+        }
+      }}>
       <fieldset className="grid gap-3 sm:grid-cols-2" disabled={submit.isPending}>
         <legend className="mb-2 font-medium">{correction ? 'Correct site attendance' : 'Record site worker attendance'}</legend>
         {correction ? <p>{worker.full_name} · {workDate}</p> : <>

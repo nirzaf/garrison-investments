@@ -3,6 +3,7 @@ from uuid import UUID
 from sqlalchemy import CTE, Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.project import Project
 from app.models.supervisor_update import SupervisorUpdate, SupervisorUpdateSubmission
 
 
@@ -145,7 +146,11 @@ class SupervisorUpdateRepository:
         qs_reviewer_id: UUID | None = None,
         update_id: UUID | None = None,
     ) -> tuple[list[SupervisorUpdate], int]:
-        query: Select = select(SupervisorUpdate).where(SupervisorUpdate.deleted_at.is_(None))
+        query: Select = (
+            select(SupervisorUpdate)
+            .join(Project, Project.id == SupervisorUpdate.project_id)
+            .where(SupervisorUpdate.deleted_at.is_(None), Project.deleted_at.is_(None))
+        )
         if project_id:
             query = query.where(SupervisorUpdate.project_id == project_id)
         if update_id is not None:

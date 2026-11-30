@@ -90,6 +90,15 @@ Managing Directors and Operations Directors may create projects with zero or mor
 
 Group Project Managers may create unpriced projects with milestones in Planning, Active, or On Hold. MEP Project Managers start new projects in Planning. The Projects register and Recent projects dashboard panel show limited summaries of their own projects awaiting first assignment, with the saved status and an assignment notice. These summaries omit financial and client details and remain outside assigned-project dashboard totals. Active membership is required to open project details and edit project status, and explicit revocation removes the entry. Completed and cancelled projects remain read-only. Directors control assignment, budget, and priced BOQ setup.
 
+Directors also choose one of the three nonterminal statuses for an interactive
+project creation. Existing terminal records and the separate import path retain
+their lifecycle rules. Managing and Operations Directors make direct team
+assignments and removals. The Team view treats approval of a pending HR
+assignment request as a separate action. An eligible independent Group or MEP
+Project Manager must already be assigned and can act only on the reviewed target
+and action. Removing project membership leaves the user account and audit
+history in place. [Role parity evidence](role-parity-audit.md)
+
 Rollback: revert the BOQ route/service and matching frontend/API contract changes together using the supported release process. Keep persisted project and BOQ records intact.
 
 ## Evidence classification and confidentiality
@@ -205,6 +214,9 @@ current portal role. [Permission definitions and grants](../backend/app/utils/pe
 - HR Manager retains existing HR permissions, including attendance review.
   Site-report reading and approval are outside the HR Manager grant.
 - Managing Director and Operations Director retain general inventory management.
+  Quantity Surveyors can submit and correct their own material requests for active,
+  assigned projects. Material requests retain independent engineering and management
+  approval and financial fields follow the existing read permissions.
   Both supervisor roles can create and correct their own material requests and
   register inventory on assigned projects. They can save and resume private drafts
   and select eligible assets from the registration chain. The assigned site engineer
@@ -218,6 +230,10 @@ current portal role. [Permission definitions and grants](../backend/app/utils/pe
   [Inventory routes](../backend/app/api/v1/inventory.py) · [Inventory service](../backend/app/services/inventory_service.py)
 - Company dashboard access does not imply company-wide project, report, document,
   audit, or financial access. Those paths enforce their own permission and scope.
+  Analytics is available with company dashboard, scoped dashboard, or financial
+  view access. Company aggregates can include named project rows. Project filters
+  require project reading, material analytics requires inventory viewing, and
+  costs follow financial read access.
 - Submission and viewing are separate report permissions. A submitter without
   `reports:view` may recover only their own allowed work; do not widen the role
   matrix to make a page load.

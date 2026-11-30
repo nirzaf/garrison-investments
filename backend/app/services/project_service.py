@@ -48,6 +48,7 @@ from app.utils.permissions import (
 from app.utils.security import utc_now
 
 PROJECT_STATUSES = {"planning", "active", "on_hold", "completed", "cancelled"}
+INTERACTIVE_INITIAL_STATUSES = {"planning", "active", "on_hold"}
 PROJECT_TASK_STATUSES = {"not_started", "in_progress", "blocked", "completed", "cancelled"}
 READ_ONLY_STATUSES = {"completed", "cancelled"}
 UNRESTRICTED_PROJECT_ROLES = COMPANY_RESOURCE_ROLES
@@ -159,6 +160,12 @@ class ProjectService:
         ):
             raise PermissionDeniedException(PERMISSION_PROJECTS_MANAGE)
         self._validate_status(payload.status)
+        if payload.status not in INTERACTIVE_INITIAL_STATUSES:
+            raise AppException(
+                "Choose Planning, Active, or On Hold for a new project.",
+                status_code=422,
+                error_code="INVALID_PROJECT_STATUS",
+            )
         self._validate_dates(payload.start_date, payload.target_end_date, "target_end_date")
         if actor.role not in COMPANY_RESOURCE_ROLES and (
             payload.budget_amount is not None or payload.boq_items
@@ -316,18 +323,45 @@ class ProjectService:
         await self.session.commit()
         return project
 
+    @staticmethod
+    def can_manage_manual_membership(actor: User) -> bool:
+        return (
+            actor.is_active
+            and actor.deleted_at is None
+            and actor.role in COMPANY_RESOURCE_ROLES
+            and has_permission(actor, PERMISSION_PROJECTS_MANAGE)
+        )
+
+    def _ensure_manual_membership(self, actor: User) -> None:
+        if not self.can_manage_manual_membership(actor):
+            raise PermissionDeniedException(PERMISSION_PROJECTS_MANAGE)
+
     async def assign_member(
         self,
         project_id: UUID,
         payload: ProjectMemberCreateRequest,
         actor: User,
     ) -> ProjectMember:
+        self._ensure_manual_membership(actor)
         project = await self._get_editable_project(project_id, actor)
         self._check_revision(
             project.revision, payload.expected_revision, "PROJECT_REVISION_CONFLICT"
         )
         users = await self._lock_membership_users(actor, payload.user_id)
-        user = users.get(payload.user_id)
+        self._ensure_manual_membership(users[actor.id])
+        member = await self._assign_member(project, users.get(payload.user_id), payload, actor)
+        await self.session.commit()
+        return member
+
+    async def _assign_member(
+        self,
+        project: Project,
+        user: User | None,
+        payload: ProjectMemberCreateRequest,
+        actor: User,
+    ) -> ProjectMember:
+        if payload.user_id == actor.id:
+            raise PermissionDeniedException(PERMISSION_PROJECTS_MANAGE)
         if not user or not user.is_active or is_super_admin_only_account(user.email):
             raise NotFoundException("User")
         member = ProjectMember(
@@ -349,7 +383,6 @@ class ProjectService:
                     "revision": project.revision,
                 },
             )
-            await self.session.commit()
         except IntegrityError as exc:
             await self.session.rollback()
             raise AppException(
@@ -362,17 +395,26 @@ class ProjectService:
     async def revoke_member(
         self, project_id: UUID, user_id: UUID, expected_revision: int, actor: User
     ) -> int:
+        self._ensure_manual_membership(actor)
         project = await self._get_editable_project(project_id, actor)
         self._check_revision(project.revision, expected_revision, "PROJECT_REVISION_CONFLICT")
         users = await self._lock_membership_users(actor, user_id)
-        target = users.get(user_id)
-        member = await self.projects.get_member(project_id, user_id)
+        self._ensure_manual_membership(users[actor.id])
+        await self._revoke_member(project, user_id, users.get(user_id), actor)
+        await self.session.commit()
+        return project.revision
+
+    async def _revoke_member(
+        self, project: Project, user_id: UUID, target: User | None, actor: User
+    ) -> None:
+        member = await self.projects.get_member(project.id, user_id)
         if not member or (target and is_super_admin_only_account(target.email)):
             raise AppException(
                 "Project membership not found.",
                 status_code=404,
                 error_code="PROJECT_MEMBER_NOT_FOUND",
             )
+        previous_revision = project.revision
         member.deleted_at = utc_now()
         project.revision += 1
         await self.audit.record(
@@ -383,20 +425,20 @@ class ProjectService:
             old_values={
                 "member_user_id": str(member.user_id),
                 "role_in_project": member.role_in_project,
-                "revision": expected_revision,
+                "revision": previous_revision,
             },
             new_values={"revision": project.revision},
         )
-        await self.session.commit()
-        return project.revision
 
     async def _lock_membership_users(self, actor: User, *targets: UUID) -> dict[UUID, User]:
         actor_access_revision = actor.access_revision
+        actor_role = actor.role
         users = await self.users.lock_users(actor.id, *targets)
         current_actor = users.get(actor.id)
         if (
             not current_actor
             or not current_actor.is_active
+            or current_actor.role != actor_role
             or current_actor.access_revision != actor_access_revision
         ):
             raise PermissionDeniedException(PERMISSION_PROJECTS_MANAGE)

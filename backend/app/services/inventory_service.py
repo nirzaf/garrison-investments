@@ -64,6 +64,7 @@ from app.utils.permissions import (
     PERMISSION_INVENTORY_VIEW,
     PROJECT_OPERATIONAL_MANAGER_ROLES,
     ROLE_ADMINISTRATIVE_EXECUTIVE,
+    ROLE_QUANTITY_SURVEYOR,
     SUPERVISOR_ROLES,
     ensure_permission,
     has_permission,
@@ -600,6 +601,8 @@ class InventoryService:
 
     async def _editable_material_draft(self, draft_id: UUID, actor: User) -> MaterialRequest:
         self._ensure_material_submitter(actor)
+        if actor.role not in SUPERVISOR_ROLES | COMPANY_RESOURCE_ROLES:
+            raise PermissionDeniedException("edit material evidence drafts")
         draft = await self._get_material_request(draft_id, for_update=True, lock_lines=False)
         if draft.status != "draft" or draft.requester_id != actor.id:
             raise NotFoundException("Material request draft")
@@ -773,7 +776,7 @@ class InventoryService:
     @staticmethod
     def _ensure_material_submitter(actor: User) -> None:
         ensure_permission(actor, PERMISSION_INVENTORY_VIEW)
-        if actor.role not in SUPERVISOR_ROLES | COMPANY_RESOURCE_ROLES:
+        if actor.role not in SUPERVISOR_ROLES | COMPANY_RESOURCE_ROLES | {ROLE_QUANTITY_SURVEYOR}:
             raise PermissionDeniedException("submit material requests")
 
     async def _supporting_document_versions(

@@ -125,6 +125,7 @@ export function resolveScreen(path: string) {
 }
 
 const recordParameters: Record<string, string[]> = {
+  '/projects': ['projectId'],
   '/approvals': ['approvalId', 'reportId'],
   '/reports/daily': ['reportId'],
   '/reports/supervisor-update': ['updateId'],

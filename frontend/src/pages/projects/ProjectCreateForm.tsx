@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 
 import { formatApiError } from '../../api/errors';
 import {
@@ -63,6 +63,8 @@ export function ProjectCreateForm({
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const initialStatusHint = useId();
   const plannedTotal = plannedBoqTotal(draft.boq_items);
 
   function setField<K extends keyof ProjectSetupDraft>(field: K, value: ProjectSetupDraft[K]) {
@@ -102,15 +104,17 @@ export function ProjectCreateForm({
     setField('boq_items', rows);
   }
 
-  function rowIssues(path: string, includeChildren = true) {
+  function rowIssues(path: string) {
     return issues
-      .filter(({ field }) => field === path || (includeChildren && field.startsWith(`${path}.`)))
+      .filter(({ field }) => field === path)
       .map(({ field, message }, index) => (
         <p key={`${field}-${index}`} className="text-sm text-red-700 dark:text-red-300">
           {message}
         </p>
       ));
   }
+
+  const issueFor = (field: string) => issues.find((issue) => issue.field === field)?.message;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -131,6 +135,9 @@ export function ProjectCreateForm({
           ? 'Correct the project fields below and try again.'
           : formatApiError(failure, 'Unable to create project.')
       );
+      if (fieldIssues.length) requestAnimationFrame(() => {
+        formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      });
     } finally {
       submitting.current = false;
       setPending(false);
@@ -139,6 +146,7 @@ export function ProjectCreateForm({
 
   return (
     <form
+      ref={formRef}
       onSubmit={(event) => void submit(event)}
       className="rounded-lg border border-theme-border bg-theme-card p-4"
     >
@@ -153,32 +161,36 @@ export function ProjectCreateForm({
           <div>
             <ProjectInput
               label="Project name"
+              issue={issueFor('name')}
               required
               maxLength={200}
               value={draft.name}
               onChange={(e) => setField('name', e.target.value)}
             />
-            {rowIssues('name')}
           </div>
           <ProjectInput
             label="Client"
+            issue={issueFor('client_name')}
             maxLength={200}
             value={draft.client_name ?? ''}
             onChange={(e) => setField('client_name', e.target.value)}
           />
           <ProjectInput
             label="Contract number"
+            issue={issueFor('contract_number')}
             maxLength={50}
             value={draft.contract_number ?? ''}
             onChange={(e) => setField('contract_number', e.target.value)}
           />
           <ProjectInput
             label="Location"
+            issue={issueFor('location')}
             value={draft.location ?? ''}
             onChange={(e) => setField('location', e.target.value)}
           />
           <ProjectInput
             label="Start date"
+            issue={issueFor('start_date')}
             type="date"
             value={draft.start_date ?? ''}
             onChange={(e) => setField('start_date', e.target.value)}
@@ -186,46 +198,54 @@ export function ProjectCreateForm({
           <div>
             <ProjectInput
               label="Target end date"
+              issue={issueFor('target_end_date')}
               required
               type="date"
               value={draft.target_end_date}
               onChange={(e) => setField('target_end_date', e.target.value)}
             />
-            {rowIssues('target_end_date')}
           </div>
           {allowFinancialSetup && (
             <div>
               <ProjectInput
                 label="Budget"
+                issue={issueFor('budget_amount')}
                 inputMode="decimal"
                 value={draft.budget_amount ?? ''}
                 onChange={(e) => setField('budget_amount', e.target.value)}
               />
-              {rowIssues('budget_amount')}
             </div>
           )}
-          <ProjectSelect
-            label="Initial status"
-            disabled={planningOnly}
-            value={draft.status}
-            onChange={(e) => setField('status', e.target.value)}
-          >
-            <option value="planning">Planning</option>
-            <option value="active">Active</option>
-            <option value="on_hold">On hold</option>
-          </ProjectSelect>
+          <div>
+            <ProjectSelect
+              label="Initial status"
+              issue={issueFor('status')}
+              disabled={planningOnly}
+              aria-describedby={planningOnly ? initialStatusHint : undefined}
+              value={draft.status}
+              onChange={(e) => setField('status', e.target.value)}
+            >
+              <option value="planning">Planning</option>
+              <option value="active">Active</option>
+              <option value="on_hold">On hold</option>
+            </ProjectSelect>
+            {planningOnly && <p id={initialStatusHint} className="mt-1 text-sm text-theme-text-secondary">
+              New projects start in Planning for MEP Project Managers. Save the project and ask a director to assign your access.
+            </p>}
+          </div>
           <div className="sm:col-span-2">
             <ProjectTextArea
               label="Scope of work"
+              issue={issueFor('scope_of_work')}
               required
               value={draft.scope_of_work}
               onChange={(e) => setField('scope_of_work', e.target.value)}
             />
-            {rowIssues('scope_of_work')}
           </div>
           <div className="sm:col-span-2">
             <ProjectTextArea
               label="Description"
+              issue={issueFor('description')}
               value={draft.description ?? ''}
               onChange={(e) => setField('description', e.target.value)}
             />
@@ -256,6 +276,7 @@ export function ProjectCreateForm({
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                 <ProjectInput
                   label="Milestone name"
+                  issue={issueFor(`milestones.${index}.name`)}
                   required
                   maxLength={150}
                   value={row.name}
@@ -263,24 +284,28 @@ export function ProjectCreateForm({
                 />
                 <ProjectInput
                   label="Discipline"
+                  issue={issueFor(`milestones.${index}.discipline`)}
                   maxLength={50}
                   value={row.discipline ?? ''}
                   onChange={(e) => editMilestone(row.rowId, { discipline: e.target.value })}
                 />
                 <ProjectInput
                   label="Planned start"
+                  issue={issueFor(`milestones.${index}.planned_start_date`)}
                   type="date"
                   value={row.planned_start_date ?? ''}
                   onChange={(e) => editMilestone(row.rowId, { planned_start_date: e.target.value })}
                 />
                 <ProjectInput
                   label="Planned end"
+                  issue={issueFor(`milestones.${index}.planned_end_date`)}
                   type="date"
                   value={row.planned_end_date ?? ''}
                   onChange={(e) => editMilestone(row.rowId, { planned_end_date: e.target.value })}
                 />
                 <ProjectInput
                   label="Sort order"
+                  issue={issueFor(`milestones.${index}.sort_order`)}
                   type="number"
                   min="0"
                   max="2147483647"
@@ -326,6 +351,7 @@ export function ProjectCreateForm({
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                   <ProjectInput
                     label="Item code"
+                    issue={issueFor(`boq_items.${index}.item_code`)}
                     required
                     maxLength={50}
                     value={row.item_code}
@@ -333,24 +359,28 @@ export function ProjectCreateForm({
                   />
                   <ProjectInput
                     label="BOQ description"
+                    issue={issueFor(`boq_items.${index}.description`)}
                     required
                     value={row.description}
                     onChange={(e) => editBoqItem(row.rowId, { description: e.target.value })}
                   />
                   <ProjectInput
                     label="Discipline"
+                    issue={issueFor(`boq_items.${index}.discipline`)}
                     maxLength={50}
                     value={row.discipline ?? ''}
                     onChange={(e) => editBoqItem(row.rowId, { discipline: e.target.value })}
                   />
                   <ProjectInput
                     label="Phase"
+                    issue={issueFor(`boq_items.${index}.phase`)}
                     maxLength={100}
                     value={row.phase ?? ''}
                     onChange={(e) => editBoqItem(row.rowId, { phase: e.target.value })}
                   />
                   <ProjectSelect
                     label="Linked milestone"
+                    issue={issueFor(`boq_items.${index}.milestone_name`)}
                     value={row.milestoneId}
                     onChange={(e) => editBoqItem(row.rowId, { milestoneId: e.target.value })}
                   >
@@ -363,6 +393,7 @@ export function ProjectCreateForm({
                   </ProjectSelect>
                   <ProjectInput
                     label="Unit"
+                    issue={issueFor(`boq_items.${index}.unit`)}
                     required
                     maxLength={20}
                     value={row.unit}
@@ -370,6 +401,7 @@ export function ProjectCreateForm({
                   />
                   <ProjectInput
                     label="Planned quantity"
+                    issue={issueFor(`boq_items.${index}.planned_quantity`)}
                     required
                     inputMode="decimal"
                     value={row.planned_quantity}
@@ -377,6 +409,7 @@ export function ProjectCreateForm({
                   />
                   <ProjectInput
                     label="Unit rate"
+                    issue={issueFor(`boq_items.${index}.unit_rate`)}
                     required
                     inputMode="decimal"
                     value={row.unit_rate}
@@ -416,7 +449,7 @@ export function ProjectCreateForm({
                 </div>
               </fieldset>
             ))}
-            {rowIssues('boq_items', false)}
+            {rowIssues('boq_items')}
             {draft.boq_items.length > 0 && plannedTotal !== null && (
               <p className="text-sm text-theme-text-secondary">Planned BOQ total {plannedTotal}</p>
             )}

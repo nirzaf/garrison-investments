@@ -88,6 +88,7 @@ const cases: RoleCase[] = [
       'Materials',
       'Suppliers',
       'Finance',
+      'Analytics',
       'Documents',
       'Quotations',
       'Photos',
@@ -108,6 +109,7 @@ const cases: RoleCase[] = [
       'Supervisor updates',
       'Materials',
       'Suppliers',
+      'Analytics',
       'Documents',
       'Quotations',
       'Photos',
@@ -123,7 +125,7 @@ const cases: RoleCase[] = [
   {
     role: 'quantity_surveyor',
     label: 'Quantity Surveyor',
-    links: ['Reports', 'Materials', 'Suppliers', 'Documents', 'Users'],
+    links: ['Reports', 'Materials', 'Suppliers', 'Analytics', 'Documents', 'Users'],
     inbox: false,
     feature: 'Documents',
     heading: 'Document Library',
@@ -134,7 +136,7 @@ const cases: RoleCase[] = [
   {
     role: 'senior_site_supervisor',
     label: 'Senior Site Supervisor',
-    links: ['Projects', 'Reports', 'Materials', 'Documents', 'Users'],
+    links: ['Projects', 'Reports', 'Materials', 'Analytics', 'Documents', 'Users'],
     inbox: false,
     feature: 'Materials',
     heading: 'Inventory And Stores',
@@ -145,7 +147,7 @@ const cases: RoleCase[] = [
   {
     role: 'site_supervisor',
     label: 'Site Supervisor',
-    links: ['Projects', 'Reports', 'Materials', 'Documents', 'Users'],
+    links: ['Projects', 'Reports', 'Materials', 'Analytics', 'Documents', 'Users'],
     inbox: false,
     feature: 'Materials',
     heading: 'Inventory And Stores',
@@ -174,7 +176,7 @@ const cases: RoleCase[] = [
   {
     role: 'hr_executive_reader',
     label: 'HR Executive',
-    links: ['Documents', 'Users'],
+    links: ['Analytics', 'Documents', 'Users'],
     inbox: false,
     feature: 'Users',
     heading: 'Users',
@@ -472,6 +474,25 @@ for (const roleCase of cases) {
       ).toBeVisible();
     } else {
       await expect(page.getByRole('heading', { name: 'Access denied' })).toBeVisible();
+    }
+
+    const projectReads: string[] = [];
+    page.on('request', (result) => {
+      if (new URL(result.url()).pathname === '/api/v1/projects') projectReads.push(result.url());
+    });
+    const analytics = page.waitForResponse((result) =>
+      new URL(result.url()).pathname === '/api/v1/analytics/summary'
+    );
+    await page.goto('/analytics');
+    expect((await analytics).status()).toBe(200);
+    await expect(page.getByRole('heading', { name: 'Analytics And Exports' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Project XLSX' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Summary PDF' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Material XLSX' }))
+      .toHaveCount(roleCase.links.includes('Materials') ? 1 : 0);
+    if (!roleCase.links.includes('Projects')) {
+      await expect(page.getByLabel('Search projects')).toHaveCount(0);
+      expect(projectReads).toHaveLength(0);
     }
   });
 }

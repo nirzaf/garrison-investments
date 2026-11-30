@@ -26365,6 +26365,17 @@
             ],
             "title": "Actual End Date"
           },
+          "allowed_member_actions": {
+            "items": {
+              "enum": [
+                "assign",
+                "revoke"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Member Actions",
+            "type": "array"
+          },
           "boq_items": {
             "items": {
               "$ref": "#/components/schemas/BoqItemResponse"

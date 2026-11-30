@@ -70,6 +70,7 @@ export function InventoryPage() {
   const canManageInventory = user?.permissions?.includes('inventory:manage') ?? false;
   const { data: businessPolicy } = useBusinessPolicy();
   const canCreateMaterialRequest = canManageInventory ||
+    user?.role === 'quantity_surveyor' ||
     user?.role === 'site_supervisor' || user?.role === 'senior_site_supervisor';
   const locations = useQuery({ queryKey: ['inventory-locations'], queryFn: listLocations });
   const suppliers = useQuery({

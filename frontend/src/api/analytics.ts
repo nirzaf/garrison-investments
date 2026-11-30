@@ -13,18 +13,23 @@ export type AnalyticsFilters = {
 
 export type AnalyticsExport = 'project-progress' | 'material-usage' | 'management-summary';
 
-export async function getAnalyticsSummary(filters: AnalyticsFilters = {}) {
+export async function getAnalyticsSummary(filters: AnalyticsFilters = {}, signal?: AbortSignal) {
   const { data } = await apiClient.get<AnalyticsSummary>('/analytics/summary', {
-    params: filters
+    params: filters, signal
   });
   return data;
 }
 
-export async function downloadExport(path: AnalyticsExport, filters: AnalyticsFilters = {}) {
+export async function downloadExport(
+  path: AnalyticsExport,
+  filters: AnalyticsFilters = {},
+  signal?: AbortSignal
+) {
   const params = { ...filters };
   if (path === 'material-usage') delete params.location;
   const { data } = await apiClient.get<Blob>(`/export/${path}`, {
     params,
+    signal,
     responseType: 'blob',
     timeout: EXPORT_TIMEOUT_MS
   });
@@ -33,6 +38,7 @@ export async function downloadExport(path: AnalyticsExport, filters: AnalyticsFi
   if (pdf ? !signature.startsWith('%PDF-') : !signature.startsWith('PK\u0003\u0004')) {
     throw new Error('The server returned an invalid export file.');
   }
+  if (signal?.aborted) return;
   const url = URL.createObjectURL(data);
   const link = document.createElement('a');
   link.href = url;
