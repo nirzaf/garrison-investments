@@ -16,8 +16,10 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends postgresql-client-19 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt requirements.lock ./
-RUN pip install --no-cache-dir --require-hashes -r requirements.lock
+COPY requirements.lock ./
+ARG TARGETARCH
+RUN --mount=type=cache,id=garrisons-pip-py314-trixie-${TARGETARCH},target=/root/.cache/pip,sharing=locked \
+    pip install --require-hashes -r requirements.lock
 
 COPY . .
 

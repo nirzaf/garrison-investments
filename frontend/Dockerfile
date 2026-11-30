@@ -5,13 +5,19 @@ WORKDIR /app
 
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 COPY package.json bun.lock bunfig.toml ./
-RUN bun install --frozen-lockfile
+ARG TARGETARCH
+RUN --mount=type=cache,id=garrisons-bun-1.4.5-alpine-${TARGETARCH},target=/root/.bun/install/cache,sharing=locked \
+    bun install --frozen-lockfile
+
+# Check types before copying static assets or reading deployment-specific arguments.
+COPY tsconfig.json tsconfig.node.json vite.config.ts ./
+COPY public/*.d.ts ./public/
+RUN --mount=type=bind,source=src,target=/app/src bun run tsc --noEmit
 
 COPY . .
-
 ARG VITE_API_BASE_URL
 ARG VITE_BUSINESS_TIMEZONE
-RUN bun run build
+RUN bun run vite build
 
 FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 AS dist
 COPY --from=build /app/dist /dist
