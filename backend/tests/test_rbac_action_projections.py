@@ -228,11 +228,12 @@ async def test_inventory_registration_allowed_actions_parity_and_query_bound() -
                 )
             )
             svc = InventoryRegistrationService(session)
+            correction_candidate = next(row for row in rows if row.id == UUID(reg["id"]))
             with count_queries() as single:
-                await svc.registration_actions(rows[:1], supervisor_actor)
+                await svc.registration_actions([correction_candidate], supervisor_actor)
             with count_queries() as multi:
                 await svc.registration_actions(rows, supervisor_actor)
-            assert multi["count"] <= single["count"]
+            assert multi["count"] == single["count"]
 
 
 async def test_supervisor_update_allowed_actions_parity_and_query_bound() -> None:
@@ -359,11 +360,12 @@ async def test_supervisor_update_allowed_actions_parity_and_query_bound() -> Non
                 )
             )
             svc = ReportingService(session)
+            verified_update = next(row for row in rows if row.id == UUID(update_id))
             with count_queries() as single:
-                await svc.describe_updates(rows[:1], actor=sup_actor)
+                await svc.describe_updates([verified_update], actor=sup_actor)
             with count_queries() as multi:
                 await svc.describe_updates(rows, actor=sup_actor)
-            assert multi["count"] <= single["count"] + 1
+            assert multi["count"] == single["count"]
 
 
 async def test_daily_report_allowed_actions_parity_and_query_bound(monkeypatch) -> None:
