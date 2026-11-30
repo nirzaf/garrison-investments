@@ -96,7 +96,7 @@ const cases: RoleCase[] = [
     feature: 'Projects',
     heading: 'Projects',
     action: 'New project',
-    canAct: false
+    canAct: true
   },
   {
     role: 'mep_project_manager',

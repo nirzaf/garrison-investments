@@ -40,6 +40,7 @@ from app.utils.permissions import (
     PERMISSION_PROJECTS_READ,
     PERMISSION_REPORTS_SUBMIT,
     PERMISSION_REPORTS_VIEW,
+    ROLE_GROUP_PROJECT_MANAGER,
     ROLE_MEP_PROJECT_MANAGER,
     ensure_permission,
     has_permission,
@@ -50,6 +51,7 @@ PROJECT_STATUSES = {"planning", "active", "on_hold", "completed", "cancelled"}
 PROJECT_TASK_STATUSES = {"not_started", "in_progress", "blocked", "completed", "cancelled"}
 READ_ONLY_STATUSES = {"completed", "cancelled"}
 UNRESTRICTED_PROJECT_ROLES = COMPANY_RESOURCE_ROLES
+PLANNING_PROJECT_CREATORS = frozenset({ROLE_GROUP_PROJECT_MANAGER, ROLE_MEP_PROJECT_MANAGER})
 
 
 def planned_boq_amount(item: BoqItemCreateRequest, field: str) -> Decimal:
@@ -92,7 +94,8 @@ class ProjectService:
         search: str | None,
         limit: int,
         offset: int,
-    ) -> tuple[list[Project], int]:
+        include_own_planning: bool = False,
+    ) -> tuple[list[tuple[Project, bool]], int]:
         ensure_permission(current_user, PERMISSION_PROJECTS_READ)
         self._validate_status(status)
         return await self.projects.list_projects(
@@ -102,6 +105,9 @@ class ProjectService:
             search=search,
             limit=min(limit, 200),
             offset=max(offset, 0),
+            include_own_planning=(
+                include_own_planning and current_user.role in PLANNING_PROJECT_CREATORS
+            ),
         )
 
     async def list_report_project_options(
@@ -131,7 +137,7 @@ class ProjectService:
             limit=min(limit, 100),
             offset=max(offset, 0),
         )
-        return [ProjectOption.model_validate(project) for project in projects], total
+        return [ProjectOption.model_validate(project) for project, _ in projects], total
 
     async def get_project_detail(self, project_id: UUID, current_user: User):
         ensure_permission(current_user, PERMISSION_PROJECTS_READ)
@@ -143,11 +149,10 @@ class ProjectService:
 
     async def create_project(self, payload: ProjectCreateRequest, actor: User) -> Project:
         ensure_permission(actor, PERMISSION_PROJECTS_MANAGE)
-        if actor.role not in COMPANY_RESOURCE_ROLES and actor.role != ROLE_MEP_PROJECT_MANAGER:
+        if actor.role not in COMPANY_RESOURCE_ROLES and (
+            actor.role not in PLANNING_PROJECT_CREATORS or payload.status != "planning"
+        ):
             raise PermissionDeniedException(PERMISSION_PROJECTS_MANAGE)
-        if actor.role == ROLE_MEP_PROJECT_MANAGER:
-            if payload.status != "planning":
-                raise PermissionDeniedException(PERMISSION_PROJECTS_MANAGE)
         self._validate_status(payload.status)
         self._validate_dates(payload.start_date, payload.target_end_date, "target_end_date")
         if actor.role not in COMPANY_RESOURCE_ROLES and (

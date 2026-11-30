@@ -39,8 +39,9 @@ requirements and the corresponding local gap-closure work.
 
 ### November 24 PDF follow-up
 
-- MEP Project Managers can start unpriced Planning projects with milestones.
-  Budget and initial BOQ pricing are director-only. The HR Executive report
+- Group and MEP Project Managers can start unpriced Planning projects with milestones
+  and see their own Planning entries awaiting assignment. Budget and initial BOQ pricing
+  are director-only. The HR Executive report
   grant is removed in code per PDF §10. Owner sign-off remains pending under
   [D11](BUSINESS-ROLE-DECISIONS.md#decision-register).
 - Overdue staged material approvals notify Operations Directors once. Directors

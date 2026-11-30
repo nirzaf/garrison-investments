@@ -20,10 +20,9 @@ export function ProjectListPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const canManage = user?.permissions?.includes('projects:manage') ?? false;
-  const canCreate = ['managing_director', 'operations_director', 'mep_project_manager'].includes(
-    user?.role ?? ''
-  );
-  const isMepCreator = user?.role === 'mep_project_manager';
+  const planningOnly = ['group_project_manager', 'mep_project_manager'].includes(user?.role ?? '');
+  const canCreate = canManage &&
+    (planningOnly || ['managing_director', 'operations_director'].includes(user?.role ?? ''));
   const [createdNotice, setCreatedNotice] = useState('');
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
@@ -63,13 +62,14 @@ export function ProjectListPage() {
   }
   const debouncedSearch = useDebouncedSearch(search);
   const list = useQuery({
-    queryKey: ['projects', 'page', user?.id, status, debouncedSearch, page],
+    queryKey: ['projects', 'page', user?.id, user?.role, status, debouncedSearch, page],
     queryFn: () =>
       listProjects({
         status: status || undefined,
         search: debouncedSearch || undefined,
         offset: page * pageSize,
-        limit: pageSize
+        limit: pageSize,
+        include_own_planning: planningOnly
       })
   });
 
@@ -85,13 +85,18 @@ export function ProjectListPage() {
       </div>
       {canCreate && creating && (
         <ProjectCreateForm
-          planningOnly={isMepCreator}
+          planningOnly={planningOnly}
           onCancel={() => setCreating(false)}
           onCreated={(project) => {
             setCreating(false);
-            setProjectId(isMepCreator ? '' : project.id);
+            if (planningOnly) {
+              setSearch('');
+              setStatus('');
+              setPage(0);
+            }
+            setProjectId(planningOnly ? '' : project.id);
             setCreatedNotice(
-              isMepCreator
+              planningOnly
                 ? `Project ${project.code} created. A director must assign your project access.`
                 : ''
             );
@@ -157,8 +162,13 @@ export function ProjectListPage() {
               <DataTable label="Projects" rows={list.data.items} rowKey={(project) => project.id}
                 columns={[
                   { name: 'Project', cell: (project) => <>
-                    <button type="button" data-project={project.id} className="min-h-11 text-left font-semibold text-theme-link hover:underline"
-                      onClick={() => setProjectId(project.id)}>{project.name}</button>
+                    {project.assignment_required ? (
+                      <p className="font-semibold">{project.name}</p>
+                    ) : (
+                      <button type="button" data-project={project.id} className="min-h-11 text-left font-semibold text-theme-link hover:underline"
+                        onClick={() => setProjectId(project.id)}>{project.name}</button>
+                    )}
+                    {project.assignment_required && <p className="text-xs">Awaiting project assignment</p>}
                     <p className="text-xs text-theme-text-secondary">{project.code}</p>
                   </> },
                   { name: 'Client', cell: (project) => project.client_name || '—' },
@@ -167,8 +177,13 @@ export function ProjectListPage() {
                   { name: 'Status', cell: (project) => project.status.replace(/_/g, ' ') }
                 ]}
                 mobileCard={(project) => <>
-                  <button type="button" data-project={project.id} className="min-h-11 break-words text-left font-semibold text-theme-link hover:underline"
-                    onClick={() => setProjectId(project.id)}>{project.name}</button>
+                  {project.assignment_required ? (
+                    <p className="break-words font-semibold">{project.name}</p>
+                  ) : (
+                    <button type="button" data-project={project.id} className="min-h-11 break-words text-left font-semibold text-theme-link hover:underline"
+                      onClick={() => setProjectId(project.id)}>{project.name}</button>
+                  )}
+                  {project.assignment_required && <p className="text-xs">Awaiting project assignment</p>}
                   <p className="text-sm text-theme-text-secondary">{project.code} · {project.client_name || '—'}</p>
                   <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
                     <dt>Deadline</dt><dd>{project.target_end_date}</dd>

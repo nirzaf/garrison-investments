@@ -16541,10 +16541,61 @@ export interface components {
              */
             target_end_date: string;
         };
+        /** ProjectListItem */
+        ProjectListItem: {
+            /** Actual End Date */
+            actual_end_date: string | null;
+            /**
+             * Assignment Required
+             * @default false
+             */
+            assignment_required: boolean;
+            /** Budget Amount */
+            budget_amount: string | null;
+            /** Client Name */
+            client_name: string | null;
+            /** Code */
+            code: string;
+            /** Contract Number */
+            contract_number: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string | null;
+            /** Description */
+            description: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Location */
+            location: string | null;
+            /** Name */
+            name: string;
+            /** Progress Percentage */
+            progress_percentage: string;
+            /** Revision */
+            revision: number;
+            /** Scope Of Work */
+            scope_of_work: string;
+            /** Start Date */
+            start_date: string | null;
+            /** Status */
+            status: string;
+            /**
+             * Target End Date
+             * Format: date
+             */
+            target_end_date: string;
+        };
         /** ProjectListResponse */
         ProjectListResponse: {
             /** Items */
-            items: components["schemas"]["ProjectResponse"][];
+            items: components["schemas"]["ProjectListItem"][];
             /** Total */
             total: number;
         };
@@ -34994,6 +35045,7 @@ export interface operations {
                 search?: string | null;
                 limit?: number;
                 offset?: number;
+                include_own_planning?: boolean;
             };
             header?: never;
             path?: never;

@@ -1,7 +1,8 @@
 from uuid import UUID
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, and_, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.boq_item import BoqItem
 from app.models.project import Project
@@ -35,22 +36,53 @@ class ProjectRepository:
         search: str | None,
         limit: int,
         offset: int,
-    ) -> tuple[list[Project], int]:
+        include_own_planning: bool = False,
+    ) -> tuple[list[tuple[Project, bool]], int]:
         query: Select = select(Project).where(Project.deleted_at.is_(None))
+        assignment_required: ColumnElement[bool] = false()
         if not unrestricted:
-            query = query.join(ProjectMember, ProjectMember.project_id == Project.id).where(
-                ProjectMember.user_id == current_user_id,
-                ProjectMember.deleted_at.is_(None),
+            membership = select(ProjectMember.id).where(
+                ProjectMember.project_id == Project.id, ProjectMember.user_id == current_user_id
             )
-        query = self._apply_filters(query, status=status, search=search)
+            active_membership = membership.where(ProjectMember.deleted_at.is_(None)).exists()
+            if include_own_planning:
+                # A former assignment must not be recovered through creator visibility.
+                assignment_required = and_(
+                    Project.created_by == current_user_id,
+                    Project.status == "planning",
+                    ~membership.exists(),
+                )
+                query = query.where(or_(active_membership, assignment_required))
+            else:
+                query = query.where(active_membership)
+        if status:
+            query = query.where(Project.status == status)
+        if search:
+            pattern = f"%{search.strip().lower()}%"
+            query = query.where(
+                or_(
+                    func.lower(Project.name).like(pattern),
+                    func.lower(Project.code).like(pattern),
+                    and_(
+                        ~assignment_required,
+                        or_(
+                            func.lower(Project.client_name).like(pattern),
+                            func.lower(Project.contract_number).like(pattern),
+                        ),
+                    ),
+                )
+            )
         count_query = select(func.count()).select_from(
             query.with_only_columns(Project.id).subquery()
         )
         total = await self.session.scalar(count_query)
         result = await self.session.execute(
-            query.order_by(Project.created_at.desc(), Project.id.asc()).limit(limit).offset(offset)
+            query.add_columns(assignment_required)
+            .order_by(Project.created_at.desc(), Project.id.asc())
+            .limit(limit)
+            .offset(offset)
         )
-        return list(result.scalars().all()), int(total or 0)
+        return [(project, bool(required)) for project, required in result], int(total or 0)
 
     async def add_project(self, project: Project) -> Project:
         self.session.add(project)
@@ -150,18 +182,3 @@ class ProjectRepository:
             .order_by(BoqItem.item_code.asc())
         )
         return list(result.scalars().all())
-
-    def _apply_filters(self, query: Select, *, status: str | None, search: str | None) -> Select:
-        if status:
-            query = query.where(Project.status == status)
-        if search:
-            pattern = f"%{search.strip().lower()}%"
-            query = query.where(
-                or_(
-                    func.lower(Project.name).like(pattern),
-                    func.lower(Project.code).like(pattern),
-                    func.lower(Project.client_name).like(pattern),
-                    func.lower(Project.contract_number).like(pattern),
-                )
-            )
-        return query

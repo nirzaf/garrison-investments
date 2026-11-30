@@ -42,6 +42,7 @@ export async function listProjects(params: {
   search?: string;
   limit?: number;
   offset?: number;
+  include_own_planning?: boolean;
 }): Promise<ProjectListResponse> {
   const response = await apiClient.get<ProjectListResponse>('/projects', { params });
   return response.data;

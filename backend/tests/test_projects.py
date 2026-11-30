@@ -162,6 +162,97 @@ async def test_operation_manager_creates_project_with_boq_and_timeline() -> None
         assert timeline_response.json()["milestones"][0]["name"] == "Mobilization"
 
 
+async def test_promoted_project_manager_can_create_and_find_own_planning_projects() -> None:
+    await skip_if_database_unavailable()
+    mep = await create_user("mep_project_manager")
+    director = await create_user("managing_director")
+    colleague = await create_user("group_project_manager")
+    endpoint = "/api/v1/projects"
+    async with create_test_client() as client:
+        mep_headers = {"Authorization": f"Bearer {await login_for_token(client, *mep)}"}
+        director_headers = {"Authorization": f"Bearer {await login_for_token(client, *director)}"}
+        colleague_headers = {"Authorization": f"Bearer {await login_for_token(client, *colleague)}"}
+        payload = project_payload()
+        payload.pop("boq_items")
+        original = await client.post(endpoint, json=payload, headers=mep_headers)
+        assert original.status_code == 201, original.text
+        project = original.json()
+
+        user_url = f"/api/v1/users/{project['created_by']}"
+        user = await client.get(user_url, headers=director_headers)
+        promoted = await client.patch(
+            user_url,
+            headers=director_headers,
+            json={
+                "role": "group_project_manager",
+                "expected_updated_at": user.json()["updated_at"],
+            },
+        )
+        assert promoted.status_code == 200, promoted.text
+        headers = {"Authorization": f"Bearer {await login_for_token(client, *mep)}"}
+        assert (await client.get(endpoint, headers=mep_headers)).status_code == 401
+        filters = {"include_own_planning": True, "search": project["name"], "limit": 1}
+
+        standard = await client.get(endpoint, headers=headers, params={"search": project["name"]})
+        assert standard.json() == {"items": [], "total": 0}
+        listed = await client.get(endpoint, headers=headers, params=filters)
+        assert listed.status_code == 200, listed.text
+        assert listed.json()["total"] == 1
+        [entry] = listed.json()["items"]
+        assert entry["id"] == project["id"]
+        assert entry["assignment_required"] is True
+        assert entry["budget_amount"] is None
+        assert entry["contract_number"] is None
+        assert entry["client_name"] is None
+        hidden_search = await client.get(
+            endpoint, headers=headers, params={**filters, "search": project["contract_number"]}
+        )
+        assert hidden_search.json() == {"items": [], "total": 0}
+        foreign = await client.get(endpoint, headers=colleague_headers, params=filters)
+        assert foreign.json() == {"items": [], "total": 0}
+        project_url = f"{endpoint}/{project['id']}"
+        assert (await client.get(project_url, headers=headers)).status_code == 404
+        assert (await client.get(f"{project_url}/timeline", headers=headers)).status_code == 404
+
+        next_payload = {**payload, "name": f"GPM Planning {uuid4().hex[:8]}"}
+        for restricted in (
+            {"status": "active"},
+            {"budget_amount": "0"},
+            {"boq_items": project_payload()["boq_items"]},
+        ):
+            denied = await client.post(
+                endpoint, json={**next_payload, **restricted}, headers=headers
+            )
+            assert denied.status_code == 403, denied.text
+        created = await client.post(endpoint, json=next_payload, headers=headers)
+        assert created.status_code == 201, created.text
+        gpm_projects = await client.get(
+            endpoint, headers=headers, params={**filters, "search": next_payload["name"]}
+        )
+        assert gpm_projects.json()["items"][0]["id"] == created.json()["id"]
+        assert gpm_projects.json()["items"][0]["assignment_required"] is True
+
+        assigned = await client.post(
+            f"{project_url}/members",
+            headers=director_headers,
+            json={"user_id": project["created_by"], "expected_revision": project["revision"]},
+        )
+        assert assigned.status_code == 201, assigned.text
+        detail = await client.get(project_url, headers=headers)
+        assert detail.status_code == 200
+        listed = await client.get(endpoint, headers=headers, params=filters)
+        assert listed.json()["items"][0]["assignment_required"] is False
+        revoked = await client.delete(
+            f"{project_url}/members/{project['created_by']}",
+            headers=director_headers,
+            params={"expected_revision": detail.json()["revision"]},
+        )
+        assert revoked.status_code == 200, revoked.text
+        assert (await client.get(endpoint, headers=headers, params=filters)).json() == {
+            "items": [], "total": 0
+        }
+
+
 async def test_director_can_create_project_without_boq_items() -> None:
     await skip_if_database_unavailable()
     credentials = await create_user("operations_director")

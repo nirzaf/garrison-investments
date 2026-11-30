@@ -166,14 +166,14 @@ describe('App route smoke tests', () => {
     expect(html).toContain('Suppliers And Compliance');
   });
 
-  it('keeps priced project creation director-only even when project managers can manage projects', async () => {
+  it('offers project creation to directors and both project-manager roles', async () => {
     const projectManager = await renderApp({
       route: '/projects',
       role: 'group_project_manager',
       permissions: ['projects:manage', 'projects:read']
     });
     expect(projectManager).toContain('Projects');
-    expect(projectManager).not.toContain('New project');
+    expect(projectManager).toContain('New project');
 
     const mep = await renderApp({
       route: '/projects',

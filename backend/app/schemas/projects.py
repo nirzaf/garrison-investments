@@ -91,8 +91,12 @@ class ProjectResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class ProjectListItem(ProjectResponse):
+    assignment_required: bool = False
+
+
 class ProjectListResponse(BaseModel):
-    items: list[ProjectResponse]
+    items: list[ProjectListItem]
     total: int
 
 

@@ -18,6 +18,7 @@ from app.schemas.projects import (
     MilestoneResponse,
     ProjectCreateRequest,
     ProjectDetailResponse,
+    ProjectListItem,
     ProjectListResponse,
     ProjectMemberCreateRequest,
     ProjectMemberResponse,
@@ -81,6 +82,7 @@ async def list_projects(
     search: Annotated[str | None, Query(max_length=100)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
+    include_own_planning: bool = False,
 ) -> ProjectListResponse:
     projects, total = await ProjectService(session).list_projects(
         current_user=current_user,
@@ -88,11 +90,22 @@ async def list_projects(
         search=search,
         limit=limit,
         offset=offset,
+        include_own_planning=include_own_planning,
     )
-    return ProjectListResponse(
-        items=[_project_response(project, current_user) for project in projects],
-        total=total,
-    )
+    items = []
+    for project, assignment_required in projects:
+        fields = _project_response(project, current_user).model_dump()
+        if assignment_required:
+            fields.update(
+                budget_amount=None,
+                location=None,
+                description=None,
+                scope_of_work="",
+                client_name=None,
+                contract_number=None,
+            )
+        items.append(ProjectListItem(**fields, assignment_required=assignment_required))
+    return ProjectListResponse(items=items, total=total)
 
 
 @router.post("", response_model=ProjectResponse, status_code=status.HTTP_201_CREATED)
