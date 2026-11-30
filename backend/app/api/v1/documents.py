@@ -17,7 +17,7 @@ from app.schemas.documents import (
     EvidenceUploadReceipt,
 )
 from app.schemas.projects import ProjectOption, ProjectOptionListResponse
-from app.services.document_service import SIGNED_URL_SECONDS, DocumentService
+from app.services.document_service import DocumentService
 from app.services.idempotency import validate_key
 from app.services.project_service import ProjectService
 from app.services.storage_service import release_read_preflight
@@ -192,16 +192,27 @@ async def get_document_download_url(
     session: DbSession,
     version_id: Annotated[UUID | None, Query()] = None,
 ) -> DocumentDownloadResponse:
-    url, superseded = await DocumentService(session).signed_download_url(
-        document_id=document_id,
-        version_id=version_id,
-        actor=current_user,
+    version = await DocumentService(session).resolve_download_version(
+        document_id, version_id, current_user
     )
     response.headers["Cache-Control"] = "no-store"
     return DocumentDownloadResponse(
-        url=url,
-        expires_in_seconds=SIGNED_URL_SECONDS,
-        superseded_warning=superseded,
+        url=f"/api/v1/documents/{document_id}/download/content?version_id={version.id}",
+        expires_in_seconds=0, requires_auth=True,
+        superseded_warning=version.status == "superseded",
+    )
+
+
+@router.get("/{document_id}/download/content", response_model=None)
+async def get_document_content(
+    document_id: UUID,
+    current_user: CanViewDocuments,
+    session: DbSession,
+    version_id: Annotated[UUID | None, Query()] = None,
+    range_header: Annotated[str | None, Header(alias="Range")] = None,
+) -> Response:
+    return await DocumentService(session).download_content(
+        document_id, version_id, current_user, range_header
     )
 
 

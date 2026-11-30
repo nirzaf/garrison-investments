@@ -1,5 +1,4 @@
 from datetime import UTC, date, datetime
-from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import httpx
@@ -70,41 +69,12 @@ async def login_for_token(client: httpx.AsyncClient, user: User, password: str) 
     return str(verify_response.json()["access_token"])
 
 
-class FakeMinioClient:
-    def stat_object(self, bucket: str, object_key: str) -> SimpleNamespace:
-        del bucket, object_key
-        return SimpleNamespace(size=21, content_type="application/pdf")
-
-    def presigned_get_object(
-        self,
-        bucket: str,
-        object_key: str,
-        expires=None,
-        response_headers: dict[str, str] | None = None,
-    ) -> str:
-        del bucket, expires, response_headers
-        return f"https://files.example.test/{object_key}"
-
-
 @pytest.mark.parametrize("role", ["operations_director", "group_project_manager"])
 async def test_supplier_manager_can_create_update_filter_deactivate_and_download_tds(
-    monkeypatch: pytest.MonkeyPatch, role: str,
+    role: str,
 ) -> None:
     await skip_if_database_unavailable()
     manager, password = await create_user(role)
-    monkeypatch.setattr(
-        "app.services.supplier_service.SupplierService._upload_object",
-        lambda self, object_key, data, content_type: None,
-    )
-    monkeypatch.setattr(
-        "app.services.supplier_service.minio_upload_client",
-        lambda settings: FakeMinioClient(),
-    )
-    monkeypatch.setattr(
-        "app.services.supplier_service.minio_signed_url_client",
-        lambda settings: FakeMinioClient(),
-    )
-
     async with create_test_client() as client:
         token = await login_for_token(client, manager, password)
         created = await client.post(
@@ -197,7 +167,15 @@ async def test_supplier_manager_can_create_update_filter_deactivate_and_download
             headers={"Authorization": f"Bearer {token}"},
         )
         assert download.status_code == 200
-        assert download.json()["url"].startswith("https://files.example.test/")
+        locator = download.json()
+        assert locator == {
+            "url": f"/api/v1/suppliers/{supplier['id']}/tds-document/content",
+            "expires_in_seconds": 0, "requires_auth": True,
+        }
+        assert (await client.get(locator["url"])).status_code == 401
+        content = await client.get(locator["url"], headers={"Authorization": f"Bearer {token}"})
+        assert content.status_code == 200, content.text
+        assert content.content == b"%PDF-1.4 supplier tds"
 
         missing_delete_rev = await client.delete(
             f"/api/v1/suppliers/{supplier['id']}",

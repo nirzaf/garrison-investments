@@ -1,6 +1,6 @@
 import type { AxiosProgressEvent } from 'axios';
 import { apiClient } from './client';
-import { normalizeProtectedFileUrl } from './fileUrls';
+import { fetchKnownProtectedContent, verifyFileRecordId } from './fileUrls';
 import type { components, paths } from './schema';
 
 const QUOTATION_UPLOAD_TIMEOUT_MS = 180_000;
@@ -75,18 +75,17 @@ export async function attachQuotationPdf(
   return data;
 }
 
-export async function getQuotationDownload(id: string, signal: AbortSignal) {
-  const { data } = await apiClient.get<Schemas['QuotationDownloadResponse']>(
-    `/quotations/${id}/download`,
-    { signal }
-  );
-  return normalizeProtectedFileUrl(data.url);
+async function getQuotationFile(id: string, variant: 'download' | 'preview', signal: AbortSignal) {
+  verifyFileRecordId(id);
+  const path = `/quotations/${id}/${variant}`;
+  const { data } = await apiClient.get<Schemas['QuotationDownloadResponse']>(path, { signal });
+  return fetchKnownProtectedContent(data, `${path}/content`, 60 * 1024 * 1024, signal);
 }
 
-export async function getQuotationPreview(id: string, signal: AbortSignal) {
-  const { data } = await apiClient.get<Schemas['QuotationDownloadResponse']>(
-    `/quotations/${id}/preview`,
-    { signal }
-  );
-  return { ...data, url: normalizeProtectedFileUrl(data.url) };
+export function getQuotationDownload(id: string, signal: AbortSignal) {
+  return getQuotationFile(id, 'download', signal);
+}
+
+export function getQuotationPreview(id: string, signal: AbortSignal) {
+  return getQuotationFile(id, 'preview', signal);
 }

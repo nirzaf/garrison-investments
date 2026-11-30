@@ -125,4 +125,5 @@ class QuotationListResponse(BaseModel):
 
 class QuotationDownloadResponse(BaseModel):
     url: str
-    expires_in_seconds: int
+    expires_in_seconds: Literal[0]
+    requires_auth: Literal[True]

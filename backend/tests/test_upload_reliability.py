@@ -494,29 +494,27 @@ async def test_download_preflight_checks_object_existence_metadata_and_audit(
             stat_calls += 1
             return await real_stat(*args, **kwargs)
 
-        monkeypatch.setattr("app.services.document_service.stat_verified_object", spy_stat)
+        monkeypatch.setattr("app.services.storage_service.stat_verified_object", spy_stat)
         denied = await client.get(
-            f"/api/v1/documents/{doc_id}/download",
+            f"/api/v1/documents/{doc_id}/download/content",
             params={"version_id": version_id},
             headers={"Authorization": f"Bearer {outsider_token}"},
         )
         assert denied.status_code in {403, 404}
         assert stat_calls == 0
 
-        # Signing failure leaves zero committed audit rows.
-        monkeypatch.setattr(
-            "app.services.document_service.issue_presigned_get_url",
-            lambda _op: (_ for _ in ()).throw(
-                AppException("down", status_code=503, error_code="FILE_STORAGE_UNAVAILABLE")
-            ),
-        )
-        sign_fail = await client.get(
-            f"/api/v1/documents/{doc_id}/download",
+        # Storage failure leaves zero committed audit rows.
+        async def unavailable(*_args, **_kwargs):
+            raise AppException("down", status_code=503, error_code="FILE_STORAGE_UNAVAILABLE")
+
+        monkeypatch.setattr("app.services.storage_service.stat_verified_object", unavailable)
+        storage_failure = await client.get(
+            f"/api/v1/documents/{doc_id}/download/content",
             params={"version_id": version_id},
             headers={"Authorization": f"Bearer {admin_token}"},
         )
-        assert sign_fail.status_code == 503
-        assert sign_fail.json()["error_code"] == "FILE_STORAGE_UNAVAILABLE"
+        assert storage_failure.status_code == 503
+        assert storage_failure.json()["error_code"] == "FILE_STORAGE_UNAVAILABLE"
         async with AsyncSessionLocal() as session:
             assert (
                 await session.scalar(
@@ -529,7 +527,7 @@ async def test_download_preflight_checks_object_existence_metadata_and_audit(
 
         monkeypatch.undo()
         ok = await client.get(
-            f"/api/v1/documents/{doc_id}/download",
+            f"/api/v1/documents/{doc_id}/download/content",
             params={"version_id": version_id},
             headers={"Authorization": f"Bearer {admin_token}"},
         )
@@ -545,7 +543,7 @@ async def test_download_preflight_checks_object_existence_metadata_and_audit(
                 .limit(1)
             )
             assert audit_row is not None
-            assert (audit_row.new_values or {}).get("delivery_phase") == "url_issued"
+            assert (audit_row.new_values or {}).get("delivery_phase") == "content"
 
         # Mismatched size in storage returns 503 FILE_OBJECT_INVALID.
         client_s3.put_object(
@@ -556,7 +554,7 @@ async def test_download_preflight_checks_object_existence_metadata_and_audit(
             content_type="application/pdf",
         )
         invalid = await client.get(
-            f"/api/v1/documents/{doc_id}/download",
+            f"/api/v1/documents/{doc_id}/download/content",
             params={"version_id": version_id},
             headers={"Authorization": f"Bearer {admin_token}"},
         )
@@ -566,7 +564,7 @@ async def test_download_preflight_checks_object_existence_metadata_and_audit(
         # Missing object returns 404 FILE_OBJECT_MISSING.
         client_s3.remove_object(settings.minio_bucket, storage_path)
         missing = await client.get(
-            f"/api/v1/documents/{doc_id}/download",
+            f"/api/v1/documents/{doc_id}/download/content",
             params={"version_id": version_id},
             headers={"Authorization": f"Bearer {admin_token}"},
         )
@@ -579,7 +577,7 @@ async def test_download_preflight_checks_object_existence_metadata_and_audit(
             inv.attachment_key = f"finance/invoices/{invoice.id}/missing.pdf"
             await session.commit()
         inv_missing = await client.get(
-            f"/api/v1/finance/invoices/{invoice.id}/attachment",
+            f"/api/v1/finance/invoices/{invoice.id}/attachment/content",
             headers={"Authorization": f"Bearer {admin_token}"},
         )
         assert inv_missing.status_code == 404
@@ -594,7 +592,7 @@ async def test_download_preflight_checks_object_existence_metadata_and_audit(
             lambda _settings: BrokenClient(),
         )
         inv_outage = await client.get(
-            f"/api/v1/finance/invoices/{invoice.id}/attachment",
+            f"/api/v1/finance/invoices/{invoice.id}/attachment/content",
             headers={"Authorization": f"Bearer {admin_token}"},
         )
         assert inv_outage.status_code == 503

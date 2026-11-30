@@ -1,10 +1,11 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
+import { downloadProtectedBlob } from '../../api/fileUrls';
 import { formatApiError } from '../../api/errors';
 import {
   createSupplier,
-  getSupplierTdsDocumentUrl,
+  getSupplierTdsDocument,
   uploadSupplierTdsDocument,
   type SupplierCreatePayload,
   type SupplierListResponse,
@@ -350,7 +351,8 @@ function SupplierCard({
       ? uploadedSupplier
       : registerSupplier;
   const [file, setFile] = useState<File>();
-  const [link, setLink] = useState('');
+  const downloadRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => downloadRequest.current?.abort(), []);
   const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -465,7 +467,6 @@ function SupplierCard({
                 );
                 tdsAttempt.current = null;
                 setFile(undefined);
-                setLink('');
                 if (input.current) input.current.value = '';
                 refresh();
               },
@@ -484,11 +485,14 @@ function SupplierCard({
             className={buttonClass}
             onClick={() =>
               void action(async () => {
-                setLink((await getSupplierTdsDocumentUrl(supplier.id)).url);
+                const request = new AbortController();
+                downloadRequest.current = request;
+                const file = await getSupplierTdsDocument(supplier.id, request.signal);
+                if (!request.signal.aborted) downloadProtectedBlob(file.blob, file.filename);
               })
             }
           >
-            Get TDS link
+            Download TDS document
           </button>
         )}
       </fieldset>
@@ -496,11 +500,6 @@ function SupplierCard({
         <p role="status" className="text-sm">
           Processing supplier action…
         </p>
-      )}
-      {link && (
-        <a href={link} className="text-sm underline" target="_blank" rel="noopener noreferrer">
-          Open TDS document
-        </a>
       )}
       {confirming && supplier.is_active && (
         <div className="space-y-2 rounded-md border border-theme-border p-3">

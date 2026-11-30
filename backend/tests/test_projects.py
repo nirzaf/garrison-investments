@@ -1,3 +1,5 @@
+import asyncio
+from datetime import date
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -10,16 +12,20 @@ from app.config import get_settings
 from app.database import AsyncSessionLocal, check_database, engine
 from app.main import create_app
 from app.models.activity_log import ActivityLog
+from app.models.boq_item import BoqItem
 from app.models.project import Project
 from app.models.project_member import ProjectMember
+from app.models.project_milestone import ProjectMilestone
 from app.models.project_task import ProjectTask
 from app.models.user import User
+from app.repositories.project_repository import ProjectRepository
 from app.repositories.user_repository import UserRepository
 from app.schemas.projects import (
     BoqItemCreateRequest,
     ProjectTaskUpdateRequest,
     ProjectUpdateRequest,
 )
+from app.services.import_service import ImportService
 from app.services.project_service import ProjectService
 from tests.concurrency_helpers import error_codes, race, race_sessions, status_counts
 from tests.password_fixtures import hash_fixture_password
@@ -74,6 +80,157 @@ async def login_for_token(client: httpx.AsyncClient, email: str, password: str) 
         json={"challenge_id": challenge["challenge_id"], "otp": challenge["dev_otp"]},
     )
     return str(verify_response.json()["access_token"])
+
+
+async def test_parallel_project_creates_allocate_distinct_codes(monkeypatch) -> None:
+    await skip_if_database_unavailable()
+    first = await create_user("managing_director")
+    second = await create_user("operations_director")
+    barrier = asyncio.Barrier(2)
+    allocate = ProjectService._generate_project_code
+
+    async def simultaneous_allocation(service: ProjectService, name: str) -> str:
+        code = await allocate(service, name)
+        await asyncio.wait_for(barrier.wait(), timeout=5)
+        return code
+
+    async with create_test_client() as client:
+        headers = [
+            {"Authorization": f"Bearer {await login_for_token(client, *actor)}"}
+            for actor in (first, second)
+        ]
+        monkeypatch.setattr(ProjectService, "_generate_project_code", simultaneous_allocation)
+        results = await asyncio.gather(*(
+            client.post("/api/v1/projects", json=project_payload(), headers=auth)
+            for auth in headers
+        ))
+        assert sorted(response.status_code for response in results) == [201, 201]
+        assert len({response.json()["code"] for response in results}) == 2
+
+
+async def test_project_create_retries_only_a_concurrent_explicit_code_collision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await skip_if_database_unavailable()
+    creator = await create_user("managing_director")
+    importer = await create_user("operations_director")
+    historic_check = ProjectRepository.has_project_code
+    imported_code: str | None = None
+
+    async def insert_explicit_import_after_check(repository: ProjectRepository, code: str) -> bool:
+        nonlocal imported_code
+        exists = await historic_check(repository, code)
+        if imported_code is not None or exists:
+            return exists
+        imported_code = code
+        async with AsyncSessionLocal() as importing:
+            actor = await importing.scalar(select(User).where(User.email == importer[0]))
+            assert actor is not None
+            row = {
+                "code": code, "name": "Historical import", "scope_of_work": "Import fixture",
+                "status": "completed", "budget_amount": None, "start_date": None,
+                "target_end_date": date(2027, 1, 31),
+            }
+            service = ImportService(importing)
+            assert await service._import_projects([row], actor) == 1
+            assert await service._import_projects([row], actor) == 0
+            await importing.commit()
+        return False
+
+    monkeypatch.setattr(ProjectRepository, "has_project_code", insert_explicit_import_after_check)
+    async with create_test_client() as client:
+        token = await login_for_token(client, *creator)
+        created = await client.post(
+            "/api/v1/projects", json=project_payload(),
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    assert created.status_code == 201, created.text
+    assert imported_code and created.json()["code"] != imported_code
+    project_id = UUID(created.json()["id"])
+    async with AsyncSessionLocal() as session:
+        previous = await session.scalar(select(Project).where(Project.code == imported_code))
+        assert previous and previous.status == "completed"
+        assert len((await session.scalars(
+            select(ActivityLog.id).where(
+                ActivityLog.entity_id == project_id, ActivityLog.action == "projects.created",
+            )
+        )).all()) == 1
+
+
+async def test_concurrent_project_replay_preserves_one_child_set_and_audit() -> None:
+    await skip_if_database_unavailable()
+    actor = await create_user("operations_director")
+    async with create_test_client() as client:
+        token = await login_for_token(client, *actor)
+        headers = {"Authorization": f"Bearer {token}", "Idempotency-Key": str(uuid4())}
+        payload = {**project_payload(), "budget_amount": "100.00"}
+        equivalent = {**payload, "budget_amount": "100", "name": f" {payload['name']} "}
+        endpoint = "/api/v1/projects"
+        first, second = await asyncio.gather(
+            client.post(endpoint, json=payload, headers=headers),
+            client.post(endpoint, json=equivalent, headers=headers),
+        )
+        assert first.status_code == second.status_code == 201
+        assert first.json()["id"] == second.json()["id"]
+        project_id = UUID(first.json()["id"])
+        conflict = await client.post(endpoint, json={**payload, "name": "Other"}, headers=headers)
+        assert conflict.status_code == 409
+        assert conflict.json()["error_code"] == "PROJECT_CREATE_KEY_CONFLICT"
+    async with AsyncSessionLocal() as session:
+        assert len((await session.scalars(
+            select(ProjectMilestone).where(ProjectMilestone.project_id == project_id)
+        )).all()) == len(payload["milestones"])
+        assert len((await session.scalars(
+            select(BoqItem).where(BoqItem.project_id == project_id)
+        )).all()) == len(payload["boq_items"])
+        assert len((await session.scalars(
+            select(ActivityLog.id).where(
+                ActivityLog.entity_id == project_id, ActivityLog.action == "projects.created",
+            )
+        )).all()) == 1
+
+
+async def test_creator_replay_is_redacted_until_assignment_and_concealed_after_revocation() -> None:
+    await skip_if_database_unavailable()
+    creator = await create_user("group_project_manager")
+    director = await create_user("operations_director")
+    async with create_test_client() as client:
+        create_token = await login_for_token(client, *creator)
+        director_token = await login_for_token(client, *director)
+        headers = {"Authorization": f"Bearer {create_token}", "Idempotency-Key": str(uuid4())}
+        director_headers = {"Authorization": f"Bearer {director_token}"}
+        endpoint = "/api/v1/projects"
+        setup = {**project_payload(), "boq_items": [], "status": "active"}
+        created = await client.post(endpoint, json=setup, headers=headers)
+        assert created.status_code == 201
+        first = created.json()
+        assert first["client_name"] == setup["client_name"]
+        replay = await client.post(endpoint, json=setup, headers=headers)
+        assert replay.status_code == 201
+        assert replay.json()["client_name"] is None
+        assert replay.json()["scope_of_work"] == ""
+        at_project = f"{endpoint}/{first['id']}"
+        for invalid in ({}, {"expected_revision": None}, {"expected_revision": 0}):
+            denied = await client.post(
+                at_project + "/members", json={"user_id": first["created_by"], **invalid},
+                headers=director_headers,
+            )
+            assert denied.status_code == 422
+            assert denied.json()["error_code"] == "VALIDATION_ERROR"
+        assigned = await client.post(
+            at_project + "/members",
+            json={"user_id": first["created_by"], "expected_revision": first["revision"]},
+            headers=director_headers,
+        )
+        assert assigned.status_code == 201, assigned.text
+        replay = await client.post(endpoint, json=setup, headers=headers)
+        assert replay.json()["client_name"] == setup["client_name"]
+        revoked = await client.delete(
+            f"{at_project}/members/{first['created_by']}",
+            params={"expected_revision": first["revision"] + 1}, headers=director_headers,
+        )
+        assert revoked.status_code == 200
+        assert (await client.post(endpoint, json=setup, headers=headers)).status_code == 404
 
 
 def project_payload() -> dict:
@@ -581,7 +738,8 @@ async def test_assigned_engineer_can_read_assigned_project_only() -> None:
         )
         assign_response = await client.post(
             f"/api/v1/projects/{project['id']}/members",
-            json={"user_id": me.json()["id"], "role_in_project": "site_supervisor"},
+            json={"user_id": me.json()["id"], "role_in_project": "site_supervisor",
+                  "expected_revision": project["revision"]},
             headers={"Authorization": f"Bearer {op_token}"},
         )
 
@@ -609,19 +767,22 @@ async def test_assigned_engineer_can_read_assigned_project_only() -> None:
         )
         denied_assign = await client.post(
             f"/api/v1/projects/{project['id']}/members",
-            json={"user_id": me.json()["id"]},
+            json={"user_id": me.json()["id"],
+                  "expected_revision": detail_response.json()["revision"]},
             headers={"Authorization": f"Bearer {engineer_token}"},
         )
         duplicate_assign = await client.post(
             f"/api/v1/projects/{project['id']}/members",
-            json={"user_id": me.json()["id"]},
+            json={"user_id": me.json()["id"],
+                  "expected_revision": detail_response.json()["revision"]},
             headers={"Authorization": f"Bearer {op_token}"},
         )
         assert denied_edit.status_code == denied_assign.status_code == 403
         assert duplicate_assign.status_code == 409
         inactive_assign = await client.post(
             f"/api/v1/projects/{project['id']}/members",
-            json={"user_id": inactive_id},
+            json={"user_id": inactive_id,
+                  "expected_revision": detail_response.json()["revision"]},
             headers={"Authorization": f"Bearer {op_token}"},
         )
         assert inactive_assign.status_code == 404
@@ -660,7 +821,8 @@ async def test_private_account_is_omitted_from_project_members_without_revoking_
         private_id = (await client.get("/api/v1/auth/me", headers=private_headers)).json()["id"]
         response = await client.post(
             member_url,
-            json={"user_id": private_id, "role_in_project": "site_supervisor"},
+            json={"user_id": private_id, "role_in_project": "site_supervisor",
+                  "expected_revision": project["revision"]},
             headers=director_headers,
         )
         assert response.status_code == 201
@@ -795,6 +957,9 @@ async def test_project_manager_cannot_manually_change_assigned_project_team(role
         assert assigned.status_code == 201, assigned.text
         current = await client.get(path, headers=manager_headers)
         assert current.json()["allowed_member_actions"] == []
+        assert set(current.json()["allowed_actions"]) == {
+            "review_hr_assignments", "edit_project", "manage_tasks",
+        }
         revision = current.json()["revision"]
         denied = await client.post(
             f"{path}/members", json={"user_id": target_id, "expected_revision": revision},
@@ -810,6 +975,9 @@ async def test_project_manager_cannot_manually_change_assigned_project_team(role
         saved = await client.get(path, headers=director_headers)
         assert saved.json()["revision"] == revision
         assert saved.json()["allowed_member_actions"] == ["assign", "revoke"]
+        assert set(saved.json()["allowed_actions"]) == {
+            "review_hr_assignments", "edit_project", "manage_tasks", "edit_budget", "add_boq_item",
+        }
         assert [member["user_id"] for member in saved.json()["members"]] == [manager_id]
 
 
@@ -863,6 +1031,12 @@ async def test_closed_project_is_read_only(final_status: str) -> None:
         )
 
         assert complete_response.status_code == 200
+        for headers in (director_headers, gpm_headers):
+            finalized = await client.get(project_url, headers=headers)
+            assert finalized.status_code == 200
+            assert finalized.json()["allowed_actions"] == ["review_hr_assignments"]
+            assert finalized.json()["allowed_member_actions"] == []
+
 
         update_response = await client.patch(
             f"/api/v1/projects/{project['id']}",
@@ -891,7 +1065,8 @@ async def test_closed_project_is_read_only(final_status: str) -> None:
         actor = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
         assignment = await client.post(
             f"/api/v1/projects/{project['id']}/members",
-            json={"user_id": actor.json()["id"]},
+            json={"user_id": actor.json()["id"],
+                  "expected_revision": complete_response.json()["revision"]},
             headers={"Authorization": f"Bearer {token}"},
         )
         assert assignment.status_code == 409

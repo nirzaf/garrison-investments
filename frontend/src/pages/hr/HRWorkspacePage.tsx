@@ -20,7 +20,7 @@ import {
   getOrgChart,
   getEmployeeHistory,
   getEmployeePrivate,
-  getHrDocumentDownloadUrl,
+  getHrDocumentFile,
   hrServiceRequestTypes,
   isAbortError,
   listAccessRequests,
@@ -63,6 +63,7 @@ import {
   type WorkbookApplyResponse,
   type WorkbookPreviewResponse
 } from '../../api/hr';
+import { downloadProtectedBlob } from '../../api/fileUrls';
 import { formatApiError as errMsg } from '../../api/errors';
 import { HRAccessForms, hrInputClass } from './HRAccessForms';
 import { HREmployeePicker } from './HREmployeePicker';
@@ -1797,11 +1798,11 @@ export function HRWorkspacePage() {
                               onClick={() =>
                                 void runChange(
                                   async () => {
-                                    const result = await getHrDocumentDownloadUrl(
+                                    const result = await getHrDocumentFile(
                                       document.id,
                                       version.version_number
                                     );
-                                    window.location.assign(result.download_url);
+                                    downloadProtectedBlob(result.blob, result.filename);
                                   },
                                   'Could not download this version.',
                                   false

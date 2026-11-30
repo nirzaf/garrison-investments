@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import { normalizeProtectedFileUrl } from './fileUrls';
+import { fetchKnownProtectedContent, verifyFileRecordId } from './fileUrls';
 import type { components } from './schema';
 
 export type InvoiceRecord = components['schemas']['InvoiceResponse'];
@@ -78,9 +78,9 @@ export async function uploadInvoiceAttachment(invoiceId: string, file: File) {
   return data;
 }
 
-export async function getInvoiceAttachmentUrl(invoiceId: string) {
-  const { data } = await apiClient.get<InvoiceAttachmentUrl>(
-    `/finance/invoices/${invoiceId}/attachment`
-  );
-  return { ...data, url: normalizeProtectedFileUrl(data.url) };
+export async function getInvoiceAttachment(invoiceId: string, signal: AbortSignal) {
+  verifyFileRecordId(invoiceId);
+  const path = `/finance/invoices/${invoiceId}/attachment`;
+  const { data } = await apiClient.get<InvoiceAttachmentUrl>(path, { signal });
+  return fetchKnownProtectedContent(data, `${path}/content`, 10 * 1024 * 1024, signal);
 }

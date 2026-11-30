@@ -145,6 +145,25 @@ async def test_distinct_keys_create_distinct_reports() -> None:
     assert await _count_reports(setup["project_id"]) == 2
 
 
+async def test_report_create_key_rejects_changed_intent() -> None:
+    await require_database()
+    async with create_test_client() as client:
+        setup = await setup_project_team(client)
+        headers = {
+            "Authorization": f"Bearer {setup['engineer_token']}",
+            "Idempotency-Key": str(uuid4()),
+        }
+        payload = report_payload(setup["project_id"])
+        original = await client.post("/api/v1/reports", json=payload, headers=headers)
+        assert original.status_code == 201
+        changed = await client.post(
+            "/api/v1/reports", json={**payload, "work_completed": "Different work"}, headers=headers
+        )
+        assert changed.status_code == 409
+        assert changed.json()["error_code"] == "REPORT_CREATE_KEY_CONFLICT"
+    assert await _count_reports(setup["project_id"]) == 1
+
+
 async def test_key_is_scoped_to_the_user() -> None:
     await require_database()
     key = f"offline-{uuid4().hex}"
@@ -158,7 +177,11 @@ async def test_key_is_scoped_to_the_user() -> None:
         ).json()
         await client.post(
             f"/api/v1/projects/{setup['project_id']}/members",
-            json={"user_id": second["id"], "role_in_project": "quantity_surveyor"},
+            json={"user_id": second["id"], "role_in_project": "quantity_surveyor",
+                  "expected_revision": (await client.get(
+                      f"/api/v1/projects/{setup['project_id']}",
+                      headers={"Authorization": f"Bearer {setup['op_token']}"},
+                  )).json()["revision"]},
             headers={"Authorization": f"Bearer {setup['op_token']}"},
         )
         first = await client.post(

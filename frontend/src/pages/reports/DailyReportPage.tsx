@@ -10,6 +10,8 @@ import { formatApiError } from '../../api/errors';
 import { MAX_REPORT_PHOTOS, PDF_IMAGE_ACCEPT, REPORT_PHOTO_ACCEPT } from '../../api/fileValidation';
 import {
   clearReportDraft,
+  checkReportDraftAccess,
+  purgeDeniedReportProject,
   flushAfterQueueWrite,
   flushPhotoQueue,
   getReportDraft,
@@ -250,6 +252,8 @@ export function DailyReportPage() {
   const [queuedUploadIssues, setQueuedUploadIssues] = useState<QueuedUploadIssue[]>([]);
   const [queuedUploadPending, setQueuedUploadPending] = useState(false);
   const [draftHydrated, setDraftHydrated] = useState(false);
+  const [draftAccessMessage, setDraftAccessMessage] = useState<string | null>(null);
+  const [draftAccessAttempt, setDraftAccessAttempt] = useState(0);
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const reportRefs = useRef<Record<string, HTMLElement | null>>({});
   const persistedDraftSnapshot = useRef(JSON.stringify(form));
@@ -308,39 +312,76 @@ export function DailyReportPage() {
   useEffect(() => {
     if (!scope) return;
     let mounted = true;
+    const controller = new AbortController();
     const active = () => mounted && sameScope(getBrowserSession()?.scope, scope);
-    void getReportDraft(scope)
-      .then((draft) => {
+
+    async function restoreDraft() {
+      if (!scope) return;
+      let deniedProject: string | undefined;
+      try {
+        const draft = await getReportDraft(scope);
         if (!active()) return;
-        if (
-          draft?.payload &&
-          (!draft.serverReport || draft.serverReport.engineerId === scope.ownerUserId) &&
-          formHasDraftContent(draft.payload)
-        ) {
-          draftKey.current = draft.localDraftId;
-          setSavedReportId(draft.serverReport?.id ?? null);
-          baseRevision.current = draft.baseServerRevision;
-          setForm(draft.payload);
-          setPhotoNames(draft.payload.photo_refs.map(({ name }) => name).join('\n'));
-          setAttachmentNames(draft.payload.attachment_refs.map(({ name }) => name).join('\n'));
-          persistedDraftSnapshot.current = JSON.stringify(draft.payload);
-          setDraftStatus(draft.syncState);
+        if (draft?.payload && formHasDraftContent(draft.payload)) {
+          const localOnly = !draft.serverReport && !draft.pendingCreate &&
+            draft.authoredGeneration === scope.generation;
+          if (!(localOnly && (!navigator.onLine || !draft.payload.project_id))) {
+            const authorized = await checkReportDraftAccess(
+              scope, draft, controller.signal, (id) => { deniedProject = id; }
+            );
+            if (!active()) return;
+            if (!authorized) {
+              setDraftAccessMessage('This saved draft needs review before it can be reopened.');
+              return;
+            }
+          }
+          if (draftKey.current !== draft.localDraftId) {
+            draftKey.current = draft.localDraftId;
+            setSavedReportId(draft.serverReport?.id ?? null);
+            baseRevision.current = draft.baseServerRevision;
+            setForm(draft.payload);
+            setPhotoNames(draft.payload.photo_refs.map(({ name }) => name).join('\n'));
+            setAttachmentNames(draft.payload.attachment_refs.map(({ name }) => name).join('\n'));
+            persistedDraftSnapshot.current = JSON.stringify(draft.payload);
+            setDraftStatus(draft.syncState);
+          }
         }
+        setDraftAccessMessage(null);
         setDraftHydrated(true);
-      })
-      .catch(() => {
-        if (active())
-          setError('Unable to open offline drafts. Close older portal tabs and try again.');
-      });
-    void queuedPhotoCount(scope)
-      .then((count) => {
-        if (active()) setQueuedUploads(count);
-      })
-      .catch(() => {});
+      } catch {
+        if (!active()) return;
+        setDraftAccessMessage('This draft is unavailable. Connect to the portal and check access again.');
+        if (deniedProject) {
+          draftKey.current = null;
+          setSavedReportId(null);
+          setForm(emptyPayload);
+          setPhotoNames('');
+          setAttachmentNames('');
+          setUploadedFiles([]);
+          setFailedUpload(null);
+          setReports((rows) => rows.filter((row) => row.project_id !== deniedProject));
+          setProjects((rows) => rows.filter((row) => row.id !== deniedProject));
+          setQueuedDraftPhotos(0);
+          setQueuedUploadIssues([]);
+          setQueuedUploads(0);
+          await purgeDeniedReportProject(scope, deniedProject).catch(() => {});
+        }
+      }
+    }
+
+    function recheck() {
+      setDraftHydrated(false);
+      setDraftAccessMessage(null);
+      setDraftAccessAttempt((attempt) => attempt + 1);
+    }
+
+    void restoreDraft();
+    window.addEventListener('online', recheck);
     return () => {
       mounted = false;
+      controller.abort();
+      window.removeEventListener('online', recheck);
     };
-  }, [scope]);
+  }, [scope, draftAccessAttempt]);
 
   useEffect(() => {
     if (!draftHydrated || !scope) return;
@@ -393,7 +434,7 @@ export function DailyReportPage() {
       void Promise.all([
         queuedPhotoCount(scope),
         draftKey.current ? queuedDraftPhotoCount(scope, draftKey.current) : 0,
-        getQueuedUploadIssues(scope)
+        draftKey.current ? getQueuedUploadIssues(scope, draftKey.current) : []
       ])
         .then(([count, photos, issues]) => {
           if (!mounted || !sameScope(getBrowserSession()?.scope, scope)) return;
@@ -705,7 +746,7 @@ export function DailyReportPage() {
       await removeQueuedUploadIssue(scope, issue.id);
       const [count, issues] = await Promise.all([
         queuedPhotoCount(scope),
-        getQueuedUploadIssues(scope)
+        draftKey.current ? getQueuedUploadIssues(scope, draftKey.current) : []
       ]);
       if (!sameScope(getBrowserSession()?.scope, scope)) return;
       setQueuedUploads(count);
@@ -1107,7 +1148,7 @@ export function DailyReportPage() {
             </button>
           </div>
         ) : null}
-        {queuedUploadIssues.length ? (
+        {draftHydrated && queuedUploadIssues.length ? (
           <section
             aria-label="Queued uploads needing attention"
             className="alert-warning rounded-md border border-[var(--status-warning-border)] px-3 py-2 text-sm"
@@ -1155,7 +1196,17 @@ export function DailyReportPage() {
           </div>
         ) : null}
 
-        <form className="space-y-4" onSubmit={submitReport}>
+        {!draftHydrated && draftAccessMessage && (
+          <div className="alert-warning rounded-md p-3" role="alert">
+            <p>{draftAccessMessage}</p>
+            <button type="button" className="button-secondary mt-2" onClick={() => {
+              setDraftAccessMessage(null);
+              setDraftAccessAttempt((attempt) => attempt + 1);
+            }}>Check draft access</button>
+          </div>
+        )}
+        {!draftHydrated && !draftAccessMessage && <p role="status">Checking saved draft access…</p>}
+        {draftHydrated && <form className="space-y-4" onSubmit={submitReport}>
           <section className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">
             <div className="grid gap-4 md:grid-cols-2">
               <Field label="Project" error={errors.project_id}>
@@ -1675,7 +1726,7 @@ export function DailyReportPage() {
               Submit report
             </button>
           </div>
-        </form>
+        </form>}
       </section>
 
       <aside className="space-y-4">

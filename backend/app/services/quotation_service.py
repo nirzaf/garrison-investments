@@ -3,11 +3,10 @@ import json
 from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from hashlib import sha256
-from typing import BinaryIO
-from urllib.parse import quote
+from typing import BinaryIO, Literal
 from uuid import UUID, uuid4
 
 import structlog
@@ -17,6 +16,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import UploadFile
+from starlette.responses import Response
 
 from app.config import get_settings
 from app.models.quotation import QUOTATION_NUMBER_INDEX, Quotation, QuotationAttachment
@@ -36,10 +36,15 @@ from app.services.audit_service import AuditService
 from app.services.document_service import (
     ALLOWED_DOCUMENT_MAGIC,
     MAX_DOCUMENT_SIZE,
-    SIGNED_URL_SECONDS,
 )
 from app.services.idempotency import bind, resolve_or_reserve, validate_key
-from app.services.storage_service import discard_new_uploads, minio_client, minio_signed_url_client
+from app.services.storage_service import (
+    ProtectedContent,
+    discard_new_uploads,
+    minio_client,
+    minio_upload_client,
+    stream_protected_content,
+)
 from app.utils.exceptions import (
     AppException,
     BusinessRuleException,
@@ -425,80 +430,61 @@ class QuotationService:
         _check_replay(replay is not None and replay.upload_request_digest == digest)
         return self._response(actor, quotation, await self._current(quotation.id))
 
-    async def download(self, actor: User, quotation_id: UUID) -> QuotationDownloadResponse:
-        return await self._issue_pdf_url(actor, quotation_id, "attachment")
-
-    async def preview(self, actor: User, quotation_id: UUID) -> QuotationDownloadResponse:
-        return await self._issue_pdf_url(actor, quotation_id, "inline")
-
-    async def _require_pdf_object(self, attachment: QuotationAttachment) -> None:
-        def stat():
-            try:
-                return minio_client(self.settings).stat_object(
-                    self.settings.minio_bucket, attachment.storage_path
-                )
-            except S3Error as error:
-                if error.code in {"NoSuchKey", "NoSuchObject"}:
-                    return None
-                raise
-
-        info = await self._storage_call(stat)
-        if info is not None and info.size == attachment.size_bytes and info.content_type == PDF:
-            return
-        code = (
-            "QUOTATION_ATTACHMENT_OBJECT_MISSING"
-            if info is None
-            else "QUOTATION_ATTACHMENT_OBJECT_INVALID"
-        )
-        logger.warning(
-            "quotation_object_unavailable",
-            error_code=code,
-            quotation_id=str(attachment.quotation_id),
-            attachment_id=str(attachment.id),
-        )
-        raise AppException(
-            "The attached PDF is unavailable. Contact support.",
-            status_code=404 if info is None else 503,
-            error_code=code,
-        )
-
-    async def _issue_pdf_url(
-        self, actor: User, quotation_id: UUID, disposition: str
-    ) -> QuotationDownloadResponse:
-        async with self._transaction():
-            quotation = await self._get(actor, quotation_id)
-            attachment = await self._current(quotation_id)
-            if attachment is None:
-                raise AppException(
-                    "Quotation attachment not found.",
-                    status_code=404,
-                    error_code="QUOTATION_ATTACHMENT_NOT_FOUND",
-                )
-            await self._require_pdf_object(attachment)
-            encoded_name = quote(attachment.original_name, safe="")
-            url = await self._storage_call(
-                lambda: minio_signed_url_client(self.settings).presigned_get_object(
-                    self.settings.minio_bucket,
-                    attachment.storage_path,
-                    expires=timedelta(seconds=SIGNED_URL_SECONDS),
-                    response_headers={
-                        "response-cache-control": "no-store",
-                        "response-content-type": PDF,
-                        "response-content-disposition": (
-                            f"{disposition}; filename*=UTF-8''{encoded_name}"
-                        ),
-                    },
-                )
+    async def _download_attachment(
+        self, actor: User, quotation_id: UUID
+    ) -> tuple[Quotation, QuotationAttachment]:
+        quotation = await self._get(actor, quotation_id)
+        attachment = await self._current(quotation_id)
+        if attachment is None:
+            raise AppException(
+                "Quotation attachment not found.",
+                status_code=404,
+                error_code="QUOTATION_ATTACHMENT_NOT_FOUND",
             )
-            await self._audit(
-                actor,
-                quotation,
-                "preview_url_issued" if disposition == "inline" else "download_url_issued",
-                attachment_id=str(attachment.id),
+        return quotation, attachment
+
+    async def attachment_locator(
+        self, actor: User, quotation_id: UUID, variant: Literal["download", "preview"]
+    ) -> QuotationDownloadResponse:
+        await self._download_attachment(actor, quotation_id)
+        return QuotationDownloadResponse(
+            url=f"/api/v1/quotations/{quotation_id}/{variant}/content",
+            expires_in_seconds=0,
+            requires_auth=True,
+        )
+
+    async def attachment_content(
+        self, actor: User, quotation_id: UUID, variant: Literal["download", "preview"],
+        range_header: str | None,
+    ) -> Response:
+        async def authorize(session: AsyncSession, current: User) -> ProtectedContent:
+            _, attachment = await QuotationService(session)._download_attachment(
+                current, quotation_id
+            )
+            return ProtectedContent(
+                attachment.storage_path, attachment.size_bytes, PDF, attachment.original_name,
+                "inline" if variant == "preview" else "attachment",
+                (quotation_id, attachment.id, attachment.version),
+            )
+
+        async def audit(session: AsyncSession, current: User) -> None:
+            service = QuotationService(session)
+            quotation, attachment = await service._download_attachment(current, quotation_id)
+            await service._audit(
+                current, quotation, "preview_url_issued" if variant == "preview"
+                else "download_url_issued", attachment_id=str(attachment.id),
                 attachment_version=attachment.version,
             )
-            await self.session.commit()
-            return QuotationDownloadResponse(url=url, expires_in_seconds=SIGNED_URL_SECONDS)
+
+        return await stream_protected_content(
+            self.session, actor, client=minio_upload_client(self.settings),
+            bucket=self.settings.minio_bucket,
+            limit=MAX_DOCUMENT_SIZE, range_header=range_header, authorize=authorize,
+            audit_download=audit,
+            object_error_codes=(
+                "QUOTATION_ATTACHMENT_OBJECT_MISSING", "QUOTATION_ATTACHMENT_OBJECT_INVALID",
+            ),
+        )
 
     @staticmethod
     def _check_revision(quotation: Quotation, expected: int) -> None:

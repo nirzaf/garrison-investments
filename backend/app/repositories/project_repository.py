@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import Select, and_, false, func, or_, select
+from sqlalchemy import Select, and_, false, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -18,8 +18,21 @@ class ProjectRepository:
         self.session = session
 
     async def next_project_sequence(self) -> int:
-        total = await self.session.scalar(select(func.count()).select_from(Project))
-        return int(total or 0) + 1
+        result = await self.session.execute(text("SELECT nextval('project_code_seq')"))
+        return int(result.scalar_one())
+
+    async def membership_state(self, project_id: UUID, user_id: UUID) -> tuple[bool, bool]:
+        deleted_dates = (await self.session.scalars(
+            select(ProjectMember.deleted_at).where(
+                ProjectMember.project_id == project_id, ProjectMember.user_id == user_id
+            )
+        )).all()
+        return any(deleted is None for deleted in deleted_dates), bool(deleted_dates)
+
+    async def has_project_code(self, code: str) -> bool:
+        return bool(await self.session.scalar(select(
+            select(Project.id).where(Project.code == code).exists()
+        )))
 
     async def get_by_id(self, project_id: UUID, *, for_update: bool = False) -> Project | None:
         query = select(Project).where(Project.id == project_id, Project.deleted_at.is_(None))

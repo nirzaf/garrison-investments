@@ -1,3 +1,5 @@
+import { onBrowserSessionCleared } from '../../api/browserSession';
+import { downloadProtectedBlob } from '../../api/fileUrls';
 import { Dialog } from '../../components/shared/Dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, Download, Eye, FileUp, Search } from 'lucide-react';
@@ -8,7 +10,7 @@ import {
   approveDocumentVersion,
   classifyDocument,
   getDocument,
-  getDocumentDownloadUrl,
+  getDocumentFile,
   listDocuments,
   uploadDocument,
   uploadDocumentVersion,
@@ -88,7 +90,30 @@ export function DocumentsPage() {
   } | null>(null);
   const [previewPending, setPreviewPending] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const previewRequest = useRef(0);
+  const previewRequest = useRef<AbortController>(null);
+  const downloadRequest = useRef<AbortController>(null);
+  const previewBlob = useRef<string>(null);
+  const activePreview = useRef<{ documentId: string; versionId: string; title: string }>(null);
+
+  function clearPreview() {
+    previewRequest.current?.abort();
+    if (previewBlob.current) URL.revokeObjectURL(previewBlob.current);
+    previewBlob.current = null;
+  }
+
+  useEffect(() => {
+    const unsubscribe = onBrowserSessionCleared(() => {
+      clearPreview();
+      downloadRequest.current?.abort();
+      activePreview.current = null;
+      setPreview(null);
+    });
+    return () => {
+      unsubscribe();
+      clearPreview();
+      downloadRequest.current?.abort();
+    };
+  }, []);
   const documentRefs = useRef<Record<string, HTMLElement | null>>({});
   const canManageDocuments = user?.permissions?.includes('documents:manage') ?? false;
   const canViewFinancial = user?.permissions?.includes('financial:view') ?? false;
@@ -319,36 +344,56 @@ export function DocumentsPage() {
   }
 
   async function download(document: DocumentRecord, versionId?: string) {
+    downloadRequest.current?.abort();
+    const controller = new AbortController();
+    downloadRequest.current = controller;
     try {
-      const response = await getDocumentDownloadUrl(document.id, versionId);
+      const response = await getDocumentFile(document.id, versionId, controller.signal);
       if (response.superseded_warning) {
         setNotice('This is a superseded document version.');
       }
-      window.open(response.url, '_blank', 'noopener,noreferrer');
+      if (!controller.signal.aborted) downloadProtectedBlob(response.blob, response.filename);
     } catch (reason) {
       setError(formatApiError(reason, 'Unable to create download link.'));
     }
   }
 
   async function openPreview(documentId: string, versionId: string, title: string) {
-    const request = ++previewRequest.current;
+    clearPreview();
+    const request = new AbortController();
+    previewRequest.current = request;
+    activePreview.current = { documentId, versionId, title };
+    setPreview({ documentId, versionId, title, url: '' });
     setPreviewPending(true);
     setPreviewError(null);
     setError(null);
     try {
-      const response = await getDocumentDownloadUrl(documentId, versionId);
-      if (request !== previewRequest.current) return;
-      setPreview({ documentId, versionId, title, url: response.url });
+      const response = await getDocumentFile(documentId, versionId, request.signal);
+      if (request.signal.aborted) return;
+      const url = URL.createObjectURL(response.blob);
+      previewBlob.current = url;
+      setPreview({ documentId, versionId, title, url });
       if (response.superseded_warning) setNotice('This is a superseded document version.');
     } catch (reason) {
-      if (request !== previewRequest.current) return;
-      const message = formatApiError(reason, 'Unable to load document preview.');
-      if (preview) setPreviewError(message);
-      else setError(message);
+      if (request.signal.aborted) return;
+      setPreviewError(formatApiError(reason, 'Unable to load document preview.'));
     } finally {
-      if (request === previewRequest.current) setPreviewPending(false);
+      if (!request.signal.aborted) setPreviewPending(false);
     }
   }
+
+  useEffect(() => {
+    const refresh = () => {
+      const current = activePreview.current;
+      if (current) void openPreview(current.documentId, current.versionId, current.title);
+    };
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
+    };
+  });
 
   return (
     <div className="space-y-6">
@@ -752,7 +797,8 @@ export function DocumentsPage() {
 
       {preview ? (
         <Dialog open title={preview.title} closeLabel="Close preview" placement="right" onClose={() => {
-          previewRequest.current += 1;
+          clearPreview();
+          activePreview.current = null;
           setPreview(null);
           setPreviewPending(false);
           setPreviewError(null);
@@ -761,9 +807,9 @@ export function DocumentsPage() {
             onClick={() => void openPreview(preview.documentId, preview.versionId, preview.title)} type="button">
             {previewPending ? 'Refreshing…' : 'Refresh preview'}
           </button>
-          {previewError ? <Alert tone="error" message={previewError} /> : (
+          {previewError ? <Alert tone="error" message={previewError} /> : preview.url ? (
             <iframe className="h-[75dvh] w-full" src={preview.url} title={preview.title} />
-          )}
+          ) : <p role="status">Loading preview…</p>}
         </Dialog>
       ) : null}
       {classificationTarget ? (

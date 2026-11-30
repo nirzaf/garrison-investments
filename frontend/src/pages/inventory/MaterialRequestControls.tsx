@@ -1,3 +1,4 @@
+import { downloadProtectedBlob } from '../../api/fileUrls';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { useRef, useState } from 'react';
@@ -22,7 +23,7 @@ import {
   type RequestProjectOption,
   type StorageLocationRecord
 } from '../../api/inventory';
-import { deletePhoto, getPhotoDownloadUrl, listPhotos, uploadEntityFiles } from '../../api/photos';
+import { deletePhoto, usePhotoDownload, listPhotos, uploadEntityFiles } from '../../api/photos';
 import {
   EvidenceClassificationField,
   type EvidenceClassification
@@ -503,6 +504,7 @@ export function MaterialRequestReview({
   onSuccess: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const download = usePhotoDownload();
   const [evidenceError, setEvidenceError] = useState<string>();
   const [editing, setEditing] = useState(false);
   const history = useQuery({
@@ -545,7 +547,7 @@ export function MaterialRequestReview({
                   <button type="button" onClick={async () => {
                     try {
                       const file = await getDocumentVersionDownloadUrl(documentId, version);
-                      window.open(file.url, '_blank', 'noopener,noreferrer');
+                      downloadProtectedBlob(file.blob, file.filename);
                     } catch (cause) {
                       setEvidenceError(formatApiError(cause, 'Unable to open the submitted document.'));
                     }
@@ -556,8 +558,7 @@ export function MaterialRequestReview({
                 <li key={fileId}>
                   <button type="button" onClick={async () => {
                     try {
-                      const file = await getPhotoDownloadUrl(fileId);
-                      window.open(file, '_blank', 'noopener,noreferrer');
+                      await download(fileId);
                     } catch (cause) {
                       setEvidenceError(formatApiError(cause, 'Unable to open evidence.'));
                     }

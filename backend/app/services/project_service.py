@@ -3,10 +3,11 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.boq_item import BoqItem
+from app.models.idempotency_record import IdempotencyRecord
 from app.models.project import Project
 from app.models.project_member import ProjectMember
 from app.models.project_milestone import ProjectMilestone
@@ -16,6 +17,7 @@ from app.repositories.project_repository import ProjectRepository
 from app.repositories.user_repository import UserRepository, is_super_admin_only_account
 from app.schemas.projects import (
     BoqItemCreateRequest,
+    ProjectAction,
     ProjectCreateRequest,
     ProjectMemberCreateRequest,
     ProjectOption,
@@ -26,6 +28,8 @@ from app.schemas.projects import (
     ProjectUpdateRequest,
 )
 from app.services.audit_service import AuditService
+from app.services.idempotency import bind, lock_reservation, request_fingerprint
+from app.services.storage_service import actor_auth_session, reload_verified_actor
 from app.utils.exceptions import (
     AppException,
     ErrorDetail,
@@ -48,6 +52,7 @@ from app.utils.permissions import (
 from app.utils.security import utc_now
 
 PROJECT_STATUSES = {"planning", "active", "on_hold", "completed", "cancelled"}
+PROJECT_CREATE_ROUTE = "projects.create"
 INTERACTIVE_INITIAL_STATUSES = {"planning", "active", "on_hold"}
 PROJECT_TASK_STATUSES = {"not_started", "in_progress", "blocked", "completed", "cancelled"}
 READ_ONLY_STATUSES = {"completed", "cancelled"}
@@ -153,7 +158,56 @@ class ProjectService:
         boq_items = await self.projects.list_boq_items(project.id)
         return project, members, milestones, boq_items
 
-    async def create_project(self, payload: ProjectCreateRequest, actor: User) -> Project:
+    async def create_or_replay_project(
+        self, payload: ProjectCreateRequest, actor: User, *, idempotency_key: str | None
+    ) -> tuple[Project, bool]:
+        reservation = None
+        digest = None
+        if idempotency_key is not None:
+            digest = request_fingerprint(PROJECT_CREATE_ROUTE, actor.id, payload)
+            reservation = await lock_reservation(
+                self.session, key=idempotency_key, user_id=actor.id, route=PROJECT_CREATE_ROUTE
+            )
+        actor_id, role, revision = actor.id, actor.role, actor.access_revision
+        auth_session_id = actor_auth_session(actor)
+        await self._lock_membership_users(actor)
+        current = await reload_verified_actor(
+            self.session, actor_id=actor_id, expected_role=role,
+            expected_access_revision=revision, auth_session_id=auth_session_id,
+        )
+        if reservation is not None and reservation.resource_id is not None:
+            project = await self.projects.get_by_id(reservation.resource_id)
+            if project is None:
+                raise NotFoundException("Project")
+            limited = False
+            if current.role not in COMPANY_RESOURCE_ROLES:
+                assigned, previously_assigned = await self.projects.membership_state(
+                    project.id, current.id
+                )
+                if not assigned:
+                    if not (
+                        not previously_assigned
+                        and project.created_by == current.id
+                        and project.status in PROJECT_MANAGER_INITIAL_STATUSES.get(current.role, ())
+                    ):
+                        raise NotFoundException("Project")
+                    limited = True
+            if reservation.request_fingerprint != digest:
+                raise AppException(
+                    "This save key belongs to another request. Review the project register.",
+                    status_code=409,
+                    error_code="PROJECT_CREATE_KEY_CONFLICT",
+                )
+            return project, limited
+        project = await self.create_project(
+            payload, current, reservation=reservation, digest=digest
+        )
+        return project, False
+
+    async def create_project(
+        self, payload: ProjectCreateRequest, actor: User, *,
+        reservation: IdempotencyRecord | None = None, digest: str | None = None,
+    ) -> Project:
         ensure_permission(actor, PERMISSION_PROJECTS_MANAGE)
         if actor.role not in COMPANY_RESOURCE_ROLES and (
             payload.status not in PROJECT_MANAGER_INITIAL_STATUSES.get(actor.role, ())
@@ -172,25 +226,22 @@ class ProjectService:
         ):
             raise PermissionDeniedException(PERMISSION_FINANCIAL_VIEW)
         amounts = self._validate_setup(payload)
-        project = Project(
-            name=payload.name.strip(),
-            code=await self._generate_project_code(payload.name),
-            location=payload.location,
-            description=payload.description,
-            scope_of_work=payload.scope_of_work,
-            status=payload.status,
-            budget_amount=payload.budget_amount,
-            start_date=payload.start_date,
-            target_end_date=payload.target_end_date,
-            client_name=payload.client_name,
-            contract_number=payload.contract_number,
-            created_by=actor.id,
-        )
         try:
-            await self.projects.add_project(project)
+            project = await self._insert_project(payload, actor.id)
             milestones = await self._create_milestones(project.id, payload)
             if payload.boq_items:
                 await self._create_boq_items(project.id, payload.boq_items, amounts, milestones)
+            if reservation is not None:
+                winner_id = await bind(
+                    self.session, key=reservation.key, user_id=actor.id, route=PROJECT_CREATE_ROUTE,
+                    resource_type="project", resource_id=project.id, request_fingerprint=digest,
+                )
+                if winner_id != project.id:
+                    raise AppException(
+                        "This project save key belongs to another request.",
+                        status_code=409,
+                        error_code="PROJECT_CREATE_KEY_CONFLICT",
+                    )
             await self.audit.record(
                 action="projects.created",
                 user_id=actor.id,
@@ -208,11 +259,43 @@ class ProjectService:
             ) from exc
         return project
 
+    async def _insert_project(self, payload: ProjectCreateRequest, actor_id: UUID) -> Project:
+        for _ in range(16):
+            try:
+                async with self.session.begin_nested():
+                    code = await self._generate_project_code(payload.name)
+                    if await self.projects.has_project_code(code):
+                        continue
+                    project = Project(
+                        code=code,
+                        created_by=actor_id,
+                        **payload.model_dump(exclude={"milestones", "boq_items"}),
+                    )
+                    await self.projects.add_project(project)
+                return project
+            except IntegrityError as exc:
+                cause: BaseException | None = exc.orig
+                while cause is not None:
+                    if getattr(cause, "constraint_name", None) == "uq_projects_code_active":
+                        break
+                    cause = cause.__cause__
+                if cause is None:
+                    raise
+            except DBAPIError as exc:
+                if getattr(exc.orig, "sqlstate", None) != "2200H":
+                    raise
+                break
+        raise AppException(
+            "Unable to allocate a project code. Contact support if the problem continues.",
+            status_code=409,
+            error_code="PROJECT_CONFLICT",
+        )
+
     async def add_boq_item(
         self, project_id: UUID, payload: BoqItemCreateRequest, actor: User
     ) -> BoqItem:
         ensure_permission(actor, PERMISSION_PROJECTS_MANAGE)
-        if actor.role not in COMPANY_RESOURCE_ROLES:
+        if not self._can_change_project_commercial_fields(actor):
             raise PermissionDeniedException(PERMISSION_PROJECTS_MANAGE)
 
         project = await self._get_editable_project(project_id, actor)
@@ -294,7 +377,7 @@ class ProjectService:
         if not changes:
             return project
         self._validate_status(changes.get("status"))
-        if "budget_amount" in changes and actor.role not in COMPANY_RESOURCE_ROLES:
+        if "budget_amount" in changes and not self._can_change_project_commercial_fields(actor):
             raise PermissionDeniedException(PERMISSION_FINANCIAL_VIEW)
         start = changes.get("start_date", project.start_date)
         if "start_date" in changes or "target_end_date" in changes:
@@ -331,6 +414,24 @@ class ProjectService:
             and actor.role in COMPANY_RESOURCE_ROLES
             and has_permission(actor, PERMISSION_PROJECTS_MANAGE)
         )
+
+    @staticmethod
+    def _can_change_project_commercial_fields(actor: User) -> bool:
+        return actor.role in COMPANY_RESOURCE_ROLES
+
+    @staticmethod
+    def project_is_editable(project: Project) -> bool:
+        return project.status not in READ_ONLY_STATUSES
+
+    def allowed_actions(self, project: Project, actor: User) -> list[ProjectAction]:
+        actions: list[ProjectAction] = []
+        if has_permission(actor, PERMISSION_PROJECTS_MANAGE):
+            actions.append("review_hr_assignments")
+            if self.project_is_editable(project):
+                actions.extend(("edit_project", "manage_tasks"))
+                if self._can_change_project_commercial_fields(actor):
+                    actions.extend(("edit_budget", "add_boq_item"))
+        return actions
 
     def _ensure_manual_membership(self, actor: User) -> None:
         if not self.can_manage_manual_membership(actor):
@@ -665,7 +766,7 @@ class ProjectService:
     async def _get_editable_project(self, project_id: UUID, actor: User) -> Project:
         ensure_permission(actor, PERMISSION_PROJECTS_MANAGE)
         project = await self._get_authorized_project(project_id, actor, for_update=True)
-        if project.status in READ_ONLY_STATUSES:
+        if not self.project_is_editable(project):
             raise AppException(
                 "Completed or cancelled projects are read-only.",
                 status_code=409,

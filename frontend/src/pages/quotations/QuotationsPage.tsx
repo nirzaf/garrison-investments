@@ -4,6 +4,8 @@ import { isAxiosError } from 'axios';
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 
 import { labelledAmount, useBusinessPolicy } from '../../api/businessPolicy';
+import { onBrowserSessionCleared } from '../../api/browserSession';
+import { downloadProtectedBlob } from '../../api/fileUrls';
 import { formatApiError } from '../../api/errors';
 import { QUOTATION_PDF_ACCEPT, validateQuotationPdf } from '../../api/fileValidation';
 import {
@@ -110,7 +112,6 @@ function QuotationRegister({
     id: string;
     fileId: string;
     url: string;
-    expires: number;
   } | null>(null);
   const previewRequest = useRef<AbortController | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -143,21 +144,24 @@ function QuotationRegister({
   }, [online, search, status, dates, offset]);
 
   useEffect(() => {
-    function clearOfflinePreview() {
+    function clearPreview() {
       previewRequest.current?.abort();
       setPreview(null);
     }
-    window.addEventListener('offline', clearOfflinePreview);
-    return () => window.removeEventListener('offline', clearOfflinePreview);
+    const unsubscribe = onBrowserSessionCleared(clearPreview);
+    window.addEventListener('offline', clearPreview);
+    window.addEventListener('online', clearPreview);
+    window.addEventListener('focus', clearPreview);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('offline', clearPreview);
+      window.removeEventListener('online', clearPreview);
+      window.removeEventListener('focus', clearPreview);
+    };
   }, []);
 
   useEffect(() => {
-    if (!preview) return;
-    const timer = window.setTimeout(
-      () => setPreview(null),
-      Math.max(0, preview.expires - Date.now())
-    );
-    return () => window.clearTimeout(timer);
+    if (preview) return () => URL.revokeObjectURL(preview.url);
   }, [preview]);
 
   function closePreview() {
@@ -177,8 +181,7 @@ function QuotationRegister({
         setPreview({
           id: record.id,
           fileId: record.attachment.id,
-          url: data.url,
-          expires: Date.now() + data.expires_in_seconds * 1000
+          url: URL.createObjectURL(data.blob)
         });
       }
     } catch (error) {
@@ -216,7 +219,8 @@ function QuotationRegister({
     closePreview();
     setNotice(`Saved quotation ${record.quotation_number}.`);
     closeEditor();
-    void cache.invalidateQueries({ queryKey: queryScope }).then(() => {
+    void cache.cancelQueries({ queryKey: queryScope })
+      .then(() => cache.invalidateQueries({ queryKey: queryScope })).then(() => {
       if (!offset || editor?.mode === 'create') return;
       const refreshed = cache.getQueryData<typeof register.data>([...queryScope, filters]);
       if (refreshed && offset >= refreshed.total) {
@@ -230,14 +234,8 @@ function QuotationRegister({
     setDownloading(true);
     setDownloadError('');
     try {
-      const url = await getQuotationDownload(id, signal);
-      if (!signal.aborted) {
-        const downloadLink = document.createElement('a');
-        downloadLink.href = url;
-        downloadLink.target = '_blank';
-        downloadLink.rel = 'noopener noreferrer';
-        downloadLink.click();
-      }
+      const file = await getQuotationDownload(id, signal);
+      if (!signal.aborted) downloadProtectedBlob(file.blob, file.filename);
     } catch (error) {
       if (!signal.aborted) setDownloadError(formatApiError(error, 'Could not download this PDF.'));
     } finally {
@@ -248,6 +246,7 @@ function QuotationRegister({
   const result = register.data;
   const activePreview =
     online &&
+    !register.isError &&
     preview &&
     result?.items.some(
       (record) => record.id === preview.id && record.attachment?.id === preview.fileId
@@ -438,12 +437,6 @@ function QuotationRegister({
                 target="_blank"
                 rel="noopener noreferrer"
                 referrerPolicy="no-referrer"
-                onClick={(event) => {
-                  if (Date.now() >= activePreview.expires) {
-                    event.preventDefault();
-                    closePreview();
-                  }
-                }}
               >
                 Open PDF preview
               </a>{' '}

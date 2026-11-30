@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { downloadProtectedBlob } from '../../api/fileUrls';
 import { formatApiError } from '../../api/errors';
 import {
   acknowledgeMyPolicy,
@@ -25,8 +26,10 @@ export function HRMyPolicies() {
     }
   });
   const download = useMutation({
-    mutationFn: downloadMyPolicy,
-    onSuccess: (file) => window.location.assign(file.download_url)
+    mutationFn: async (policyId: string) => {
+      const file = await downloadMyPolicy(policyId);
+      downloadProtectedBlob(file.blob, file.filename);
+    }
   });
   const pending = acknowledge.isPending || download.isPending;
 

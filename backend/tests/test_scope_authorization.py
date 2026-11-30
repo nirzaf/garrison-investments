@@ -411,7 +411,11 @@ async def test_hr_executive_reader_has_only_approved_scoped_access() -> None:
 
         membership = await client.post(
             f"/api/v1/projects/{assigned['project_id']}/members",
-            json={"user_id": identity["id"], "role_in_project": "hr_executive_reader"},
+            json={"user_id": identity["id"], "role_in_project": "hr_executive_reader",
+                  "expected_revision": (await client.get(
+                      f"/api/v1/projects/{assigned['project_id']}",
+                      headers={"Authorization": f"Bearer {assigned['op_token']}"},
+                  )).json()["revision"]},
             headers=auth(assigned["op_token"]),
         )
         assert membership.status_code == 201, membership.text

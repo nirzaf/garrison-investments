@@ -101,8 +101,6 @@ def _denied(client: httpx.Client, path: str, token: str, check: str) -> None:
 
 def _file_check(
     api: httpx.Client,
-    storage: httpx.Client,
-    object_origin: tuple[str, str, int],
     token: str,
     route: str,
     expected: DocumentVersionCheck,
@@ -110,12 +108,19 @@ def _file_check(
     record = _json(_get(api, route, token), "Protected document link")
     if not isinstance(record, dict) or record.get("version_number") != expected.version:
         raise RecoveryReadbackError("The protected download returned the wrong version.")
-    url = record.get("download_url")
-    if not isinstance(url, str) or _loopback_origin(url, origin_only=False) != object_origin:
-        raise RecoveryReadbackError("The signed download points outside the restore object origin.")
+    path, separator, query = route.partition("?")
+    expected_path = f"/api/v1{path}/content{separator}{query}"
+    if (
+        record.get("download_url") != expected_path
+        or record.get("requires_auth") is not True
+        or record.get("expires_in_seconds") != 0
+    ):
+        raise RecoveryReadbackError("The authenticated download path differs from the restore API.")
     digest = hashlib.sha256()
     size = 0
-    with storage.stream("GET", url) as response:
+    with api.stream(
+        "GET", expected_path, headers={"Authorization": f"Bearer {token}"}, follow_redirects=False
+    ) as response:
         if response.status_code != 200:
             raise RecoveryReadbackError("The restored object could not be downloaded.")
         for chunk in response.iter_bytes():
@@ -129,8 +134,6 @@ def _file_check(
 
 def verify_hr_readback(
     api: httpx.Client,
-    storage: httpx.Client,
-    object_url: str,
     plan: RecoveryPlan,
     *,
     hr_token: str,
@@ -138,7 +141,6 @@ def verify_hr_readback(
     outsider_token: str,
 ) -> dict[str, int]:
     _loopback_origin(str(api.base_url), origin_only=True)
-    objects = _loopback_origin(object_url, origin_only=True)
     identities = set()
     for token in (hr_token, employee_token, outsider_token):
         who = _json(_get(api, "/auth/me", token), "Actor identity")
@@ -164,7 +166,7 @@ def verify_hr_readback(
             f"/hr/documents/{plan.personnel_document_id}/download?version_number={version.version}"
         )
         _denied(api, path, outsider_token, "Personnel document protection")
-        _file_check(api, storage, objects, hr_token, path, version)
+        _file_check(api, hr_token, path, version)
 
     listing = _json(_get(api, "/hr/me/policies", employee_token), "Employee policy list")
     if not isinstance(listing, dict) or not isinstance(listing.get("items"), list):
@@ -182,7 +184,7 @@ def verify_hr_readback(
                 "The restored policy edition or receipt differs from the plan."
             )
         download = f"/hr/me/policies/{policy.policy_id}/download"
-        _file_check(api, storage, objects, employee_token, download, policy)
+        _file_check(api, employee_token, download, policy)
         if not policy.is_current:
             _denied(api, download, outsider_token, "Previous policy receipt protection")
 
@@ -207,7 +209,7 @@ def verify_hr_readback(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--api", required=True, help="Restored application's loopback origin.")
-    parser.add_argument("--objects", required=True, help="Restore storage's loopback origin.")
+    parser.add_argument("--objects", help=argparse.SUPPRESS)
     parser.add_argument("--plan", required=True, type=Path, help="Private expected readback JSON.")
     args = parser.parse_args()
     try:
@@ -217,12 +219,9 @@ def main() -> None:
             httpx.Client(
                 base_url=args.api, trust_env=False, follow_redirects=False, timeout=30
             ) as api,
-            httpx.Client(trust_env=False, follow_redirects=False, timeout=30) as storage,
         ):
             checks = verify_hr_readback(
                 api,
-                storage,
-                args.objects,
                 plan,
                 hr_token=os.environ["HR_RECOVERY_HR_TOKEN"],
                 employee_token=os.environ["HR_RECOVERY_EMPLOYEE_TOKEN"],

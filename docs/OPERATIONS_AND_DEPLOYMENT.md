@@ -892,7 +892,7 @@ Run the [repository verification commands](../README.md#verification) for the af
 docker compose --env-file .env.example -f docker-compose.prod.yml config --quiet
 ```
 
-For a runtime rehearsal, use a scratch checkout with a unique Compose project, loopback-only host ports, test-only configuration, signing keys, and a TLS certificate for the test hostname. Start PostgreSQL, run `alembic upgrade head` in the backend image, then bring up the full stack. Keep the project, environment files, and overrides consistent across commands. Verify the SPA, readiness, and a fresh signed preview inside the same-origin iframe.
+For a runtime rehearsal, use a scratch checkout with a unique Compose project, loopback-only host ports, test-only configuration, signing keys, and a TLS certificate for the test hostname. Start PostgreSQL, run `alembic upgrade head` in the backend image, then bring up the full stack. Keep the project, environment files, and overrides consistent across commands. Verify the SPA, readiness, and an authenticated document preview in the portal.
 
 <a id="3-operations-backup-restore"></a>
 
@@ -1032,11 +1032,22 @@ audit events on the restored database.
 
 ```bash
 python -m scripts.verify_hr_recovery \
-  --api http://127.0.0.1:8000 --objects http://127.0.0.1:9000 \
+  --api http://127.0.0.1:8000 \
   --plan "$HR_READBACK_PLAN"
 ```
 
 If a restore is interrupted, record the phase and keep the targets isolated. PostgreSQL rolls back the interrupted database transaction. A database restored in an earlier phase or objects copied before a later failure can still remain. Treat the attempt as incomplete and retry the same verified backup set into new empty databases, a new bucket, and a new configuration directory. Record the interrupted attempt and the retry separately. Keep the last verified recovery point available throughout the drill.
+
+### Project allocator and protected-file compatibility
+
+Apply [revision 202605310118](schema/projects.md#generated-project-codes) before
+starting sequence-dependent application code. Its initialization fences writes
+to the project table. Retain the revision and data during application
+rollback. Deploy protected-content API, portal and CLI consumers together.
+Content paths use the current application session and no-store responses.
+Previously issued storage links retain their original expiry of up to 300
+seconds. New content checks and transfer rechecks cannot recall previously
+delivered bytes.
 
 ### Data checks and repairs
 

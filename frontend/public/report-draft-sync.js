@@ -48,6 +48,7 @@ export async function persistOwnedDraft(draft, adapter) {
   if (serverReport && baseServerRevision == null) return 'conflict';
 
   try {
+    if (adapter.authorize && !(await adapter.authorize(draft))) return 'conflict';
     if (serverReport) {
       const report = await adapter.update(
         serverReport.id,
@@ -74,6 +75,38 @@ export async function persistOwnedDraft(draft, adapter) {
     if (status === 401 || status === 403 || adapter.cancelled(error)) return 'suspended';
     if (status === 404 || status === 409) return 'conflict';
     if (status !== undefined && status < 500 && status !== 408 && status !== 429) return 'blocked';
+    adapter.recordRetry?.(error);
     return 'retry';
   }
+}
+
+const recordId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+async function readEditableOwnedReport(id, adapter) {
+  if (!recordId.test(id)) return undefined;
+  const report = await adapter.getReport(id);
+  if (report.id === id && report.engineer_id === adapter.ownerUserId &&
+      (report.status === 'draft' || report.status === 'rejected')) return report;
+}
+
+export async function checkQueuedUploadAccess(intent, adapter) {
+  const report = await readEditableOwnedReport(intent.reportId, adapter);
+  if (!report) return false;
+  // A reply may have been lost after the upload advanced the revision. The API
+  // still checks the original key and revision before any new write.
+  return report.revision === intent.expectedRevision || report.revision === intent.expectedRevision + 1;
+}
+
+export async function checkDraftAccess(draft, adapter) {
+  const candidate = draft.pendingCreate?.payload ?? draft.payload;
+  if (!recordId.test(candidate.project_id)) return false;
+  await adapter.checkProject(candidate.project_id);
+  if (!draft.serverReport) return true;
+  const report = await readEditableOwnedReport(draft.serverReport.id, adapter);
+  if (!report) return false;
+  if (report.project_id !== candidate.project_id) {
+    if (!recordId.test(report.project_id)) return false;
+    await adapter.checkProject(report.project_id);
+  }
+  return true;
 }

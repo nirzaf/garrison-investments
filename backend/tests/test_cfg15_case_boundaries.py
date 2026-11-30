@@ -476,18 +476,21 @@ async def test_cfg15_case_capability_does_not_open_disciplinary_vault(
 ):
     credentials, ids, _, document_id = synthetic_cases
     case_probe.add(ids["owner"])
-    signer = AsyncMock(side_effect=AssertionError("Disciplinary evidence must not reach signing"))
-    monkeypatch.setattr(HrWorkforceService, "_presign_document_version", signer)
+    storage = AsyncMock(side_effect=AssertionError("Disciplinary evidence must not reach storage"))
+    monkeypatch.setattr("app.services.storage_service.stat_verified_object", storage)
     async with _client() as client:
         owner = _auth(await _login(client, *credentials["owner"][1:]))
-        for suffix in ("", "/download", "/download?version_number=1"):
+        for suffix in (
+            "", "/download", "/download?version_number=1",
+            "/download/content", "/download/content?version_number=1",
+        ):
             response = await client.get(
                 f"/api/v1/hr/documents/{document_id}{suffix}", headers=owner
             )
             assert response.status_code == 404
             assert "Synthetic disciplinary evidence" not in response.text
             assert response.headers["cache-control"] == "no-store"
-    signer.assert_not_awaited()
+    storage.assert_not_awaited()
 
 
 @pytest.mark.asyncio

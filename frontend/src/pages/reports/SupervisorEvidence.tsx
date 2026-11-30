@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 
 import { formatApiError } from '../../api/errors';
-import { getPhotoDownloadUrl, listPhotos } from '../../api/photos';
+import { usePhotoDownload, listPhotos } from '../../api/photos';
 import {
   listReportSupervisorUpdates,
   listSupervisorSubmissionHistory,
@@ -10,6 +10,7 @@ import {
 } from '../../api/supervisorUpdates';
 
 function EvidenceFiles({ updateId }: { updateId: string }) {
+  const download = usePhotoDownload();
   const files = useQuery({
     queryKey: ['supervisor-evidence-files', updateId],
     queryFn: () => listPhotos({ entityType: 'supervisor_update', entityId: updateId })
@@ -21,8 +22,7 @@ function EvidenceFiles({ updateId }: { updateId: string }) {
     setPending(fileId);
     setError(null);
     try {
-      const url = await getPhotoDownloadUrl(fileId);
-      window.open(url, '_blank', 'noopener,noreferrer');
+      await download(fileId);
     } catch (cause) {
       setError(formatApiError(cause, 'Unable to open this attachment.'));
     } finally {

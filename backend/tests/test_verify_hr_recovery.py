@@ -18,7 +18,7 @@ def _sha(data: bytes) -> str:
         ("wrong-key", "HR key readback failed with HTTP 503"),
         ("opened-private", "Private HR profile protection did not return a record denial"),
         ("different-bytes", "checksum differs"),
-        ("other-origin", "outside the restore object origin"),
+        ("other-origin", "differs from the restore API"),
         ("missing-receipt", "policy edition or receipt differs"),
         ("same-account", "three distinct restored accounts"),
     ],
@@ -53,16 +53,22 @@ def test_recovery_readback(fault: str, error: str) -> None:
         }
     )
     downloads: list[str] = []
-    object_origin = "http://127.0.0.1:9000"
-
-    def link(kind: str, version: int) -> httpx.Response:
-        origin = "http://127.0.0.1:9001" if fault == "other-origin" else object_origin
+    def link(path: str, version: int, query: str = "") -> httpx.Response:
+        origin = "https://outside.example.invalid" if fault == "other-origin" else ""
         return httpx.Response(
             200,
             json={
                 "version_number": version,
-                "download_url": f"{origin}/{kind}-{version}?signature=synthetic",
+                "download_url": f"{origin}/api/v1{path}/content{query}",
+                "expires_in_seconds": 0, "requires_auth": True,
             },
+        )
+
+    def file(kind: str, version: int) -> httpx.Response:
+        key = f"{kind}-{version}"
+        downloads.append(key)
+        return httpx.Response(
+            200, content=b"changed" if fault == "different-bytes" else key.encode()
         )
 
     def serve_api(request: httpx.Request) -> httpx.Response:
@@ -82,7 +88,11 @@ def test_recovery_readback(fault: str, error: str) -> None:
             if token == "outsider":
                 return httpx.Response(404)
             assert token == "hr"
-            return link("personnel", int(request.url.params["version_number"]))
+            version = int(request.url.params["version_number"])
+            return link(path, version, f"?version_number={version}")
+        if path == f"/hr/documents/{personnel_id}/download/content":
+            assert token == "hr"
+            return file("personnel", int(request.url.params["version_number"]))
         if path == "/hr/me/policies":
             assert token == "employee"
             return httpx.Response(
@@ -106,7 +116,10 @@ def test_recovery_readback(fault: str, error: str) -> None:
                     assert not policy.is_current
                     return httpx.Response(404)
                 assert token == "employee"
-                return link("policy", policy.version)
+                return link(path, policy.version)
+            if path == f"/hr/me/policies/{policy.policy_id}/download/content":
+                assert token == "employee"
+                return file("policy", policy.version)
         assert path == f"/hr/applications/{application_id}/correspondence/{correspondence_id}"
         if token == "outsider":
             return httpx.Response(403)
@@ -115,28 +128,15 @@ def test_recovery_readback(fault: str, error: str) -> None:
             200, json={"status": "approved", "digest": plan.correspondence_digest}
         )
 
-    def serve_storage(request: httpx.Request) -> httpx.Response:
-        assert request.method == "GET"
-        assert "Authorization" not in request.headers
-        assert request.url.port == 9000
-        key = request.url.path.lstrip("/")
-        downloads.append(key)
-        return httpx.Response(
-            200, content=b"changed" if fault == "different-bytes" else key.encode()
-        )
-
-    with (
-        httpx.Client(
-            base_url="http://127.0.0.1:8000", transport=httpx.MockTransport(serve_api)
-        ) as api,
-        httpx.Client(transport=httpx.MockTransport(serve_storage)) as storage,
-    ):
+    with httpx.Client(
+        base_url="http://127.0.0.1:8000", transport=httpx.MockTransport(serve_api)
+    ) as api:
         tokens = {"hr_token": "hr", "employee_token": "employee", "outsider_token": "outsider"}
         if error:
             with pytest.raises(RecoveryReadbackError, match=error):
-                verify_hr_readback(api, storage, object_origin, plan, **tokens)
+                verify_hr_readback(api, plan, **tokens)
         else:
-            assert verify_hr_readback(api, storage, object_origin, plan, **tokens) == {
+            assert verify_hr_readback(api, plan, **tokens) == {
                 "identity_values_verified": 1,
                 "personnel_file_versions_verified": 2,
                 "policy_receipts_and_files_verified": 2,

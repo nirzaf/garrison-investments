@@ -13,6 +13,11 @@ export function isAccessDenied(error: unknown): boolean {
 }
 
 const guidance: Record<string, ErrorGuidance> = {
+  PROJECT_CREATE_KEY_CONFLICT: {
+    message: 'This save key already belongs to another project request.',
+    reason: 'The earlier saved request used different project details.',
+    resolution: 'Review the project register before starting another save.'
+  },
   VALIDATION_ERROR: {
     message: 'Check the highlighted fields.',
     reason: 'Some request fields are missing or invalid.',

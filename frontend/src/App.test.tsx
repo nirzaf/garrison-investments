@@ -44,7 +44,7 @@ vi.mock('./api/inventory', () => ({
   createMaterialRequest: vi.fn(),
   createMovement: vi.fn(),
   createSupplier: vi.fn(),
-  getSupplierTdsDocumentUrl: vi.fn(),
+  getSupplierTdsDocument: vi.fn(),
   issueMaterialRequest: vi.fn(),
   listAssets: vi.fn(async () => []),
   listInventoryItems: vi.fn(async () => []),
@@ -64,8 +64,7 @@ vi.mock('./api/notifications', async (importOriginal) => ({
 }));
 
 vi.mock('./api/photos', () => ({
-  getPhotoDownloadUrl: vi.fn(),
-  getPhotoThumbnailUrl: vi.fn(),
+  usePhotoDownload: vi.fn(() => vi.fn()),
   listPhotos: vi.fn(async () => ({ items: [], total: 0 })),
   uploadEntityFiles: vi.fn()
 }));

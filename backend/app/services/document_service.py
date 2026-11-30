@@ -1,5 +1,5 @@
 import asyncio
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from io import BytesIO
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -10,6 +10,7 @@ from minio import Minio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
+from starlette.responses import Response
 
 from app.config import get_settings
 from app.database import AsyncSessionLocal
@@ -35,17 +36,16 @@ from app.services.evidence_classification import (
 from app.services.idempotency import bind, reserve_upload, upload_fingerprint
 from app.services.notification_service import NotificationService
 from app.services.storage_service import (
+    ProtectedContent,
     actor_auth_session,
     discard_new_uploads,
-    issue_presigned_get_url,
-    minio_signed_url_client,
     minio_upload_client,
     original_digest,
     release_read_preflight,
     reload_verified_actor,
     run_storage_operation,
     settle_storage_operation,
-    stat_verified_object,
+    stream_protected_content,
 )
 from app.utils.exceptions import AppException, NotFoundException
 from app.utils.links import append_link, document_url
@@ -58,7 +58,6 @@ from app.utils.permissions import (
 from app.utils.security import utc_now
 
 MAX_DOCUMENT_SIZE = 60 * 1024 * 1024
-SIGNED_URL_SECONDS = 300
 DOCUMENT_CREATE_IDEMPOTENCY_ROUTE = "documents.create"
 ALLOWED_DOCUMENT_MAGIC = {
     "application/pdf": (b"%PDF-",),
@@ -570,58 +569,49 @@ class DocumentService:
         self.session.expire_all()
         return await self._get_required(document_id)
 
-    async def signed_download_url(
-        self,
-        *,
-        document_id: UUID,
-        version_id: UUID | None,
-        actor: User,
-    ) -> tuple[str, bool]:
+    async def resolve_download_version(
+        self, document_id: UUID, version_id: UUID | None, actor: User
+    ) -> DocumentVersion:
         document = await self._get_required(document_id)
         await ensure_document_access(self.session, document, actor)
         self._ensure_evidence_classification_access(document, actor)
-        version = self._select_version(document, version_id)
-        selected_version_id = version.id
-        selected_storage_path = version.storage_path
-        await stat_verified_object(
-            self._client(),
-            self.settings.minio_bucket,
-            selected_storage_path,
-            expected_size=version.size_bytes,
-            expected_mime=version.mime_type,
-        )
-        url = await issue_presigned_get_url(
-            lambda: minio_signed_url_client(self.settings).presigned_get_object(
-                self.settings.minio_bucket,
-                selected_storage_path,
-                expires=timedelta(seconds=SIGNED_URL_SECONDS),
-                response_headers={"response-cache-control": "no-store"},
+        return self._select_version(document, version_id)
+
+    async def download_content(
+        self, document_id: UUID, version_id: UUID | None, actor: User,
+        range_header: str | None,
+    ) -> Response:
+        async def authorize(session: AsyncSession, current: User) -> ProtectedContent:
+            version = await DocumentService(session).resolve_download_version(
+                document_id, version_id, current,
             )
-        )
-        refreshed = await self._get_required(document_id, populate_existing=True)
-        await ensure_document_access(self.session, refreshed, actor)
-        self._ensure_evidence_classification_access(refreshed, actor)
-        refreshed_version = self._select_version(refreshed, selected_version_id)
-        if refreshed_version.storage_path != selected_storage_path:
-            raise AppException(
-                "The requested file version changed during URL issuance.",
-                status_code=503,
-                error_code="FILE_STORAGE_UNAVAILABLE",
+            return ProtectedContent(
+                key=version.storage_path, size=version.size_bytes, mime=version.mime_type,
+                filename=version.original_name, disposition="attachment",
+                identity=(version.id, version.updated_at, version.status, version.classification),
             )
-        superseded = refreshed_version.status == "superseded"
-        await self.audit.record(
-            action="documents.downloaded",
-            user_id=actor.id,
-            entity_type="documents",
-            entity_id=refreshed.id,
-            new_values={
-                "version": refreshed_version.version,
-                "superseded": superseded,
-                "delivery_phase": "url_issued",
-            },
+
+        async def audit_download(session: AsyncSession, current: User) -> None:
+            version = await DocumentService(session).resolve_download_version(
+                document_id, version_id, current,
+            )
+            await AuditService(session).record(
+                action="documents.downloaded",
+                user_id=current.id,
+                entity_type="documents",
+                entity_id=document_id,
+                new_values={
+                    "version": version.version,
+                    "superseded": version.status == "superseded",
+                    "delivery_phase": "content",
+                },
+            )
+
+        return await stream_protected_content(
+            self.session, actor, client=minio_upload_client(self.settings),
+            bucket=self.settings.minio_bucket, limit=MAX_DOCUMENT_SIZE, range_header=range_header,
+            authorize=authorize, audit_download=audit_download,
         )
-        await self.session.commit()
-        return url, superseded
 
     @staticmethod
     def _ensure_evidence_classification_access(document: Document, actor: User) -> None:

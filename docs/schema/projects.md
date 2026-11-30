@@ -50,3 +50,22 @@ Project metadata and team changes advance the revision under a project row lock.
 | `idx_projects_code` | `btree` | `code` | No | — |
 | `idx_projects_status` | `btree` | `status` | No | `(deleted_at IS NULL)` |
 | `uq_projects_code_active` | `btree` | `code` | Yes | `(deleted_at IS NULL)` |
+
+
+## Generated project codes
+
+[Alembic 202605310118](../../backend/alembic/versions/202605310118_project_code_sequence.py)
+adds `project_code_seq`, a noncycling PostgreSQL bigint sequence with a
+maximum value of 9,999,999,999,999,999. The migration fences project writes
+while it initializes the next value from the greater of the historical row
+count plus one and the greatest compatible numeric suffix plus one. This
+includes soft-deleted records and matching imported codes. Project IDs, codes
+and indexes are preserved.
+
+Interactive creation uses the current prefix and the next sequence value,
+with a minimum of four suffix digits. It skips a matching historical code.
+A concurrently inserted active code is retried under the active-code
+constraint inside a savepoint, up to 16 candidate attempts. Imports preserve
+their explicit codes and skip an active duplicate atomically. Sequence gaps
+can occur on conflicts or rollbacks. Never rewind the sequence. Preserve the
+allocator during application rollback.

@@ -1,3 +1,4 @@
+import { PhotoPreview } from '../../components/evidence/PhotoPreview';
 import { Dialog } from '../../components/shared/Dialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Trash2 } from 'lucide-react';
@@ -7,8 +8,7 @@ import { formatApiError, isAccessDenied } from '../../api/errors';
 import {
   classifyPhoto,
   deletePhoto,
-  getPhotoDownloadUrl,
-  getPhotoThumbnailUrl,
+  usePhotoDownload,
   listPhotos,
   type PhotoRecord
 } from '../../api/photos';
@@ -20,6 +20,8 @@ const pageSize = 25;
 export function PhotosPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const download = usePhotoDownload();
+  const [preview, setPreview] = useState<string | null>(null);
   const [kind, setKind] = useState<'photo' | 'attachment' | ''>('photo');
   const [page, setPage] = useState(0);
   const [error, setError] = useState('');
@@ -34,6 +36,7 @@ export function PhotosPage() {
   const canReviewClassification = user?.permissions?.includes('documents:manage') ?? false;
   const canViewFinancial = user?.permissions?.includes('financial:view') ?? false;
   const photos = useQuery({
+    refetchOnWindowFocus: true,
     queryKey: ['photos', user?.id, user?.role, kind, page],
     queryFn: ({ signal }) => listPhotos({
       kind: kind || undefined, limit: pageSize, offset: page * pageSize
@@ -70,14 +73,11 @@ export function PhotosPage() {
     }
   });
 
-  async function openUrl(photoId: string, variant: 'thumbnail' | 'download') {
+  async function downloadPhoto(photoId: string) {
     setError('');
     setPendingLink(photoId);
     try {
-      const url = variant === 'thumbnail'
-        ? await getPhotoThumbnailUrl(photoId)
-        : await getPhotoDownloadUrl(photoId);
-      window.open(url, '_blank', 'noopener,noreferrer');
+      await download(photoId);
     } catch (failure) {
       removeDeniedPhoto(photoId, failure);
       setError(formatApiError(failure, 'Unable to open this file.'));
@@ -121,6 +121,9 @@ export function PhotosPage() {
 
   return (
     <section className="space-y-5">
+      {preview && visiblePhotos.some((photo) => photo.id === preview) && (
+        <PhotoPreview key={preview} id={preview} onClose={() => setPreview(null)} />
+      )}
       <h2 className="text-2xl font-semibold text-theme-text-primary">Photos and attachments</h2>
       <p className="text-sm text-theme-text-secondary">
         Report and site update files have a 10 MiB limit. Each draft can hold up to five photos.
@@ -192,14 +195,14 @@ export function PhotosPage() {
                         <button
                           className="form-field"
                           disabled={pendingLink !== null}
-                          onClick={() => void openUrl(photo.id, 'thumbnail')}
+                          onClick={() => setPreview(photo.id)}
                           type="button"
                         >Preview</button>
                       ) : null}
                       <button
                         className="form-field inline-flex items-center gap-2"
                         disabled={pendingLink !== null}
-                        onClick={() => void openUrl(photo.id, 'download')}
+                        onClick={() => void downloadPhoto(photo.id)}
                         type="button"
                       >
                         <Download className="h-4 w-4" />

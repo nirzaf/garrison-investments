@@ -13,11 +13,13 @@ from app.config import get_settings
 from app.database import AsyncSessionLocal, engine
 from app.models.document import Document, DocumentVersion
 from app.models.idempotency_record import IdempotencyRecord
+from app.models.project import Project
 from app.models.user import User
 from app.repositories.document_repository import DocumentRepository
 from app.services.document_service import DocumentService
 from app.services.storage_service import minio_client
 from app.utils.exceptions import AppException
+from app.utils.security import utc_now
 from tests.concurrency_helpers import race_sessions, status_counts
 from tests.test_daily_reports import (
     create_test_client,
@@ -187,6 +189,41 @@ async def test_document_upload_approval_versioning_and_superseded_download() -> 
             headers={"Authorization": f"Bearer {setup['supervisor_token']}"},
         )
         assert blocked_supervisor_upload.status_code == 403
+
+
+async def test_document_content_requires_an_existing_project_even_for_directors() -> None:
+    await skip_if_database_unavailable()
+    async with create_test_client() as client:
+        team = await setup_project_team(client)
+        director = {"Authorization": f"Bearer {team['op_token']}"}
+        response = await client.post(
+            "/api/v1/documents",
+            data={
+                "title": "Deleted parent document", "document_type": "drawing",
+                "project_id": team["project_id"], "classification": "operational",
+            },
+            files={"file": ("plan.pdf", pdf_bytes("deleted parent"), "application/pdf")},
+            headers=director,
+        )
+        assert response.status_code == 201, response.text
+        saved = response.json()
+        endpoint = f"/api/v1/documents/{saved['id']}/download"
+        params = {"version_id": saved["versions"][0]["id"]}
+        locator = await client.get(endpoint, headers=director, params=params)
+        assert locator.status_code == 200, locator.text
+        content = locator.json()["url"]
+        read = await client.get(content, headers=director)
+        assert read.status_code == 200 and read.content == pdf_bytes("deleted parent")
+        async with AsyncSessionLocal() as session:
+            project = await session.get_one(Project, UUID(team["project_id"]))
+            project.deleted_at = utc_now()
+            await session.commit()
+        assert (await client.get(endpoint, headers=director, params=params)).status_code == 404
+        assert (await client.get(content, headers=director)).status_code == 404
+        listing = await client.get(
+            "/api/v1/documents", params={"search": "Deleted parent document"}, headers=director
+        )
+        assert listing.status_code == 200 and listing.json()["total"] == 0
 
 
 async def test_document_search_finds_uploaded_metadata() -> None:

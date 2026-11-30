@@ -1,5 +1,4 @@
 import asyncio
-from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -9,6 +8,7 @@ from fastapi import UploadFile
 from minio import Minio
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.responses import Response
 
 from app.config import get_settings
 from app.database import AsyncSessionLocal
@@ -20,16 +20,15 @@ from app.schemas.suppliers import SupplierCreateRequest, SupplierUpdateRequest
 from app.services.audit_service import AuditService
 from app.services.idempotency import bind, reserve_upload, upload_fingerprint
 from app.services.storage_service import (
+    ProtectedContent,
     actor_auth_session,
     discard_new_uploads,
-    issue_presigned_get_url,
-    minio_signed_url_client,
     minio_upload_client,
     release_read_preflight,
     reload_verified_actor,
     run_storage_operation,
     settle_storage_operation,
-    stat_verified_object,
+    stream_protected_content,
 )
 from app.utils.exceptions import AppException, NotFoundException
 from app.utils.permissions import PERMISSION_SUPPLIERS_MANAGE, ensure_permission
@@ -37,7 +36,6 @@ from app.utils.permissions import PERMISSION_SUPPLIERS_MANAGE, ensure_permission
 logger = structlog.get_logger(__name__)
 
 MAX_TDS_FILE_SIZE = 30 * 1024 * 1024
-SIGNED_URL_SECONDS = 300
 ALLOWED_SUPPLIER_FILE_MAGIC = {
     "application/pdf": (b"%PDF-",),
     "image/jpeg": (b"\xff\xd8\xff",),
@@ -367,40 +365,36 @@ class SupplierService:
         except Exception as error:
             logger.warning("supplier_tds_cleanup_unverified", error_type=type(error).__name__)
 
-    async def signed_tds_url(self, supplier_id: UUID, actor: User) -> str:
+    async def resolve_tds_attachment(self, supplier_id: UUID, actor: User) -> str:
         ensure_permission(actor, PERMISSION_SUPPLIERS_MANAGE)
         supplier = await self.get_supplier(supplier_id)
         if not supplier.tds_document_key:
             raise NotFoundException("Supplier TDS document")
-        selected_key = supplier.tds_document_key
-        await stat_verified_object(self._client(), self.settings.minio_bucket, selected_key)
-        url = await issue_presigned_get_url(
-            lambda: minio_signed_url_client(self.settings).presigned_get_object(
-                self.settings.minio_bucket,
-                selected_key,
-                expires=timedelta(seconds=SIGNED_URL_SECONDS),
-                response_headers={"response-cache-control": "no-store"},
+        return supplier.tds_document_key
+
+    async def tds_attachment_content(
+        self, supplier_id: UUID, actor: User, range_header: str | None
+    ) -> Response:
+        async def authorize(session: AsyncSession, current: User) -> ProtectedContent:
+            key = await SupplierService(session).resolve_tds_attachment(supplier_id, current)
+            return ProtectedContent(
+                key, None, frozenset(ALLOWED_SUPPLIER_FILE_MAGIC),
+                "Supplier TDS document" + Path(key).suffix,
+                "attachment", (supplier_id,),
             )
-        )
-        refreshed = await self.get_supplier(supplier_id, populate_existing=True)
-        if refreshed.tds_document_key != selected_key:
-            raise AppException(
-                "The supplier TDS document changed during URL issuance.",
-                status_code=503,
-                error_code="FILE_STORAGE_UNAVAILABLE",
+
+        async def audit(session: AsyncSession, current: User) -> None:
+            await AuditService(session).record(
+                action="suppliers.tds_downloaded", user_id=current.id,
+                entity_type="suppliers", entity_id=supplier_id,
+                new_values={"delivery_phase": "content_started"},
             )
-        await self.audit.record(
-            action="suppliers.tds_downloaded",
-            user_id=actor.id,
-            entity_type="suppliers",
-            entity_id=refreshed.id,
-            new_values={
-                "tds_document_key": selected_key,
-                "delivery_phase": "url_issued",
-            },
+
+        return await stream_protected_content(
+            self.session, actor, client=self._client(), bucket=self.settings.minio_bucket,
+            limit=MAX_TDS_FILE_SIZE, range_header=range_header, authorize=authorize,
+            audit_download=audit,
         )
-        await self.session.commit()
-        return url
 
     async def get_supplier(
         self,

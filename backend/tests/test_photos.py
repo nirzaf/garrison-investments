@@ -1,14 +1,13 @@
 from datetime import timedelta
 from io import BytesIO
-from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
-import httpx
 import pytest
 from fastapi import UploadFile
 from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.responses import StreamingResponse
 
 from app.config import get_settings
 from app.database import AsyncSessionLocal, engine
@@ -17,6 +16,7 @@ from app.models.idempotency_record import IdempotencyRecord
 from app.models.photo import Photo
 from app.models.project import Project
 from app.models.user import User
+from app.services.auth_service import AuthService
 from app.services.photo_service import PhotoService
 from app.services.report_service import ReportService
 from app.services.storage_service import minio_client
@@ -425,7 +425,10 @@ async def test_supervisor_evidence_requires_current_project_membership(role: str
         project_url = f"/api/v1/projects/{team['project_id']}"
         user_id = (await client.get("/api/v1/auth/me", headers=actor)).json()["id"]
         assigned = await client.post(
-            f"{project_url}/members", json={"user_id": user_id}, headers=director
+            f"{project_url}/members", headers=director,
+            json={"user_id": user_id, "expected_revision": (
+                await client.get(project_url, headers=director)
+            ).json()["revision"]}
         )
         assert assigned.status_code == 201, assigned.text
         response = await client.post(
@@ -457,7 +460,10 @@ async def test_supervisor_evidence_requires_current_project_membership(role: str
         assert response.status_code == 201, response.text
         photo_id = response.json()[0]["id"]
         path = f"/api/v1/photos/{photo_id}"
-        detail_paths = (path, f"{path}/thumbnail", f"{path}/download")
+        detail_paths = (
+            path, f"{path}/thumbnail", f"{path}/download",
+            f"{path}/thumbnail/content", f"{path}/download/content",
+        )
         assert (await client.get("/api/v1/photos", headers=actor, params=photo_params)).json()[
             "total"
         ] == 1
@@ -465,8 +471,41 @@ async def test_supervisor_evidence_requires_current_project_membership(role: str
             assert (await client.get(detail_path, headers=actor)).status_code == 200
             assert (await client.get(detail_path, headers=outsider)).status_code == 404
         issued = await client.get(f"{path}/download", headers=actor)
-        assert issued.json()["expires_in_seconds"] == 300
+        assert issued.json() == {
+            "url": f"{path}/download/content", "expires_in_seconds": 0, "requires_auth": True,
+        }
         assert issued.headers["cache-control"] == "no-store"
+        content_path = issued.json()["url"]
+        assert (await client.get(content_path)).status_code == 401
+        download = await client.get(content_path, headers=actor)
+        assert download.content == photo_files["files"][1]
+        assert download.headers["cache-control"] == "private, no-store"
+        partial = await client.get(content_path, headers={**actor, "Range": "bytes=0-7"})
+        assert partial.status_code == 206
+        assert partial.content == download.content[:8]
+        assert partial.headers["content-range"] == f"bytes 0-7/{len(download.content)}"
+        invalid = await client.get(content_path, headers={**actor, "Range": "bytes=0-1,4-5"})
+        assert invalid.status_code == 416
+        large_attachment = await client.post(
+            "/api/v1/photos/upload",
+            data={**photo_data, "kind": "attachment"},
+            files={"files": ("evidence.pdf", b"%PDF-1.4\n" + b" " * (1024 * 1024),
+                            "application/pdf")},
+            headers=actor,
+        )
+        assert large_attachment.status_code == 201, large_attachment.text
+        large_id = UUID(large_attachment.json()[0]["id"])
+        async with AsyncSessionLocal() as session:
+            identity = await AuthService(session).get_user_from_access_token(
+                actor["Authorization"].removeprefix("Bearer ")
+            )
+            active_download = await PhotoService(session).download_content(
+                large_id, variant="original", actor=identity, range_header=None
+            )
+            assert not session.in_transaction()
+        assert isinstance(active_download, StreamingResponse)
+        stream = aiter(active_download.body_iterator)
+        assert len(await anext(stream)) == 1024 * 1024
         submitted = await client.post(
             f"/api/v1/supervisor-updates/{update['id']}/submit",
             json={"expected_revision": update["revision"]},
@@ -481,13 +520,9 @@ async def test_supervisor_evidence_requires_current_project_membership(role: str
             headers=director,
         )
         assert result.status_code == 200, result.text
-        issued_url = issued.json()["url"]
-        signed = urlsplit(issued_url)
-        assert parse_qs(signed.query)["X-Amz-Expires"] == ["300"]
-        if signed.hostname in {"127.0.0.1", "localhost"}:
-            async with httpx.AsyncClient(trust_env=False) as object_store:
-                prior_link = await object_store.get(issued_url)
-                assert prior_link.status_code == 200
+        with pytest.raises(RuntimeError, match="Protected content transfer interrupted"):
+            await anext(stream)
+        assert (await client.get(content_path, headers=actor)).status_code == 404
         fresh = {"Authorization": f"Bearer {await login_for_token(client, *credentials)}"}
         for headers in (actor, fresh):
             listing = await client.get("/api/v1/photos", headers=headers, params=photo_params)

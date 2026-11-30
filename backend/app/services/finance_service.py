@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
@@ -13,6 +13,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from starlette.responses import Response
 
 from app.business_policy import MAX_MONEY
 from app.config import get_settings
@@ -44,11 +45,10 @@ from app.services.audit_service import AuditService
 from app.services.authorization import accessible_project_ids, ensure_project_access
 from app.services.idempotency import bind, resolve_or_reserve
 from app.services.storage_service import (
-    issue_presigned_get_url,
+    ProtectedContent,
     minio_client,
-    minio_signed_url_client,
     minio_upload_client,
-    stat_verified_object,
+    stream_protected_content,
 )
 from app.services.supplier_service import SupplierService
 from app.utils.exceptions import AppException, NotFoundException
@@ -62,7 +62,6 @@ logger = logging.getLogger(__name__)
 
 PAYMENT_IDEMPOTENCY_ROUTE = "finance.payments.create"
 MAX_INVOICE_FILE_SIZE = 10 * 1024 * 1024
-SIGNED_URL_SECONDS = 300
 ALLOWED_INVOICE_FILE_MAGIC = {
     "application/pdf": (b"%PDF-",),
     "image/jpeg": (b"\xff\xd8\xff",),
@@ -426,41 +425,36 @@ class FinanceService:
             raise
         return await self.get_invoice(invoice_id, actor)
 
-    async def signed_invoice_attachment_url(self, invoice_id: UUID, actor: User) -> str:
+    async def resolve_invoice_attachment(self, invoice_id: UUID, actor: User) -> str:
         invoice = await self._get_invoice_for_update(invoice_id, actor, for_update=False)
         if not invoice.attachment_key:
             raise NotFoundException("Invoice attachment")
-        selected_key = invoice.attachment_key
-        await stat_verified_object(
-            minio_upload_client(self.settings), self.settings.minio_bucket, selected_key
-        )
-        url = await issue_presigned_get_url(
-            lambda: minio_signed_url_client(self.settings).presigned_get_object(
-                self.settings.minio_bucket,
-                selected_key,
-                expires=timedelta(seconds=SIGNED_URL_SECONDS),
-                response_headers={"response-cache-control": "no-store"},
+        return invoice.attachment_key
+
+    async def invoice_attachment_content(
+        self, invoice_id: UUID, actor: User, range_header: str | None
+    ) -> Response:
+        async def authorize(session: AsyncSession, current: User) -> ProtectedContent:
+            key = await FinanceService(session).resolve_invoice_attachment(invoice_id, current)
+            return ProtectedContent(
+                key, None, frozenset(ALLOWED_INVOICE_FILE_MAGIC),
+                "Invoice attachment" + Path(key).suffix,
+                "attachment", (invoice_id,),
             )
-        )
-        refreshed = await self._get_invoice_for_update(invoice_id, actor, for_update=False)
-        if refreshed.attachment_key != selected_key:
-            raise AppException(
-                "The invoice attachment changed during URL issuance.",
-                status_code=503,
-                error_code="FILE_STORAGE_UNAVAILABLE",
+
+        async def audit(session: AsyncSession, current: User) -> None:
+            await AuditService(session).record(
+                action="finance.invoices.attachment_downloaded", user_id=current.id,
+                entity_type="invoices", entity_id=invoice_id,
+                new_values={"delivery_phase": "content_started"},
             )
-        await self.audit.record(
-            action="finance.invoices.attachment_downloaded",
-            user_id=actor.id,
-            entity_type="invoices",
-            entity_id=refreshed.id,
-            new_values={
-                "attachment_key": selected_key,
-                "delivery_phase": "url_issued",
-            },
+
+        return await stream_protected_content(
+            self.session, actor, client=minio_upload_client(self.settings),
+            bucket=self.settings.minio_bucket,
+            limit=MAX_INVOICE_FILE_SIZE, range_header=range_header, authorize=authorize,
+            audit_download=audit,
         )
-        await self.session.commit()
-        return url
 
     async def create_payment(
         self,

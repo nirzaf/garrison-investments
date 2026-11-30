@@ -51,13 +51,22 @@ export async function createDailyReport(
 
 export async function getDailyReport(
   reportId: string,
-  scope?: OfflineScope
+  scope?: OfflineScope,
+  signal?: AbortSignal
 ): Promise<DailyReportRecord> {
   const response = await apiClient.get<DailyReportRecord>(
     `/reports/${reportId}`,
-    sessionRequestConfig(scope)
+    { ...sessionRequestConfig(scope), signal }
   );
   return response.data;
+}
+
+export async function checkDailyReportProject(
+  projectId: string, scope: OfflineScope, signal?: AbortSignal
+): Promise<void> {
+  await apiClient.get(`/reports/project-options/${projectId}`, {
+    ...sessionRequestConfig(scope), signal
+  });
 }
 
 export async function updateDailyReport(

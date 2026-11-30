@@ -137,7 +137,11 @@ async def test_concurrent_submits_keep_distinct_report_numbers() -> None:
         ).json()
         member = await client.post(
             f"/api/v1/projects/{setup['project_id']}/members",
-            json={"user_id": second["id"], "role_in_project": "quantity_surveyor"},
+            json={"user_id": second["id"], "role_in_project": "quantity_surveyor",
+                  "expected_revision": (await client.get(
+                      f"/api/v1/projects/{setup['project_id']}",
+                      headers={"Authorization": f"Bearer {setup['op_token']}"},
+                  )).json()["revision"]},
             headers={"Authorization": f"Bearer {setup['op_token']}"},
         )
         assert member.status_code in {200, 201}

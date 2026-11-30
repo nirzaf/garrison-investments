@@ -105,12 +105,14 @@ async def setup_assigned_supervisor_project(client: httpx.AsyncClient):
     )
     await client.post(
         f"/api/v1/projects/{project['id']}/members",
-        json={"user_id": supervisor.json()["id"], "role_in_project": "site_supervisor"},
+        json={"user_id": supervisor.json()["id"], "role_in_project": "site_supervisor",
+              "expected_revision": project["revision"]},
         headers={"Authorization": f"Bearer {op_token}"},
     )
     await client.post(
         f"/api/v1/projects/{project['id']}/members",
-        json={"user_id": engineer.json()["id"], "role_in_project": "quantity_surveyor"},
+        json={"user_id": engineer.json()["id"], "role_in_project": "quantity_surveyor",
+              "expected_revision": project["revision"] + 1},
         headers={"Authorization": f"Bearer {op_token}"},
     )
     return project, supervisor_token, engineer_token

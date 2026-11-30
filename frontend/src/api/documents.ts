@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import { normalizeProtectedFileUrl } from './fileUrls';
+import { fetchProtectedDocument } from './fileUrls';
 import type { components } from './schema';
 
 export type DocumentVersionRecord = components['schemas']['DocumentVersionResponse'];
@@ -108,15 +108,22 @@ export async function getDocumentVersionDownloadUrl(documentId: string, versionN
   );
   const version = versions.find((entry) => entry.version === versionNumber);
   if (!version) throw new Error('This submitted document version is unavailable.');
-  return getDocumentDownloadUrl(documentId, version.id);
+  return getDocumentFile(documentId, version.id);
 }
 
 export async function getDocumentDownloadUrl(
   documentId: string,
-  versionId?: string
+  versionId?: string,
+  signal?: AbortSignal
 ): Promise<DocumentDownloadUrl> {
   const response = await apiClient.get<DocumentDownloadUrl>(`/documents/${documentId}/download`, {
-    params: { version_id: versionId }
+    params: { version_id: versionId }, signal
   });
-  return { ...response.data, url: normalizeProtectedFileUrl(response.data.url) };
+  return response.data;
+}
+
+export async function getDocumentFile(documentId: string, versionId?: string, signal?: AbortSignal) {
+  const locator = await getDocumentDownloadUrl(documentId, versionId, signal);
+  const file = await fetchProtectedDocument(locator, documentId, versionId, signal);
+  return { ...file, superseded_warning: locator.superseded_warning };
 }

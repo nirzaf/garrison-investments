@@ -13,8 +13,13 @@ export function uploadFailure(status?: number, code?: string, cancelled?: boolea
 export function uploadRetry(
   attempts: number,
   force: boolean,
-  now?: number
-): { attempts: number; retryAfter: number };
+  now?: number,
+  retryAfterHeader?: string
+): { attempts: number; retryAfter: number; serverRetryAfter?: number };
+export function waitingToRetry(
+  item: { retryAfter?: number; serverRetryAfter?: number }, force: boolean, now?: number
+): boolean;
+export function reportSyncServerReady(signal?: AbortSignal): Promise<boolean>;
 export function hasRetryableReportWork(
   drafts: { syncState?: string; attempts?: number }[] | undefined,
   files: { status: string; attempts?: number }[]
@@ -27,6 +32,7 @@ export function commitUploadReceipt(
   file: {
     id: string;
     claimId?: string;
+    claimGeneration?: string;
     namespace: string;
     ownerUserId: string;
     localDraftId: string;

@@ -2849,11 +2849,18 @@ async def test_hr_f_document_vault_rbac_and_compliance() -> None:
         )
         assert original.status_code == 200
         assert original.headers["Cache-Control"] == "no-store"
-        public_link = original.json()["download_url"]
-        async with httpx.AsyncClient() as storage:
-            downloaded = await storage.get(public_link)
-            assert downloaded.status_code == 200
-            assert downloaded.content == _pdf_bytes("disc")
+        locator = original.json()
+        assert locator["expires_in_seconds"] == 0
+        assert locator["requires_auth"] is True
+        assert locator["download_url"] == (
+            f"/api/v1/hr/documents/{conf_id}/download/content?version_number=1"
+        )
+        assert (await client.get(locator["download_url"])).status_code == 401
+        downloaded = await client.get(locator["download_url"], headers=_auth(hrm_tok))
+        assert downloaded.status_code == 200
+        assert downloaded.content == _pdf_bytes("disc")
+        denied = await client.get(locator["download_url"], headers=_auth(hre_tok))
+        assert denied.status_code == 403
         revision = await client.post(
             f"/api/v1/hr/documents/{conf_id}/versions",
             files={"file": ("revision.pdf", _pdf_bytes("revision"), "application/pdf")},
@@ -2965,10 +2972,14 @@ async def test_hr_f_document_vault_rbac_and_compliance() -> None:
             cv_download, params={"version_number": 1}, headers=_auth(reviewer_tok)
         )
         assert review_link.status_code == 200
-        async with httpx.AsyncClient() as storage:
-            assert (await storage.get(review_link.json()["download_url"])).content == _pdf_bytes(
-                "cv"
-            )
+        downloaded = await client.get(
+            review_link.json()["download_url"], headers=_auth(reviewer_tok)
+        )
+        assert downloaded.status_code == 200
+        assert downloaded.content == _pdf_bytes("cv")
+        assert (
+            await client.get(review_link.json()["download_url"], headers=_auth(hrm_tok))
+        ).status_code == 404
         assert (
             await client.post(
                 f"/api/v1/hr/documents/{cv_id}/versions/1/decision",
@@ -11059,8 +11070,12 @@ def test_company_policy_cli_binds_attachment_and_refuses_unverified_download(
         if path == f"/api/v1/hr/me/policies/{policy_id}/download":
             return httpx.Response(200, json={
                 "document_id": doc_id, "version_number": 1, "file_size": len(expected_bytes),
-                "sha256_checksum": expected_hash, "download_url": "https://test.example.invalid/x",
+                "sha256_checksum": expected_hash,
+                "download_url": f"/api/v1/hr/me/policies/{policy_id}/download/content",
+                "expires_in_seconds": 0, "requires_auth": True,
             })
+        if path == f"/api/v1/hr/me/policies/{policy_id}/download/content":
+            return httpx.Response(200, content=b"x" * len(expected_bytes))
         return httpx.Response(404)
 
     def call(*args: str) -> tuple[int, dict]:
@@ -11085,9 +11100,6 @@ def test_company_policy_cli_binds_attachment_and_refuses_unverified_download(
         "my-policy", "acknowledge", "--policy-id", policy_id, "--edition", "2.0",
         "--file-version", "1", "--dry-run",
     )[0] == 4
-    monkeypatch.setattr(
-        "scripts.garrisonctl_hr._read_signed_hr_file", lambda *_: b"x" * len(expected_bytes)
-    )
     download_args = ("my-policy", "download", "--policy-id", policy_id, "--output", str(download))
     assert call(*download_args)[0] == 4
     assert not download.exists()
@@ -11197,6 +11209,13 @@ async def test_policy_editions_keep_exact_versions_and_employee_receipts(monkeyp
         assert download.json()["file_name"] == "policy-original.pdf"
         assert download.json()["file_size"] == len(file_v1["file"][1])
         assert download.json()["sha256_checksum"] == hashlib.sha256(file_v1["file"][1]).hexdigest()
+        locator = download.json()
+        assert locator["download_url"] == f"{edition}/download/content"
+        assert locator["requires_auth"] is True and locator["expires_in_seconds"] == 0
+        assert (await client.get(locator["download_url"])).status_code == 401
+        content = await client.get(locator["download_url"], headers=employee)
+        assert content.status_code == 200 and content.content == file_v1["file"][1]
+        assert content.headers["cache-control"] == "private, no-store"
         assert (await client.get(f"{edition}/download", headers=unlinked)).status_code == 404
         assert (
             await client.get(f"{base}/me/documents/{document_id}/download", headers=employee)
@@ -11257,6 +11276,9 @@ async def test_policy_editions_keep_exact_versions_and_employee_receipts(monkeyp
             and not by_id[replacement["id"]]["acknowledged_at"]
         )
         assert (await client.get(f"{edition}/download", headers=other)).status_code == 404
+        assert (await client.get(locator["download_url"], headers=other)).status_code == 404
+        acknowledged_content = await client.get(locator["download_url"], headers=employee)
+        assert acknowledged_content.content == file_v1["file"][1]
         assert (await client.get(f"{successor}/download", headers=other)).json()[
             "file_name"
         ] == "policy-replacement.pdf"

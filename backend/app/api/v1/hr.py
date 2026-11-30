@@ -968,6 +968,15 @@ async def download_my_hr_document(
     response.headers["Cache-Control"] = "no-store"
     return await HrService(session).get_self_hr_document_download_url(document_id, current_user)
 
+@router.get("/me/documents/{document_id}/download/content", response_model=None)
+async def download_my_hr_document_content(
+    document_id: UUID, current_user: CurrentUser, session: DbSession,
+    range_header: Annotated[str | None, Header(alias="Range")] = None,
+) -> Response:
+    return await HrService(session).document_content(
+        document_id, current_user, "self", range_header
+    )
+
 
 @router.get("/me/policies", response_model=MyPolicyListResponse)
 async def list_my_policies(
@@ -983,6 +992,15 @@ async def download_my_policy(
 ) -> MyPolicyFileResponse:
     response.headers["Cache-Control"] = "no-store"
     return await HrService(session).get_self_policy_download_url(policy_id, current_user)
+
+@router.get("/me/policies/{policy_id}/download/content", response_model=None)
+async def download_my_policy_content(
+    policy_id: UUID, current_user: CurrentUser, session: DbSession,
+    range_header: Annotated[str | None, Header(alias="Range")] = None,
+) -> Response:
+    return await HrService(session).document_content(
+        policy_id, current_user, "policy", range_header
+    )
 
 
 @router.post("/me/policies/{policy_id}/acknowledge", response_model=PolicyAcknowledgementResponse)
@@ -1800,6 +1818,15 @@ async def download_offer_document(
     response.headers["Cache-Control"] = "no-store"
     return await HrService(session).download_offer_document(offer_id, actor)
 
+@router.get("/offers/{offer_id}/document/content", response_model=None)
+async def download_offer_document_content(
+    offer_id: UUID, actor: CanManageRecruitment, session: DbSession,
+    range_header: Annotated[str | None, Header(alias="Range")] = None,
+) -> Response:
+    return await HrService(session).document_content(
+        offer_id, actor, "offer", range_header
+    )
+
 
 @router.post("/offers", response_model=OfferResponse, status_code=status.HTTP_201_CREATED)
 async def create_offer(
@@ -2008,6 +2035,16 @@ async def download_hr_document(
     response.headers["Cache-Control"] = "no-store"
     return await HrService(session).get_hr_document_download_url(
         document_id, actor, version_number=version_number
+    )
+
+@router.get("/documents/{document_id}/download/content", response_model=None)
+async def download_hr_document_content(
+    document_id: UUID, actor: CanManageDocuments, session: DbSession,
+    range_header: Annotated[str | None, Header(alias="Range")] = None,
+    version_number: Annotated[int | None, Query(ge=1)] = None,
+) -> Response:
+    return await HrService(session).document_content(
+        document_id, actor, "managed", range_header, version_number
     )
 
 

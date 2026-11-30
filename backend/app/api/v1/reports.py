@@ -41,6 +41,16 @@ async def list_report_project_options(
     )
 
 
+@router.get("/project-options/{project_id}", response_model=ProjectOption)
+async def get_report_project_option(
+    project_id: UUID, current_user: CurrentUser, session: DbSession, response: Response
+) -> ProjectOption:
+    response.headers["Cache-Control"] = "private, no-store"
+    return ProjectOption.model_validate(
+        await ReportService(session).get_draft_project(project_id, current_user)
+    )
+
+
 @router.get("", response_model=DailyReportListResponse)
 async def list_reports(
     current_user: CurrentUser,

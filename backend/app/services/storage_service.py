@@ -1,8 +1,12 @@
 import asyncio
 import os
-from collections.abc import Callable, Coroutine
+import re
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
+from dataclasses import dataclass
 from functools import lru_cache, partial
 from hashlib import sha256
+from typing import Literal
+from urllib.parse import quote
 from uuid import UUID, uuid4
 from weakref import WeakKeyDictionary
 
@@ -10,11 +14,14 @@ import certifi
 import structlog
 import urllib3
 from minio import Minio
+from minio.datatypes import Object
 from minio.error import S3Error
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.responses import Response, StreamingResponse
 
 from app.config import Settings
+from app.database import AsyncSessionLocal
 from app.models.auth import AuthSession
 from app.models.user import User
 from app.utils.exceptions import AppException
@@ -26,6 +33,7 @@ logger = structlog.get_logger(__name__)
 STORAGE_CONCURRENCY_LIMIT = 4
 STORAGE_CONNECT_TIMEOUT_SECONDS = 5.0
 STORAGE_READ_TIMEOUT_SECONDS = 30.0
+CONTENT_CHUNK_SIZE = 1024 * 1024
 _loop_semaphores: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
     WeakKeyDictionary()
 )
@@ -124,7 +132,7 @@ async def stat_verified_object(
     *,
     expected_size: int | None = None,
     expected_mime: str | None = None,
-) -> None:
+) -> Object:
     """Verify an object exists in storage and matches expected authoritative metadata."""
     try:
         info = await run_storage_operation(lambda: client.stat_object(bucket, object_key))
@@ -163,28 +171,138 @@ async def stat_verified_object(
             status_code=503,
             error_code="FILE_OBJECT_INVALID",
         )
+    return info
 
 
-async def issue_presigned_get_url(presign_operation: Callable[[], str]) -> str:
-    """Generate a signed download URL off the event loop and normalize transport errors."""
+@dataclass(frozen=True, slots=True)
+class ProtectedContent:
+    key: str
+    size: int | None
+    mime: str | frozenset[str]
+    filename: str
+    disposition: Literal["attachment", "inline"]
+    identity: tuple[object, ...]
+
+
+def content_range(header: str, size: int) -> tuple[int, int] | None:
+    match = re.fullmatch(r"bytes=([0-9]{0,20})-([0-9]{0,20})", header.strip())
+    if match is None:
+        return None
+    first, last = match.groups()
+    if not first:
+        if not last or int(last) == 0:
+            return None
+        return max(size - int(last), 0), size - 1
+    start = int(first)
+    end = min(int(last), size - 1) if last else size - 1
+    return (start, end) if start <= end else None
+
+
+async def stream_protected_content(
+    session: AsyncSession,
+    actor: User,
+    *,
+    client: Minio,
+    bucket: str,
+    limit: int,
+    range_header: str | None,
+    authorize: Callable[[AsyncSession, User], Awaitable[ProtectedContent]],
+    audit_download: Callable[[AsyncSession, User], Awaitable[None]],
+    object_error_codes: tuple[str, str] = ("FILE_OBJECT_MISSING", "FILE_OBJECT_INVALID"),
+) -> Response:
+    actor_id, role, revision = actor.id, actor.role, actor.access_revision
+    session_id = actor_auth_session(actor)
+    target = await authorize(session, actor)
+    await release_read_preflight(session)
     try:
-        url = await run_storage_operation(presign_operation)
-    except AppException:
-        raise
-    except Exception as error:
-        logger.warning("storage_presign_failed", error_type=type(error).__name__)
-        raise AppException(
-            "File storage is temporarily unavailable.",
-            status_code=503,
-            error_code="FILE_STORAGE_UNAVAILABLE",
-        ) from error
-    if not url:
-        raise AppException(
-            "File storage is temporarily unavailable.",
-            status_code=503,
-            error_code="FILE_STORAGE_UNAVAILABLE",
+        info = await stat_verified_object(
+            client, bucket, target.key, expected_size=target.size,
+            expected_mime=target.mime if isinstance(target.mime, str) else None
         )
-    return url
+    except AppException as error:
+        codes = dict(zip(("FILE_OBJECT_MISSING", "FILE_OBJECT_INVALID"), object_error_codes,
+                         strict=True))
+        code = codes.get(error.error_code)
+        if code is None or code == error.error_code:
+            raise
+        raise AppException("The attached file is unavailable. Contact support.",
+                           status_code=error.status_code, error_code=code) from error
+    size = info.size
+    mime = info.content_type
+    type_allowed = mime == target.mime if isinstance(target.mime, str) else mime in target.mime
+    if size is None or not 0 < size <= limit or not info.etag or not type_allowed:
+        raise AppException(
+            "The stored file metadata is invalid.", status_code=503,
+            error_code=object_error_codes[1],
+        )
+
+    async def confirm(*, record_download: bool = False) -> None:
+        async with AsyncSessionLocal() as fresh:
+            current = await reload_verified_actor(
+                fresh, actor_id=actor_id, expected_role=role, expected_access_revision=revision,
+                auth_session_id=session_id,
+            )
+            if await authorize(fresh, current) != target:
+                raise AppException(
+                    "The requested file changed.", status_code=409,
+                    error_code=object_error_codes[1],
+                )
+            if record_download:
+                await audit_download(fresh, current)
+                await fresh.commit()
+
+    await confirm()
+    headers = {
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Accept-Ranges": "bytes",
+    }
+    bounds = content_range(range_header, size) if range_header is not None else (0, size - 1)
+    if bounds is None:
+        return Response(status_code=416, headers={**headers, "Content-Range": f"bytes */{size}"})
+    start, end = bounds
+    filename = target.filename.replace("\\", "/").rsplit("/", 1)[-1]
+    filename = "".join(char for char in filename if char.isprintable()).strip() or "download"
+    headers["Content-Disposition"] = (
+        f"{target.disposition}; filename*=UTF-8''{quote(filename, safe='')}"
+    )
+    headers["Content-Length"] = str(end - start + 1)
+    if range_header is not None:
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+
+    def read_chunk(offset: int, length: int) -> bytes:
+        response = client.get_object(
+            bucket, target.key, offset=offset, length=length,
+            request_headers={"If-Match": f'"{info.etag}"'},
+        )
+        try:
+            chunk = response.read(length + 1)
+            if len(chunk) != length:
+                raise ValueError("Unexpected stored response length")
+            return chunk
+        finally:
+            try:
+                response.close()
+            finally:
+                response.release_conn()
+
+    async def body() -> AsyncIterator[bytes]:
+        try:
+            for offset in range(start, end + 1, CONTENT_CHUNK_SIZE):
+                if offset != start:
+                    await confirm()
+                length = min(end - offset + 1, CONTENT_CHUNK_SIZE)
+                chunk = await run_storage_operation(partial(read_chunk, offset, length))
+                await confirm(record_download=offset == start)
+                yield chunk
+        except Exception as error:
+            logger.warning("protected_content_interrupted", error_type=type(error).__name__)
+            raise RuntimeError("Protected content transfer interrupted.") from None
+
+    return StreamingResponse(
+        body(), headers=headers, media_type=mime,
+        status_code=206 if range_header is not None else 200,
+    )
 
 
 async def release_read_preflight(session: AsyncSession) -> None:
@@ -266,15 +384,6 @@ def minio_upload_client(settings: Settings) -> Minio:
         settings.minio_root_user,
         settings.minio_root_password,
         settings.minio_secure,
-    )
-
-
-def minio_signed_url_client(settings: Settings) -> Minio:
-    return _client(
-        settings.minio_signed_url_endpoint,
-        settings.minio_root_user,
-        settings.minio_root_password,
-        settings.minio_signed_url_secure,
     )
 
 

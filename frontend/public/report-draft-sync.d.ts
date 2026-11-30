@@ -12,6 +12,7 @@ export type SyncDraft = {
   payload: DailyReportPayload;
 };
 export type DraftSyncAdapter = {
+  authorize?: (draft: SyncDraft) => Promise<boolean>;
   update: (
     reportId: string,
     payload: DailyReportPayload,
@@ -22,10 +23,20 @@ export type DraftSyncAdapter = {
   acknowledge: (sentRevision: number, report: DailyReportRecord) => Promise<void>;
   status: (error: unknown) => number | undefined;
   cancelled: (error: unknown) => boolean;
+  recordRetry?: (error: unknown) => void;
 };
 
 export function reportPayload(payload: DailyReportPayload): DailyReportPayload;
 export function reportDraftErrors(payload: DailyReportPayload): Record<string, string>;
+export function checkQueuedUploadAccess(
+  intent: { reportId: string; expectedRevision: number },
+  adapter: { ownerUserId: string; getReport: (id: string) => Promise<DailyReportRecord> }
+): Promise<boolean>;
+export function checkDraftAccess(draft: SyncDraft, adapter: {
+  ownerUserId: string;
+  checkProject: (id: string) => Promise<void>;
+  getReport: (id: string) => Promise<DailyReportRecord>;
+}): Promise<boolean>;
 export function persistOwnedDraft(
   draft: SyncDraft,
   adapter: DraftSyncAdapter

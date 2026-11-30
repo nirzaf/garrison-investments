@@ -31,6 +31,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
+from starlette.responses import Response
 
 from app.config import get_settings
 from app.models.activity_log import ActivityLog
@@ -267,7 +268,13 @@ from app.services.hr_payroll_snapshot import lock_payroll_periods, validate_payr
 from app.services.hr_separation_settlement import FINANCE_AREA, require_settlement_clearance
 from app.services.idempotency import bind, resolve_or_reserve, validate_key
 from app.services.notification_service import NotificationService
-from app.services.storage_service import discard_new_uploads, minio_client, minio_signed_url_client
+from app.services.storage_service import (
+    ProtectedContent,
+    discard_new_uploads,
+    minio_client,
+    minio_upload_client,
+    stream_protected_content,
+)
 from app.utils.exceptions import AppException, NotFoundException, PermissionDeniedException
 from app.utils.links import append_link, build_frontend_url
 from app.utils.permissions import (
@@ -290,7 +297,6 @@ from app.utils.security import utc_now
 from app.utils.time import business_today
 
 RESTRICTED_DOC_CATEGORIES = {"confidential", "medical", "compensation", "disciplinary"}
-SIGNED_URL_SECONDS = 300
 WORKDAYS = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 
 
@@ -1486,23 +1492,20 @@ class HrWorkforceService:
             raise NotFoundException("Approved candidate offer file")
         return row[0], row[1]
 
-    async def download_offer_document(
+    async def _resolve_offer_document(
         self, offer_id: UUID, actor: User
-    ) -> HrDocumentDownloadResponse:
+    ) -> tuple[HrDocument, HrDocumentVersion]:
         offer = await self.get_offer(offer_id)
         if offer.document_version_id is None:
             raise NotFoundException("Offer document")
         application = await self.get_application(offer.application_id)
-        document, version = await self._offer_document_version(
-            offer.document_version_id, application, actor
-        )
-        return await self._presign_document_version(
-            document,
-            actor,
-            action="hr.offer.document_downloaded",
-            include_category=True,
-            version_number=version.version_number,
-        )
+        return await self._offer_document_version(offer.document_version_id, application, actor)
+
+    async def download_offer_document(
+        self, offer_id: UUID, actor: User
+    ) -> HrDocumentDownloadResponse:
+        doc, version = await self._resolve_offer_document(offer_id, actor)
+        return self._hr_document_locator(doc, version, f"/offers/{offer_id}/document/content")
 
     async def decide_offer(
         self, offer_id: UUID, payload: OfferDecisionRequest, actor: User
@@ -2290,22 +2293,24 @@ class HrWorkforceService:
         self._ensure_hr_doc_access(doc, actor)
         return await self._serialize_hr_document(doc)
 
+    async def _resolve_managed_document(
+        self, document_id: UUID, actor: User, version_number: int | None
+    ) -> tuple[HrDocument, HrDocumentVersion]:
+        ensure_permission(actor, PERMISSION_HR_DOCUMENTS_MANAGE)
+        doc = await self._get_hr_document(document_id)
+        self._ensure_hr_doc_access(doc, actor)
+        version = await self._select_download_version(
+            doc, actor, include_category=True, version_number=version_number
+        )
+        return doc, version
+
     async def get_hr_document_download_url(
         self, document_id: UUID, actor: User, *, version_number: int | None = None
     ) -> HrDocumentDownloadResponse:
-        ensure_permission(actor, PERMISSION_HR_DOCUMENTS_MANAGE)
-        doc = await self.session.scalar(
-            select(HrDocument).where(HrDocument.id == document_id, HrDocument.deleted_at.is_(None))
-        )
-        if doc is None:
-            raise NotFoundException("HR Document")
-        self._ensure_hr_doc_access(doc, actor)
-        return await self._presign_document_version(
-            doc,
-            actor,
-            action="hr.document.downloaded",
-            include_category=True,
-            version_number=version_number,
+        doc, version = await self._resolve_managed_document(document_id, actor, version_number)
+        return self._hr_document_locator(
+            doc, version, f"/documents/{document_id}/download/content"
+            f"?version_number={version.version_number}",
         )
 
     async def list_self_hr_documents(self, actor: User) -> tuple[list[HrDocumentResponse], int]:
@@ -2325,9 +2330,9 @@ class HrWorkforceService:
         )
         return [await self._serialize_hr_document(d, self_service=True) for d in docs], len(docs)
 
-    async def get_self_hr_document_download_url(
+    async def _resolve_self_document(
         self, document_id: UUID, actor: User
-    ) -> HrDocumentDownloadResponse:
+    ) -> tuple[HrDocument, HrDocumentVersion]:
         emp = await self._employee_for_user(actor)
         doc = await self.session.scalar(
             select(HrDocument).where(HrDocument.id == document_id, HrDocument.deleted_at.is_(None))
@@ -2341,20 +2346,24 @@ class HrWorkforceService:
             raise NotFoundException("HR Document")
         if doc.category != "ordinary":
             raise PermissionDeniedException(PERMISSION_HR_EMPLOYEES_SENSITIVE)
-        return await self._presign_document_version(
-            doc, actor, action="hr.self_document.downloaded", include_category=False
-        )
+        version = await self._select_download_version(doc, actor, include_category=False)
+        return doc, version
 
-    async def _presign_document_version(
+    async def get_self_hr_document_download_url(
+        self, document_id: UUID, actor: User
+    ) -> HrDocumentDownloadResponse:
+        doc, version = await self._resolve_self_document(document_id, actor)
+        return self._hr_document_locator(doc, version, f"/me/documents/{doc.id}/download/content")
+
+    async def _select_download_version(
         self,
         doc: HrDocument,
         actor: User,
         *,
-        action: str,
         include_category: bool,
         version_number: int | None = None,
         allow_superseded: bool = False,
-    ) -> HrDocumentDownloadResponse:
+    ) -> HrDocumentVersion:
         visible_version: ColumnElement[bool] = HrDocumentVersion.status.in_(
             ["active", "superseded"] if include_category or allow_superseded else ["active"]
         )
@@ -2391,32 +2400,73 @@ class HrWorkforceService:
         )
         if ver is None:
             raise NotFoundException("HR Document version")
-        values: dict[str, Any] = {"version": ver.version_number}
-        if include_category:
-            values["category"] = doc.category
-        await self.audit.record(
-            action=action,
-            user_id=actor.id,
-            entity_type="hr_documents",
-            entity_id=doc.id,
-            new_values=values,
-        )
-        await self.session.commit()
-        url = minio_signed_url_client(self.settings).presigned_get_object(
-            self.settings.minio_bucket,
-            ver.object_key,
-            expires=timedelta(seconds=SIGNED_URL_SECONDS),
-            response_headers={
-                "response-content-disposition": "attachment",
-                "response-cache-control": "no-store",
-            },
-        )
+        return ver
+
+    @staticmethod
+    def _hr_document_locator(
+        doc: HrDocument, version: HrDocumentVersion, path: str
+    ) -> HrDocumentDownloadResponse:
         return HrDocumentDownloadResponse(
             document_id=doc.id,
-            version_number=ver.version_number,
-            file_name=ver.file_name,
-            download_url=url,
-            expires_in_seconds=SIGNED_URL_SECONDS,
+            version_number=version.version_number,
+            file_name=version.file_name,
+            download_url=f"/api/v1/hr{path}",
+            expires_in_seconds=0,
+            requires_auth=True,
+        )
+
+    async def document_content(
+        self,
+        record_id: UUID,
+        actor: User,
+        kind: Literal["managed", "self", "policy", "offer"],
+        range_header: str | None,
+        version_number: int | None = None,
+    ) -> Response:
+        async def resolve(
+            session: AsyncSession, current: User
+        ) -> tuple[HrDocument, HrDocumentVersion]:
+            service = HrWorkforceService(session)
+            match kind:
+                case "managed":
+                    return await service._resolve_managed_document(
+                        record_id, current, version_number
+                    )
+                case "self":
+                    return await service._resolve_self_document(record_id, current)
+                case "policy":
+                    return await service._resolve_policy_file(record_id, current)
+                case "offer":
+                    return await service._resolve_offer_document(record_id, current)
+
+        async def authorize(session: AsyncSession, current: User) -> ProtectedContent:
+            doc, version = await resolve(session, current)
+            return ProtectedContent(
+                version.object_key, version.file_size, version.mime_type, version.file_name,
+                "attachment", (doc.id, doc.category, version.id, version.status),
+            )
+
+        async def audit(session: AsyncSession, current: User) -> None:
+            doc, version = await resolve(session, current)
+            action = {
+                "managed": "hr.document.downloaded",
+                "self": "hr.self_document.downloaded",
+                "policy": "hr.policy.document_downloaded",
+                "offer": "hr.offer.document_downloaded",
+            }[kind]
+            values: dict[str, Any] = {"version": version.version_number}
+            if kind in {"managed", "offer"}:
+                values["category"] = doc.category
+            await AuditService(session).record(
+                action=action, user_id=current.id, entity_type="hr_documents",
+                entity_id=doc.id, new_values=values,
+            )
+
+        return await stream_protected_content(
+            self.session, actor, client=minio_upload_client(self.settings),
+            bucket=self.settings.minio_bucket, limit=MAX_HR_DOCUMENT_SIZE,
+            range_header=range_header, authorize=authorize,
+            audit_download=audit,
         )
 
     async def _serialize_hr_document(
@@ -6506,9 +6556,9 @@ class HrWorkforceService:
         ]
         return MyPolicyListResponse(items=items, total=len(items))
 
-    async def get_self_policy_download_url(
+    async def _resolve_policy_file(
         self, policy_id: UUID, actor: User
-    ) -> MyPolicyFileResponse:
+    ) -> tuple[HrDocument, HrDocumentVersion]:
         employee = await self._employee_for_user(actor)
         policy = await self.session.scalar(
             select(HrPolicyDocument).where(
@@ -6529,22 +6579,17 @@ class HrWorkforceService:
         doc = await self._company_policy_file(policy.document_id, policy.document_version_number)
         if doc is None:
             raise NotFoundException("Policy file")
-        version = await self.session.scalar(
-            select(HrDocumentVersion).where(
-                HrDocumentVersion.document_id == doc.id,
-                HrDocumentVersion.version_number == policy.document_version_number,
-            )
+        version = await self._select_download_version(
+            doc, actor, include_category=False,
+            version_number=policy.document_version_number, allow_superseded=True,
         )
-        if version is None:
-            raise NotFoundException("Policy document version")
-        link = await self._presign_document_version(
-            doc,
-            actor,
-            action="hr.policy.document_downloaded",
-            include_category=False,
-            version_number=policy.document_version_number,
-            allow_superseded=True,
-        )
+        return doc, version
+
+    async def get_self_policy_download_url(
+        self, policy_id: UUID, actor: User
+    ) -> MyPolicyFileResponse:
+        doc, version = await self._resolve_policy_file(policy_id, actor)
+        link = self._hr_document_locator(doc, version, f"/me/policies/{policy_id}/download/content")
         return MyPolicyFileResponse(
             **link.model_dump(),
             file_size=version.file_size,

@@ -1,6 +1,6 @@
 from datetime import date
 from decimal import Decimal
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
@@ -32,7 +32,9 @@ def payload(rate="0", budget=None):
 
 def service():
     result = ProjectService(AsyncMock())
+    result.session.begin_nested = MagicMock()
     result.projects = AsyncMock()
+    result.projects.has_project_code.return_value = False
     result.audit = AsyncMock()
     result._generate_project_code = AsyncMock(return_value="MEP-001")
     result._create_milestones = AsyncMock(return_value=[])

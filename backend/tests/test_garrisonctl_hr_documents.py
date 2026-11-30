@@ -2,8 +2,6 @@ import hashlib
 import io
 import json
 import stat
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from uuid import uuid4
 
@@ -27,27 +25,7 @@ def test_cv_cli_reviews_exact_version_and_checks_download_origin(
     redirect = False
     hits: list[tuple[str | None, str | None]] = []
 
-    class Storage(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            hits.append((self.headers.get("Authorization"), self.headers.get("Cookie")))
-            if redirect:
-                self.send_response(302)
-                self.send_header("Location", "/do-not-follow")
-                self.end_headers()
-                return
-            body = b"X" * len(content) if corrupt else content
-            self.send_response(200)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def log_message(self, *args: object) -> None:
-            pass
-
-    storage = ThreadingHTTPServer(("127.0.0.1", 0), Storage)
-    thread = threading.Thread(target=storage.serve_forever, daemon=True)
-    thread.start()
-    origin = f"http://127.0.0.1:{storage.server_port}"
+    invalid_locator = False
     root = "/api/v1/hr/documents"
     path = f"{root}/{document}"
     writes: list[str] = []
@@ -81,9 +59,20 @@ def test_cv_cli_reviews_exact_version_and_checks_download_origin(
                 json={
                     "document_id": document,
                     "version_number": 1,
-                    "download_url": f"{origin}/cv?secret=synthetic",
+                    "requires_auth": True,
+                    "expires_in_seconds": 0,
+                    "download_url": (
+                        "https://outside.example.invalid/secret=synthetic" if invalid_locator
+                        else f"{path}/download/content?version_number=1"
+                    ),
                 },
             )
+        if route == f"{path}/download/content":
+            assert request.url.params["version_number"] == "1"
+            hits.append((request.headers.get("Authorization"), request.headers.get("Cookie")))
+            if redirect:
+                return httpx.Response(302, headers={"Location": "https://outside.example.invalid"})
+            return httpx.Response(200, content=b"X" * len(content) if corrupt else content)
         if request.method == "GET":
             if route == root:
                 assert request.url.params["candidate_id"] == candidate
@@ -137,59 +126,53 @@ def test_cv_cli_reviews_exact_version_and_checks_download_origin(
         assert code == 0
         return ["--apply", "--expect", preview["data"]["plan_sha256"]]
 
-    try:
-        file = tmp_path / "source.pdf"
-        file.write_bytes(content)
-        args = [
-            "--file",
-            str(file),
-            "--candidate-id",
-            candidate,
-            "--category",
-            "confidential",
-            "--document-type",
-            "candidate_cv",
-            "--title",
-            "CV",
-        ]
-        assert invoke("upload", *args, *review("upload", *args))[0] == 0
-        assert invoke("list", "--candidate-id", candidate)[1]["data"]["total"] == 1
-        version = ["--document-id", document, "--version", "1"]
-        decision = [*version, "--sha256", digest, "--decision", "approve"]
-        assert invoke("decide", *decision, "--dry-run")[0] == 3
-        actor = reviewer
-        output = tmp_path / "copy.pdf"
-        download = [*version, "--output", str(output)]
-        assert (
-            invoke("download", *download, "--object-origin", "https://wrong.example.invalid")[0]
-            != 0
-        )
-        assert hits == [] and not output.exists()
-        corrupt = True
-        assert invoke("download", *download, "--object-origin", origin)[0] == 4
-        assert not output.exists()
-        corrupt = False
-        redirect = True
-        assert invoke("download", *download, "--object-origin", origin)[0] != 0
-        assert len(hits) == 2 and not output.exists()
-        redirect = False
-        assert (
-            invoke("download", *download, "--object-origin", origin)[1]["data"]["sha256"] == digest
-        )
-        assert output.read_bytes() == content and stat.S_IMODE(output.stat().st_mode) == 0o600
-        assert hits == [(None, None)] * 3
-        assert invoke("decide", *decision, *review("decide", *decision))[0] == 0
-        actor = maker
-        replacement = ["--document-id", document, "--file", str(file)]
-        assert (
-            invoke("upload-version", *replacement, *review("upload-version", *replacement))[0] == 0
-        )
-        assert (
-            invoke("status", "--document-id", document)[1]["data"]["versions"][0]["version_number"]
-            == 2
-        )
-        assert writes == [root, f"{path}/versions/1/decision", f"{path}/versions"]
-    finally:
-        storage.shutdown()
-        storage.server_close()
-        thread.join()
+    file = tmp_path / "source.pdf"
+    file.write_bytes(content)
+    args = [
+        "--file",
+        str(file),
+        "--candidate-id",
+        candidate,
+        "--category",
+        "confidential",
+        "--document-type",
+        "candidate_cv",
+        "--title",
+        "CV",
+    ]
+    assert invoke("upload", *args, *review("upload", *args))[0] == 0
+    assert invoke("list", "--candidate-id", candidate)[1]["data"]["total"] == 1
+    version = ["--document-id", document, "--version", "1"]
+    decision = [*version, "--sha256", digest, "--decision", "approve"]
+    assert invoke("decide", *decision, "--dry-run")[0] == 3
+    actor = reviewer
+    output = tmp_path / "copy.pdf"
+    download = [*version, "--output", str(output)]
+    invalid_locator = True
+    assert invoke("download", *download)[0] == 4
+    invalid_locator = False
+    assert hits == [] and not output.exists()
+    corrupt = True
+    assert invoke("download", *download)[0] == 4
+    assert not output.exists()
+    corrupt = False
+    redirect = True
+    assert invoke("download", *download)[0] != 0
+    assert len(hits) == 2 and not output.exists()
+    redirect = False
+    assert (
+        invoke("download", *download)[1]["data"]["sha256"] == digest
+    )
+    assert output.read_bytes() == content and stat.S_IMODE(output.stat().st_mode) == 0o600
+    assert hits == [("Bearer synthetic-token", None)] * 3
+    assert invoke("decide", *decision, *review("decide", *decision))[0] == 0
+    actor = maker
+    replacement = ["--document-id", document, "--file", str(file)]
+    assert (
+        invoke("upload-version", *replacement, *review("upload-version", *replacement))[0] == 0
+    )
+    assert (
+        invoke("status", "--document-id", document)[1]["data"]["versions"][0]["version_number"]
+        == 2
+    )
+    assert writes == [root, f"{path}/versions/1/decision", f"{path}/versions"]

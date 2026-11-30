@@ -14,7 +14,7 @@ from app.schemas.suppliers import (
 )
 from app.services.idempotency import validate_key
 from app.services.storage_service import release_read_preflight
-from app.services.supplier_service import SIGNED_URL_SECONDS, SupplierService
+from app.services.supplier_service import SupplierService
 from app.utils.permissions import PERMISSION_SUPPLIERS_MANAGE
 
 router = APIRouter(prefix="/suppliers", tags=["Suppliers"])
@@ -96,8 +96,21 @@ async def get_tds_document_url(
     response: Response,
 ) -> SupplierDocumentUrlResponse:
     response.headers["Cache-Control"] = "no-store"
-    url = await SupplierService(session).signed_tds_url(supplier_id, current_user)
-    return SupplierDocumentUrlResponse(url=url, expires_in_seconds=SIGNED_URL_SECONDS)
+    await SupplierService(session).resolve_tds_attachment(supplier_id, current_user)
+    return SupplierDocumentUrlResponse(
+        url=f"/api/v1/suppliers/{supplier_id}/tds-document/content",
+        expires_in_seconds=0, requires_auth=True,
+    )
+
+
+@router.get("/{supplier_id}/tds-document/content", response_model=None)
+async def get_tds_attachment_content(
+    supplier_id: UUID, current_user: CanManageSuppliers, session: DbSession,
+    range_header: Annotated[str | None, Header(alias="Range")] = None,
+) -> Response:
+    return await SupplierService(session).tds_attachment_content(
+        supplier_id, current_user, range_header
+    )
 
 
 @router.delete("/{supplier_id}", response_model=SupplierResponse)

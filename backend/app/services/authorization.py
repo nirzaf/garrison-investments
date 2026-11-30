@@ -12,7 +12,7 @@ Denial conventions (ground rule 6):
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -69,14 +69,13 @@ async def ensure_project_access(session: AsyncSession, project_id: UUID, actor: 
 
 
 async def document_scope_filter(session: AsyncSession, actor: User) -> ColumnElement[bool] | None:
-    """Predicate for ``Document`` queries, or ``None`` when unrestricted.
-
-    ``project_id IS NULL`` documents are company-wide: SQL ``IN`` never matches NULL, so
-    they are excluded for every scoped role without a special case.
-    """
+    """Include company evidence or evidence attached to a current permitted project."""
     _ensure_supported_role(actor)
     if actor.role in COMPANY_WIDE_ROLES:
-        return None
+        active_project = select(Project.id).where(
+            Project.id == Document.project_id, Project.deleted_at.is_(None)
+        ).exists()
+        return or_(Document.project_id.is_(None), active_project)
     project_ids = await accessible_project_ids(session, actor) or []
     return Document.project_id.in_(project_ids)
 
@@ -84,6 +83,12 @@ async def document_scope_filter(session: AsyncSession, actor: User) -> ColumnEle
 async def ensure_document_access(session: AsyncSession, document: Document, actor: User) -> None:
     _ensure_supported_role(actor)
     if actor.role in COMPANY_WIDE_ROLES:
+        if document.project_id is not None and not await session.scalar(
+            select(Project.id).where(
+                Project.id == document.project_id, Project.deleted_at.is_(None),
+            )
+        ):
+            raise NotFoundException("Document")
         return
     if document.project_id is None:
         raise NotFoundException("Document")

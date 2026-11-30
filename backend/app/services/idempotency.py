@@ -15,9 +15,12 @@ else won": roll the local transaction back and serve the winner's resource.
 from __future__ import annotations
 
 import json
+from datetime import date
+from decimal import Decimal
 from hashlib import sha256
 from uuid import UUID
 
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
@@ -174,13 +177,47 @@ def upload_fingerprint(
     return sha256(encoded.encode()).hexdigest(), digest
 
 
+def request_fingerprint(operation: str, actor: UUID, payload: BaseModel) -> str:
+    def canonical_scalar(value: object) -> str:
+        if isinstance(value, Decimal):
+            if not value:
+                return "0"
+            whole, dot, fraction = format(value, "f").partition(".")
+            fraction = fraction.rstrip("0")
+            return whole + dot + fraction if fraction else whole
+        if isinstance(value, date):
+            return value.isoformat()
+        if isinstance(value, UUID):
+            return str(value)
+        raise TypeError("Unsupported request fingerprint value")
+
+    canonical = json.dumps(
+        {
+            "version": 1, "operation": operation, "actor": str(actor),
+            "payload": payload.model_dump(),
+        },
+        default=canonical_scalar,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+    return sha256(canonical.encode()).hexdigest()
+
+
+async def lock_reservation(
+    session: AsyncSession, *, key: str, user_id: UUID, route: str
+) -> IdempotencyRecord:
+    await resolve_or_reserve(session, key=key, user_id=user_id, route=route)
+    result = await session.execute(
+        _lookup(key, user_id, route).with_for_update().execution_options(populate_existing=True)
+    )
+    return result.scalar_one()
+
+
 async def reserve_upload(
     session: AsyncSession, *, key: str, user_id: UUID, route: str, fingerprint: str
 ) -> IdempotencyRecord:
-    await resolve_or_reserve(session, key=key, user_id=user_id, route=route)
-    record = (await session.execute(
-        _lookup(key, user_id, route).with_for_update().execution_options(populate_existing=True)
-    )).scalar_one()
+    record = await lock_reservation(session, key=key, user_id=user_id, route=route)
     if record.resource_id is None:
         record.request_fingerprint = fingerprint
     return record

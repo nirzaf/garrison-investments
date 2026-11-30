@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from functools import partial
 from io import BytesIO
 from pathlib import Path
+from typing import Literal
 from uuid import UUID, uuid4
 
 import structlog
@@ -14,6 +15,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.elements import ColumnElement
+from starlette.responses import Response
 
 from app.config import get_settings
 from app.database import AsyncSessionLocal
@@ -45,17 +47,16 @@ from app.services.evidence_classification import (
 )
 from app.services.idempotency import bind, reserve_upload, upload_fingerprint
 from app.services.storage_service import (
+    ProtectedContent,
     actor_auth_session,
     discard_new_uploads,
-    issue_presigned_get_url,
-    minio_signed_url_client,
     minio_upload_client,
     original_digest,
     release_read_preflight,
     reload_verified_actor,
     run_storage_operation,
     settle_storage_operation,
-    stat_verified_object,
+    stream_protected_content,
 )
 from app.utils.exceptions import AppException, NotFoundException
 from app.utils.permissions import (
@@ -79,7 +80,6 @@ UPLOAD_OWNER_TYPES = {
 }
 type PhotoOwner = DailyReport | SupervisorUpdate | InventoryRegistration | MaterialRequest
 PHOTO_RECOVERY_DAYS = 30
-SIGNED_URL_SECONDS = 300
 ALLOWED_MAGIC = {
     "image/jpeg": (b"\xff\xd8\xff",),
     "image/png": (b"\x89PNG\r\n\x1a\n",),
@@ -540,50 +540,47 @@ class PhotoService:
             raise NotFoundException("Photo")
         return reviewed_photo
 
-    async def signed_url(self, photo_id: UUID, *, variant: str, actor: User) -> str:
+    async def describe_content(
+        self, photo_id: UUID, *, variant: Literal["original", "thumbnail"], actor: User
+    ) -> ProtectedContent:
         photo = await self.get(photo_id, actor=actor, lock=False)
-        object_key = self._object_key_for_variant(photo, variant)
-        if object_key == photo.storage_path:
-            expected_size: int | None = photo.size_bytes
-            expected_mime: str | None = photo.mime_type
-        else:
-            expected_size = None
-            expected_mime = "image/jpeg"
-        await stat_verified_object(
-            self._client(),
-            self.settings.minio_bucket,
-            object_key,
-            expected_size=expected_size,
-            expected_mime=expected_mime,
+        key = self._object_key_for_variant(photo, variant)
+        original = key == photo.storage_path
+        return ProtectedContent(
+            key=key,
+            size=photo.size_bytes if original else None,
+            mime=photo.mime_type if original else "image/jpeg",
+            filename=photo.original_name if original else "preview.jpg",
+            disposition="inline" if variant == "thumbnail" else "attachment",
+            identity=(photo.id, photo.updated_at, photo.entity_id, photo.classification),
         )
-        url = await issue_presigned_get_url(
-            lambda: minio_signed_url_client(self.settings).presigned_get_object(
-                self.settings.minio_bucket,
-                object_key,
-                expires=timedelta(seconds=SIGNED_URL_SECONDS),
-                response_headers={"response-cache-control": "no-store"},
+
+    async def download_content(
+        self, photo_id: UUID, *, variant: Literal["original", "thumbnail"],
+        actor: User, range_header: str | None,
+    ) -> Response:
+        async def authorize(session: AsyncSession, current: User) -> ProtectedContent:
+            return await PhotoService(session).describe_content(
+                photo_id, variant=variant, actor=current,
             )
-        )
-        refreshed = await self.get(photo_id, actor=actor, lock=False, populate_existing=True)
-        if self._object_key_for_variant(refreshed, variant) != object_key:
-            raise AppException(
-                "The requested file variant changed during URL issuance.",
-                status_code=503,
-                error_code="FILE_STORAGE_UNAVAILABLE",
+
+        async def audit_download(session: AsyncSession, current: User) -> None:
+            photo = await PhotoService(session).get(photo_id, actor=current, lock=False)
+            await AuditService(session).record(
+                action=f"photos.{variant}.downloaded",
+                user_id=current.id,
+                entity_type=photo.entity_type,
+                entity_id=photo.entity_id,
+                new_values={
+                    "photo_id": str(photo.id), "variant": variant, "delivery_phase": "content",
+                },
             )
-        await self.audit.record(
-            action=f"photos.{variant}.downloaded",
-            user_id=actor.id,
-            entity_type=refreshed.entity_type,
-            entity_id=refreshed.entity_id,
-            new_values={
-                "photo_id": str(refreshed.id),
-                "variant": variant,
-                "delivery_phase": "url_issued",
-            },
+
+        return await stream_protected_content(
+            self.session, actor, client=minio_upload_client(self.settings),
+            bucket=self.settings.minio_bucket, limit=MAX_FILE_SIZE, range_header=range_header,
+            authorize=authorize, audit_download=audit_download,
         )
-        await self.session.commit()
-        return url
 
     async def _ensure_evidence_classification_access(self, photo: Photo, actor: User) -> None:
         ensure_evidence_classification_access(photo.classification, photo.uploaded_by, actor)

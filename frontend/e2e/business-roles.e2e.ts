@@ -398,17 +398,18 @@ test('site registration posts stock only after assigned engineer review and mate
       { cwd: BACKEND_DIR }
     );
     await page.getByLabel('Evidence classification').selectOption('unclassified');
+    const receiptName = `receipt-${director.projectCode}.jpg`;
     const restrictedUpload = page.waitForResponse((response) =>
       response.url().endsWith('/api/v1/photos/upload') && response.request().method() === 'POST'
     );
     await page.getByLabel('Item photographs').setInputFiles({
-      name: 'receipt.jpg', mimeType: 'image/jpeg', buffer: jpg
+      name: receiptName, mimeType: 'image/jpeg', buffer: jpg
     });
     const restrictedUploadResponse = await restrictedUpload;
     expect(restrictedUploadResponse.status()).toBe(201);
     const [restrictedReceipt] = await restrictedUploadResponse.json();
     expect(restrictedReceipt).toMatchObject({ restricted: true, original_name: null });
-    await expect(page.getByRole('button', { name: 'receipt.jpg', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: receiptName, exact: true })).toHaveCount(0);
     await page.getByLabel('Evidence classification').selectOption('operational');
     await page.getByLabel('Item photographs').setInputFiles({
       name: 'site-evidence.jpg', mimeType: 'image/jpeg', buffer: jpg
@@ -422,7 +423,7 @@ test('site registration posts stock only after assigned engineer review and mate
     });
     expect(await unconfirmed.json()).toEqual([]);
     await directorPage.goto('/photos');
-    const receiptPhoto = directorPage.locator('article').filter({ hasText: 'receipt.jpg' });
+    const receiptPhoto = directorPage.locator('article').filter({ hasText: receiptName });
     await expect(receiptPhoto).toContainText('Unclassified · restricted');
     await receiptPhoto.getByRole('button', { name: 'Review classification' }).click();
     await directorPage.getByLabel('Review reason').fill('Verified as site receipt evidence.');
@@ -433,7 +434,7 @@ test('site registration posts stock only after assigned engineer review and mate
     await signIn(engineerPage, engineer);
     await engineerPage.goto('/materials');
     await engineerPage.locator('summary').filter({ hasText: `Browser receipt ${director.projectCode}` }).click();
-    await expect(engineerPage.getByRole('button', { name: 'receipt.jpg', exact: true })).toBeVisible();
+    await expect(engineerPage.getByRole('button', { name: receiptName, exact: true })).toBeVisible();
     await engineerPage.getByRole('button', { name: 'Confirm receipt', exact: true }).click();
     await expect(engineerPage.locator('summary').filter({ hasText: `Browser receipt ${director.projectCode}` }))
       .toContainText('approved');
@@ -4322,10 +4323,14 @@ test('HR operators review a private reimbursement receipt and reconcile the paya
     await expect(makerPanel.getByRole('button', { name: 'Approve receipt', exact: true })).toHaveCount(0);
 
     const reviewing = await panel(reviewPage);
+    const receiptBytes = reviewPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/api/v1/hr/documents/${receiptId}/download/content`
+    );
     await reviewing.getByRole('button', { name: 'Prepare receipt review link' }).click();
-    const signed = await reviewing.getByRole('link', { name: 'Open receipt for review' }).getAttribute('href');
-    expect(signed).toBeTruthy();
-    const received = await request.get(signed!);
+    const preview = reviewing.getByRole('link', { name: 'Open receipt for review' });
+    await expect(preview).toHaveAttribute('href', /^blob:/);
+    const received = await receiptBytes;
+    expect(received.status()).toBe(200);
     expect(await received.body()).toEqual(original);
     await reviewing.getByRole('button', { name: 'Approve receipt', exact: true }).click();
     await expect(reviewing.getByText('Receipt approved.', { exact: true })).toBeVisible();
@@ -4343,9 +4348,12 @@ test('HR operators review a private reimbursement receipt and reconcile the paya
     await reviewing.getByRole('button', { name: 'Refresh reimbursements' }).click();
     await reviewing.getByRole('button', { name: 'Open claim' }).click();
     await expect(reviewing.getByRole('button', { name: 'Approve reimbursement' })).toBeDisabled();
+    const pinnedResponse = reviewPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/api/v1/hr/documents/${receiptId}/download/content`
+    );
     await reviewing.getByRole('button', { name: 'Prepare pinned receipt link' }).click();
-    const pinned = await reviewing.getByRole('link', { name: 'Open pinned receipt' }).getAttribute('href');
-    expect(await (await request.get(pinned!)).body()).toEqual(original);
+    await expect(reviewing.getByRole('link', { name: 'Open pinned receipt' })).toHaveAttribute('href', /^blob:/);
+    expect(await (await pinnedResponse).body()).toEqual(original);
     await reviewing.getByRole('button', { name: 'Approve reimbursement' }).click();
     await expect(reviewing.getByText('Reimbursement approved.', { exact: true })).toBeVisible();
     await reviewing.getByRole('button', { name: 'Review payable' }).click();

@@ -1,3 +1,4 @@
+import { fetchKnownProtectedContent, verifyFileRecordId } from './fileUrls';
 import axios from 'axios';
 import { apiClient, EXPORT_TIMEOUT_MS } from './client';
 import type { components, paths } from './schema';
@@ -515,11 +516,27 @@ export async function listOffers() {
   return data;
 }
 
-export async function getOfferDocumentDownload(offerId: string) {
-  const { data } = await apiClient.get<HrSchemas['HrDocumentDownloadResponse']>(
-    `/hr/offers/${offerId}/document`
+async function getHrFile(
+  path: string, signal?: AbortSignal, selection?: { documentId: string; version?: number; pinVersion?: true }
+) {
+  const { data } = await apiClient.get<HrDocumentDownloadRecord>(path, {
+    signal, params: selection?.version ? { version_number: selection.version } : undefined
+  });
+  if ((selection && data.document_id !== selection.documentId) ||
+      (selection?.version !== undefined && data.version_number !== selection.version) ||
+      !Number.isSafeInteger(data.version_number) || data.version_number < 1) {
+    throw new Error('The requested file version is unavailable.');
+  }
+  const version = selection?.pinVersion ? `?version_number=${data.version_number}` : '';
+  const content = await fetchKnownProtectedContent(
+    { ...data, url: data.download_url }, `${path}/content${version}`, 60 * 1024 * 1024, signal
   );
-  return data;
+  return { ...content, documentId: data.document_id, version: data.version_number };
+}
+
+export function getOfferDocumentDownload(offerId: string, signal?: AbortSignal) {
+  verifyFileRecordId(offerId);
+  return getHrFile(`/hr/offers/${offerId}/document`, signal);
 }
 
 export async function createOffer(payload: HrSchemas['OfferCreateRequest']) {
@@ -651,12 +668,11 @@ export async function decideHrDocumentVersion(
   return data;
 }
 
-export async function getHrDocumentDownloadUrl(documentId: string, version?: number) {
-  const { data } = await apiClient.get<HrDocumentDownloadRecord>(
-    `/hr/documents/${documentId}/download`,
-    { params: { version_number: version } }
-  );
-  return data;
+export function getHrDocumentFile(documentId: string, version?: number, signal?: AbortSignal) {
+  verifyFileRecordId(documentId);
+  return getHrFile(`/hr/documents/${documentId}/download`, signal, {
+    documentId, version, pinVersion: true
+  });
 }
 
 export async function listExpiringCompliance(withinDays = 30, signal?: AbortSignal) {
@@ -1654,11 +1670,9 @@ export async function listMyHrDocuments(signal?: AbortSignal) {
   return data;
 }
 
-export async function downloadMyHrDocument(documentId: string) {
-  const { data } = await apiClient.get<HrDocumentDownloadRecord>(
-    `/hr/me/documents/${documentId}/download`
-  );
-  return data;
+export function downloadMyHrDocument(documentId: string, signal?: AbortSignal) {
+  verifyFileRecordId(documentId);
+  return getHrFile(`/hr/me/documents/${documentId}/download`, signal, { documentId });
 }
 
 export async function listMyPolicies() {
@@ -1666,11 +1680,9 @@ export async function listMyPolicies() {
   return data;
 }
 
-export async function downloadMyPolicy(policyId: string) {
-  const { data } = await apiClient.get<HrDocumentDownloadRecord>(
-    `/hr/me/policies/${policyId}/download`
-  );
-  return data;
+export function downloadMyPolicy(policyId: string, signal?: AbortSignal) {
+  verifyFileRecordId(policyId);
+  return getHrFile(`/hr/me/policies/${policyId}/download`, signal);
 }
 
 export async function acknowledgeMyPolicy(

@@ -52,6 +52,17 @@ gzip bytes, a 21.6% reduction after compression.
 This measurement excludes dynamically fetched workspaces and browser network
 overhead.
 
+## Local draft access and protected previews
+
+Daily-report recovery restores current-generation, local-only input offline.
+The form waits for authorized live project and record checks before reopening
+persisted server-linked content. Connection and storage failures keep work
+sealed for later recovery. Confirmed loss of project access clears only the
+affected owner's project drafts and queued files. Upload replay checks the
+current editable report and preserves the original attempt key and revision.
+Protected previews use authenticated requests and temporary object URLs.
+Reconnect, access denial and session changes clear protected preview state.
+
 ## Dashboard and offline follow-up
 
 The dashboard resolves assigned projects once per summary and aggregates active

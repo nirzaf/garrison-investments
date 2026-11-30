@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Header, Query, status
 
 from app.api.dependencies import DbSession, require_permission
 from app.models.project_member import ProjectMember
@@ -31,7 +31,8 @@ from app.schemas.projects import (
     ProjectUpdateRequest,
 )
 from app.services.hr_project_assignment import HrProjectAssignmentService
-from app.services.project_service import READ_ONLY_STATUSES, ProjectService
+from app.services.idempotency import validate_key
+from app.services.project_service import ProjectService
 from app.utils.permissions import (
     PERMISSION_FINANCIAL_VIEW,
     PERMISSION_PROJECTS_MANAGE,
@@ -57,10 +58,15 @@ async def _member_responses(
     ]
 
 
-def _project_response(project: object, actor: User) -> ProjectResponse:
+def _project_response(project: object, actor: User, *, limited: bool = False) -> ProjectResponse:
     response = ProjectResponse.model_validate(project)
     if not has_permission(actor, PERMISSION_FINANCIAL_VIEW):
         response = response.model_copy(update={"budget_amount": None})
+    if limited:
+        response = response.model_copy(update={
+            "budget_amount": None, "location": None, "description": None, "scope_of_work": "",
+            "client_name": None, "contract_number": None,
+        })
     return response
 
 
@@ -96,16 +102,7 @@ async def list_projects(
     )
     items = []
     for project, assignment_required in projects:
-        fields = _project_response(project, current_user).model_dump()
-        if assignment_required:
-            fields.update(
-                budget_amount=None,
-                location=None,
-                description=None,
-                scope_of_work="",
-                client_name=None,
-                contract_number=None,
-            )
+        fields = _project_response(project, current_user, limited=assignment_required).model_dump()
         items.append(ProjectListItem(**fields, assignment_required=assignment_required))
     return ProjectListResponse(items=items, total=total)
 
@@ -115,9 +112,12 @@ async def create_project(
     payload: ProjectCreateRequest,
     current_user: CanManageProjects,
     session: DbSession,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> ProjectResponse:
-    project = await ProjectService(session).create_project(payload, current_user)
-    return _project_response(project, current_user)
+    project, limited = await ProjectService(session).create_or_replay_project(
+        payload, current_user, idempotency_key=validate_key(idempotency_key)
+    )
+    return _project_response(project, current_user, limited=limited)
 
 
 @router.get("/{project_id}", response_model=ProjectDetailResponse)
@@ -126,7 +126,8 @@ async def get_project(
     current_user: CanReadProjects,
     session: DbSession,
 ) -> ProjectDetailResponse:
-    project, members, milestones, boq_items = await ProjectService(session).get_project_detail(
+    service = ProjectService(session)
+    project, members, milestones, boq_items = await service.get_project_detail(
         project_id,
         current_user,
     )
@@ -135,10 +136,11 @@ async def get_project(
         members=await _member_responses(members, session),
         milestones=[MilestoneResponse.model_validate(milestone) for milestone in milestones],
         boq_items=_boq_responses(boq_items, current_user),
-        is_read_only=project.status in READ_ONLY_STATUSES,
+        is_read_only=not service.project_is_editable(project),
+        allowed_actions=service.allowed_actions(project, current_user),
         allowed_member_actions=(
             ["assign", "revoke"]
-            if project.status not in READ_ONLY_STATUSES
+            if service.project_is_editable(project)
             and ProjectService.can_manage_manual_membership(current_user)
             else []
         ),

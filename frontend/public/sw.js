@@ -1,10 +1,12 @@
-import { persistOwnedDraft } from './report-draft-sync.js';
+import { checkDraftAccess, checkQueuedUploadAccess, persistOwnedDraft } from './report-draft-sync.js';
 import {
   classifyQueuedReportFile,
   hasRetryableReportWork,
   commitUploadReceipt,
+  reportSyncServerReady,
   uploadFailure,
-  uploadRetry
+  uploadRetry,
+  waitingToRetry
 } from './report-file-sync.js';
 
 // The standalone drain uses the same owner, generation and claim checks as offlineQueue.ts.
@@ -268,7 +270,7 @@ function claimQueuedPhoto(scope, id, hasLock) {
         isBlocked(item) ||
         item.status === 'synced' ||
         (item.status === 'suspended' && item.claimGeneration === scope.generation) ||
-        (item.retryAfter ?? 0) > Date.now()
+        waitingToRetry(item, false)
       )
         return;
       if (
@@ -298,6 +300,7 @@ function patchClaim(scope, claim, patch) {
       const current = request.result;
       if (
         current?.claimId !== claim.claimId ||
+        current?.claimGeneration !== scope.generation ||
         current?.ownerUserId !== scope.ownerUserId ||
         current.namespace !== scope.namespace
       )
@@ -362,9 +365,23 @@ async function writeReport(path, payload, accessToken, signal, options) {
   });
   if (!response.ok)
     throw Object.assign(new Error('Unable to synchronize the report draft.'), {
-      status: response.status
+      status: response.status,
+      retryAfter: response.headers.get('Retry-After')
     });
   return await response.json();
+}
+
+async function readSyncResource(scope, accessToken, signal, path) {
+  if (signal.aborted || !sameScope(await readSession(), scope)) {
+    throw new DOMException('The portal session changed.', 'AbortError');
+  }
+  const response = await signedRequest(path, accessToken, signal);
+  if (!response.ok) {
+    throw Object.assign(new Error('Unable to verify record access.'), {
+      status: response.status, retryAfter: response.headers.get('Retry-After')
+    });
+  }
+  return response.json();
 }
 
 async function persistReportDraft(scope, localDraftId, accessToken, signal, hasLock) {
@@ -377,7 +394,7 @@ async function persistReportDraft(scope, localDraftId, accessToken, signal, hasL
     if (
       draft.syncState === 'conflict' ||
       draft.syncState === 'blocked' ||
-      draft.retryAfter > Date.now()
+      waitingToRetry(draft, false)
     )
       return;
     if (
@@ -395,6 +412,7 @@ async function persistReportDraft(scope, localDraftId, accessToken, signal, hasL
       draft.claim?.id === claim.id ? change(draft) : undefined
     );
   let outcome = 'local';
+  let serverDelay;
   try {
     // The owning drain has already verified this access token. Recheck the local
     // generation before issuing the write without a second identity round trip.
@@ -402,6 +420,11 @@ async function persistReportDraft(scope, localDraftId, accessToken, signal, hasL
     let pending = snapshot;
     for (let attempt = 0; pending && attempt < 3; attempt += 1) {
       outcome = await persistOwnedDraft(pending, {
+        authorize: (draft) => checkDraftAccess(draft, {
+          ownerUserId: scope.ownerUserId,
+          checkProject: (id) => readSyncResource(scope, accessToken, signal, `/reports/project-options/${id}`),
+          getReport: (id) => readSyncResource(scope, accessToken, signal, `/reports/${id}`)
+        }),
         update: (id, payload, revision) =>
           writeReport(
             `/reports/${id}`,
@@ -427,6 +450,7 @@ async function persistReportDraft(scope, localDraftId, accessToken, signal, hasL
           }));
         },
         status: (error) => error?.status,
+        recordRetry: (error) => { serverDelay = error?.retryAfter; },
         cancelled: (error) => error?.name === 'AbortError'
       });
       if (outcome !== 'saved' || signal.aborted || !sameScope(await readSession(), scope)) break;
@@ -436,13 +460,14 @@ async function persistReportDraft(scope, localDraftId, accessToken, signal, hasL
     }
   } finally {
     await patch((draft) => {
-      const attempts = outcome === 'retry' ? draft.attempts + 1 : 0;
-      const retryAfter = attempts > 0 ? Date.now() + 1000 * 2 ** Math.min(attempts, 5) : 0;
+      const retry = outcome === 'retry'
+        ? uploadRetry(draft.attempts, false, Date.now(), serverDelay)
+        : { attempts: 0, retryAfter: 0 };
       return {
         ...draft,
         syncState: outcome,
-        attempts,
-        retryAfter: attempts >= 4 ? Number.MAX_SAFE_INTEGER : retryAfter,
+        serverRetryAfter: undefined,
+        ...retry,
         claim: undefined
       };
     });
@@ -466,7 +491,8 @@ async function uploadQueuedFile(item, intent, accessToken, signal) {
     const details = await response.json().catch(() => null);
     throw Object.assign(new Error('Unable to upload queued file.'), {
       status: response.status,
-      code: details?.error_code
+      code: details?.error_code,
+      retryAfter: response.headers.get('Retry-After')
     });
   }
   const committed = Number(response.headers.get('X-Report-Revision'));
@@ -512,7 +538,20 @@ async function syncQueuedPhoto(scope, item, draft, hasLock, accessToken, signal)
     return 'blocked';
   }
 
+  let serverDelay;
   try {
+    if (!(await checkQueuedUploadAccess(intent, {
+      ownerUserId: scope.ownerUserId,
+      getReport: (id) => readSyncResource(scope, accessToken, signal, `/reports/${id}`)
+    }))) {
+      await patchClaim(scope, claim, {
+        status: 'blocked', reason: 'The report changed or is no longer editable.'
+      });
+      await editReportDraft(scope, claim.localDraftId, (latest) =>
+        latest ? { ...latest, syncState: 'conflict' } : undefined
+      );
+      return 'conflict';
+    }
     if (
       !(await patchClaim(scope, claim, { intent })) ||
       signal.aborted ||
@@ -531,6 +570,7 @@ async function syncQueuedPhoto(scope, item, draft, hasLock, accessToken, signal)
       return saved ? 'saved' : 'pending';
     }
   } catch (error) {
+    serverDelay = error?.retryAfter;
     const failure = uploadFailure(error?.status, error?.code, signal.aborted);
     if (failure.state === 'suspended') {
       await patchClaim(scope, claim, { status: 'suspended' });
@@ -548,7 +588,10 @@ async function syncQueuedPhoto(scope, item, draft, hasLock, accessToken, signal)
       return 'blocked';
     }
   }
-  await patchClaim(scope, claim, { status: 'failed', ...uploadRetry(claim.attempts ?? 0, false) });
+  await patchClaim(scope, claim, {
+    status: 'failed', serverRetryAfter: undefined,
+    ...uploadRetry(claim.attempts ?? 0, false, Date.now(), serverDelay)
+  });
   return 'pending';
 }
 
@@ -598,6 +641,7 @@ async function drainPhotoQueue(scope, signal) {
       .map((item) => item.localDraftId)
   ]);
   if (!draftIds.size) return;
+  if (!(await reportSyncServerReady(signal))) throw new Error('Report synchronization is unavailable.');
   const accessToken = await refreshAccessToken(scope, signal);
   if (!accessToken) return;
 

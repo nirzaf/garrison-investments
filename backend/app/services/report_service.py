@@ -11,6 +11,7 @@ from app.models.daily_report import (
     ReportManpower,
     ReportMaterialConsumption,
 )
+from app.models.project import Project
 from app.models.project_member import ProjectMember
 from app.models.supervisor_update import SupervisorUpdate, SupervisorUpdateSubmission
 from app.models.task_outbox import TaskOutbox
@@ -21,7 +22,7 @@ from app.repositories.supervisor_update_repository import SupervisorUpdateReposi
 from app.schemas.daily_reports import DailyReportCreateRequest, DailyReportUpdateRequest
 from app.services.audit_service import AuditService
 from app.services.authorization import COMPANY_WIDE_ROLES
-from app.services.idempotency import bind, resolve_or_reserve
+from app.services.idempotency import bind, lock_reservation, request_fingerprint
 from app.services.notification_service import NotificationService
 from app.utils.exceptions import AppException, NotFoundException
 from app.utils.links import append_link, approval_inbox_url, daily_report_url
@@ -62,16 +63,25 @@ class ReportService:
         idempotency_key: str | None = None,
     ) -> DailyReport:
         self._ensure_engineer(actor)
+        fingerprint = None
         if idempotency_key:
-            # A replayed offline-queue create must return the original report, not a twin.
-            existing_id = await resolve_or_reserve(
+            fingerprint = request_fingerprint(IDEMPOTENCY_ROUTE, actor.id, payload)
+            reservation = await lock_reservation(
                 self.session,
                 key=idempotency_key,
                 user_id=actor.id,
                 route=IDEMPOTENCY_ROUTE,
             )
-            if existing_id is not None:
-                return await self.get_report(existing_id, actor)
+            if reservation.resource_id is not None:
+                existing = await self.get_report(reservation.resource_id, actor)
+                # Legacy bindings do not contain the original submitted payload.
+                if reservation.request_fingerprint not in (None, fingerprint):
+                    raise AppException(
+                        "This draft save belongs to an earlier attempt. Review the saved draft.",
+                        status_code=409,
+                        error_code="REPORT_CREATE_KEY_CONFLICT",
+                    )
+                return existing
         self._validate_report_date(payload.report_date, actor)
         project = await self._ensure_project_member(payload.project_id, actor)
         report = DailyReport(
@@ -97,6 +107,7 @@ class ReportService:
                 route=IDEMPOTENCY_ROUTE,
                 resource_type="daily_report",
                 resource_id=report.id,
+                request_fingerprint=fingerprint,
             )
             if winner_id != report.id:
                 await self.session.rollback()
@@ -389,6 +400,10 @@ class ReportService:
         await self._ensure_report_access(report, actor)
         return report
 
+    async def get_draft_project(self, project_id: UUID, actor: User) -> Project:
+        self._ensure_engineer(actor)
+        return await self._ensure_project_member(project_id, actor)
+
     async def list_supervisor_evidence(
         self, report_id: UUID, actor: User
     ) -> list[SupervisorUpdate]:
@@ -551,7 +566,7 @@ class ReportService:
                 },
             )
 
-    async def _ensure_project_member(self, project_id: UUID, actor: User):
+    async def _ensure_project_member(self, project_id: UUID, actor: User) -> Project:
         project = await self.projects.get_by_id(project_id)
         if not project:
             raise NotFoundException("Project")

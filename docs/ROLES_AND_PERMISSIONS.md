@@ -93,7 +93,10 @@ Group Project Managers may create unpriced projects with milestones in Planning,
 Directors also choose one of the three nonterminal statuses for an interactive
 project creation. Existing terminal records and the separate import path retain
 their lifecycle rules. Managing and Operations Directors make direct team
-assignments and removals. The Team view treats approval of a pending HR
+assignments and removals using the current positive project revision. Project
+details return scoped action hints for the editor, budget, BOQ, tasks and HR
+assignment review. Each write checks current eligibility separately. The Team
+view treats approval of a pending HR
 assignment request as a separate action. An eligible independent Group or MEP
 Project Manager must already be assigned and can act only on the reviewed target
 and action. Removing project membership leaves the user account and audit
@@ -116,9 +119,12 @@ Operational evidence is visible under those same scope rules. Financial and
 unclassified evidence requires `financial:view` for metadata, file links,
 originals, previews, lists and exports. Search and count queries apply the same
 classification boundary. No role grants were changed. Historical unclassified
-evidence requires manual review. An already issued signed URL remains usable
-until its configured expiry; new unauthorized URLs are denied. D04's business
-confirmation about company and private document scope remains pending.
+evidence requires manual review. Protected file locators return an
+authenticated API content path with `requires_auth: true` and
+`expires_in_seconds: 0`. The content request and each bounded transfer chunk
+check current access. Earlier signed links can remain valid for their original
+lifetime of up to 300 seconds. The portal cannot recall bytes already delivered.
+D04's business confirmation about company and private document scope remains pending.
 
 Retained document versions, including soft-deleted versions, can only make the
 parent's effective classification more restrictive; the stored parent label is

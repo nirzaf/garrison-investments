@@ -25,7 +25,7 @@ A dash in the default column means the database has no server default. Applicati
 
 | Table | Purpose |
 | --- | --- |
-| [`projects`](projects.md) | Project identity, contract and client details, schedule, budget, and progress. |
+| [`projects`](projects.md) | Project identity, schedule, budget and [generated code allocation](projects.md#generated-project-codes). |
 | [`project_members`](project_members.md) | Project membership and project-specific roles for portal users. |
 | [`project_milestones`](project_milestones.md) | Project milestones by discipline, with planned and actual dates and progress. |
 | [`project_tasks`](project_tasks.md) | Scheduled work with an optional milestone, predecessor task, and owner. |

@@ -75,5 +75,6 @@ class EvidenceClassificationReviewRequest(BaseModel):
 
 class DocumentDownloadResponse(BaseModel):
     url: str
-    expires_in_seconds: int
+    expires_in_seconds: Literal[0]
+    requires_auth: Literal[True]
     superseded_warning: bool

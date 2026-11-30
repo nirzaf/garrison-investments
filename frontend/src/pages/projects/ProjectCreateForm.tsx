@@ -1,7 +1,10 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 
+import { isAxiosError } from 'axios';
+
 import { formatApiError } from '../../api/errors';
 import {
+  normalizeProjectCreate,
   plannedBoqTotal,
   projectSetupIssues,
   type BoqDraft,
@@ -62,6 +65,8 @@ export function ProjectCreateForm({
   const [issues, setIssues] = useState<ReturnType<typeof projectSetupIssues>>([]);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const attempt = useRef<{ key: string; payload: ReturnType<typeof normalizeProjectCreate> }>(null);
   const submitting = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   const initialStatusHint = useId();
@@ -124,10 +129,21 @@ export function ProjectCreateForm({
     setError('');
     setIssues([]);
     try {
-      const project = await createProject(draft);
+      attempt.current ??= { payload: normalizeProjectCreate(draft), key: crypto.randomUUID() };
+      const project = await createProject(attempt.current.payload, attempt.current.key);
+      attempt.current = null;
+      setUnconfirmed(false);
       setDraft(initialDraft());
       onCreated(project);
     } catch (failure) {
+      const status = isAxiosError(failure) ? failure.response?.status : undefined;
+      if (attempt.current && (unconfirmed || status === undefined || status === 408 ||
+          status === 429 || status >= 500)) {
+        setUnconfirmed(true);
+        setError('Save not confirmed — retry the same attempt or review the project register.');
+        return;
+      }
+      attempt.current = null;
       const fieldIssues = projectSetupIssues(failure);
       setIssues(fieldIssues);
       setError(
@@ -156,7 +172,7 @@ export function ProjectCreateForm({
           {error}
         </p>
       )}
-      <fieldset disabled={pending} className="space-y-5 pt-3">
+      <fieldset disabled={pending || unconfirmed} className="space-y-5 pt-3">
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <div>
             <ProjectInput
@@ -455,15 +471,15 @@ export function ProjectCreateForm({
             )}
           </div>
           )}
-        <div className="flex flex-wrap gap-2">
-          <button className={projectSubmitClass} type="submit">
-            {pending ? 'Creating…' : 'Create project'}
+      </fieldset>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <button className={projectSubmitClass} type="submit" disabled={pending}>
+            {pending ? 'Creating…' : unconfirmed ? 'Retry project save' : 'Create project'}
           </button>
-          <button className={projectActionClass} type="button" onClick={onCancel}>
-            Cancel project setup
+          <button className={projectActionClass} type="button" onClick={onCancel} disabled={pending}>
+            {unconfirmed ? 'Review project register' : 'Cancel project setup'}
           </button>
         </div>
-      </fieldset>
     </form>
   );
 }

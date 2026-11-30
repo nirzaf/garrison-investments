@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
+import { onBrowserSessionCleared } from '../../api/browserSession';
 import { formatApiError } from '../../api/errors';
 import {
-  decideHrDocumentVersion, decideReimbursement, getHrDocument, getHrDocumentDownloadUrl,
+  decideHrDocumentVersion, decideReimbursement, getHrDocument, getHrDocumentFile,
   getReimbursementPayable, listEmployeeCappedCoverage, listHrDocuments, listReimbursements,
   submitReimbursement, uploadHrDocument, type HrDocumentRecord, type ReimbursementClaim,
   type ReimbursementPayable
@@ -38,6 +39,29 @@ function ReimbursementPanel({ employeeId, employeeUserId, actorId, canReview, ca
   const [receiptId, setReceiptId] = useState('');
   const [receiptPreview, setReceiptPreview] = useState<Evidence | null>(null);
   const [claimPreview, setClaimPreview] = useState<Evidence | null>(null);
+  const previewRequest = useRef<AbortController | null>(null);
+  useEffect(() => {
+    function clearPreviews() {
+      previewRequest.current?.abort();
+      setReceiptPreview(null);
+      setClaimPreview(null);
+    }
+    const unsubscribe = onBrowserSessionCleared(clearPreviews);
+    window.addEventListener('focus', clearPreviews);
+    window.addEventListener('online', clearPreviews);
+    return () => {
+      previewRequest.current?.abort();
+      unsubscribe();
+      window.removeEventListener('focus', clearPreviews);
+      window.removeEventListener('online', clearPreviews);
+    };
+  }, []);
+  useEffect(() => {
+    if (receiptPreview) return () => URL.revokeObjectURL(receiptPreview.url);
+  }, [receiptPreview]);
+  useEffect(() => {
+    if (claimPreview) return () => URL.revokeObjectURL(claimPreview.url);
+  }, [claimPreview]);
   const [payable, setPayable] = useState<ReimbursementPayable | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -106,13 +130,14 @@ function ReimbursementPanel({ employeeId, employeeUserId, actorId, canReview, ca
   async function evidence(doc: HrDocumentRecord, versionId: string): Promise<Evidence> {
     const version = doc.versions?.find((item) => item.id === versionId);
     if (!version || doc.employee_id !== employeeId) throw new Error('Receipt version is unavailable');
-    const result = await getHrDocumentDownloadUrl(doc.id, version.version_number);
-    if (result.document_id !== doc.id || result.version_number !== version.version_number) {
-      throw new Error('Unexpected receipt version');
-    }
-    const link = new URL(result.download_url);
-    if (!['http:', 'https:'].includes(link.protocol)) throw new Error('Invalid receipt URL');
-    return { documentId: doc.id, versionId, version: version.version_number, url: link.href };
+    const request = new AbortController();
+    previewRequest.current?.abort();
+    previewRequest.current = request;
+    const result = await getHrDocumentFile(doc.id, version.version_number, request.signal);
+    return {
+      documentId: doc.id, versionId, version: version.version_number,
+      url: URL.createObjectURL(result.blob)
+    };
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {

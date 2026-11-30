@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, computed_field, field_validator
@@ -97,4 +98,5 @@ class SupplierListResponse(BaseModel):
 
 class SupplierDocumentUrlResponse(BaseModel):
     url: str
-    expires_in_seconds: int
+    expires_in_seconds: Literal[0]
+    requires_auth: Literal[True]

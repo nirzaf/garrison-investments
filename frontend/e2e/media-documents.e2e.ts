@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page, type Route } from '@playwright/test';
 
 type TestAccount = { email: string; password: string; projectId: string };
-type SignedDocument = { url: string; expires_in_seconds: number; superseded_warning: boolean };
+type ProtectedDocument = { url: string; expires_in_seconds: 0; requires_auth: true; superseded_warning: boolean };
 const backendDirectory = fileURLToPath(new URL('../../backend/', import.meta.url));
 const bearerSubject = (authorization: string | undefined) => {
   const token = authorization?.replace(/^Bearer\s+/, '').split('.')[1];
@@ -142,14 +142,14 @@ test('document type filtering and replacement preserve the active version', asyn
 
   const active = await request.get(`/api/v1/documents/${document.id}/download`, { headers });
   expect(active.ok()).toBe(true);
-  const pendingLink: SignedDocument = await active.json();
+  const pendingLink: ProtectedDocument = await active.json();
   expect(pendingLink.superseded_warning).toBe(false);
-  // The separate expiry rehearsal backdates the first link per fixture object.
-  if (env.BROWSER_TEST_VERIFY_SIGNED_EXPIRY !== '1') {
-    const activeFile = await request.get(pendingLink.url);
-    expect(activeFile.ok()).toBe(true);
-    expect(await activeFile.body()).toEqual(pdfFile('v1.pdf').buffer);
-  }
+  expect(pendingLink).toMatchObject({ expires_in_seconds: 0, requires_auth: true });
+  expect((await request.get(pendingLink.url)).status()).toBe(401);
+  const activeFile = await request.get(pendingLink.url, { headers });
+  expect(activeFile.ok()).toBe(true);
+  expect(activeFile.headers()['cache-control']).toBe('private, no-store');
+  expect(await activeFile.body()).toEqual(pdfFile('v1.pdf').buffer);
 
   // Approval returns the committed version. Keep the list refresh in flight so
   // the active card and toast have to use that response.
@@ -209,18 +209,15 @@ test('document type filtering and replacement preserve the active version', asyn
   const initialResponse = await initial;
   expect(initialResponse.headers()['cache-control']).toBe('no-store');
   expect(new URL(initialResponse.url()).searchParams.get('version_id')).toBe(version.id);
-  const first: SignedDocument = await initialResponse.json();
+  const first: ProtectedDocument = await initialResponse.json();
   const dialog = page.getByRole('dialog', { name: title });
   const preview = dialog.locator('iframe');
-  await expect(preview).toHaveAttribute('src', first.url);
-  const storage = env.BROWSER_TEST_MINIO_ENDPOINT ?? '127.0.0.1:9000';
-  expect(new URL(first.url).host).toBe(storage);
-  expect(first.expires_in_seconds).toBe(300);
-  if (env.BROWSER_TEST_VERIFY_SIGNED_EXPIRY === '1') {
-    const stale = await request.get(first.url);
-    expect(stale.status()).toBe(403);
-    expect(await stale.text()).toMatch(/expired/i);
-  }
+  await expect(preview).toHaveAttribute('src', /^blob:/);
+  expect(first).toMatchObject({
+    url: `${downloadPath}/content?version_id=${version.id}`,
+    expires_in_seconds: 0,
+    requires_auth: true
+  });
 
   const refresh = dialog.getByRole('button', { name: 'Refresh preview', exact: true });
   await expect(refresh).toBeVisible();
@@ -235,12 +232,11 @@ test('document type filtering and replacement preserve the active version', asyn
   const refreshed = waitForLink();
   await refresh.click();
   const response = await refreshed;
-  const second: SignedDocument = await response.json();
+  const second: ProtectedDocument = await response.json();
   expect(new URL(response.url()).searchParams.get('version_id')).toBe(version.id);
-  expect(new URL(second.url).host).toBe(storage);
-  if (env.BROWSER_TEST_VERIFY_SIGNED_EXPIRY === '1') expect(second.url === first.url).toBe(false);
-  await expect(preview).toHaveAttribute('src', second.url);
-  const file = await request.get(second.url);
+  expect(second).toEqual(first);
+  await expect(preview).toHaveAttribute('src', /^blob:/);
+  const file = await request.get(second.url, { headers });
   expect(file.status()).toBe(200);
   expect(await file.body()).toEqual(pdfFile('v2.pdf').buffer);
   await dialog.getByRole('button', { name: 'Close preview' }).click();
@@ -248,9 +244,9 @@ test('document type filtering and replacement preserve the active version', asyn
   const oldVersion = versions.find((item: { version: number }) => item.version === 1);
   const oldResponse = await request.get(downloadPath, { headers, params: { version_id: oldVersion.id } });
   expect(oldResponse.ok()).toBe(true);
-  const oldLink: SignedDocument = await oldResponse.json();
+  const oldLink: ProtectedDocument = await oldResponse.json();
   expect(oldLink.superseded_warning).toBe(true);
-  const oldFile = await request.get(oldLink.url);
+  const oldFile = await request.get(oldLink.url, { headers });
   expect(oldFile.ok()).toBe(true);
   expect(await oldFile.body()).toEqual(pdfFile('v1.pdf').buffer);
 
@@ -260,6 +256,7 @@ test('document type filtering and replacement preserve the active version', asyn
   await expect(other.getByRole('alert')).toContainText('This page or record is unavailable.');
   await expect(other.getByRole('heading', { name: title, exact: true })).toHaveCount(0);
   expect((await request.get(downloadPath, { headers: unrelated })).status()).toBe(404);
+  expect((await request.get(oldLink.url, { headers: unrelated })).status()).toBe(404);
   await approverPage.close();
   await other.close();
 });
@@ -396,20 +393,22 @@ test('supervisor selects supported photo formats and retrieves the original HEIC
   await expect(heic.getByRole('button', { name: 'Preview' })).toHaveCount(0);
   await expect(card('oversized.heic')).toHaveCount(0);
 
-  const linkResponse = page.waitForResponse(
-    (response) => /\/api\/v1\/photos\/[^/]+\/download$/.test(new URL(response.url()).pathname)
-  );
-  await heic.getByRole('button', { name: 'Download original' }).click();
-  const link = await linkResponse;
-  expect(link.status()).toBe(200);
-  const { url }: { url: string } = await link.json();
-  expect(['127.0.0.1', 'localhost']).toContain(new URL(url).hostname);
-  const bytes = await request.get(url);
-  expect(bytes.status()).toBe(200);
-  expect(await bytes.body()).toEqual(fixture);
+  await card('site.jpeg').getByRole('button', { name: 'Preview', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Photo preview' });
+  await expect(preview.getByRole('img')).toHaveAttribute('src', /^blob:/);
+  await preview.getByRole('button', { name: 'Close preview' }).click();
 
-  const photoUrl = new URL(link.url()).pathname.replace(/\/download$/, '');
-  const unauthorized = await request.get(`${photoUrl}/download`);
+  const contentResponse = page.waitForResponse(
+    (response) => /\/api\/v1\/photos\/[^/]+\/download\/content$/.test(new URL(response.url()).pathname)
+  );
+  const downloadEvent = page.waitForEvent('download');
+  await heic.getByRole('button', { name: 'Download original' }).click();
+  const content = await contentResponse;
+  expect(content.status()).toBe(200);
+  expect(await content.body()).toEqual(fixture);
+  expect((await downloadEvent).suggestedFilename()).toBe('site.heic');
+  const photoUrl = new URL(content.url()).pathname.replace(/\/download\/content$/, '');
+  const unauthorized = await request.get(`${photoUrl}/download/content`);
   expect(unauthorized.status()).toBe(401);
   const record = await request.get(photoUrl, { headers });
   expect(record.status()).toBe(200);

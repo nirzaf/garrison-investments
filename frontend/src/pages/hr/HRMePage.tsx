@@ -31,6 +31,7 @@ import {
   type LeaveRequestRecord,
   type SelfServiceLeaveTypeRecord
 } from '../../api/hr';
+import { downloadProtectedBlob } from '../../api/fileUrls';
 import { formatApiError } from '../../api/errors';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { HRResponseLetter } from './HRResponseLetter';
@@ -546,7 +547,7 @@ export function HRMePage() {
     setError(null);
     try {
       const res = await downloadMyHrDocument(documentId);
-      window.open(res.download_url, '_blank', 'noopener,noreferrer');
+      downloadProtectedBlob(res.blob, res.filename);
     } catch (err) {
       setError(formatApiError(err, 'Unable to prepare HR document download.'));
     }

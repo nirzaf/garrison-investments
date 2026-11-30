@@ -171,24 +171,28 @@ async def setup_project_team(
     ).json()
     await client.post(
         f"/api/v1/projects/{project['id']}/members",
-        json={"user_id": engineer["id"], "role_in_project": "quantity_surveyor"},
+        json={"user_id": engineer["id"], "role_in_project": "quantity_surveyor",
+              "expected_revision": project["revision"]},
         headers={"Authorization": f"Bearer {op_token}"},
     )
     await client.post(
         f"/api/v1/projects/{project['id']}/members",
-        json={"user_id": supervisor["id"], "role_in_project": "site_supervisor"},
+        json={"user_id": supervisor["id"], "role_in_project": "site_supervisor",
+              "expected_revision": project["revision"] + 1},
         headers={"Authorization": f"Bearer {op_token}"},
     )
     await client.post(
         f"/api/v1/projects/{project['id']}/members",
-        json={"user_id": manager["id"], "role_in_project": "group_project_manager"},
+        json={"user_id": manager["id"], "role_in_project": "group_project_manager",
+              "expected_revision": project["revision"] + 2},
         headers={"Authorization": f"Bearer {op_token}"},
     )
     reviewer_headers = {"Authorization": f"Bearer {progress_reviewer_token}"}
     reviewer = (await client.get("/api/v1/auth/me", headers=reviewer_headers)).json()
     assigned = await client.post(
         f"/api/v1/projects/{project['id']}/members",
-        json={"user_id": reviewer["id"], "role_in_project": progress_reviewer_role},
+        json={"user_id": reviewer["id"], "role_in_project": progress_reviewer_role,
+              "expected_revision": project["revision"] + 3},
         headers={"Authorization": f"Bearer {op_token}"},
     )
     assert assigned.is_success, assigned.text

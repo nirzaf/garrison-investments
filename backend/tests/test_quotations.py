@@ -211,7 +211,7 @@ async def test_owner_create_update_search_and_replay(client: httpx.AsyncClient, 
     assert (await client.get(PATH, headers=owner)).status_code in {401, 403}
 
 
-async def test_pdf_versions_signed_download_and_backup(
+async def test_pdf_versions_protected_download_and_backup(
     client: httpx.AsyncClient,
     tmp_path,
 ) -> None:
@@ -264,18 +264,25 @@ async def test_pdf_versions_signed_download_and_backup(
     assert same_bytes.json()["error_code"] == "QUOTATION_PDF_UNCHANGED"
     preview = await client.get(f"{PATH}/{record['id']}/preview", headers=director)
     assert preview.status_code == 200 and preview.headers["Cache-Control"] == "no-store"
-    assert preview.json()["expires_in_seconds"] == 300
-    assert "inline" in preview.json()["url"]
-    signed = await client.get(download_url, headers=director)
-    assert signed.status_code == 200 and signed.headers["Cache-Control"] == "no-store"
-    assert signed.json()["expires_in_seconds"] == 300
-    async with httpx.AsyncClient() as storage:
-        downloaded = await storage.get(signed.json()["url"])
-        assert downloaded.status_code == 200, downloaded.text
-        assert downloaded.content == pdf_bytes("current.pdf")
-        opened = await storage.get(preview.json()["url"])
-        assert opened.status_code == 200
-        assert opened.content == downloaded.content
+    assert preview.json() == {
+        "url": f"{PATH}/{record['id']}/preview/content",
+        "expires_in_seconds": 0,
+        "requires_auth": True,
+    }
+    locator = await client.get(download_url, headers=director)
+    assert locator.status_code == 200 and locator.headers["Cache-Control"] == "no-store"
+    assert locator.json() == {
+        "url": f"{download_url}/content", "expires_in_seconds": 0, "requires_auth": True,
+    }
+    assert (await client.get(locator.json()["url"])).status_code == 401
+    downloaded = await client.get(locator.json()["url"], headers=director)
+    assert downloaded.status_code == 200, downloaded.text
+    assert downloaded.content == pdf_bytes("current.pdf")
+    assert downloaded.headers["Content-Disposition"].startswith("attachment;")
+    opened = await client.get(preview.json()["url"], headers=director)
+    assert opened.status_code == 200
+    assert opened.headers["Content-Disposition"].startswith("inline;")
+    assert opened.content == downloaded.content
     async with AsyncSessionLocal() as session:
         quotation_id = UUID(record["id"])
         versions = (
@@ -286,15 +293,14 @@ async def test_pdf_versions_signed_download_and_backup(
             )
         ).all()
         assert len(versions) == 2
-        assert versions[0].storage_path not in signed.json()["url"]
-        assert versions[1].storage_path in signed.json()["url"]
+        assert all(version.storage_path not in locator.json()["url"] for version in versions)
         settings = get_settings()
         storage_client = minio_client(settings)
         object_key = versions[1].storage_path
         await asyncio.to_thread(storage_client.remove_object, settings.minio_bucket, object_key)
         current_bytes = pdf_bytes("current.pdf")
         try:
-            missing = await client.get(download_url, headers=director)
+            missing = await client.get(locator.json()["url"], headers=director)
             assert missing.status_code == 404
             assert missing.json()["error_code"] == "QUOTATION_ATTACHMENT_OBJECT_MISSING"
             assert "url" not in missing.json()
@@ -307,7 +313,7 @@ async def test_pdf_versions_signed_download_and_backup(
                 len(incorrect_bytes),
                 content_type="application/pdf",
             )
-            invalid = await client.get(download_url, headers=director)
+            invalid = await client.get(locator.json()["url"], headers=director)
             assert invalid.status_code == 503
             assert invalid.json()["error_code"] == "QUOTATION_ATTACHMENT_OBJECT_INVALID"
             assert "url" not in invalid.json()
@@ -338,8 +344,8 @@ async def test_pdf_versions_signed_download_and_backup(
             "quotations.created",
             "quotations.attachment_uploaded",
             "quotations.attachment_uploaded",
-            "quotations.preview_url_issued",
             "quotations.download_url_issued",
+            "quotations.preview_url_issued",
         ]
         for event in events:
             stored = repr(event.context_payload)
@@ -349,7 +355,7 @@ async def test_pdf_versions_signed_download_and_backup(
                 fields["amount"],
                 "first.pdf",
                 "current.pdf",
-                signed.json()["url"],
+                object_key,
             ):
                 assert secret not in stored
 

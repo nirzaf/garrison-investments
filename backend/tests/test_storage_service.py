@@ -1,10 +1,10 @@
-from urllib.parse import parse_qs, urlparse
+import pytest
 
 from app.config import Settings
-from app.services.storage_service import minio_client, minio_signed_url_client
+from app.services.storage_service import content_range, minio_upload_client
 
 
-def test_presigned_url_uses_public_minio_endpoint() -> None:
+def test_protected_transport_uses_internal_bounded_storage_client() -> None:
     settings = Settings(
         minio_endpoint="minio:9000",
         minio_public_endpoint="localhost:9000",
@@ -14,20 +14,15 @@ def test_presigned_url_uses_public_minio_endpoint() -> None:
         minio_public_secure=False,
         minio_bucket="portal-files",
     )
+    assert minio_upload_client(settings)._base_url.host == "minio:9000"
 
-    upload_client = minio_client(settings)
-    signed_url_client = minio_signed_url_client(settings)
 
-    assert upload_client._base_url.host == "minio:9000"
-    assert signed_url_client._base_url.host == "localhost:9000"
-
-    url = signed_url_client.presigned_get_object(
-        settings.minio_bucket,
-        "seed-photos/blockwork_day5_thumb.jpg",
-        response_headers={"response-cache-control": "no-store"},
-    )
-
-    parsed = urlparse(url)
-    assert parsed.netloc == "localhost:9000"
-    assert parsed.path == "/portal-files/seed-photos/blockwork_day5_thumb.jpg"
-    assert parse_qs(parsed.query)["response-cache-control"] == ["no-store"]
+@pytest.mark.parametrize(("header", "expected"), [
+    ("bytes=0-0", (0, 0)), ("bytes=5-", (5, 9)), ("bytes=-4", (6, 9)),
+    ("bytes=7-100", (7, 9)), ("bytes=-30", (0, 9)), ("bytes=0-1,5-6", None),
+    ("bytes=10-", None), ("bytes=-0", None), ("bytes=8-7", None),
+])
+def test_protected_content_range_is_single_bounded_interval(
+    header: str, expected: tuple[int, int] | None,
+) -> None:
+    assert content_range(header, 10) == expected

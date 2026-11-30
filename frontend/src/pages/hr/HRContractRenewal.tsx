@@ -1,8 +1,9 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
+import { downloadProtectedBlob } from '../../api/fileUrls';
 import { formatApiError } from '../../api/errors';
-import { getHrDocumentDownloadUrl, listHrDocuments } from '../../api/hr';
+import { getHrDocumentFile, listHrDocuments } from '../../api/hr';
 
 export type ContractVersion = {
   documentId: string;
@@ -22,8 +23,10 @@ export function HRContractVersionLink({
   label: string;
 }) {
   const download = useMutation({
-    mutationFn: () => getHrDocumentDownloadUrl(documentId, version),
-    onSuccess: ({ download_url }) => window.location.assign(download_url)
+    mutationFn: async () => {
+      const file = await getHrDocumentFile(documentId, version);
+      downloadProtectedBlob(file.blob, file.filename);
+    }
   });
   return (
     <p>

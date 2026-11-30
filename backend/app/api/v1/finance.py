@@ -19,7 +19,7 @@ from app.schemas.finance import (
     InvoiceUpdateRequest,
     PaymentCreateRequest,
 )
-from app.services.finance_service import SIGNED_URL_SECONDS, FinanceService
+from app.services.finance_service import FinanceService
 from app.services.idempotency import validate_key
 from app.utils.permissions import PERMISSION_FINANCIAL_VIEW
 
@@ -137,8 +137,21 @@ async def get_invoice_attachment_url(
     response: Response,
 ) -> InvoiceAttachmentUrlResponse:
     response.headers["Cache-Control"] = "no-store"
-    url = await FinanceService(session).signed_invoice_attachment_url(invoice_id, current_user)
-    return InvoiceAttachmentUrlResponse(url=url, expires_in_seconds=SIGNED_URL_SECONDS)
+    await FinanceService(session).resolve_invoice_attachment(invoice_id, current_user)
+    return InvoiceAttachmentUrlResponse(
+        url=f"/api/v1/finance/invoices/{invoice_id}/attachment/content",
+        expires_in_seconds=0, requires_auth=True,
+    )
+
+
+@router.get("/invoices/{invoice_id}/attachment/content", response_model=None)
+async def get_invoice_attachment_content(
+    invoice_id: UUID, current_user: CanViewFinance, session: DbSession,
+    range_header: Annotated[str | None, Header(alias="Range")] = None,
+) -> Response:
+    return await FinanceService(session).invoice_attachment_content(
+        invoice_id, current_user, range_header
+    )
 
 
 @router.post("/invoices/{invoice_id}/payments", response_model=InvoiceResponse)

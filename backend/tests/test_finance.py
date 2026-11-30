@@ -334,7 +334,15 @@ async def test_invoice_attachment_signed_url_is_not_cached() -> None:
         )
         assert response.status_code == 200, response.text
         assert response.headers["cache-control"] == "no-store"
-        assert response.json()["expires_in_seconds"] > 0
+        locator = response.json()
+        assert locator["expires_in_seconds"] == 0
+        assert locator["requires_auth"] is True
+        assert locator["url"] == f"/api/v1/finance/invoices/{invoice.id}/attachment/content"
+        assert (await client.get(locator["url"])).status_code == 401
+        content = await client.get(locator["url"], headers={"Authorization": f"Bearer {token}"})
+        assert content.status_code == 200, content.text
+        assert content.content == b"%PDF-1.4\n"
+        assert content.headers["Cache-Control"] == "private, no-store"
 
 
 async def test_finance_supplier_options_are_minimal_paged_and_finance_scoped() -> None:

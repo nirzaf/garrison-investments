@@ -68,8 +68,11 @@ test('offline report photos and verified supervisor evidence survive rejection a
   expect(surveyorResponse.ok()).toBe(true);
   const { items }: { items: Array<{ id: string }> } = await surveyorResponse.json();
   expect(items).toHaveLength(1);
+  const assignedProject = await request.get(`/api/v1/projects/${account.projectId}`, { headers });
+  expect(assignedProject.ok()).toBe(true);
   const assignment = await request.post(`/api/v1/projects/${account.projectId}/members`, {
-    headers, data: { user_id: items[0].id, role_in_project: 'quantity_surveyor' }
+    headers, data: { user_id: items[0].id, role_in_project: 'quantity_surveyor',
+      expected_revision: (await assignedProject.json()).revision }
   });
   expect(assignment.status()).toBe(201);
 

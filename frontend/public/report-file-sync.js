@@ -48,12 +48,40 @@ export function uploadFailure(status, code, cancelled = false) {
   return { state: 'retry' };
 }
 
-export function uploadRetry(attempts, force, now = Date.now()) {
+export function uploadRetry(attempts, force, now = Date.now(), retryAfterHeader) {
   const nextAttempt = force && attempts >= maxUploadAttempts ? 1 : attempts + 1;
+  const header = typeof retryAfterHeader === 'string' ? retryAfterHeader.trim() : '';
+  const serverTime = /^\d{1,15}$/.test(header)
+    ? now + Number(header) * 1000
+    : header.endsWith(' GMT') ? Date.parse(header) : 0;
+  const requested = Number.isFinite(serverTime) && serverTime > now
+    ? Math.min(Number.MAX_SAFE_INTEGER, serverTime) : undefined;
   return {
     attempts: nextAttempt,
-    retryAfter: nextAttempt >= maxUploadAttempts ? Number.MAX_SAFE_INTEGER : now + 1000 * 2 ** nextAttempt
+    ...(requested === undefined ? {} : { serverRetryAfter: requested }),
+    retryAfter: nextAttempt >= maxUploadAttempts
+      ? Number.MAX_SAFE_INTEGER
+      : Math.min(Number.MAX_SAFE_INTEGER, Math.max(requested ?? 0, now + 1000 * 2 ** nextAttempt))
   };
+}
+
+export function waitingToRetry(item, force, now = Date.now()) {
+  return (item.serverRetryAfter ?? 0) > now || (!force && (item.retryAfter ?? 0) > now);
+}
+
+export async function reportSyncServerReady(signal) {
+  try {
+    const timeout = AbortSignal.timeout(3000);
+    const response = await fetch('/health/readiness', {
+      cache: 'no-store', redirect: 'error',
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout
+    });
+    if (!response.ok) return false;
+    const body = await response.json();
+    return body?.status === 'ready' && body?.database === 'connected';
+  } catch {
+    return false;
+  }
 }
 
 export function hasRetryableReportWork(drafts, files) {
@@ -80,6 +108,7 @@ export function commitUploadReceipt(tx, queueStore, draftStore, file, intent, re
     const current = queued.result;
     if (
       current?.claimId !== file.claimId ||
+      current?.claimGeneration !== file.claimGeneration ||
       current?.namespace !== file.namespace ||
       current?.ownerUserId !== file.ownerUserId ||
       !sameUploadIntent(current.intent, intent)

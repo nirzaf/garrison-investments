@@ -113,6 +113,43 @@ async function openSetup(page: Page, name: string) {
   await page.getByLabel('Target end date').fill('2027-12-31');
 }
 
+test('a lost project-create response retries the exact committed attempt', async ({ page, request }) => {
+  const headers = { Authorization: `Bearer ${await signIn(page, seedAdministrator())}` };
+  const name = `Recover project ${randomUUID().slice(0, 12)}`;
+  await openSetup(page, name);
+  const attempts: Array<{ key: string | undefined; payload: unknown }> = [];
+  let committedId = '';
+  await page.route('**/api/v1/projects', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    attempts.push({
+      key: route.request().headers()['idempotency-key'],
+      payload: route.request().postDataJSON()
+    });
+    const response = await route.fetch();
+    expect(response.status()).toBe(201);
+    const project = await response.json();
+    if (attempts.length === 1) {
+      committedId = project.id;
+      await route.abort('failed');
+      return;
+    }
+    expect(project.id).toBe(committedId);
+    await route.fulfill({ response });
+  });
+  await page.getByRole('button', { name: 'Create project', exact: true }).click();
+  await expect(page.getByText(/Save not confirmed/)).toBeVisible();
+  await expect(page.getByLabel('Project name', { exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Retry project save', exact: true }).click();
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  expect(attempts).toHaveLength(2);
+  expect(attempts[0].key).toMatch(/^[a-f0-9-]{36}$/);
+  expect(attempts[0]).toEqual(attempts[1]);
+  const register = await request.get('/api/v1/projects', { headers, params: { search: name } });
+  expect(register.status()).toBe(200);
+  const records = await register.json();
+  expect(records.items.map((project: { id: string }) => project.id)).toEqual([committedId]);
+});
+
 test('minimal project setup recovers validation, persists a renamed milestone, and sends one create', async ({
   page
 }) => {

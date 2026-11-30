@@ -9,6 +9,7 @@ import type { UploadIntent } from '../../public/report-file-sync.js';
 import { getReportDraftSync, getReportFileSync } from './reportDraftSync';
 import { getMe } from './auth';
 import { getBrowserSession, isActiveOfflineScope } from './browserSession';
+import { normalizeApiError } from './errors';
 import {
   ownerKey,
   OWNER_INDEX,
@@ -21,7 +22,10 @@ import {
   type OfflineScope
 } from './offlineDb';
 import { uploadEntityFilesWithRevision } from './photos';
-import { createDailyReport, updateDailyReport, type DailyReportPayload } from './reports';
+import {
+  checkDailyReportProject, createDailyReport, getDailyReport, updateDailyReport,
+  type DailyReportPayload
+} from './reports';
 import type { EvidenceClassification } from '../components/evidence/EvidenceClassificationField';
 
 /** A claim older than this is assumed dead (tab closed mid-upload) and may be reclaimed. */
@@ -46,6 +50,7 @@ export type QueuedPhoto = {
   reason?: string;
   attempts?: number;
   retryAfter?: number;
+  serverRetryAfter?: number;
 };
 
 export type SyncBatch = { localDraftId: string; items: QueuedPhoto[] };
@@ -74,10 +79,12 @@ type SavedReportReference = { id: string; engineerId: string; revision?: number 
 export type LocalReportDraft = SyncDraft & {
   namespace: string;
   ownerUserId: string;
+  authoredGeneration?: string;
   savedAt: string;
   syncState: DraftSyncState;
   attempts: number;
   retryAfter: number;
+  serverRetryAfter?: number;
   claim?: { id: string; generation: string; expiresAt: number };
 };
 
@@ -152,6 +159,7 @@ export async function saveReportDraft(
       ...previous,
       namespace: scope.namespace,
       ownerUserId: scope.ownerUserId,
+      authoredGeneration: scope.generation,
       localDraftId,
       payload,
       serverReport: serverSnapshot ? serverReport : (previous?.serverReport ?? serverReport),
@@ -212,6 +220,54 @@ export async function getReportDraft(
 export async function clearReportDraft(scope: OfflineScope, localDraftId: string): Promise<void> {
   await withOwnedOfflineData(scope, REPORT_DRAFTS, 'readwrite', (drafts) => {
     drafts.delete([...ownerKey(scope), localDraftId]);
+  });
+}
+
+export async function purgeDeniedReportProject(scope: OfflineScope, projectId: string) {
+  await withOwnedOfflineTransaction(scope, [REPORT_DRAFTS, PHOTO_QUEUE], 'readwrite', (tx) => {
+    const drafts = tx.objectStore(REPORT_DRAFTS);
+    const files = tx.objectStore(PHOTO_QUEUE);
+    const deleted = new Set<string>();
+    const scan = drafts.index(OWNER_INDEX).openCursor(ownerKey(scope));
+    scan.onsuccess = () => {
+      const cursor = scan.result;
+      if (!cursor) {
+        if (deleted.size === 0) return;
+        const queued = files.index(OWNER_INDEX).openCursor(ownerKey(scope));
+        queued.onsuccess = () => {
+          const file = queued.result;
+          if (!file) return;
+          if (deleted.has((file.value as QueuedPhoto).localDraftId)) file.delete();
+          file.continue();
+        };
+        return;
+      }
+      const draft = cursor.value as LocalReportDraft;
+      if (draft.payload.project_id === projectId) {
+        deleted.add(draft.localDraftId);
+        cursor.delete();
+      }
+      cursor.continue();
+    };
+  });
+}
+
+export async function checkReportDraftAccess(
+  scope: OfflineScope, draft: SyncDraft, signal?: AbortSignal,
+  onDeniedProject?: (id: string) => void
+): Promise<boolean> {
+  const sync = await getReportDraftSync();
+  return sync.checkDraftAccess(draft, {
+    ownerUserId: scope.ownerUserId,
+    checkProject: async (id) => {
+      try {
+        await checkDailyReportProject(id, scope, signal);
+      } catch (failure) {
+        if (normalizeApiError(failure, '').code === 'PROJECT_NOT_FOUND') onDeniedProject?.(id);
+        throw failure;
+      }
+    },
+    getReport: (id) => getDailyReport(id, scope, signal)
   });
 }
 
@@ -310,8 +366,11 @@ function needsAttention(item: QueuedPhoto): boolean {
   return isBlocked(item) || (item.status === 'failed' && (item.attempts ?? 0) >= 4);
 }
 
-export async function getQueuedUploadIssues(scope: OfflineScope): Promise<QueuedUploadIssue[]> {
-  return (await listQueuedPhotos(scope)).filter(needsAttention).map((item) => ({
+export async function getQueuedUploadIssues(
+  scope: OfflineScope, localDraftId: string
+): Promise<QueuedUploadIssue[]> {
+  return (await listQueuedPhotos(scope))
+    .filter((item) => item.localDraftId === localDraftId && needsAttention(item)).map((item) => ({
     id: item.id,
     name: item.file.name,
     reason:
@@ -402,7 +461,7 @@ function scheduleRetry(scope: OfflineScope, at: number): void {
         void flushPhotoQueue().catch(() => {});
       }
     },
-    Math.max(at - Date.now(), 0)
+    Math.min(2_147_483_647, Math.max(at - Date.now(), 0))
   );
   retryTimer = { scope, at, id };
 }
@@ -411,9 +470,7 @@ export async function flushPhotoQueue(force = false): Promise<void> {
   const scope = getBrowserSession()?.scope;
   if (!scope) return;
   if (currentFlush && sameScope(currentFlush.scope, scope)) {
-    if (!force) return currentFlush.result;
-    await currentFlush.result;
-    if (!sameScope(getBrowserSession()?.scope, scope)) return;
+    return currentFlush.result;
   }
 
   const result = drainPhotoQueue(scope, force).finally(() => {
@@ -432,12 +489,13 @@ export async function flushAfterQueueWrite(scope: OfflineScope): Promise<void> {
   }
 }
 
-function claimQueuedPhoto(
+async function claimQueuedPhoto(
   scope: OfflineScope,
   id: string,
   hasLock: boolean,
   force: boolean
 ): Promise<QueuedPhoto | undefined> {
+  const rules = await getReportFileSync();
   return withOwnedOfflineData<QueuedPhoto>(scope, PHOTO_QUEUE, 'readwrite', (queue, result) => {
     const request = queue.get(id);
     request.onsuccess = () => {
@@ -449,7 +507,7 @@ function claimQueuedPhoto(
         isBlocked(item) ||
         item.status === 'synced' ||
         (item.status === 'suspended' && item.claimGeneration === scope.generation) ||
-        (!force && (item.retryAfter ?? 0) > Date.now())
+        rules.waitingToRetry(item, force)
       )
         return;
       if (
@@ -473,7 +531,7 @@ function claimQueuedPhoto(
 }
 
 type QueuePatch = Partial<
-  Pick<QueuedPhoto, 'status' | 'reason' | 'attempts' | 'retryAfter' | 'intent'>
+  Pick<QueuedPhoto, 'status' | 'reason' | 'attempts' | 'retryAfter' | 'serverRetryAfter' | 'intent'>
 >;
 
 function patchClaim(
@@ -487,6 +545,7 @@ function patchClaim(
       const current = request.result as QueuedPhoto | undefined;
       if (
         current?.claimId !== claim.claimId ||
+        current?.claimGeneration !== scope.generation ||
         current?.ownerUserId !== scope.ownerUserId ||
         current.namespace !== scope.namespace
       )
@@ -516,6 +575,7 @@ async function persistReportDraft(
   hasLock: boolean
 ) {
   const sync = await getReportDraftSync();
+  const rules = await getReportFileSync();
   const claim = {
     id: crypto.randomUUID(),
     generation: scope.generation,
@@ -526,7 +586,7 @@ async function persistReportDraft(
       !draft ||
       draft.syncState === 'conflict' ||
       draft.syncState === 'blocked' ||
-      (!force && draft.retryAfter > Date.now())
+      rules.waitingToRetry(draft, force)
     )
       return undefined;
     if (
@@ -541,9 +601,11 @@ async function persistReportDraft(
 
   const patch = (change: (draft: LocalReportDraft) => LocalReportDraft) =>
     editReportDraft(scope, localDraftId, (draft) =>
-      draft?.claim?.id === claim.id ? change(draft) : undefined
+      draft?.claim?.id === claim.id && draft.claim.generation === scope.generation
+        ? change(draft) : undefined
     );
   let outcome: DraftSyncState = 'local';
+  let serverDelay: string | undefined;
   try {
     if (!(await canSync(scope))) return;
     const actor = await getMe(scope).catch(() => null);
@@ -551,6 +613,7 @@ async function persistReportDraft(
     let pending: LocalReportDraft | undefined = snapshot;
     for (let attempt = 0; pending && attempt < 3; attempt += 1) {
       outcome = await sync.persistOwnedDraft(pending, {
+        authorize: (draft) => checkReportDraftAccess(scope, draft),
         update: (id, payload, revision) => updateDailyReport(id, payload, revision, scope),
         create: (payload, key) => createDailyReport(payload, key, scope),
         rememberCreate: async (pendingCreate) =>
@@ -565,6 +628,10 @@ async function persistReportDraft(
           }));
         },
         status: (error) => (axios.isAxiosError(error) ? error.response?.status : undefined),
+        recordRetry: (error) => {
+          const delay = axios.isAxiosError(error) ? error.response?.headers['retry-after'] : undefined;
+          if (typeof delay === 'string') serverDelay = delay;
+        },
         cancelled: axios.isCancel
       });
       if (outcome !== 'saved' || !(await canSync(scope))) break;
@@ -574,14 +641,14 @@ async function persistReportDraft(
     }
   } finally {
     const final = await patch((draft) => {
-      const previousAttempts = force && draft.attempts >= 4 ? 0 : draft.attempts;
-      const attempts = outcome === 'retry' ? previousAttempts + 1 : 0;
-      const retryAfter = attempts > 0 ? Date.now() + 1000 * 2 ** Math.min(attempts, 5) : 0;
+      const retry = outcome === 'retry'
+        ? rules.uploadRetry(draft.attempts, force, Date.now(), serverDelay)
+        : { attempts: 0, retryAfter: 0 };
       return {
         ...draft,
         syncState: outcome,
-        attempts,
-        retryAfter: attempts >= 4 ? Number.MAX_SAFE_INTEGER : retryAfter,
+        serverRetryAfter: undefined,
+        ...retry,
         claim: undefined
       };
     });
@@ -641,7 +708,21 @@ async function syncQueuedPhoto(
     return 'blocked';
   }
 
+  let serverDelay: string | undefined;
   try {
+    const sync = await getReportDraftSync();
+    if (!(await sync.checkQueuedUploadAccess(intent, {
+      ownerUserId: scope.ownerUserId,
+      getReport: (id) => getDailyReport(id, scope)
+    }))) {
+      await patchClaim(scope, claim, {
+        status: 'blocked', reason: 'The report changed or is no longer editable.'
+      });
+      await editReportDraft(scope, claim.localDraftId, (latest) =>
+        latest ? { ...latest, syncState: 'conflict' } : undefined
+      );
+      return 'conflict';
+    }
     if (!(await patchClaim(scope, claim, { intent })) || !(await canSync(scope))) return 'pending';
     const uploaded = await uploadEntityFilesWithRevision({
       entityType: claim.entityType,
@@ -675,6 +756,9 @@ async function syncQueuedPhoto(
     const response = axios.isAxiosError<{ error_code?: string }>(error)
       ? error.response
       : undefined;
+    if (typeof response?.headers['retry-after'] === 'string') {
+      serverDelay = response.headers['retry-after'];
+    }
     const failure = rules.uploadFailure(
       response?.status,
       response?.data?.error_code,
@@ -696,8 +780,8 @@ async function syncQueuedPhoto(
     }
   }
 
-  const retry = rules.uploadRetry(claim.attempts ?? 0, force);
-  await patchClaim(scope, claim, { status: 'failed', ...retry });
+  const retry = rules.uploadRetry(claim.attempts ?? 0, force, Date.now(), serverDelay);
+  await patchClaim(scope, claim, { status: 'failed', serverRetryAfter: undefined, ...retry });
   if (retry.attempts < 4) scheduleRetry(scope, retry.retryAfter);
   return 'pending';
 }
@@ -752,6 +836,9 @@ async function drainPhotoQueue(scope: OfflineScope, force: boolean): Promise<voi
       .map((draft) => draft.localDraftId),
     ...planSyncBatches(await listQueuedPhotos(scope)).map((batch) => batch.localDraftId)
   ]);
+  if (!draftIds.size || !(await canSync(scope))) return;
+  const rules = await getReportFileSync();
+  if (!(await rules.reportSyncServerReady())) return;
   let conflicts = 0;
   for (const localDraftId of draftIds) {
     if (!(await canSync(scope))) return;

@@ -119,7 +119,7 @@ class ProjectMemberCreateRequest(BaseModel):
 
     user_id: UUID
     role_in_project: str | None = Field(default=None, max_length=50)
-    expected_revision: int | None = Field(default=None, ge=1)
+    expected_revision: int = Field(ge=1)
 
 
 class ProjectMemberResponse(BaseModel):
@@ -241,12 +241,18 @@ class ProjectTaskResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+ProjectAction = Literal[
+    "edit_project", "edit_budget", "add_boq_item", "manage_tasks", "review_hr_assignments"
+]
+
+
 class ProjectDetailResponse(ProjectResponse):
     members: list[ProjectMemberResponse]
     milestones: list[MilestoneResponse]
     boq_items: list[BoqItemResponse]
     is_read_only: bool
     allowed_member_actions: list[Literal["assign", "revoke"]] = Field(default_factory=list)
+    allowed_actions: list[ProjectAction] = Field(default_factory=list)
 
 
 class ProjectTimelineResponse(BaseModel):

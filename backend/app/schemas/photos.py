@@ -44,4 +44,5 @@ class PhotoDecisionRequest(BaseModel):
 
 class ProtectedFileUrlResponse(BaseModel):
     url: str
-    expires_in_seconds: int
+    expires_in_seconds: Literal[0]
+    requires_auth: Literal[True]

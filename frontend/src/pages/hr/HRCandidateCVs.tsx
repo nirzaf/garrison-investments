@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
+import { downloadProtectedBlob } from '../../api/fileUrls';
 import { formatApiError } from '../../api/errors';
 import {
   decideHrDocumentVersion,
-  getHrDocumentDownloadUrl,
+  getHrDocumentFile,
   listCandidates,
   listHrDocuments,
   uploadHrDocument,
@@ -174,8 +175,8 @@ export function HRCandidateCVs({
                   disabled={change.isPending}
                   onClick={() =>
                     change.mutate(async () => {
-                      const link = await getHrDocumentDownloadUrl(cv.id, version.version_number);
-                      window.location.assign(link.download_url);
+                      const link = await getHrDocumentFile(cv.id, version.version_number);
+                      downloadProtectedBlob(link.blob, link.filename);
                     })
                   }
                 >

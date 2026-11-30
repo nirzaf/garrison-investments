@@ -18,7 +18,7 @@ import {
 } from '../../api/inventory';
 import {
   deletePhoto,
-  getPhotoDownloadUrl,
+  usePhotoDownload,
   listPhotos,
   prepareMediaFiles,
   uploadMediaFiles
@@ -369,10 +369,10 @@ function RegistrationDetails({ record, isOwner, canReview, onCorrection, refresh
     }
   }
 
+  const download = usePhotoDownload();
   async function openEvidence(fileId: string) {
     try {
-      const url = await getPhotoDownloadUrl(fileId);
-      window.open(url, '_blank', 'noopener,noreferrer');
+      await download(fileId);
     } catch (error) {
       setFileError(formatApiError(error, 'Unable to open evidence.'));
     }

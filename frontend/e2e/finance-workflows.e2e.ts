@@ -178,12 +178,11 @@ test('supplier manager edits expiry, replaces evidence, and deactivates a suppli
   await expect(card).toHaveCount(0);
   await page.getByLabel('Supplier state', { exact: true }).selectOption('inactive');
   await expect(card).toContainText('Inactive');
-  await card.getByRole('button', { name: 'Get TDS link', exact: true }).click();
-  const documentLink = card.getByRole('link', { name: 'Open TDS document', exact: true });
-  await expect(documentLink).toBeVisible();
-  const href = await documentLink.getAttribute('href');
-  if (!href) throw new Error('The test object link was not generated.');
-  const download = await request.get(href);
+  const fileResponse = page.waitForResponse((response) =>
+    response.url().endsWith(`/api/v1/suppliers/${supplier.id}/tds-document/content`)
+  );
+  await card.getByRole('button', { name: 'Download TDS document', exact: true }).click();
+  const download = await fileResponse;
   expect(download.status()).toBe(200);
   expect((await download.body()).equals(pdf)).toBe(true);
   const lookup = await request.get('/api/v1/finance/supplier-options', {

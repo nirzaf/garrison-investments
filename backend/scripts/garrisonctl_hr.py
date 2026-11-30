@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import http.client
 import json
 import re
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ValidationError
 
@@ -4906,52 +4904,22 @@ def _decide_document(args: argparse.Namespace, ctx: Context) -> Result:
     )
 
 
-def _read_signed_hr_file(url: str, allowed_origin: str, size: int) -> bytes:
-    try:
-        link, origin = urlsplit(url), urlsplit(allowed_origin)
-        for parsed in (link, origin):
-            if (
-                parsed.hostname is None
-                or parsed.username is not None
-                or parsed.password is not None
-                or parsed.fragment
-                or parsed.scheme not in {"http", "https"}
-                or (
-                    parsed.scheme == "http"
-                    and parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
-                )
-            ):
-                raise ValueError
-        if (
-            (link.scheme, link.hostname, link.port or (443 if link.scheme == "https" else 80))
-            != (
-                origin.scheme,
-                origin.hostname,
-                origin.port or (443 if origin.scheme == "https" else 80),
-            )
-            or origin.path not in {"", "/"}
-            or origin.query
-            or not link.path.startswith("/")
-            or link.path.startswith("//")
-        ):
-            raise ValueError
-        connect = (
-            http.client.HTTPSConnection if link.scheme == "https" else http.client.HTTPConnection
-        )
-        hostname = link.hostname
-        if hostname is None:
-            raise ValueError
-        connection = connect(hostname, link.port, timeout=30)
-        try:
-            connection.request("GET", link.path + ("?" + link.query if link.query else ""))
-            response = connection.getresponse()
-            if response.status != 200:
-                raise CLIError("The protected file could not be retrieved.")
-            return response.read(size + 1)
-        finally:
-            connection.close()
-    except (OSError, ValueError, http.client.HTTPException):
-        raise CLIError("The protected file origin or connection could not be verified.") from None
+def _read_protected_hr_file(
+    ctx: Context, locator: dict[str, Any], expected_path: str, size: int,
+) -> bytes:
+    if (
+        locator.get("download_url") != expected_path
+        or locator.get("requires_auth") is not True
+        or locator.get("expires_in_seconds") != 0
+    ):
+        raise CLIError("The API returned an invalid authenticated file reference.", CONFLICT)
+    content = bytearray()
+    with ctx.stream("GET", expected_path, follow_redirects=False) as response:
+        for chunk in response.iter_bytes(chunk_size=1024 * 1024):
+            if len(content) + len(chunk) > size:
+                raise CLIError("The download exceeds the registered file size.", CONFLICT)
+            content.extend(chunk)
+    return bytes(content)
 
 
 def _download_document(args: argparse.Namespace, ctx: Context) -> dict[str, Any]:
@@ -4967,9 +4935,8 @@ def _download_document(args: argparse.Namespace, ctx: Context) -> dict[str, Any]
     )
     if link["document_id"] != args.document_id or link["version_number"] != args.version:
         raise CLIError("The download does not match the requested version.", CONFLICT)
-    target = urlsplit(ctx.base_url)
-    origin = args.object_origin or f"{target.scheme}://{target.netloc}"
-    content = _read_signed_hr_file(link["download_url"], origin, size)
+    path = f"{HR}/documents/{args.document_id}/download/content?version_number={args.version}"
+    content = _read_protected_hr_file(ctx, link, path, size)
     digest = hashlib.sha256(content).hexdigest()
     if len(content) != size or digest != version["sha256_checksum"]:
         raise CLIError("The downloaded file does not match the registered checksum.", CONFLICT)
@@ -5106,9 +5073,9 @@ def _download_my_company_policy(args: argparse.Namespace, ctx: Context) -> dict[
         or not isinstance(expected, str) or re.fullmatch(r"[0-9a-f]{64}", expected) is None
     ):
         raise CLIError("The policy file size and checksum are unavailable.", CONFLICT)
-    target = urlsplit(ctx.base_url)
-    origin = args.object_origin or f"{target.scheme}://{target.netloc}"
-    content = _read_signed_hr_file(link["download_url"], origin, size)
+    content = _read_protected_hr_file(
+        ctx, link, f"{path}/{args.policy_id}/download/content", size
+    )
     if len(content) != size or hashlib.sha256(content).hexdigest() != expected:
         raise CLIError("The policy file does not match the registered checksum.", CONFLICT)
     try:
@@ -5744,7 +5711,7 @@ def register(registry: Registry) -> None:
     p.add_argument("--document-id", required=True, type=uuid_arg)
     p.add_argument("--version", required=True, type=int)
     p.add_argument("--output", required=True, type=Path)
-    p.add_argument("--object-origin")
+    p.add_argument("--object-origin", help=argparse.SUPPRESS)
 
     registry.add(
         "hr payroll policies list", _list_payroll_policies, permission=PERM_PAYROLL_PREPARE
@@ -6294,7 +6261,7 @@ def register(registry: Registry) -> None:
     )
     p.add_argument("--policy-id", type=uuid_arg, required=True)
     p.add_argument("--output", type=Path, required=True)
-    p.add_argument("--object-origin")
+    p.add_argument("--object-origin", help=argparse.SUPPRESS)
 
     p = registry.add(
         "hr my-policy acknowledge",

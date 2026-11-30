@@ -23,7 +23,7 @@ from xml.etree import ElementTree
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import UploadFile
 from sqlalchemy import String, any_, literal, select
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
@@ -768,15 +768,10 @@ class ImportService:
     async def _import_projects(self, rows: list[ImportRow], actor: User) -> int:
         created = 0
         for row in rows:
-            code = row["code"].strip()
-            existing = await self.session.scalar(
-                select(Project).where(Project.code == code, Project.deleted_at.is_(None))
-            )
-            if existing:
-                continue
-            self.session.add(
-                Project(
-                    code=code,
+            inserted = await self.session.scalar(
+                insert(Project)
+                .values(
+                    code=row["code"].strip(),
                     name=row["name"].strip(),
                     location=row.get("location") or None,
                     description=row.get("scope_of_work") or None,
@@ -789,8 +784,12 @@ class ImportService:
                     contract_number=row.get("contract_number") or None,
                     created_by=actor.id,
                 )
+                .on_conflict_do_nothing(
+                    index_elements=[Project.code], index_where=Project.deleted_at.is_(None)
+                )
+                .returning(Project.id)
             )
-            created += 1
+            created += int(inserted is not None)
         return created
 
     async def _import_suppliers(self, rows: list[ImportRow]) -> int:

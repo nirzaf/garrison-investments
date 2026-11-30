@@ -1,3 +1,4 @@
+import { PhotoPreview } from '../../components/evidence/PhotoPreview';
 import { Button } from '../../components/shared/Button';
 import { Dialog } from '../../components/shared/Dialog';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -19,8 +20,7 @@ import { formatApiError, isAccessDenied, normalizeApiError } from '../../api/err
 import { MAX_REPORT_PHOTOS, PDF_IMAGE_ACCEPT, REPORT_PHOTO_ACCEPT } from '../../api/fileValidation';
 import {
   deletePhoto,
-  getPhotoDownloadUrl,
-  getPhotoThumbnailUrl,
+  usePhotoDownload,
   listPhotos,
   prepareMediaFiles,
   uploadMediaFiles,
@@ -164,6 +164,8 @@ export function SupervisorUpdatePage() {
   const [uploadedFiles, setUploadedFiles] = useState<PhotoRecord[]>([]);
   const [evidenceClassification, setEvidenceClassification] = useState<EvidenceClassification | ''>('');
   const [openingFile, setOpeningFile] = useState(false);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const download = usePhotoDownload();
   const [failedUpload, setFailedUpload] = useState<{
     entityId: string;
     items: MediaUploadIntent[];
@@ -450,11 +452,14 @@ export function SupervisorUpdatePage() {
 
   async function openFile(file: PhotoRecord, preview: boolean) {
     if (file.restricted) return;
+    if (preview) {
+      setPhotoPreview(file.id);
+      return;
+    }
     setOpeningFile(true);
     setError(null);
     try {
-      const url = preview ? await getPhotoThumbnailUrl(file.id) : await getPhotoDownloadUrl(file.id);
-      window.open(url, '_blank', 'noopener,noreferrer');
+      await download(file.id);
     } catch (failure) {
       if (projectAccessEnded(failure)) clearInaccessibleDraft(savedDraft?.project_id ?? selectedProjectId);
       else if (isAccessDenied(failure)) setUploadedFiles((current) => current.filter((item) => item.id !== file.id));
@@ -513,6 +518,9 @@ export function SupervisorUpdatePage() {
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+      {photoPreview && uploadedFiles.some((file) => file.id === photoPreview && !file.restricted) && (
+        <PhotoPreview key={photoPreview} id={photoPreview} onClose={() => setPhotoPreview(null)} />
+      )}
       <section className="space-y-4">
         <div>
           <p className="text-sm font-medium text-brand-600">Reports</p>

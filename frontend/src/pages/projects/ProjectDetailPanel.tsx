@@ -47,19 +47,15 @@ function accessDenied(error: unknown): boolean {
 
 export function ProjectDetailPanel({
   projectId,
-  canManage,
   onClose,
   formOpenRef
 }: {
   projectId: string;
-  canManage: boolean;
   onClose: () => void;
   formOpenRef: RefObject<boolean>;
 }) {
   const { user } = useAuth();
   const canViewFinancial = user?.permissions?.includes('financial:view') ?? false;
-  const isBoqDirector =
-    user?.role === 'managing_director' || user?.role === 'operations_director';
   const [params, setParams] = useSearchParams();
   const [editing, setEditing] = useState(false);
   const [addingBoqItem, setAddingBoqItem] = useState(false);
@@ -70,7 +66,8 @@ export function ProjectDetailPanel({
     queryFn: () => getProject(projectId)
   });
   const project = accessDenied(detail.error) ? undefined : detail.data;
-  const canEdit = canManage && Boolean(project && !project.is_read_only);
+  const actions = project?.allowed_actions ?? [];
+  const canEdit = actions.includes('edit_project');
 
   useEffect(() => {
     formOpenRef.current = editing || addingBoqItem;
@@ -143,7 +140,7 @@ export function ProjectDetailPanel({
               project={project}
               canEdit={canEdit}
               canViewFinancial={canViewFinancial}
-              canAddBoqItem={canEdit && canViewFinancial && isBoqDirector}
+              canEditFinancial={actions.includes('edit_budget')}
               refresh={() => void detail.refetch()}
               editing={editing}
               setEditing={setEditing}
@@ -153,7 +150,7 @@ export function ProjectDetailPanel({
             <ProjectBoq
               project={project}
               canViewFinancial={canViewFinancial}
-              canAddBoqItem={canEdit && canViewFinancial && isBoqDirector}
+              canAddBoqItem={actions.includes('add_boq_item')}
               addingBoqItem={addingBoqItem}
               setAddingBoqItem={setAddingBoqItem}
             />
@@ -162,11 +159,12 @@ export function ProjectDetailPanel({
             <ProjectTeam
               project={project}
               canEdit={canEdit}
-              canReviewHrRequests={canManage}
+              canReviewHrRequests={actions.includes('review_hr_assignments')}
               active={tab === 'team'}
             />
           </div>
-          <ProjectTimeline project={project} canEdit={canEdit} active={tab === 'timeline'} />
+          <ProjectTimeline project={project} canEdit={actions.includes('manage_tasks')}
+            active={tab === 'timeline'} />
         </>
       )}
     </section>
@@ -177,7 +175,7 @@ function ProjectOverview({
   project,
   canEdit,
   canViewFinancial,
-  canAddBoqItem,
+  canEditFinancial,
   refresh,
   editing,
   setEditing
@@ -185,7 +183,7 @@ function ProjectOverview({
   project: ProjectDetail;
   canEdit: boolean;
   canViewFinancial: boolean;
-  canAddBoqItem: boolean;
+  canEditFinancial: boolean;
   refresh: () => void;
   editing: boolean;
   setEditing: (editing: boolean) => void;
@@ -233,7 +231,7 @@ function ProjectOverview({
         <ProjectEditor
           project={project}
           canSave={canEdit}
-          canEditFinancial={canAddBoqItem}
+          canEditFinancial={canEditFinancial}
           onClose={() => setEditing(false)}
           refresh={refresh}
         />

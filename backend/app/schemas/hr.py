@@ -1233,7 +1233,8 @@ class HrDocumentDownloadResponse(BaseModel):
     version_number: int
     file_name: str
     download_url: str
-    expires_in_seconds: int
+    expires_in_seconds: Literal[0]
+    requires_auth: Literal[True]
 
 
 class MyPolicyFileResponse(HrDocumentDownloadResponse):

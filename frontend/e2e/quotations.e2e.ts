@@ -93,11 +93,40 @@ test('owners record, search, edit and replace quotation PDFs, and directors can 
   const replace = page.locator('form').getByRole('button', { name: 'Replace PDF', exact: true });
   await expect(replace).toBeDisabled();
   await page.getByLabel('Replace the current PDF', { exact: true }).check();
-  await replace.click();
-  await expect(row.getByRole('button', { name: 'Download PDF', exact: false })).toHaveAttribute(
-    'title',
-    'replacement.pdf'
-  );
+
+  let staleCaptured!: () => void;
+  let releaseStale!: () => void;
+  const captured = new Promise<void>((resolve) => { staleCaptured = resolve; });
+  const deferred = new Promise<void>((resolve) => { releaseStale = resolve; });
+  let delayed = false;
+  await page.route('**/api/v1/quotations?*', async (route) => {
+    const search = new URL(route.request().url()).searchParams.get('search');
+    if (search !== number.toUpperCase() || delayed) return route.fallback();
+    delayed = true;
+    const beforeReplacement = await route.fetch();
+    const previous = await beforeReplacement.json();
+    expect(previous.items[0].attachment.original_name).toBe('original.pdf');
+    staleCaptured();
+    await deferred;
+    await route.fulfill({ response: beforeReplacement }).catch(() => {});
+  });
+  try {
+    await page.getByLabel('Search quotations').fill(number.toUpperCase());
+    await captured;
+    const replaced = page.waitForResponse((response) =>
+      response.url().endsWith(`${endpoint}/${record.id}/attachment`) &&
+      response.request().method() === 'POST'
+    );
+    await replace.click();
+    expect((await replaced).status()).toBe(201);
+    await expect(row.getByRole('button', { name: 'Download PDF', exact: false })).toHaveAttribute(
+      'title',
+      'replacement.pdf'
+    );
+  } finally {
+    releaseStale();
+    await page.unroute('**/api/v1/quotations?*');
+  }
 
   const directorPage = await browser.newPage();
   try {
@@ -115,13 +144,16 @@ test('owners record, search, edit and replace quotation PDFs, and directors can 
       await directorPage.evaluate(() => document.documentElement.scrollWidth)
     ).toBeLessThanOrEqual(375);
     const preview = card.getByRole('button', { name: /Preview PDF/ });
+    const previewBytes = directorPage.waitForResponse((response) =>
+      response.url().endsWith(`${endpoint}/${record.id}/preview/content`) && response.ok()
+    );
     await preview.focus();
     await directorPage.keyboard.press('Enter');
     const openPdf = directorPage.getByRole('link', { name: 'Open PDF preview' });
     await expect(openPdf).toBeVisible();
     const previewUrl = await openPdf.getAttribute('href');
-    expect(previewUrl).toBeTruthy();
-    const inline = await request.get(previewUrl!);
+    expect(previewUrl).toMatch(/^blob:/);
+    const inline = await previewBytes;
     expect(await inline.body()).toEqual(pdf('replacement.pdf').buffer);
     await directorPage.getByRole('button', { name: 'Close preview' }).click();
     await expect(openPdf).toHaveCount(0);
@@ -133,9 +165,12 @@ test('owners record, search, edit and replace quotation PDFs, and directors can 
       (response) => response.url().endsWith(`${endpoint}/${record.id}/download`) && response.ok()
     );
     await readOnly.getByRole('button', { name: 'Download PDF', exact: false }).click();
-    const { url, expires_in_seconds } = await (await issued).json();
-    expect(expires_in_seconds).toBe(300);
-    const bytes = await request.get(url);
+    const locator = await (await issued).json();
+    expect(locator).toEqual({
+      url: `${endpoint}/${record.id}/download/content`, expires_in_seconds: 0, requires_auth: true
+    });
+    expect((await request.get(locator.url)).status()).toBe(401);
+    const bytes = await request.get(locator.url, { headers: director });
     expect(bytes.ok()).toBeTruthy();
     expect(await bytes.body()).toEqual(pdf('replacement.pdf').buffer);
     expect(

@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import { normalizeProtectedFileUrl } from './fileUrls';
+import { fetchKnownProtectedContent, verifyFileRecordId } from './fileUrls';
 import type { components } from './schema';
 
 export type StorageLocationRecord = components['schemas']['LocationResponse'];
@@ -60,11 +60,11 @@ export async function uploadSupplierTdsDocument(
   return data;
 }
 
-export async function getSupplierTdsDocumentUrl(supplierId: string) {
-  const { data } = await apiClient.get<SupplierDocumentUrl>(
-    `/suppliers/${supplierId}/tds-document`
-  );
-  return { ...data, url: normalizeProtectedFileUrl(data.url) };
+export async function getSupplierTdsDocument(supplierId: string, signal: AbortSignal) {
+  verifyFileRecordId(supplierId);
+  const path = `/suppliers/${supplierId}/tds-document`;
+  const { data } = await apiClient.get<SupplierDocumentUrl>(path, { signal });
+  return fetchKnownProtectedContent(data, `${path}/content`, 30 * 1024 * 1024, signal);
 }
 
 export async function listLocations() {

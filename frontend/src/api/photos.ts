@@ -1,8 +1,10 @@
+import { useEffect, useRef } from 'react';
+
 import { apiClient, sessionRequestConfig } from './client';
 import { formatApiError, isAccessDenied } from './errors';
 import { classifyReportFile, type ReportFileKind } from './fileValidation';
 import type { OfflineScope } from './offlineDb';
-import { normalizeProtectedFileUrl } from './fileUrls';
+import { downloadProtectedBlob, fetchProtectedPhoto } from './fileUrls';
 import type { components } from './schema';
 import type { EvidenceClassification } from '../components/evidence/EvidenceClassificationField';
 
@@ -172,12 +174,14 @@ export async function recoverPhoto(photoId: string, reason?: string): Promise<Ph
   return response.data;
 }
 
-export async function getPhotoDownloadUrl(photoId: string): Promise<string> {
-  const response = await apiClient.get<ProtectedFileUrl>(`/photos/${photoId}/download`);
-  return normalizeProtectedFileUrl(response.data.url);
-}
-
-export async function getPhotoThumbnailUrl(photoId: string): Promise<string> {
-  const response = await apiClient.get<ProtectedFileUrl>(`/photos/${photoId}/thumbnail`);
-  return normalizeProtectedFileUrl(response.data.url);
+export function usePhotoDownload() {
+  const inFlight = useRef<AbortController>(null);
+  useEffect(() => () => inFlight.current?.abort(), []);
+  return async (photoId: string) => {
+    inFlight.current?.abort();
+    const controller = new AbortController();
+    inFlight.current = controller;
+    const file = await fetchProtectedPhoto(photoId, 'download', controller.signal);
+    if (!controller.signal.aborted) downloadProtectedBlob(file.blob, file.filename);
+  };
 }

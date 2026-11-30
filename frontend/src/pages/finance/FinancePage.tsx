@@ -1,15 +1,16 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import { labelledAmount, useBusinessPolicy } from '../../api/businessPolicy';
+import { downloadProtectedBlob } from '../../api/fileUrls';
 import { formatApiError } from '../../api/errors';
 import {
   createPayment,
   getBudgetSummary,
   getInvoice,
-  getInvoiceAttachmentUrl,
+  getInvoiceAttachment,
   listInvoices,
   updateInvoice,
   uploadInvoiceAttachment,
@@ -326,7 +327,8 @@ function InvoiceDetails({
     payload: PaymentCreatePayload;
   } | null>(null);
   const [attachment, setAttachment] = useState<File>();
-  const [downloadUrl, setDownloadUrl] = useState('');
+  const downloadRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => downloadRequest.current?.abort(), []);
   const [rejecting, setRejecting] = useState(false);
   const [decisionNotes, setDecisionNotes] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
@@ -406,8 +408,10 @@ function InvoiceDetails({
     setPending(true);
     setError('');
     try {
-      const { url } = await getInvoiceAttachmentUrl(invoice.id);
-      setDownloadUrl(url);
+      const request = new AbortController();
+      downloadRequest.current = request;
+      const file = await getInvoiceAttachment(invoice.id, request.signal);
+      if (!request.signal.aborted) downloadProtectedBlob(file.blob, file.filename);
     } catch (failure) {
       setError(formatApiError(failure, 'Unable to open the attachment.'));
     } finally {
@@ -550,7 +554,6 @@ function InvoiceDetails({
                   () => uploadInvoiceAttachment(invoice.id, attachment),
                   () => {
                     setAttachment(undefined);
-                    setDownloadUrl('');
                     if (fileInput.current) fileInput.current.value = '';
                   }
                 );
@@ -566,18 +569,8 @@ function InvoiceDetails({
                 type="button"
                 onClick={() => void downloadAttachment()}
               >
-                Get attachment link
+                Download attachment
               </button>
-            )}
-            {downloadUrl && (
-              <a
-                href={downloadUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-sm underline"
-              >
-                Open attachment
-              </a>
             )}
           </div>
         </fieldset>

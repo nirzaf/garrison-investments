@@ -15,7 +15,7 @@ from app.schemas.photos import (
     ProtectedFileUrlResponse,
 )
 from app.services.idempotency import validate_key
-from app.services.photo_service import PHOTO_RECOVERY_DAYS, SIGNED_URL_SECONDS, PhotoService
+from app.services.photo_service import PHOTO_RECOVERY_DAYS, PhotoService
 from app.services.storage_service import release_read_preflight
 from app.utils.exceptions import AppException
 from app.utils.permissions import (
@@ -234,9 +234,11 @@ async def get_file_download_url(
     current_user: CurrentUser,
     session: DbSession,
 ) -> ProtectedFileUrlResponse:
-    url = await PhotoService(session).signed_url(photo_id, variant="original", actor=current_user)
+    await PhotoService(session).describe_content(photo_id, variant="original", actor=current_user)
     response.headers["Cache-Control"] = "no-store"
-    return ProtectedFileUrlResponse(url=url, expires_in_seconds=SIGNED_URL_SECONDS)
+    return ProtectedFileUrlResponse(
+        url=f"/api/v1/photos/{photo_id}/download/content", expires_in_seconds=0, requires_auth=True,
+    )
 
 
 @router.get("/{photo_id}/thumbnail", response_model=ProtectedFileUrlResponse)
@@ -246,9 +248,36 @@ async def get_thumbnail_url(
     current_user: CurrentUser,
     session: DbSession,
 ) -> ProtectedFileUrlResponse:
-    url = await PhotoService(session).signed_url(photo_id, variant="thumbnail", actor=current_user)
+    await PhotoService(session).describe_content(photo_id, variant="thumbnail", actor=current_user)
     response.headers["Cache-Control"] = "no-store"
-    return ProtectedFileUrlResponse(url=url, expires_in_seconds=SIGNED_URL_SECONDS)
+    return ProtectedFileUrlResponse(
+        url=f"/api/v1/photos/{photo_id}/thumbnail/content",
+        expires_in_seconds=0, requires_auth=True,
+    )
+
+
+@router.get("/{photo_id}/download/content", response_model=None)
+async def get_file_content(
+    photo_id: UUID,
+    current_user: CurrentUser,
+    session: DbSession,
+    range_header: Annotated[str | None, Header(alias="Range")] = None,
+) -> Response:
+    return await PhotoService(session).download_content(
+        photo_id, variant="original", actor=current_user, range_header=range_header,
+    )
+
+
+@router.get("/{photo_id}/thumbnail/content", response_model=None)
+async def get_thumbnail_content(
+    photo_id: UUID,
+    current_user: CurrentUser,
+    session: DbSession,
+    range_header: Annotated[str | None, Header(alias="Range")] = None,
+) -> Response:
+    return await PhotoService(session).download_content(
+        photo_id, variant="thumbnail", actor=current_user, range_header=range_header,
+    )
 
 
 @router.patch("/{photo_id}/classification", response_model=PhotoResponse)

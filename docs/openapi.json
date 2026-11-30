@@ -6959,8 +6959,14 @@
       "DocumentDownloadResponse": {
         "properties": {
           "expires_in_seconds": {
+            "const": 0,
             "title": "Expires In Seconds",
             "type": "integer"
+          },
+          "requires_auth": {
+            "const": true,
+            "title": "Requires Auth",
+            "type": "boolean"
           },
           "superseded_warning": {
             "title": "Superseded Warning",
@@ -6974,6 +6980,7 @@
         "required": [
           "url",
           "expires_in_seconds",
+          "requires_auth",
           "superseded_warning"
         ],
         "title": "DocumentDownloadResponse",
@@ -11575,12 +11582,18 @@
             "type": "string"
           },
           "expires_in_seconds": {
+            "const": 0,
             "title": "Expires In Seconds",
             "type": "integer"
           },
           "file_name": {
             "title": "File Name",
             "type": "string"
+          },
+          "requires_auth": {
+            "const": true,
+            "title": "Requires Auth",
+            "type": "boolean"
           },
           "version_number": {
             "title": "Version Number",
@@ -11592,7 +11605,8 @@
           "version_number",
           "file_name",
           "download_url",
-          "expires_in_seconds"
+          "expires_in_seconds",
+          "requires_auth"
         ],
         "title": "HrDocumentDownloadResponse",
         "type": "object"
@@ -14269,8 +14283,14 @@
       "InvoiceAttachmentUrlResponse": {
         "properties": {
           "expires_in_seconds": {
+            "const": 0,
             "title": "Expires In Seconds",
             "type": "integer"
+          },
+          "requires_auth": {
+            "const": true,
+            "title": "Requires Auth",
+            "type": "boolean"
           },
           "url": {
             "title": "Url",
@@ -14279,7 +14299,8 @@
         },
         "required": [
           "url",
-          "expires_in_seconds"
+          "expires_in_seconds",
+          "requires_auth"
         ],
         "title": "InvoiceAttachmentUrlResponse",
         "type": "object"
@@ -19753,6 +19774,7 @@
             "type": "string"
           },
           "expires_in_seconds": {
+            "const": 0,
             "title": "Expires In Seconds",
             "type": "integer"
           },
@@ -19770,6 +19792,11 @@
               }
             ],
             "title": "File Size"
+          },
+          "requires_auth": {
+            "const": true,
+            "title": "Requires Auth",
+            "type": "boolean"
           },
           "sha256_checksum": {
             "anyOf": [
@@ -19793,6 +19820,7 @@
           "file_name",
           "download_url",
           "expires_in_seconds",
+          "requires_auth",
           "file_size",
           "sha256_checksum"
         ],
@@ -26365,6 +26393,20 @@
             ],
             "title": "Actual End Date"
           },
+          "allowed_actions": {
+            "items": {
+              "enum": [
+                "edit_project",
+                "edit_budget",
+                "add_boq_item",
+                "manage_tasks",
+                "review_hr_assignments"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
           "allowed_member_actions": {
             "items": {
               "enum": [
@@ -26730,16 +26772,9 @@
       "ProjectMemberCreateRequest": {
         "properties": {
           "expected_revision": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expected Revision"
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
           },
           "role_in_project": {
             "anyOf": [
@@ -26760,7 +26795,8 @@
           }
         },
         "required": [
-          "user_id"
+          "user_id",
+          "expected_revision"
         ],
         "title": "ProjectMemberCreateRequest",
         "type": "object"
@@ -27784,8 +27820,14 @@
       "ProtectedFileUrlResponse": {
         "properties": {
           "expires_in_seconds": {
+            "const": 0,
             "title": "Expires In Seconds",
             "type": "integer"
+          },
+          "requires_auth": {
+            "const": true,
+            "title": "Requires Auth",
+            "type": "boolean"
           },
           "url": {
             "title": "Url",
@@ -27794,7 +27836,8 @@
         },
         "required": [
           "url",
-          "expires_in_seconds"
+          "expires_in_seconds",
+          "requires_auth"
         ],
         "title": "ProtectedFileUrlResponse",
         "type": "object"
@@ -27843,8 +27886,14 @@
       "QuotationDownloadResponse": {
         "properties": {
           "expires_in_seconds": {
+            "const": 0,
             "title": "Expires In Seconds",
             "type": "integer"
+          },
+          "requires_auth": {
+            "const": true,
+            "title": "Requires Auth",
+            "type": "boolean"
           },
           "url": {
             "title": "Url",
@@ -27853,7 +27902,8 @@
         },
         "required": [
           "url",
-          "expires_in_seconds"
+          "expires_in_seconds",
+          "requires_auth"
         ],
         "title": "QuotationDownloadResponse",
         "type": "object"
@@ -33449,8 +33499,14 @@
       "SupplierDocumentUrlResponse": {
         "properties": {
           "expires_in_seconds": {
+            "const": 0,
             "title": "Expires In Seconds",
             "type": "integer"
+          },
+          "requires_auth": {
+            "const": true,
+            "title": "Requires Auth",
+            "type": "boolean"
           },
           "url": {
             "title": "Url",
@@ -33459,7 +33515,8 @@
         },
         "required": [
           "url",
-          "expires_in_seconds"
+          "expires_in_seconds",
+          "requires_auth"
         ],
         "title": "SupplierDocumentUrlResponse",
         "type": "object"
@@ -43479,6 +43536,93 @@
         ]
       }
     },
+    "/api/v1/documents/{document_id}/download/content": {
+      "get": {
+        "operationId": "get_document_content_api_v1_documents__document_id__download_content_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Range"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AppErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Get Document Content Api V1 Documents  Document Id  Download Content Get"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Document Content",
+        "tags": [
+          "Documents"
+        ]
+      }
+    },
     "/api/v1/documents/{document_id}/versions": {
       "get": {
         "operationId": "list_document_versions_api_v1_documents__document_id__versions_get",
@@ -44517,6 +44661,76 @@
           }
         ],
         "summary": "Upload Invoice Attachment",
+        "tags": [
+          "Finance"
+        ]
+      }
+    },
+    "/api/v1/finance/invoices/{invoice_id}/attachment/content": {
+      "get": {
+        "operationId": "get_invoice_attachment_content_api_v1_finance_invoices__invoice_id__attachment_content_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Range"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AppErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Get Invoice Attachment Content Api V1 Finance Invoices  Invoice Id  Attachment Content Get"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Invoice Attachment Content",
         "tags": [
           "Finance"
         ]
@@ -48569,6 +48783,93 @@
           }
         ],
         "summary": "Download Hr Document",
+        "tags": [
+          "HR & Workforce"
+        ]
+      }
+    },
+    "/api/v1/hr/documents/{document_id}/download/content": {
+      "get": {
+        "operationId": "download_hr_document_content_api_v1_hr_documents__document_id__download_content_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version_number",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version Number"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Range"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AppErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Download Hr Document Content Api V1 Hr Documents  Document Id  Download Content Get"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Download Hr Document Content",
         "tags": [
           "HR & Workforce"
         ]
@@ -53390,6 +53691,76 @@
         ]
       }
     },
+    "/api/v1/hr/me/documents/{document_id}/download/content": {
+      "get": {
+        "operationId": "download_my_hr_document_content_api_v1_hr_me_documents__document_id__download_content_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Range"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AppErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Download My Hr Document Content Api V1 Hr Me Documents  Document Id  Download Content Get"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Download My Hr Document Content",
+        "tags": [
+          "HR & Workforce"
+        ]
+      }
+    },
     "/api/v1/hr/me/leave-balances": {
       "get": {
         "operationId": "get_my_leave_balances_api_v1_hr_me_leave_balances_get",
@@ -54665,6 +55036,76 @@
           }
         ],
         "summary": "Download My Policy",
+        "tags": [
+          "HR & Workforce"
+        ]
+      }
+    },
+    "/api/v1/hr/me/policies/{policy_id}/download/content": {
+      "get": {
+        "operationId": "download_my_policy_content_api_v1_hr_me_policies__policy_id__download_content_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "policy_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Policy Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Range"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AppErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Download My Policy Content Api V1 Hr Me Policies  Policy Id  Download Content Get"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Download My Policy Content",
         "tags": [
           "HR & Workforce"
         ]
@@ -56340,6 +56781,76 @@
           }
         ],
         "summary": "Download Offer Document",
+        "tags": [
+          "HR & Workforce"
+        ]
+      }
+    },
+    "/api/v1/hr/offers/{offer_id}/document/content": {
+      "get": {
+        "operationId": "download_offer_document_content_api_v1_hr_offers__offer_id__document_content_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "offer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Offer Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Range"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AppErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Download Offer Document Content Api V1 Hr Offers  Offer Id  Document Content Get"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Download Offer Document Content",
         "tags": [
           "HR & Workforce"
         ]
@@ -67212,6 +67723,76 @@
         ]
       }
     },
+    "/api/v1/photos/{photo_id}/download/content": {
+      "get": {
+        "operationId": "get_file_content_api_v1_photos__photo_id__download_content_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Photo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Range"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AppErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Get File Content Api V1 Photos  Photo Id  Download Content Get"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get File Content",
+        "tags": [
+          "Photos"
+        ]
+      }
+    },
     "/api/v1/photos/{photo_id}/recover": {
       "post": {
         "operationId": "recover_file_api_v1_photos__photo_id__recover_post",
@@ -67341,6 +67922,76 @@
         ]
       }
     },
+    "/api/v1/photos/{photo_id}/thumbnail/content": {
+      "get": {
+        "operationId": "get_thumbnail_content_api_v1_photos__photo_id__thumbnail_content_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Photo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Range"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AppErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Get Thumbnail Content Api V1 Photos  Photo Id  Thumbnail Content Get"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Thumbnail Content",
+        "tags": [
+          "Photos"
+        ]
+      }
+    },
     "/api/v1/projects": {
       "get": {
         "operationId": "list_projects_api_v1_projects_get",
@@ -67464,6 +68115,24 @@
       },
       "post": {
         "operationId": "create_project_api_v1_projects_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -68779,6 +69448,76 @@
         ]
       }
     },
+    "/api/v1/quotations/{quotation_id}/download/content": {
+      "get": {
+        "operationId": "download_quotation_content_api_v1_quotations__quotation_id__download_content_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Range"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AppErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Download Quotation Content Api V1 Quotations  Quotation Id  Download Content Get"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Download Quotation Content",
+        "tags": [
+          "Quotations"
+        ]
+      }
+    },
     "/api/v1/quotations/{quotation_id}/preview": {
       "get": {
         "operationId": "preview_quotation_api_v1_quotations__quotation_id__preview_get",
@@ -68830,6 +69569,76 @@
           }
         ],
         "summary": "Preview Quotation",
+        "tags": [
+          "Quotations"
+        ]
+      }
+    },
+    "/api/v1/quotations/{quotation_id}/preview/content": {
+      "get": {
+        "operationId": "preview_quotation_content_api_v1_quotations__quotation_id__preview_content_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Range"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AppErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Preview Quotation Content Api V1 Quotations  Quotation Id  Preview Content Get"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Quotation Content",
         "tags": [
           "Quotations"
         ]
@@ -69107,6 +69916,62 @@
           }
         ],
         "summary": "List Report Project Options",
+        "tags": [
+          "Daily Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/project-options/{project_id}": {
+      "get": {
+        "operationId": "get_report_project_option_api_v1_reports_project_options__project_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOption"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AppErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Get Report Project Option Api V1 Reports Project Options  Project Id  Get"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Report Project Option",
         "tags": [
           "Daily Reports"
         ]
@@ -70716,6 +71581,76 @@
           }
         ],
         "summary": "Upload Tds Document",
+        "tags": [
+          "Suppliers"
+        ]
+      }
+    },
+    "/api/v1/suppliers/{supplier_id}/tds-document/content": {
+      "get": {
+        "operationId": "get_tds_attachment_content_api_v1_suppliers__supplier_id__tds_document_content_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "supplier_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Supplier Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Range"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AppErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Get Tds Attachment Content Api V1 Suppliers  Supplier Id  Tds Document Content Get"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Tds Attachment Content",
         "tags": [
           "Suppliers"
         ]

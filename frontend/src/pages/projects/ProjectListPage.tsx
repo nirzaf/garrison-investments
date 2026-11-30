@@ -209,7 +209,6 @@ export function ProjectListPage() {
         <ProjectDetailPanel
           key={projectId}
           projectId={projectId}
-          canManage={canManage}
           onClose={() => setProjectId('')}
           formOpenRef={projectFormOpen}
         />

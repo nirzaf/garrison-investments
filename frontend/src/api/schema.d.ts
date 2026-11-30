@@ -465,6 +465,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{document_id}/download/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Document Content */
+        get: operations["get_document_content_api_v1_documents__document_id__download_content_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{document_id}/versions": {
         parameters: {
             query?: never;
@@ -616,6 +633,23 @@ export interface paths {
         put?: never;
         /** Upload Invoice Attachment */
         post: operations["upload_invoice_attachment_api_v1_finance_invoices__invoice_id__attachment_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/invoices/{invoice_id}/attachment/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Invoice Attachment Content */
+        get: operations["get_invoice_attachment_content_api_v1_finance_invoices__invoice_id__attachment_content_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1461,6 +1495,23 @@ export interface paths {
         };
         /** Download Hr Document */
         get: operations["download_hr_document_api_v1_hr_documents__document_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hr/documents/{document_id}/download/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Hr Document Content */
+        get: operations["download_hr_document_content_api_v1_hr_documents__document_id__download_content_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2520,6 +2571,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hr/me/documents/{document_id}/download/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download My Hr Document Content */
+        get: operations["download_my_hr_document_content_api_v1_hr_me_documents__document_id__download_content_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/hr/me/leave-balances": {
         parameters: {
             query?: never;
@@ -2820,6 +2888,23 @@ export interface paths {
         };
         /** Download My Policy */
         get: operations["download_my_policy_api_v1_hr_me_policies__policy_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hr/me/policies/{policy_id}/download/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download My Policy Content */
+        get: operations["download_my_policy_content_api_v1_hr_me_policies__policy_id__download_content_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3150,6 +3235,23 @@ export interface paths {
         };
         /** Download Offer Document */
         get: operations["download_offer_document_api_v1_hr_offers__offer_id__document_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hr/offers/{offer_id}/document/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Offer Document Content */
+        get: operations["download_offer_document_content_api_v1_hr_offers__offer_id__document_content_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5331,6 +5433,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/photos/{photo_id}/download/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get File Content */
+        get: operations["get_file_content_api_v1_photos__photo_id__download_content_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/photos/{photo_id}/recover": {
         parameters: {
             query?: never;
@@ -5357,6 +5476,23 @@ export interface paths {
         };
         /** Get Thumbnail Url */
         get: operations["get_thumbnail_url_api_v1_photos__photo_id__thumbnail_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/photos/{photo_id}/thumbnail/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Thumbnail Content */
+        get: operations["get_thumbnail_content_api_v1_photos__photo_id__thumbnail_content_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5608,6 +5744,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/quotations/{quotation_id}/download/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Quotation Content */
+        get: operations["download_quotation_content_api_v1_quotations__quotation_id__download_content_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/quotations/{quotation_id}/preview": {
         parameters: {
             query?: never;
@@ -5617,6 +5770,23 @@ export interface paths {
         };
         /** Preview Quotation */
         get: operations["preview_quotation_api_v1_quotations__quotation_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quotations/{quotation_id}/preview/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview Quotation Content */
+        get: operations["preview_quotation_content_api_v1_quotations__quotation_id__preview_content_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5652,6 +5822,23 @@ export interface paths {
         };
         /** List Report Project Options */
         get: operations["list_report_project_options_api_v1_reports_project_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/project-options/{project_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Report Project Option */
+        get: operations["get_report_project_option_api_v1_reports_project_options__project_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5999,6 +6186,23 @@ export interface paths {
         put?: never;
         /** Upload Tds Document */
         post: operations["upload_tds_document_api_v1_suppliers__supplier_id__tds_document_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/suppliers/{supplier_id}/tds-document/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Tds Attachment Content */
+        get: operations["get_tds_attachment_content_api_v1_suppliers__supplier_id__tds_document_content_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -9843,8 +10047,16 @@ export interface components {
         };
         /** DocumentDownloadResponse */
         DocumentDownloadResponse: {
-            /** Expires In Seconds */
-            expires_in_seconds: number;
+            /**
+             * Expires In Seconds
+             * @constant
+             */
+            expires_in_seconds: 0;
+            /**
+             * Requires Auth
+             * @constant
+             */
+            requires_auth: true;
             /** Superseded Warning */
             superseded_warning: boolean;
             /** Url */
@@ -11330,10 +11542,18 @@ export interface components {
             document_id: string;
             /** Download Url */
             download_url: string;
-            /** Expires In Seconds */
-            expires_in_seconds: number;
+            /**
+             * Expires In Seconds
+             * @constant
+             */
+            expires_in_seconds: 0;
             /** File Name */
             file_name: string;
+            /**
+             * Requires Auth
+             * @constant
+             */
+            requires_auth: true;
             /** Version Number */
             version_number: number;
         };
@@ -12262,8 +12482,16 @@ export interface components {
         };
         /** InvoiceAttachmentUrlResponse */
         InvoiceAttachmentUrlResponse: {
-            /** Expires In Seconds */
-            expires_in_seconds: number;
+            /**
+             * Expires In Seconds
+             * @constant
+             */
+            expires_in_seconds: 0;
+            /**
+             * Requires Auth
+             * @constant
+             */
+            requires_auth: true;
             /** Url */
             url: string;
         };
@@ -14202,12 +14430,20 @@ export interface components {
             document_id: string;
             /** Download Url */
             download_url: string;
-            /** Expires In Seconds */
-            expires_in_seconds: number;
+            /**
+             * Expires In Seconds
+             * @constant
+             */
+            expires_in_seconds: 0;
             /** File Name */
             file_name: string;
             /** File Size */
             file_size: number | null;
+            /**
+             * Requires Auth
+             * @constant
+             */
+            requires_auth: true;
             /** Sha256 Checksum */
             sha256_checksum: string | null;
             /** Version Number */
@@ -16491,6 +16727,8 @@ export interface components {
         ProjectDetailResponse: {
             /** Actual End Date */
             actual_end_date: string | null;
+            /** Allowed Actions */
+            allowed_actions?: ("edit_project" | "edit_budget" | "add_boq_item" | "manage_tasks" | "review_hr_assignments")[];
             /** Allowed Member Actions */
             allowed_member_actions?: ("assign" | "revoke")[];
             /** Boq Items */
@@ -16604,7 +16842,7 @@ export interface components {
         /** ProjectMemberCreateRequest */
         ProjectMemberCreateRequest: {
             /** Expected Revision */
-            expected_revision?: number | null;
+            expected_revision: number;
             /** Role In Project */
             role_in_project?: string | null;
             /**
@@ -16889,8 +17127,16 @@ export interface components {
         };
         /** ProtectedFileUrlResponse */
         ProtectedFileUrlResponse: {
-            /** Expires In Seconds */
-            expires_in_seconds: number;
+            /**
+             * Expires In Seconds
+             * @constant
+             */
+            expires_in_seconds: 0;
+            /**
+             * Requires Auth
+             * @constant
+             */
+            requires_auth: true;
             /** Url */
             url: string;
         };
@@ -16920,8 +17166,16 @@ export interface components {
         };
         /** QuotationDownloadResponse */
         QuotationDownloadResponse: {
-            /** Expires In Seconds */
-            expires_in_seconds: number;
+            /**
+             * Expires In Seconds
+             * @constant
+             */
+            expires_in_seconds: 0;
+            /**
+             * Requires Auth
+             * @constant
+             */
+            requires_auth: true;
             /** Url */
             url: string;
         };
@@ -19010,8 +19264,16 @@ export interface components {
         };
         /** SupplierDocumentUrlResponse */
         SupplierDocumentUrlResponse: {
-            /** Expires In Seconds */
-            expires_in_seconds: number;
+            /**
+             * Expires In Seconds
+             * @constant
+             */
+            expires_in_seconds: 0;
+            /**
+             * Requires Auth
+             * @constant
+             */
+            requires_auth: true;
             /** Url */
             url: string;
         };
@@ -23258,6 +23520,41 @@ export interface operations {
             };
         };
     };
+    get_document_content_api_v1_documents__document_id__download_content_get: {
+        parameters: {
+            query?: {
+                version_id?: string | null;
+            };
+            header?: {
+                Range?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
     list_document_versions_api_v1_documents__document_id__versions_get: {
         parameters: {
             query?: never;
@@ -23685,6 +23982,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvoiceResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    get_invoice_attachment_content_api_v1_finance_invoices__invoice_id__attachment_content_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Range?: string | null;
+            };
+            path: {
+                invoice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Invalid request */
@@ -25756,6 +26086,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HrDocumentDownloadResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    download_hr_document_content_api_v1_hr_documents__document_id__download_content_get: {
+        parameters: {
+            query?: {
+                version_number?: number | null;
+            };
+            header?: {
+                Range?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Invalid request */
@@ -28255,6 +28620,39 @@ export interface operations {
             };
         };
     };
+    download_my_hr_document_content_api_v1_hr_me_documents__document_id__download_content_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Range?: string | null;
+            };
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
     get_my_leave_balances_api_v1_hr_me_leave_balances_get: {
         parameters: {
             query?: {
@@ -28890,6 +29288,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MyPolicyFileResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    download_my_policy_content_api_v1_hr_me_policies__policy_id__download_content_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Range?: string | null;
+            };
+            path: {
+                policy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Invalid request */
@@ -29751,6 +30182,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HrDocumentDownloadResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    download_offer_document_content_api_v1_hr_offers__offer_id__document_content_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Range?: string | null;
+            };
+            path: {
+                offer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Invalid request */
@@ -34974,6 +35438,39 @@ export interface operations {
             };
         };
     };
+    get_file_content_api_v1_photos__photo_id__download_content_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Range?: string | null;
+            };
+            path: {
+                photo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
     recover_file_api_v1_photos__photo_id__recover_post: {
         parameters: {
             query?: never;
@@ -35040,6 +35537,39 @@ export interface operations {
             };
         };
     };
+    get_thumbnail_content_api_v1_photos__photo_id__thumbnail_content_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Range?: string | null;
+            };
+            path: {
+                photo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
     list_projects_api_v1_projects_get: {
         parameters: {
             query?: {
@@ -35079,7 +35609,9 @@ export interface operations {
     create_project_api_v1_projects_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -35716,6 +36248,39 @@ export interface operations {
             };
         };
     };
+    download_quotation_content_api_v1_quotations__quotation_id__download_content_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Range?: string | null;
+            };
+            path: {
+                quotation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
     preview_quotation_api_v1_quotations__quotation_id__preview_get: {
         parameters: {
             query?: never;
@@ -35734,6 +36299,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QuotationDownloadResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_quotation_content_api_v1_quotations__quotation_id__preview_content_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Range?: string | null;
+            };
+            path: {
+                quotation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Invalid request */
@@ -35838,6 +36436,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectOptionListResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    get_report_project_option_api_v1_reports_project_options__project_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOption"];
                 };
             };
             /** @description Invalid request */
@@ -36668,6 +37297,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SupplierResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    get_tds_attachment_content_api_v1_suppliers__supplier_id__tds_document_content_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Range?: string | null;
+            };
+            path: {
+                supplier_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Invalid request */

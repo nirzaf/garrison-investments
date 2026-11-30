@@ -1,5 +1,4 @@
 import { apiClient } from './client';
-import { normalizeProjectCreate, type ProjectSetupDraft } from './projectSetup';
 import type { components } from './schema';
 
 export type ProjectRecord = components['schemas']['ProjectResponse'];
@@ -71,10 +70,13 @@ export async function listDocumentProjectOptions(params: {
   return response.data;
 }
 
-export async function createProject(payload: ProjectSetupDraft): Promise<ProjectRecord> {
+export async function createProject(
+  payload: components['schemas']['ProjectCreateRequest'], key: string
+): Promise<ProjectRecord> {
   const response = await apiClient.post<ProjectRecord>(
     '/projects',
-    normalizeProjectCreate(payload)
+    payload,
+    { headers: { 'Idempotency-Key': key } }
   );
   return response.data;
 }

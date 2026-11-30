@@ -135,6 +135,12 @@ describe('queued report file rules shared with the worker', () => {
       retryAfter: Number.MAX_SAFE_INTEGER
     });
     expect(fileRules.uploadRetry(4, true, 1000)).toEqual({ attempts: 1, retryAfter: 3000 });
+    expect(fileRules.uploadRetry(1, false, 1000, '30'))
+      .toEqual({ attempts: 2, retryAfter: 31000, serverRetryAfter: 31000 });
+    expect(fileRules.waitingToRetry({ serverRetryAfter: 31000 }, true, 1000)).toBe(true);
+    expect(fileRules.waitingToRetry({ retryAfter: 5000 }, true, 1000)).toBe(false);
+    expect(fileRules.uploadRetry(1, false, 1000, 'invalid'))
+      .toEqual({ attempts: 2, retryAfter: 5000 });
   });
 });
 

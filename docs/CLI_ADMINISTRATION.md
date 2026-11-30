@@ -184,10 +184,9 @@ before attempting a replacement.
 
 A different HR Manager can use
 `hr documents download --document-id ID --version N --output NEW_FILE`
-to review the exact candidate file in a new mode-0600 file. If object storage
-uses a different public origin from the API, specify its trusted origin with
-`--object-origin https://HOST`. The CLI verifies size and checksum before
-writing and omits the signed link from output.
+to review the exact candidate file in a new mode-0600 file. The CLI requests
+content from the configured API with the current session, declines redirects,
+and verifies the size and checksum before writing.
 Use `hr documents decide --document-id ID --version N --sha256 DIGEST --decision approve --dry-run`
 with the downloaded checksum. For `reject`, add
 `--reason-file PRIVATE_FILE.txt`. Apply the reviewed plan with
@@ -505,10 +504,9 @@ Confirm with `--apply --expect PLAN_SHA256`.
 
 Linked employees use `hr my-policy list` and `hr my-policy show
 --policy-id ID` to inspect available editions. Use `hr my-policy
-download --policy-id ID --output NEW_FILE` for the pinned file. Specify
-`--object-origin` if the signed file is served from the authorized
-object-storage origin. The CLI verifies size and checksum before
-creating a new owner-only file.
+download --policy-id ID --output NEW_FILE` for the pinned file. The CLI
+checks the portal content locator, uses the current API session, and verifies
+size and checksum before creating a new owner-only file.
 
 After reviewing the edition, run `hr my-policy acknowledge --policy-id ID
 --edition LABEL --file-version N --dry-run` and confirm with

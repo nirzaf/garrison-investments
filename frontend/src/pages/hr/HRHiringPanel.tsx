@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useRef, useState } from 'react';
 
+import { downloadProtectedBlob } from '../../api/fileUrls';
 import { formatApiError } from '../../api/errors';
 import {
   convertOffer,
@@ -590,7 +591,7 @@ export function HRHiringPanel({
                     onClick={() =>
                       void change(async () => {
                         const result = await getOfferDocumentDownload(row.id);
-                        window.location.assign(result.download_url);
+                        downloadProtectedBlob(result.blob, result.filename);
                       })
                     }
                   >

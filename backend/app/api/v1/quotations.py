@@ -5,7 +5,7 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, ValidationError
 from python_multipart.exceptions import MultipartParseError
@@ -249,7 +249,7 @@ async def download_quotation(
     quotation_id: UUID, session: DbSession, actor: CurrentUser, response: Response
 ) -> QuotationDownloadResponse:
     response.headers["Cache-Control"] = "no-store"
-    return await QuotationService(session).download(actor, quotation_id)
+    return await QuotationService(session).attachment_locator(actor, quotation_id, "download")
 
 
 @router.get("/{quotation_id}/preview", dependencies=view)
@@ -257,4 +257,24 @@ async def preview_quotation(
     quotation_id: UUID, session: DbSession, actor: CurrentUser, response: Response
 ) -> QuotationDownloadResponse:
     response.headers["Cache-Control"] = "no-store"
-    return await QuotationService(session).preview(actor, quotation_id)
+    return await QuotationService(session).attachment_locator(actor, quotation_id, "preview")
+
+
+@router.get("/{quotation_id}/download/content", dependencies=view, response_model=None)
+async def download_quotation_content(
+    quotation_id: UUID, session: DbSession, actor: CurrentUser,
+    range_header: Annotated[str | None, Header(alias="Range")] = None,
+) -> Response:
+    return await QuotationService(session).attachment_content(
+        actor, quotation_id, "download", range_header
+    )
+
+
+@router.get("/{quotation_id}/preview/content", dependencies=view, response_model=None)
+async def preview_quotation_content(
+    quotation_id: UUID, session: DbSession, actor: CurrentUser,
+    range_header: Annotated[str | None, Header(alias="Range")] = None,
+) -> Response:
+    return await QuotationService(session).attachment_content(
+        actor, quotation_id, "preview", range_header
+    )
