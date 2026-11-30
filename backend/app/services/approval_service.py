@@ -319,28 +319,16 @@ class ApprovalService:
             if actor.role not in COMPANY_RESOURCE_ROLES
             else None
         )
-        material_ids = [
-            row.request_id for row in approvals if row.request_type == "material_request"
-        ]
         material_submission_keys = {
             (row.request_id, row.submission_revision)
             for row in approvals
             if row.request_type == "material_request" and row.submission_revision is not None
         }
-        invoice_ids = [row.request_id for row in approvals if row.request_type == "invoice"]
-        ready_materials: set[UUID] = set()
-        ready_invoices: set[UUID] = set()
+        open_materials = await self._open_material_approvals([
+            row for row in approvals
+            if row.request_type == "material_request" and row.status in APPROVAL_PENDING_STATUSES
+        ])
         complete_valuations: set[tuple[UUID, int]] = set()
-        if material_ids:
-            ready_materials = set(
-                await self.session.scalars(
-                    select(MaterialRequest.id).where(
-                        MaterialRequest.id.in_(material_ids),
-                        MaterialRequest.deleted_at.is_(None),
-                        MaterialRequest.status.in_(["requested", *MATERIAL_STAGE_STATES.values()]),
-                    )
-                )
-            )
         if material_submission_keys:
             valuation_rows = (
                 await self.session.execute(
@@ -397,17 +385,6 @@ class ApprovalService:
                     for request_id, revision in verified_legacy.all()
                     if revision is not None
                 )
-        if invoice_ids:
-            ready_invoices = set(
-                await self.session.scalars(
-                    select(Invoice.id).where(
-                        Invoice.id.in_(invoice_ids),
-                        Invoice.deleted_at.is_(None),
-                        Invoice.status == "submitted",
-                        Invoice.created_by.is_distinct_from(actor.id),
-                    )
-                )
-            )
         responses = []
         can_view_financial = has_permission(actor, PERMISSION_FINANCIAL_VIEW)
         for approval in approvals:
@@ -424,23 +401,15 @@ class ApprovalService:
             ):
                 response.amount = None
                 response.currency = None
-            if approval.status in APPROVAL_PENDING_STATUSES and approval.request_type not in {
-                "daily_report",
-                "document",
-            }:
-                eligible = approval.request_type not in {
-                    "material_request",
-                    "invoice",
-                } or approval.request_id in (
-                    ready_materials
-                    if approval.request_type == "material_request"
-                    else ready_invoices
-                )
-                if eligible:
-                    if self._can_act(approval, actor, project_ids=project_ids):
-                        response.allowed_actions.extend(["approve", "reject", "delegate"])
-                        if approval.submission_revision is not None:
-                            response.allowed_actions.append("return")
+            if (
+                approval.status in APPROVAL_PENDING_STATUSES
+                and approval.request_type not in {"daily_report", "document", "invoice"}
+                and (approval.request_type != "material_request" or approval.id in open_materials)
+                and self._can_act(approval, actor, project_ids=project_ids)
+            ):
+                response.allowed_actions.extend(["approve", "reject", "delegate"])
+                if approval.submission_revision is not None:
+                    response.allowed_actions.append("return")
             responses.append(response)
         return responses
 
@@ -1089,13 +1058,6 @@ class ApprovalService:
         await self._ensure_entity_actionable(approval, actor)
         return approval
 
-    async def _material_request_status(self, request_id: UUID) -> str | None:
-        return await self.session.scalar(
-            select(MaterialRequest.status).where(
-                MaterialRequest.id == request_id, MaterialRequest.deleted_at.is_(None)
-            )
-        )
-
     async def _ensure_entity_actionable(self, approval: Approval, actor: User) -> None:
         if approval.request_type in {"daily_report", "document"}:
             raise AppException(
@@ -1134,22 +1096,46 @@ class ApprovalService:
         return DELEGATION_ELIGIBLE_ROLES.get(approval.request_type, frozenset())
 
     async def _material_stage_is_open(self, approval: Approval) -> bool:
-        if approval.submission_revision is None:
-            return await self._material_request_status(approval.request_id) == "requested"
-        return bool(
-            await self.session.scalar(
-                select(MaterialRequest.id)
-                .join(Project, Project.id == MaterialRequest.project_id)
-                .where(
-                    MaterialRequest.id == approval.request_id,
-                    MaterialRequest.deleted_at.is_(None),
-                    MaterialRequest.submission_revision == approval.submission_revision,
-                    MaterialRequest.status == MATERIAL_STAGE_STATES.get(approval.step_order),
-                    Project.status == "active",
-                    Project.deleted_at.is_(None),
-                )
+        return approval.id in await self._open_material_approvals([approval])
+
+    async def _open_material_approvals(self, approvals: list[Approval]) -> set[UUID]:
+        if not approvals:
+            return set()
+        records = await self.session.execute(
+            select(
+                MaterialRequest.id,
+                MaterialRequest.status,
+                MaterialRequest.submission_revision,
+                Project.status,
+                Project.deleted_at,
+            )
+            .join(Project, Project.id == MaterialRequest.project_id)
+            .where(
+                MaterialRequest.id.in_({approval.request_id for approval in approvals}),
+                MaterialRequest.deleted_at.is_(None),
             )
         )
+        current = {
+            request_id: (status, revision, project_status, project_deleted)
+            for request_id, status, revision, project_status, project_deleted in records
+        }
+        open_ids = set()
+        for approval in approvals:
+            record = current.get(approval.request_id)
+            if record is None:
+                continue
+            status, revision, project_status, project_deleted = record
+            if approval.submission_revision is None:
+                if status == "requested" and project_deleted is None:
+                    open_ids.add(approval.id)
+            elif (
+                revision == approval.submission_revision
+                and status == MATERIAL_STAGE_STATES.get(approval.step_order)
+                and project_status == "active"
+                and project_deleted is None
+            ):
+                open_ids.add(approval.id)
+        return open_ids
 
     async def require_project_reviewer(
         self,

@@ -9817,6 +9817,8 @@ export interface components {
         };
         /** DailyReportResponse */
         DailyReportResponse: {
+            /** Allowed Actions */
+            allowed_actions?: ("edit" | "submit" | "approve" | "reject" | "override" | "export_pdf")[];
             /** Approval History */
             approval_history: components["schemas"]["DailyReportApprovalHistoryResponse"][];
             /** Approved At */
@@ -10073,6 +10075,8 @@ export interface components {
         DocumentResponse: {
             /** Active Version */
             active_version: number | null;
+            /** Allowed Actions */
+            allowed_actions?: ("upload_version" | "review_classification")[];
             /**
              * Classification
              * @enum {string}
@@ -10109,6 +10113,8 @@ export interface components {
         };
         /** DocumentVersionResponse */
         DocumentVersionResponse: {
+            /** Allowed Actions */
+            allowed_actions?: ("approve" | "reject")[];
             /** Approval Comments */
             approval_comments: string | null;
             /** Approved At */
@@ -12431,6 +12437,8 @@ export interface components {
         };
         /** InventoryRegistrationResponse */
         InventoryRegistrationResponse: {
+            /** Allowed Actions */
+            allowed_actions?: ("submit" | "approve" | "reject" | "return" | "correct")[];
             /** Confirmed Item Id */
             confirmed_item_id: string | null;
             /**
@@ -14110,6 +14118,8 @@ export interface components {
         };
         /** MaterialRequestResponse */
         MaterialRequestResponse: {
+            /** Allowed Actions */
+            allowed_actions?: ("save_draft" | "submit_correction" | "resubmit" | "replace_remainder" | "reserve" | "issue" | "cancel")[];
             /** Correction Expected Revision */
             correction_expected_revision?: number | null;
             /** Correction Target Id */
@@ -19114,6 +19124,8 @@ export interface components {
         SupervisorUpdateResponse: {
             /** Activity Scope */
             activity_scope?: string | null;
+            /** Allowed Actions */
+            allowed_actions?: ("edit" | "submit" | "review_qs" | "review_engineer" | "correct")[];
             /** Attachment Refs */
             attachment_refs: {
                 [key: string]: unknown;
@@ -19288,6 +19300,8 @@ export interface components {
         SupplierResponse: {
             /** Address */
             address: string;
+            /** Allowed Actions */
+            allowed_actions?: ("edit" | "upload_tds" | "deactivate")[];
             /** Category */
             category: string;
             /** Compliance Status */

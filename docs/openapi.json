@@ -6219,6 +6219,21 @@
       },
       "DailyReportResponse": {
         "properties": {
+          "allowed_actions": {
+            "items": {
+              "enum": [
+                "edit",
+                "submit",
+                "approve",
+                "reject",
+                "override",
+                "export_pdf"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
           "approval_history": {
             "items": {
               "$ref": "#/components/schemas/DailyReportApprovalHistoryResponse"
@@ -7020,6 +7035,17 @@
             ],
             "title": "Active Version"
           },
+          "allowed_actions": {
+            "items": {
+              "enum": [
+                "upload_version",
+                "review_classification"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
           "classification": {
             "enum": [
               "unclassified",
@@ -7119,6 +7145,17 @@
       },
       "DocumentVersionResponse": {
         "properties": {
+          "allowed_actions": {
+            "items": {
+              "enum": [
+                "approve",
+                "reject"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
           "approval_comments": {
             "anyOf": [
               {
@@ -14110,6 +14147,20 @@
       },
       "InventoryRegistrationResponse": {
         "properties": {
+          "allowed_actions": {
+            "items": {
+              "enum": [
+                "submit",
+                "approve",
+                "reject",
+                "return",
+                "correct"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
           "confirmed_item_id": {
             "anyOf": [
               {
@@ -18776,6 +18827,22 @@
       },
       "MaterialRequestResponse": {
         "properties": {
+          "allowed_actions": {
+            "items": {
+              "enum": [
+                "save_draft",
+                "submit_correction",
+                "resubmit",
+                "replace_remainder",
+                "reserve",
+                "issue",
+                "cancel"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
           "correction_expected_revision": {
             "anyOf": [
               {
@@ -32986,6 +33053,20 @@
             ],
             "title": "Activity Scope"
           },
+          "allowed_actions": {
+            "items": {
+              "enum": [
+                "edit",
+                "submit",
+                "review_qs",
+                "review_engineer",
+                "correct"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
           "attachment_refs": {
             "items": {
               "additionalProperties": true,
@@ -33547,6 +33628,18 @@
           "address": {
             "title": "Address",
             "type": "string"
+          },
+          "allowed_actions": {
+            "items": {
+              "enum": [
+                "edit",
+                "upload_tds",
+                "deactivate"
+              ],
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
           },
           "category": {
             "title": "Category",

@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from sqlalchemy import select
 
 from app.config import Settings
 from app.database import AsyncSessionLocal, check_database, engine
@@ -406,7 +407,6 @@ async def test_inventory_stock_request_reserve_issue_and_negative_stock_block(
 
         technical = await material_inbox_item(client, engineer_token, request_id)
         assert technical["amount"] is None and technical["currency"] is None
-        from sqlalchemy import select
 
         from app.models.approval import Approval
         from app.models.notification import Notification
@@ -825,13 +825,17 @@ async def test_quantity_surveyor_submits_material_request_for_independent_review
     engineer, engineer_password = await create_user("mep_project_manager")
     manager, manager_password = await create_user("group_project_manager")
     surveyor, surveyor_password = await create_user("quantity_surveyor")
+    processor, processor_password = await create_user("administrative_executive")
     project = await create_project(manager, engineer)
     item = InventoryItem(
         name="Request test item", item_code=f"QS-{uuid4().hex[:8]}",
         category="Materials", item_type="consumable", unit="Nos", unit_cost=Decimal("2.50"),
     )
     async with AsyncSessionLocal() as session:
-        session.add(ProjectMember(project_id=project.id, user_id=surveyor.id))
+        session.add_all([
+            ProjectMember(project_id=project.id, user_id=surveyor.id),
+            ProjectMember(project_id=project.id, user_id=processor.id),
+        ])
         session.add(item)
         await session.commit()
     async with create_test_client() as client:
@@ -862,6 +866,7 @@ async def test_quantity_surveyor_submits_material_request_for_independent_review
         assert request["requester_id"] == str(surveyor.id)
         assert request["total_estimated_cost"] is None
         assert request["submission_revision"] == 1
+        assert request["allowed_actions"] == []
         engineer_token = await login_for_token(client, engineer, engineer_password)
         manager_token = await login_for_token(client, manager, manager_password)
         approval = await material_inbox_item(client, engineer_token, request["id"])
@@ -873,6 +878,58 @@ async def test_quantity_surveyor_submits_material_request_for_independent_review
         assert denied.status_code in (403, 404)
         await approve_material_stage(client, engineer_token, request["id"], 1)
         await approve_material_stage(client, manager_token, request["id"], 2)
+
+        async def actions(caller: dict[str, str]) -> set[str]:
+            response = await client.get(
+                "/api/v1/inventory/requests", params={"request_id": request["id"]}, headers=caller
+            )
+            assert response.status_code == 200
+            return set(response.json()[0]["allowed_actions"])
+
+        assert await actions(headers) == {"resubmit"}
+        assert await actions(director_headers) == {"resubmit", "reserve", "cancel"}
+        assert await actions({"Authorization": f"Bearer {manager_token}"}) == set()
+        processor_token = await login_for_token(client, processor, processor_password)
+        assert await actions({"Authorization": f"Bearer {processor_token}"}) == {"reserve"}
+        async with AsyncSessionLocal() as session:
+            membership = await session.scalar(
+                select(ProjectMember).where(
+                    ProjectMember.project_id == project.id, ProjectMember.user_id == surveyor.id,
+                )
+            )
+            assert membership is not None
+            membership.deleted_at = utc_now()
+            await session.commit()
+        hidden = await client.get(
+            "/api/v1/inventory/requests", params={"request_id": request["id"]}, headers=headers
+        )
+        assert hidden.json() == []
+        denied = await client.post(
+            f"/api/v1/inventory/requests/{request['id']}/resubmit",
+            json={**payload, "expected_revision": 1, "reason": "Synthetic correction"},
+            headers=headers,
+        )
+        assert denied.status_code == 403 and denied.json()["error_code"] == "PROJECT_FORBIDDEN"
+        assert await actions(director_headers) == {"resubmit", "reserve", "cancel"}
+        async with AsyncSessionLocal() as session:
+            parent = await session.get_one(Project, project.id)
+            parent.deleted_at = utc_now()
+            await session.commit()
+        concealed = await client.get(
+            "/api/v1/inventory/requests",
+            params={"request_id": request["id"]},
+            headers=director_headers,
+        )
+        assert concealed.status_code == 200 and concealed.json() == []
+        assert concealed.headers["X-Total-Count"] == "0"
+        history = await client.get(
+            f"/api/v1/inventory/requests/{request['id']}/submissions", headers=director_headers,
+        )
+        assert history.status_code == 404
+        cancellation = await client.post(
+            f"/api/v1/inventory/requests/{request['id']}/cancel", headers=director_headers,
+        )
+        assert cancellation.status_code == 404
 
 
 async def test_request_project_lookup_and_write_share_active_role_and_membership_scope() -> None:
@@ -1354,7 +1411,6 @@ async def test_material_director_stage_sequence(
     project = await create_project(manager, engineer)
     async with AsyncSessionLocal.begin() as session:
         if scenario == "gpm-technical":
-            from sqlalchemy import select
 
             assignment = await session.scalar(
                 select(ProjectMember).where(
@@ -1650,7 +1706,6 @@ async def test_material_director_stage_sequence(
             if cost is None:
                 assert all(row["amount"] is None for row in revised["decisions"])
         if scenario.startswith("unknown"):
-            from sqlalchemy import select
 
             from app.models.approval import Approval
 
@@ -1668,7 +1723,6 @@ async def test_material_director_stage_sequence(
                 assert [row.step_order for row in rows] == list(stages)
                 assert all(row.amount is None for row in rows)
         if stages == (1, 2, 3, 4) and "frozen" not in scenario:
-            from sqlalchemy import select
 
             from app.models.approval import Approval
 

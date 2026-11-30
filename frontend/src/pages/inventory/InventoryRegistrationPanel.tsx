@@ -93,11 +93,6 @@ export function InventoryRegistrationPanel({ items, locations, refreshStock }: I
         <RegistrationDetails
           key={record.id}
           record={record}
-          isOwner={supervisor && record.created_by === user?.id}
-          canReview={
-            !!user && ['mep_project_manager', 'group_project_manager'].includes(user.role)
-            && record.reviewer_id === user.id
-          }
           onCorrection={() => { setCorrection(record); setFormOpen(true); }}
           refresh={refresh}
         />
@@ -314,13 +309,21 @@ function RegistrationForm({ items, locations, previous, onClose, onSuccess }: In
   );
 }
 
-function RegistrationDetails({ record, isOwner, canReview, onCorrection, refresh }: {
+function RegistrationDetails({ record, onCorrection, refresh }: {
   record: InventoryRegistration;
-  isOwner: boolean;
-  canReview: boolean;
   onCorrection: () => void;
   refresh: () => void;
 }) {
+  const actions = record.allowed_actions ?? [];
+  const canSubmit = actions.includes('submit');
+  const canCorrect = actions.includes('correct');
+  const decisionOptions = (
+    [
+      ['approve', 'approved', 'Confirm receipt'],
+      ['return', 'returned', 'Return for correction'],
+      ['reject', 'rejected', 'Reject registration'],
+    ] as const
+  ).filter(([action]) => actions.includes(action));
   const [open, setOpen] = useState(false);
   const [comments, setComments] = useState('');
   const [fileError, setFileError] = useState('');
@@ -419,7 +422,7 @@ function RegistrationDetails({ record, isOwner, canReview, onCorrection, refresh
           </div>
         ))}
         {fileError && <p role="alert">{fileError}</p>}
-        {isOwner && record.status === 'draft' && (
+        {canSubmit && (
           <div className="space-y-2">
             <EvidenceClassificationField
               disabled={filePending || submit.isPending}
@@ -447,18 +450,17 @@ function RegistrationDetails({ record, isOwner, canReview, onCorrection, refresh
               onClick={() => submit.mutate()}>Submit registration</button>
           </div>
         )}
-        {isOwner && ['approved', 'returned', 'rejected'].includes(record.status) && (
+        {canCorrect && (
           <button type="button" className="form-button" onClick={onCorrection}>Correct registration</button>
         )}
-        {canReview && record.status === 'pending_engineer' && (
+        {decisionOptions.length > 0 && (
           <div className="space-y-2">
             <label className="block">Engineer decision comments
               <textarea className="form-field" maxLength={2000} value={comments}
                 onChange={(event) => setComments(event.target.value)} />
             </label>
             <div className="flex flex-wrap gap-3">
-              {([['approved', 'Confirm receipt'], ['returned', 'Return for correction'], ['rejected', 'Reject registration']] as const)
-                .map(([decision, label]) => (
+              {decisionOptions.map(([, decision, label]) => (
                   <button key={decision} type="button" className="form-button"
                     disabled={decide.isPending || (decision !== 'approved' && !comments.trim())}
                     onClick={() => decide.mutate(decision)}>{label}</button>

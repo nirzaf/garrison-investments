@@ -54,6 +54,9 @@ class SupervisorUpdateDecisionRequest(BaseModel):
     comments: str | None = Field(default=None, max_length=2000)
 
 
+SupervisorUpdateAction = Literal["edit", "submit", "review_qs", "review_engineer", "correct"]
+
+
 class SupervisorUpdateResponse(BaseModel):
     previous_id: UUID | None = None
     id: UUID
@@ -85,6 +88,7 @@ class SupervisorUpdateResponse(BaseModel):
     revision: int = 1
     submission_revision: int | None = None
     pending_reviewer_id: UUID | None = None
+    allowed_actions: list[SupervisorUpdateAction] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 

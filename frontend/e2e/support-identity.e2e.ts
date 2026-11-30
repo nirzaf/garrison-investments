@@ -130,7 +130,20 @@ print(json.dumps({
     case: string; request: string;
   };
   await setupOperator(page, fixture);
-  await signIn(page, fixture.operator);
+  const scripts: string[] = [];
+  page.on('request', (asset) => {
+    const url = new URL(asset.url());
+    if (url.origin === supportOrigin && url.pathname.startsWith('/assets/')) {
+      scripts.push(url.pathname);
+    }
+  });
+  await page.goto(supportOrigin);
+  await page.getByLabel('Operator reference').fill(fixture.operator);
+  expect(scripts.some((asset) => /(?:SupportUserDetailPage|BusinessPortal)-/.test(asset)))
+    .toBe(false);
+  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await expect(page.getByText('Technical session active')).toBeVisible();
+  expect(scripts.some((asset) => /(?:SupportUserDetailPage|BusinessPortal)-/.test(asset))).toBe(false);
   await page.reload();
   await expect(page.getByText('Technical session active')).toBeVisible();
   await openWorkspace(page, 'Support & Audit');

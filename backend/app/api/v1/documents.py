@@ -61,7 +61,8 @@ async def list_documents(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> DocumentListResponse:
     response.headers["Cache-Control"] = "no-store"
-    documents, total = await DocumentService(session).list_documents(
+    service = DocumentService(session)
+    documents, total = await service.list_documents(
         project_id=project_id,
         document_type=document_type,
         search=search,
@@ -70,7 +71,7 @@ async def list_documents(
         actor=current_user,
     )
     return DocumentListResponse(
-        items=[DocumentResponse.model_validate(document) for document in documents],
+        items=await service.describe_documents(documents, current_user),
         total=total,
     )
 
@@ -93,7 +94,8 @@ async def upload_document(
     response.headers["Cache-Control"] = "no-store"
     await release_read_preflight(session)
     can_view_financial = has_permission(current_user, PERMISSION_FINANCIAL_VIEW)
-    document = await DocumentService(session).upload_document(
+    service = DocumentService(session)
+    document = await service.upload_document(
         title=title,
         document_type=document_type,
         project_id=project_id,
@@ -108,7 +110,7 @@ async def upload_document(
         or document.document_type.strip().lower() in {"contract", "invoice"}
     ):
         return EvidenceUploadReceipt(id=document.id, classification=document.classification)
-    return DocumentResponse.model_validate(document)
+    return await service.describe_document(document, current_user)
 
 
 @router.get("/{document_id}", response_model=DocumentResponse)
@@ -119,8 +121,9 @@ async def get_document(
     response: Response,
 ) -> DocumentResponse:
     response.headers["Cache-Control"] = "no-store"
-    document = await DocumentService(session).get(document_id, current_user)
-    return DocumentResponse.model_validate(document)
+    service = DocumentService(session)
+    document = await service.get(document_id, current_user)
+    return await service.describe_document(document, current_user)
 
 
 @router.post("/{document_id}/versions", response_model=DocumentUploadResponse)
@@ -138,7 +141,8 @@ async def upload_document_version(
     response.headers["Cache-Control"] = "no-store"
     await release_read_preflight(session)
     can_view_financial = has_permission(current_user, PERMISSION_FINANCIAL_VIEW)
-    document = await DocumentService(session).upload_version(
+    service = DocumentService(session)
+    document = await service.upload_version(
         document_id,
         file,
         current_user,
@@ -150,7 +154,7 @@ async def upload_document_version(
         or document.document_type.strip().lower() in {"contract", "invoice"}
     ):
         return EvidenceUploadReceipt(id=document.id, classification=document.classification)
-    return DocumentResponse.model_validate(document)
+    return await service.describe_document(document, current_user)
 
 
 @router.get("/{document_id}/versions", response_model=list[DocumentVersionResponse])
@@ -161,8 +165,9 @@ async def list_document_versions(
     response: Response,
 ) -> list[DocumentVersionResponse]:
     response.headers["Cache-Control"] = "no-store"
-    versions = await DocumentService(session).list_document_versions(document_id, current_user)
-    return [DocumentVersionResponse.model_validate(version) for version in versions]
+    service = DocumentService(session)
+    document = await service.get(document_id, current_user)
+    return (await service.describe_document(document, current_user)).versions
 
 
 @router.post("/{document_id}/versions/{version_id}/approve", response_model=DocumentResponse)
@@ -175,13 +180,14 @@ async def approve_document_version(
     response: Response,
 ) -> DocumentResponse:
     response.headers["Cache-Control"] = "no-store"
-    document = await DocumentService(session).approve_version(
+    service = DocumentService(session)
+    document = await service.approve_version(
         document_id,
         version_id,
         current_user,
         payload.comments,
     )
-    return DocumentResponse.model_validate(document)
+    return await service.describe_document(document, current_user)
 
 
 @router.get("/{document_id}/download", response_model=DocumentDownloadResponse)
@@ -225,7 +231,8 @@ async def classify_document(
     response: Response,
 ) -> DocumentResponse:
     response.headers["Cache-Control"] = "no-store"
-    document = await DocumentService(session).classify_document(
+    service = DocumentService(session)
+    document = await service.classify_document(
         document_id,
         payload.classification,
         payload.reason,
@@ -233,4 +240,4 @@ async def classify_document(
         expected_classification=payload.expected_classification,
         expected_updated_at=payload.expected_updated_at,
     )
-    return DocumentResponse.model_validate(document)
+    return await service.describe_document(document, current_user)

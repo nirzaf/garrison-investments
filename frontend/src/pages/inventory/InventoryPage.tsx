@@ -22,7 +22,8 @@ import {
   type InventoryItemRecord,
   type MovementCreatePayload
 } from '../../api/inventory';
-import { formatApiError } from '../../api/errors';
+import { getBrowserSession } from '../../api/browserSession';
+import { formatApiError, isAccessDenied } from '../../api/errors';
 import { listProjects } from '../../api/projects';
 import { EmptyState } from '../../components/shared/EmptyState';
 import { StatusBadge } from '../../components/shared/StatusBadge';
@@ -44,6 +45,7 @@ type MovementAttempt = { form: MovementForm; payload: MovementCreatePayload; key
 
 export function InventoryPage() {
   const { user } = useAuth();
+  const requestScope = [user?.id, user?.role, getBrowserSession()?.scope.generation].join(':');
   const [searchParams, setSearchParams] = useSearchParams();
   const view = inventoryViews.find(([key]) => key === searchParams.get('view'))?.[0];
   useEffect(() => {
@@ -99,12 +101,12 @@ export function InventoryPage() {
       listMovements({ limit: movementPageSize, offset: movementOffset }, signal)
   });
   const materialRequests = useQuery({
-    queryKey: ['material-requests', requestOffset],
+    queryKey: ['material-requests', requestOffset, requestScope],
     queryFn: ({ signal }) =>
       listMaterialRequests({ limit: inventoryPageSize, offset: requestOffset }, signal)
   });
   const focusedRequest = useQuery({
-    queryKey: ['material-requests', 'detail', focusedRequestId],
+    queryKey: ['material-requests', 'detail', focusedRequestId, requestScope],
     queryFn: ({ signal }) =>
       listMaterialRequests(
         {
@@ -116,8 +118,15 @@ export function InventoryPage() {
       ),
     enabled: Boolean(focusedRequestId) && requestOffset === 0
   });
-  const pageRequests = materialRequests.data?.items ?? [];
-  const linkedRequest = focusedRequest.data?.items[0];
+  const focusedUnavailable = Boolean(focusedRequestId) && requestOffset === 0 && (
+    isAccessDenied(focusedRequest.error) ||
+    (focusedRequest.isSuccess && focusedRequest.data.items.length === 0)
+  );
+  const pageRequests = materialRequests.isError ? [] : (materialRequests.data?.items ?? []).filter(
+    (row) => !focusedUnavailable || row.id !== focusedRequestId
+  );
+  const linkedRequest = focusedRequest.isError || isAccessDenied(materialRequests.error)
+    ? undefined : focusedRequest.data?.items[0];
   const visibleRequests =
     requestOffset === 0 && linkedRequest && !pageRequests.some((row) => row.id === linkedRequest.id)
       ? [linkedRequest, ...pageRequests]
@@ -707,18 +716,16 @@ export function InventoryPage() {
                     request={request}
                     items={items.data ?? []}
                     locations={locations.data ?? []}
-                    userId={user?.id}
-                    canManage={canManageInventory && !cancelRequestMutation.isPending}
-                    canSubmit={canCreateMaterialRequest}
-                    isAssignedProcessorRole={user?.role === 'administrative_executive'}
+                    requestScope={requestScope}
+                    authorityPending={materialRequests.isFetching ||
+                      focusedRequest.isFetching || cancelRequestMutation.isPending}
                     onSuccess={refreshInventory}
                   />
-                  {canManageInventory &&
-                    !['cancelled', 'issued'].includes(request.status) && (
+                  {request.allowed_actions?.includes('cancel') && (
                       <button
                         className="mt-2 text-sm text-[var(--status-error-text)] underline"
                         type="button"
-                        disabled={cancelRequestMutation.isPending}
+                        disabled={materialRequests.isFetching || focusedRequest.isFetching || cancelRequestMutation.isPending}
                         onClick={() => cancelRequestMutation.mutate(request.id)}
                       >
                         Cancel request

@@ -202,9 +202,9 @@ export async function replaceMaterialRequest(
   return data;
 }
 
-export async function materialSubmissionHistory(requestId: string) {
+export async function materialSubmissionHistory(requestId: string, signal?: AbortSignal) {
   const { data } = await apiClient.get<components['schemas']['MaterialSubmissionHistoryResponse']>(
-    `/inventory/requests/${requestId}/submissions`
+    `/inventory/requests/${requestId}/submissions`, { signal }
   );
   return data;
 }

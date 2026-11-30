@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { LocalReportDraft, QueuedUploadIssue } from '../../api/offlineQueue';
 
 export type DraftStatus = LocalReportDraft['syncState'] | 'idle' | 'syncing' | 'storage-full';
@@ -21,7 +22,7 @@ type Props = {
   checkDraftAccess: () => void;
 };
 
-export function DailyReportDraftStatus({
+export const DailyReportDraftStatus = memo(function DailyReportDraftStatus({
   draftStatus,
   syncConflicts,
   savedReportId,
@@ -139,4 +140,4 @@ export function DailyReportDraftStatus({
       {!draftHydrated && !draftAccessMessage && <p role="status">Checking saved draft access…</p>}
     </>
   );
-}
+});

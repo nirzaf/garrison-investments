@@ -16,7 +16,12 @@ from app.models.activity_log import ActivityLog
 from app.models.idempotency_record import IdempotencyRecord
 from app.models.supplier import Supplier
 from app.models.user import User
-from app.schemas.suppliers import SupplierCreateRequest, SupplierUpdateRequest
+from app.schemas.suppliers import (
+    SupplierAction,
+    SupplierCreateRequest,
+    SupplierResponse,
+    SupplierUpdateRequest,
+)
 from app.services.audit_service import AuditService
 from app.services.idempotency import bind, reserve_upload, upload_fingerprint
 from app.services.storage_service import (
@@ -31,7 +36,11 @@ from app.services.storage_service import (
     stream_protected_content,
 )
 from app.utils.exceptions import AppException, NotFoundException
-from app.utils.permissions import PERMISSION_SUPPLIERS_MANAGE, ensure_permission
+from app.utils.permissions import (
+    PERMISSION_SUPPLIERS_MANAGE,
+    ensure_permission,
+    has_permission,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -49,6 +58,27 @@ class SupplierService:
         self.session = session
         self.settings = get_settings()
         self.audit = AuditService(session)
+
+    def describe_suppliers(
+        self, suppliers: list[Supplier], actor: User
+    ) -> list[SupplierResponse]:
+        can_manage = has_permission(actor, PERMISSION_SUPPLIERS_MANAGE)
+        responses: list[SupplierResponse] = []
+        for supplier in suppliers:
+            allowed: list[SupplierAction] = []
+            if can_manage:
+                allowed.extend(["edit", "upload_tds"])
+                if supplier.is_active:
+                    allowed.append("deactivate")
+            responses.append(
+                SupplierResponse.model_validate(supplier).model_copy(
+                    update={"allowed_actions": allowed}
+                )
+            )
+        return responses
+
+    def describe_supplier(self, supplier: Supplier, actor: User) -> SupplierResponse:
+        return self.describe_suppliers([supplier], actor)[0]
 
     async def create_supplier(self, payload: SupplierCreateRequest, actor: User) -> Supplier:
         ensure_permission(actor, PERMISSION_SUPPLIERS_MANAGE)

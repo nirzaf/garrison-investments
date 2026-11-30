@@ -277,3 +277,52 @@ object-store services. Skipped or unexecuted cases are not release evidence.
 The one-time role-data cutover and its external approval requirements are documented
 in [Role catalogue cutover](ROLE_CATALOGUE_CUTOVER.md). Production account mapping
 and activation are not performed by ordinary role-assignment APIs.
+
+### Material request and approval action responses
+
+Material request records return a typed `allowed_actions` list in the register,
+filtered detail, and write responses. Treat it as a snapshot of the current
+actor's eligibility. The same API endpoints still enforce current actor,
+scope, record state and submitted input at execution time.
+
+| Action | Existing endpoint under `/api/v1/inventory/requests` |
+| --- | --- |
+| `save_draft` | `PUT /drafts/{draft_id}` |
+| `submit_correction` | `POST /drafts/{draft_id}/submit-correction` |
+| `resubmit` | `POST /{request_id}/resubmit` |
+| `replace_remainder` | `POST /{request_id}/replacement` |
+| `reserve` | `POST /{request_id}/reserve` |
+| `issue` | `POST /{request_id}/issue` |
+| `cancel` | `POST /{request_id}/cancel` |
+
+The register omits requests belonging to a deleted project; history and direct
+request operations conceal them. Quantity Surveyors can correct their own
+eligible requests in current assigned projects. The assigned Administrative
+Executive or existing inventory manager can fulfill after the current submission
+has all required independent approvals. Reserve and issue actions reflect
+outstanding and reserved quantities. The accepted quantity still depends on
+stock, current revision and selected lines under the existing locks.
+
+The material approval inbox advertises decisions for the matching current
+submission and open stage of an active project. Decisions for an obsolete
+submission, a future stage or a completed project retain their existing service
+denial. Generic invoice decisions remain disabled.
+
+### Record actions in reports, registrations, documents and suppliers
+
+These responses include typed `allowed_actions` derived from the current
+record and actor. The portal uses the response to show eligible controls.
+The action endpoint still checks authorization, record state and revision
+where applicable.
+
+| Response | Actions |
+| --- | --- |
+| Daily report | `edit`, `submit`, `approve`, `reject`, `override`, `export_pdf` |
+| Supervisor update | `edit`, `submit`, `review_qs`, `review_engineer`, `correct` |
+| Inventory registration | `submit`, `approve`, `reject`, `return`, `correct` |
+| Document | `upload_version`, `review_classification` |
+| Document version | `approve`, `reject` |
+| Supplier | `edit`, `upload_tds`, `deactivate` |
+
+The possible action names describe the response contract. An empty list means
+the response offers no action to this actor in the current state.

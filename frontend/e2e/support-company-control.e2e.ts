@@ -153,9 +153,23 @@ print(json.dumps(asyncio.run(seed())))
   await directory.getByRole('button', { name: 'Search directory' }).click();
   await expect(directory.getByText(fixture.userName)).toBeVisible();
 
-  // Open User 360 profile
+  let userDetailRequests = 0;
+  await page.route('**/assets/SupportUserDetailPage-*.js', async (route) => {
+    userDetailRequests += 1;
+    if (userDetailRequests === 1) {
+      await route.abort('failed');
+      return;
+    }
+    await route.fallback();
+  });
   await directory.getByRole('button', { name: 'Open User 360' }).first().click();
+  const sectionError = page.getByRole('alert').filter({ hasText: 'This screen could not be loaded.' });
+  await expect(sectionError).toBeVisible();
+  await expect(page.getByText('Technical session active')).toBeVisible();
+  await sectionError.getByRole('button', { name: 'Try again' }).click();
   const profile = page.getByRole('region', { name: 'User 360 profile' });
+  await expect(profile).toBeVisible();
+  expect(userDetailRequests).toBe(2);
   await expect(profile.getByText(fixture.userName)).toBeVisible();
   await expect(profile.getByText('***-5555')).toBeVisible();
   await expect(profile.getByText('0774445555')).toHaveCount(0);
@@ -281,7 +295,11 @@ print(json.dumps(asyncio.run(seed())))
   await dialog.getByRole('button', { name: 'Send report' }).click();
   await expect(dialog.getByRole('alert')).toContainText('The portal could not complete the request.');
   await expect(dialog.getByRole('alert')).not.toContainText('temporary submission failure');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
   await expect(dialog.getByLabel('Details')).toHaveValue(description);
+  await expect(include).toBeChecked();
   await dialog.getByRole('button', { name: 'Send report' }).click();
   await expect(dialog.getByRole('status')).toContainText('1 failed request summary attached');
   await dialog.getByRole('button', { name: 'Done' }).click();

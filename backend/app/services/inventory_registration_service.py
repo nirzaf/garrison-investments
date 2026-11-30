@@ -15,8 +15,10 @@ from app.models.inventory import (
 )
 from app.models.photo import Photo
 from app.models.project import Project
+from app.models.project_member import ProjectMember
 from app.models.user import User
 from app.schemas.inventory import (
+    InventoryRegistrationAction,
     InventoryRegistrationCorrectionRequest,
     InventoryRegistrationCreateRequest,
     InventoryRegistrationDecisionRequest,
@@ -35,7 +37,11 @@ from app.services.notification_service import NotificationService
 from app.services.supplier_service import SupplierService
 from app.utils.exceptions import AppException, NotFoundException, PermissionDeniedException
 from app.utils.links import append_link, build_frontend_url
-from app.utils.permissions import PROJECT_ENGINEER_REVIEW_ROLES, SUPERVISOR_ROLES
+from app.utils.permissions import (
+    COMPANY_RESOURCE_ROLES,
+    PROJECT_ENGINEER_REVIEW_ROLES,
+    SUPERVISOR_ROLES,
+)
 from app.utils.security import utc_now
 
 
@@ -44,6 +50,134 @@ class InventoryRegistrationService:
         self.session = session
         self.audit = AuditService(session)
         self.notifications = NotificationService(session)
+
+    @staticmethod
+    def _can_submit_row(
+        row: InventoryRegistration,
+        actor: User,
+        *,
+        active_location: bool,
+        has_access: bool,
+    ) -> bool:
+        return (
+            actor.role in SUPERVISOR_ROLES
+            and row.created_by == actor.id
+            and row.status == "draft"
+            and active_location
+            and has_access
+        )
+
+    @staticmethod
+    def _can_decide_row(
+        row: InventoryRegistration,
+        actor: User,
+        *,
+        active_location: bool,
+        is_project_member: bool,
+    ) -> bool:
+        return (
+            actor.role in PROJECT_ENGINEER_REVIEW_ROLES
+            and row.status == "pending_engineer"
+            and row.reviewer_id == actor.id
+            and row.created_by != actor.id
+            and active_location
+            and is_project_member
+        )
+
+    @staticmethod
+    def _can_correct_row(
+        row: InventoryRegistration,
+        actor: User,
+        *,
+        active_location: bool,
+        has_successor: bool,
+        has_access: bool,
+    ) -> bool:
+        return (
+            actor.role in SUPERVISOR_ROLES
+            and row.created_by == actor.id
+            and row.status in {"returned", "rejected", "approved"}
+            and not has_successor
+            and active_location
+            and has_access
+        )
+
+    async def registration_actions(
+        self, rows: list[InventoryRegistration], actor: User
+    ) -> dict[UUID, list[InventoryRegistrationAction]]:
+        """Project actor-specific registration actions in bounded batched queries."""
+        if not rows:
+            return {}
+        project_ids = {row.project_id for row in rows}
+        location_ids = {row.location_id for row in rows}
+        active_locations = set(
+            (
+                await self.session.execute(
+                    select(StorageLocation.project_id, StorageLocation.id)
+                    .join(Project, Project.id == StorageLocation.project_id)
+                    .where(
+                        StorageLocation.id.in_(location_ids),
+                        StorageLocation.project_id.in_(project_ids),
+                        StorageLocation.is_active.is_(True),
+                        StorageLocation.deleted_at.is_(None),
+                        Project.status == "active",
+                        Project.deleted_at.is_(None),
+                    )
+                )
+            ).all()
+        )
+        candidate_correct_ids = [
+            row.id
+            for row in rows
+            if row.status in {"returned", "rejected", "approved"}
+            and actor.role in SUPERVISOR_ROLES
+            and row.created_by == actor.id
+        ]
+        successors = (
+            set(
+                await self.session.scalars(
+                    select(InventoryRegistration.previous_id).where(
+                        InventoryRegistration.previous_id.in_(candidate_correct_ids)
+                    )
+                )
+            )
+            if candidate_correct_ids
+            else set()
+        )
+        member_projects = set(
+            await self.session.scalars(
+                select(ProjectMember.project_id).where(
+                    ProjectMember.project_id.in_(project_ids),
+                    ProjectMember.user_id == actor.id,
+                    ProjectMember.deleted_at.is_(None),
+                )
+            )
+        )
+        company_wide = actor.role in COMPANY_RESOURCE_ROLES
+        actions: dict[UUID, list[InventoryRegistrationAction]] = {}
+        for row in rows:
+            active_loc = (row.project_id, row.location_id) in active_locations
+            is_member = row.project_id in member_projects
+            has_access = company_wide or is_member
+            allowed: list[InventoryRegistrationAction] = []
+            if self._can_submit_row(
+                row, actor, active_location=active_loc, has_access=has_access
+            ):
+                allowed.append("submit")
+            if self._can_decide_row(
+                row, actor, active_location=active_loc, is_project_member=is_member
+            ):
+                allowed.extend(["approve", "reject", "return"])
+            if self._can_correct_row(
+                row,
+                actor,
+                active_location=active_loc,
+                has_successor=row.id in successors,
+                has_access=has_access,
+            ):
+                allowed.append("correct")
+            actions[row.id] = allowed
+        return actions
 
     async def list_registrations(
         self, actor: User, *, limit: int, offset: int, registration_id: UUID | None = None
@@ -246,6 +380,10 @@ class InventoryRegistrationService:
                 error_code="DECISION_REASON_REQUIRED",
             )
         await self._eligible_location(row.project_id, row.location_id)
+        if not self._can_decide_row(
+            row, actor, active_location=True, is_project_member=True
+        ):
+            raise PermissionDeniedException("decide this inventory registration")
         if payload.decision == "approved":
             previous = await self._previous_approved(row)
             if previous is None:

@@ -65,6 +65,9 @@ class SupplierUpdateRequest(BaseModel):
         return value
 
 
+SupplierAction = Literal["edit", "upload_tds", "deactivate"]
+
+
 class SupplierResponse(BaseModel):
     id: UUID
     name: str
@@ -82,6 +85,7 @@ class SupplierResponse(BaseModel):
     compliance_status: str
     is_active: bool
     revision: int
+    allowed_actions: list[SupplierAction] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 

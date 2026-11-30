@@ -126,6 +126,16 @@ def material_request_response(
     return response
 
 
+async def current_material_request_response(
+    request: MaterialRequest, actor: User, session: DbSession
+) -> MaterialRequestResponse:
+    result = material_request_response(request, actor)
+    result.allowed_actions = (await InventoryService(session).material_request_actions(
+        [request], actor
+    )).get(request.id, [])
+    return result
+
+
 @router.get("/locations", response_model=list[LocationResponse])
 async def list_locations(
     current_user: CanViewInventory, session: DbSession
@@ -261,7 +271,11 @@ async def list_material_requests(
         current_user, request_id=request_id, limit=limit, offset=offset
     )
     response.headers["X-Total-Count"] = str(total)
-    return [material_request_response(request, current_user) for request in requests]
+    actions = await InventoryService(session).material_request_actions(requests, current_user)
+    responses = [material_request_response(request, current_user) for request in requests]
+    for item in responses:
+        item.allowed_actions = actions.get(item.id, [])
+    return responses
 
 
 @router.post(
@@ -273,7 +287,7 @@ async def create_material_request(
     session: DbSession,
 ) -> MaterialRequestResponse:
     request = await InventoryService(session).create_material_request(payload, current_user)
-    return material_request_response(request, current_user)
+    return await current_material_request_response(request, current_user, session)
 
 
 @router.post(
@@ -285,7 +299,7 @@ async def create_material_request_draft(
     session: DbSession,
 ) -> MaterialRequestResponse:
     draft = await InventoryService(session).create_material_draft(payload, current_user)
-    return material_request_response(draft, current_user)
+    return await current_material_request_response(draft, current_user, session)
 
 
 @router.put("/requests/drafts/{draft_id}", response_model=MaterialRequestResponse)
@@ -293,7 +307,7 @@ async def save_material_request_draft(
     draft_id: UUID, payload: MaterialDraftSave, current_user: CanViewInventory, session: DbSession
 ) -> MaterialRequestResponse:
     draft = await InventoryService(session).save_material_draft(draft_id, payload, current_user)
-    return material_request_response(draft, current_user)
+    return await current_material_request_response(draft, current_user, session)
 
 
 @router.post(
@@ -308,7 +322,7 @@ async def submit_material_correction_draft(
     request = await InventoryService(session).submit_material_correction_draft(
         draft_id, payload, current_user
     )
-    return material_request_response(request, current_user)
+    return await current_material_request_response(request, current_user, session)
 
 
 @router.post("/requests/{request_id}/resubmit", response_model=MaterialRequestResponse)
@@ -321,7 +335,7 @@ async def resubmit_material_request(
     request = await InventoryService(session).resubmit_material_request(
         request_id, payload, current_user
     )
-    return material_request_response(request, current_user)
+    return await current_material_request_response(request, current_user, session)
 
 
 @router.post(
@@ -338,7 +352,7 @@ async def replace_material_request_remainder(
     replacement = await InventoryService(session).replace_material_remainder(
         request_id, payload, current_user
     )
-    return material_request_response(replacement, current_user)
+    return await current_material_request_response(replacement, current_user, session)
 
 
 @router.get("/requests/{request_id}/submissions", response_model=MaterialSubmissionHistoryResponse)
@@ -429,7 +443,7 @@ async def reserve_material_request(
         )
         return material_request_response(result, current_user)
     request = await service.reserve_request(request_id, current_user)
-    return material_request_response(request, current_user)
+    return await current_material_request_response(request, current_user, session)
 
 
 @router.post("/requests/{request_id}/issue", response_model=MaterialRequestResponse)
@@ -447,7 +461,7 @@ async def issue_material_request(
         )
         return material_request_response(result, current_user)
     request = await service.issue_request(request_id, current_user)
-    return material_request_response(request, current_user)
+    return await current_material_request_response(request, current_user, session)
 
 
 def quantity_key(header: str | None) -> str:
@@ -468,7 +482,7 @@ async def cancel_material_request(
     session: DbSession,
 ) -> MaterialRequestResponse:
     request = await InventoryService(session).cancel_request(request_id, current_user)
-    return material_request_response(request, current_user)
+    return await current_material_request_response(request, current_user, session)
 
 
 @router.get("/registrations", response_model=InventoryRegistrationPageResponse)
@@ -582,7 +596,13 @@ async def correct_inventory_registration(
 
 
 async def _registration_responses(rows, session, actor) -> list[InventoryRegistrationResponse]:
-    responses = [InventoryRegistrationResponse.model_validate(row) for row in rows]
+    actions = await InventoryRegistrationService(session).registration_actions(rows, actor)
+    responses = [
+        InventoryRegistrationResponse.model_validate(row).model_copy(
+            update={"allowed_actions": actions.get(row.id, [])}
+        )
+        for row in rows
+    ]
     if has_permission(actor, PERMISSION_FINANCIAL_VIEW):
         return responses
     photo_ids = [photo_id for response in responses for photo_id in response.evidence_ids]

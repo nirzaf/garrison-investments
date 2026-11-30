@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -103,6 +103,9 @@ class DailyReportOverrideRequest(BaseModel):
     target_covered: bool = False
 
 
+DailyReportAction = Literal["edit", "submit", "approve", "reject", "override", "export_pdf"]
+
+
 class DailyReportResponse(BaseModel):
     id: UUID
     project_id: UUID
@@ -134,6 +137,7 @@ class DailyReportResponse(BaseModel):
     equipment_entries: list[ReportEquipmentResponse]
     material_consumption: list[ReportMaterialConsumptionResponse]
     approval_history: list[DailyReportApprovalHistoryResponse]
+    allowed_actions: list[DailyReportAction] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 

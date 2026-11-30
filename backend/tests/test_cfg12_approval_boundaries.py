@@ -13,7 +13,7 @@ from app.database import engine
 from app.models.activity_log import ActivityLog
 from app.models.approval import Approval
 from app.models.finance import Invoice, Payment
-from app.models.inventory import InventoryMovement
+from app.models.inventory import InventoryMovement, MaterialRequest, MaterialRequestSubmission
 from app.models.notification import Notification
 from app.models.project import Project
 from app.models.project_member import ProjectMember
@@ -258,3 +258,52 @@ async def test_inbox_cannot_replace_report_or_document_decision_workflow(
             "APPROVAL_REQUIRES_OWNING_WORKFLOW",
         )
         assert await effects(session) == before
+
+
+@pytest.mark.parametrize(
+    ("revision", "status", "project_status"),
+    ((2, "pending_gpm", "active"), (1, "pending_engineer", "active"),
+     (1, "pending_gpm", "completed")),
+)
+async def test_inbox_withholds_actions_for_a_stale_material_stage(
+    session: AsyncSession, revision: int, status: str, project_status: str
+) -> None:
+    reviewer = await actor(session, "group_project_manager")
+    owner = await actor(session, "managing_director")
+    engineer = await actor(session, "mep_project_manager")
+    now = utc_now()
+    project = Project(
+        name="Synthetic approval scope", code=f"CFG12-{uuid4().hex[:10]}",
+        status=project_status, scope_of_work="Synthetic scope",
+        target_end_date=now.date(), created_by=owner.id,
+    )
+    session.add(project)
+    await session.flush()
+    session.add(ProjectMember(project_id=project.id, user_id=reviewer.id))
+    request = MaterialRequest(
+        project_id=project.id, request_number=f"MR-{uuid4().hex[:8]}",
+        requester_id=owner.id, status=status, submission_revision=revision,
+    )
+    session.add(request)
+    await session.flush()
+    for n in range(1, revision + 1):
+        session.add(MaterialRequestSubmission(
+            request_id=request.id, submission_revision=n, submitted_by=owner.id,
+            engineer_id=engineer.id, manager_id=reviewer.id, requirements={},
+        ))
+    await session.flush()
+    approval = Approval(
+        request_type="material_request", request_id=request.id, project_id=project.id,
+        submitter_id=owner.id, approver_id=reviewer.id, status="pending", step_order=2,
+        submission_revision=1, title="Synthetic decision", submitted_at=now,
+        due_at=now + timedelta(days=1),
+    )
+    session.add(approval)
+    await session.flush()
+    service = ApprovalService(session)
+    before = await effects(session)
+    with pytest.raises(AppException) as denied:
+        await service.approve(approval.id, reviewer, "Synthetic decision", 1)
+    assert (denied.value.status_code, denied.value.error_code) == (409, "REQUEST_STATUS_INVALID")
+    assert await effects(session) == before
+    assert (await service.describe_approvals([approval], reviewer))[0].allowed_actions == []

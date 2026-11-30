@@ -657,24 +657,23 @@ export function DocumentsPage() {
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {canManageDocuments && document.classification === 'unclassified' ? (
+                    {document.allowed_actions?.includes('review_classification') ? (
+                      <button
+                        className="form-field"
+                        disabled={pending}
+                        onClick={() => {
+                          setClassificationTarget(document);
+                          setClassification('operational');
+                          setClassificationReason('');
+                          setError(null);
+                        }}
+                        type="button"
+                      >Review classification</button>
+                    ) : canManageDocuments && document.classification === 'unclassified' &&
                       document.uploaded_by === user?.id ? (
-                        <span className="text-sm text-theme-text-muted">Awaiting independent classification review</span>
-                      ) : (
-                        <button
-                          className="form-field"
-                          disabled={pending}
-                          onClick={() => {
-                            setClassificationTarget(document);
-                            setClassification('operational');
-                            setClassificationReason('');
-                            setError(null);
-                          }}
-                          type="button"
-                        >Review classification</button>
-                      )
+                      <span className="text-sm text-theme-text-muted">Awaiting independent classification review</span>
                     ) : null}
-                    {canManageDocuments && document.status !== 'archived' && replacementDocumentId !== document.id ? (
+                    {document.allowed_actions?.includes('upload_version') && replacementDocumentId !== document.id ? (
                       <button
                         className="form-field"
                         disabled={pending}
@@ -769,8 +768,7 @@ export function DocumentsPage() {
                         >
                           Download v{version.version}
                         </button>
-                        {canApprove && version.status === 'pending_approval' &&
-                        version.uploaded_by !== user?.id ? (
+                        {version.allowed_actions?.includes('approve') ? (
                           <button
                             className="form-field"
                             disabled={pending}

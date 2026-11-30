@@ -55,7 +55,7 @@ from app.services.support_admin_policy import (
 )
 from app.services.support_directory import _EVENTS, _masked_email
 from app.services.support_identity import support_session_deadline
-from app.services.support_overview import execute_oversight_read
+from app.services.support_overview import _authorize_operator, execute_oversight_read
 from app.utils.exceptions import AppException, NotFoundException
 from app.utils.permissions import (
     BUSINESS_ROLE_LABELS,
@@ -202,9 +202,7 @@ async def list_company_users(
                     func.lower(func.coalesce(User.employee_code, "")).like(pattern, escape="\\"),
                 )
             )
-        total = int(
-            await db.scalar(select(func.count(User.id)).where(*filters)) or 0
-        )
+        total = int(await db.scalar(select(func.count(User.id)).where(*filters)) or 0)
         page_filters = list(filters)
         if cursor_pair is not None:
             cursor_name, cursor_id = cursor_pair
@@ -789,8 +787,7 @@ async def read_company_user_access(
                     allowed=False,
                     category="not_eligible_approver",
                     explanation=(
-                        f"Not an eligible approver: role {role_label} cannot approve "
-                        "daily reports."
+                        f"Not an eligible approver: role {role_label} cannot approve daily reports."
                     ),
                 )
             )
@@ -892,9 +889,7 @@ async def read_company_user_access(
                 )
             else:
                 scope_reason = (
-                    "company-wide director scope"
-                    if company_scope
-                    else "active project membership"
+                    "company-wide director scope" if company_scope else "active project membership"
                 )
                 focused_explanation = SupportAccessExplanationItem(
                     subject_key=f"project:{project.id}",
@@ -902,8 +897,7 @@ async def read_company_user_access(
                     allowed=True,
                     category="allowed",
                     explanation=(
-                        f"Allowed: {user.full_name} can access {project.code} "
-                        f"via {scope_reason}."
+                        f"Allowed: {user.full_name} can access {project.code} via {scope_reason}."
                     ),
                 )
 
@@ -1076,9 +1070,7 @@ async def read_company_user_activity(
             await db.scalars(
                 select(SupportAdminCommand)
                 .where(SupportAdminCommand.target_user_id == user.id)
-                .order_by(
-                    SupportAdminCommand.created_at.desc(), SupportAdminCommand.id.desc()
-                )
+                .order_by(SupportAdminCommand.created_at.desc(), SupportAdminCommand.id.desc())
                 .limit(15)
             )
         )
@@ -1087,9 +1079,7 @@ async def read_company_user_activity(
             await db.scalars(
                 select(SupportBusinessAction)
                 .where(SupportBusinessAction.user_id == user.id)
-                .order_by(
-                    SupportBusinessAction.expires_at.desc(), SupportBusinessAction.id.desc()
-                )
+                .order_by(SupportBusinessAction.expires_at.desc(), SupportBusinessAction.id.desc())
                 .limit(10)
             )
         )
@@ -1116,8 +1106,7 @@ async def read_company_user_activity(
                     source="technical_command",
                     category=f"{cmd.command_kind}:{cmd.status}",
                     summary=(
-                        f"Technical command '{cmd.command_kind.replace('_', ' ')}' "
-                        f"({cmd.status})"
+                        f"Technical command '{cmd.command_kind.replace('_', ' ')}' ({cmd.status})"
                     ),
                     actor_reference=str(cmd.operator_id),
                     authorization_mode=cmd.authorization_mode,
@@ -1133,8 +1122,7 @@ async def read_company_user_activity(
                     source="case_account_action",
                     category=f"{act.kind}:{state_str}",
                     summary=(
-                        f"Case account intervention '{act.kind.replace('_', ' ')}' "
-                        f"({state_str})"
+                        f"Case account intervention '{act.kind.replace('_', ' ')}' ({state_str})"
                     ),
                     actor_reference=str(act.requester_id),
                     authorization_mode=act.authorization_mode,
@@ -1246,9 +1234,7 @@ async def diagnose_or_link_user_case(
             SupportCaseProject, (existing_case.id, payload.project_id)
         )
         if existing_proj is None:
-            session.add(
-                SupportCaseProject(case_id=existing_case.id, project_id=payload.project_id)
-            )
+            session.add(SupportCaseProject(case_id=existing_case.id, project_id=payload.project_id))
             await session.flush()
 
     linked_projects = list(
@@ -1359,6 +1345,7 @@ async def query_data_inspector_entity(
     limit: int = 25,
     offset: int = 0,
 ) -> SupportDataInspectorPage:
+    await _authorize_operator(session, token, "company.data.inspect")
     meta = _INSPECTOR_CATALOG.get(entity_key)
     if meta is None:
         raise AppException(
@@ -1400,9 +1387,7 @@ async def query_data_inspector_entity(
                         func.lower(Project.name).like(pattern, escape="\\"),
                     )
                 )
-            total = int(
-                await db.scalar(select(func.count(Project.id)).where(*proj_filters)) or 0
-            )
+            total = int(await db.scalar(select(func.count(Project.id)).where(*proj_filters)) or 0)
             project_records = await db.scalars(
                 select(Project)
                 .where(*proj_filters)
@@ -1438,9 +1423,7 @@ async def query_data_inspector_entity(
                         ),
                     )
                 )
-            total = int(
-                await db.scalar(select(func.count(Supplier.id)).where(*sup_filters)) or 0
-            )
+            total = int(await db.scalar(select(func.count(Supplier.id)).where(*sup_filters)) or 0)
             supplier_records = await db.scalars(
                 select(Supplier)
                 .where(*sup_filters)

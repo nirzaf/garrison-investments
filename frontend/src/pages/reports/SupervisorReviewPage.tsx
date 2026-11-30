@@ -110,9 +110,10 @@ export function SupervisorReviewPage() {
       {updates.data?.total === 0 && <p>No matching updates.</p>}
       {updates.data?.items.map((update) => (
         <SupervisorUpdateDetails key={update.id} update={update}>
-          {update.pending_reviewer_id === user?.id && update.submission_revision != null && (
-            <ProgressReviewActions update={update} />
-          )}
+          {update.submission_revision != null &&
+            update.allowed_actions?.some(
+              (action) => action === 'review_qs' || action === 'review_engineer'
+            ) && <ProgressReviewActions update={update} />}
         </SupervisorUpdateDetails>
       ))}
       {updates.data && updates.data.total > pageSize && (
@@ -142,7 +143,7 @@ export function SupervisorReviewPage() {
 function ProgressReviewActions({ update }: { update: SupervisorUpdateRecord }) {
   const [comments, setComments] = useState('');
   const queryClient = useQueryClient();
-  const stage = update.status === 'pending_qs' ? 'qs' : 'engineer';
+  const stage = update.allowed_actions?.includes('review_qs') ? 'qs' : 'engineer';
   function refresh() {
     void queryClient.invalidateQueries({ queryKey: ['supervisor-review'] });
     void queryClient.invalidateQueries({ queryKey: ['site-progress-submissions', update.id] });

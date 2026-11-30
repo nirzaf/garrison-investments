@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react';
-import { Children, cloneElement, isValidElement, useId } from 'react';
+import { Children, cloneElement, isValidElement, memo, useId } from 'react';
 import type { ProjectOption } from '../../api/projects';
 import type { DailyReportPayload } from '../../api/reports';
 import { extraValue, type ReportExtraField } from './dailyReportForm';
@@ -91,7 +91,7 @@ export function RemoveButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-export function ReportMetadata({
+export const ReportMetadata = memo(function ReportMetadata({
   form,
   projects,
   errors,
@@ -179,4 +179,4 @@ export function ReportMetadata({
       </div>
     </section>
   );
-}
+});

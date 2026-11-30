@@ -61,11 +61,13 @@ export function MaterialRequestForm({
   items,
   locations,
   correction,
+  authorityPending = false,
   onSuccess
 }: {
   items: InventoryItemRecord[];
   locations: StorageLocationRecord[];
   correction?: MaterialCorrection;
+  authorityPending?: boolean;
   onSuccess: () => void;
 }) {
   const snapshot = correction?.snapshot;
@@ -198,13 +200,18 @@ export function MaterialRequestForm({
     }
   });
   const options = projects.data?.items ?? [];
+  const existing = draft ?? correction?.request;
+  const submitAction = existing?.correction_target_id ? 'submit_correction'
+    : correction?.replaceRemainder ? 'replace_remainder' : 'resubmit';
+  const maySubmit = !existing || existing.allowed_actions?.includes(submitAction);
+  const maySaveDraft = !draft || draft.allowed_actions?.includes('save_draft');
 
   return (
     <form
       className="space-y-3 rounded-lg border border-theme-border bg-theme-card p-4"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (!projectId || !locationId || pending.current || media.isPending || save.isPending) return;
+        if (authorityPending || !maySubmit || !projectId || !locationId || pending.current || media.isPending || save.isPending) return;
         if (new Set(lines.map((line) => line.item_id)).size !== lines.length) {
           setError('Select each inventory item once.');
           return;
@@ -437,13 +444,13 @@ export function MaterialRequestForm({
       {supervisor && projectId && !correction?.replaceRemainder && (
         <div className="space-y-2">
           <EvidenceClassificationField
-            disabled={media.isPending || create.isPending || save.isPending}
+            disabled={authorityPending || media.isPending || create.isPending || save.isPending}
             onChange={setEvidenceClassification}
             value={evidenceClassification}
           />
           <label className="block text-sm">Upload request evidence
             <input type="file" className="form-field" multiple accept="image/jpeg,image/png,.heic,application/pdf"
-              disabled={media.isPending || create.isPending || save.isPending}
+              disabled={authorityPending || media.isPending || create.isPending || save.isPending}
               onChange={(event) => {
                 const files = Array.from(event.target.files ?? []);
                 if (files.length) {
@@ -460,7 +467,7 @@ export function MaterialRequestForm({
           {attached.data?.items.map((file) => (
             <div className="flex gap-2" key={file.id}>
               <span>{file.restricted ? 'Restricted evidence receipt' : file.original_name ?? 'Evidence file'}</span>
-              {file.can_delete && <button type="button" disabled={media.isPending || create.isPending || save.isPending}
+              {file.can_delete && <button type="button" disabled={authorityPending || media.isPending || create.isPending || save.isPending}
                 onClick={() => media.mutate({ remove: file.id })}>Remove evidence</button>}
             </div>
           ))}
@@ -475,13 +482,13 @@ export function MaterialRequestForm({
       {error && <p role="alert">{error}</p>}
       {supervisor && !correction?.replaceRemainder && (
         <button className="form-button" type="button"
-          disabled={!projectId || create.isPending || media.isPending || save.isPending}
+          disabled={authorityPending || !maySaveDraft || !projectId || create.isPending || media.isPending || save.isPending}
           onClick={() => { setError(null); save.mutate(); }}>
           {save.isPending ? 'Saving draft…' : 'Save draft'}
         </button>
       )}
       {save.isSuccess && <p role="status">Draft saved.</p>}
-      <button className="form-button" type="submit" disabled={!projectId || create.isPending || media.isPending || save.isPending}>
+      <button className="form-button" type="submit" disabled={authorityPending || !maySubmit || !projectId || create.isPending || media.isPending || save.isPending}>
         {create.isPending ? 'Submitting…' : correction ? 'Resubmit request' : 'Submit request'}
       </button>
     </form>
@@ -492,19 +499,15 @@ export function MaterialRequestReview({
   request,
   items,
   locations,
-  userId,
-  canManage,
-  canSubmit,
-  isAssignedProcessorRole,
+  requestScope,
+  authorityPending,
   onSuccess
 }: {
   request: MaterialRequestRecord;
   items: InventoryItemRecord[];
   locations: StorageLocationRecord[];
-  userId?: string;
-  canManage: boolean;
-  canSubmit: boolean;
-  isAssignedProcessorRole: boolean;
+  requestScope: string;
+  authorityPending: boolean;
   onSuccess: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -512,20 +515,15 @@ export function MaterialRequestReview({
   const [evidenceError, setEvidenceError] = useState<string>();
   const [editing, setEditing] = useState(false);
   const history = useQuery({
-    queryKey: ['material-submissions', request.id, request.revision],
-    queryFn: () => materialSubmissionHistory(request.id),
-    enabled: expanded || isAssignedProcessorRole
+    queryKey: ['material-submissions', request.id, request.revision, requestScope],
+    queryFn: ({ signal }) => materialSubmissionHistory(request.id, signal),
+    enabled: expanded
   });
-  const recent = history.data?.submissions[0];
-  const hasStock = request.lines.some((line) =>
-    stockMilliquantity(line.reserved_quantity) > 0n || stockMilliquantity(line.issued_quantity) > 0n);
-  const replaceRemainder = canManage && hasStock &&
-    ['approved', 'reserved', 'partially_reserved', 'partially_issued'].includes(request.status);
-  const canCorrect = replaceRemainder || (!hasStock && canSubmit && (canManage || request.requester_id === userId) &&
-    (['draft', 'approved', 'returned', 'rejected'].includes(request.status) ||
-      (request.submission_revision == null && ['requested', 'approved'].includes(request.status))));
-  const canFulfill = request.submission_revision != null &&
-    (canManage || (isAssignedProcessorRole && recent?.processor_id === userId));
+  const recent = history.isSuccess ? history.data.submissions[0] : undefined;
+  const actions = request.allowed_actions ?? [];
+  const replaceRemainder = actions.includes('replace_remainder');
+  const canCorrect = replaceRemainder || actions.includes('resubmit') ||
+    actions.includes('submit_correction') || actions.includes('save_draft');
 
   return (
     <div className="mt-2 space-y-2">
@@ -539,7 +537,7 @@ export function MaterialRequestReview({
         {history.isError && (
           <p role="alert">{formatApiError(history.error, 'Unable to load submission history.')}</p>
         )}
-        {history.data?.submissions.map((submission) => (
+        {history.isSuccess && history.data.submissions.map((submission) => (
           <section className="my-2 border-l border-theme-border pl-3" key={submission.submission_revision}>
             <h4 className="font-medium">Submission {submission.submission_revision}</h4>
             <p>Required {submission.requirements.requirements.required_date} · {submission.requirements.requirements.urgency}</p>
@@ -584,7 +582,7 @@ export function MaterialRequestReview({
           </section>
         ))}
         {canCorrect && !editing && history.isSuccess && (
-          <button className="form-button" type="button" onClick={() => setEditing(true)}>
+          <button className="form-button" type="button" disabled={authorityPending} onClick={() => setEditing(true)}>
             {request.status === 'draft' ? 'Resume draft' : replaceRemainder ? 'Replace unissued remainder' : 'Correct and resubmit'}
           </button>
         )}
@@ -592,11 +590,12 @@ export function MaterialRequestReview({
           <MaterialRequestForm
             items={items} locations={locations}
             correction={{ request, snapshot: recent?.requirements, replaceRemainder }}
+            authorityPending={authorityPending || history.isError}
             onSuccess={() => { setEditing(false); onSuccess(); }}
           />
         )}
       </details>
-      <MaterialFulfillment request={request} items={items} canManage={canFulfill} onSuccess={onSuccess} />
+      <MaterialFulfillment request={request} items={items} authorityPending={authorityPending} onSuccess={onSuccess} />
     </div>
   );
 }
@@ -615,12 +614,12 @@ function RequestLineAvailability({ itemId, locationId }: { itemId: string; locat
 function MaterialFulfillment({
   request,
   items,
-  canManage,
+  authorityPending,
   onSuccess
 }: {
   request: MaterialRequestRecord;
   items: InventoryItemRecord[];
-  canManage: boolean;
+  authorityPending: boolean;
   onSuccess: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -633,12 +632,11 @@ function MaterialFulfillment({
     key: string;
   } | null>(null);
   const inFlight = useRef(false);
-  const eligible =
-    canManage &&
-    ['approved', 'reserved', 'partially_reserved', 'partially_issued'].includes(request.status);
+  const actions = request.allowed_actions ?? [];
+  const eligible = actions.includes('reserve') || actions.includes('issue');
 
   async function fulfill(action: 'reserve' | 'issue') {
-    if (inFlight.current) return;
+    if (inFlight.current || authorityPending || !actions.includes(action)) return;
     const command: MaterialQuantityCommand = {
       expected_revision: request.revision,
       lines: request.lines
@@ -666,7 +664,7 @@ function MaterialFulfillment({
       const status = isAxiosError(cause) ? cause.response?.status : undefined;
       if (status && status >= 400 && status < 500) {
         attempt.current = null;
-        if (status === 409) onSuccess();
+        if ([401, 403, 404, 409].includes(status)) onSuccess();
       }
       setError(
         formatApiError(
@@ -706,7 +704,7 @@ function MaterialFulfillment({
                   type="number"
                   min="0.001"
                   step="0.001"
-                  disabled={pending !== null}
+                  disabled={authorityPending || pending !== null}
                   value={quantities[line.id] ?? ''}
                   onChange={(event) =>
                     setQuantities({ ...quantities, [line.id]: event.target.value })
@@ -730,22 +728,26 @@ function MaterialFulfillment({
       )}
       {eligible && (
         <div className="mt-2 flex flex-wrap gap-2">
-          <button
-            className="form-button"
-            type="button"
-            disabled={pending !== null}
-            onClick={() => void fulfill('reserve')}
-          >
-            {pending === 'reserve' ? 'Reserving…' : 'Reserve selected'}
-          </button>
-          <button
-            className="form-button"
-            type="button"
-            disabled={pending !== null}
-            onClick={() => void fulfill('issue')}
-          >
-            {pending === 'issue' ? 'Issuing…' : 'Issue selected'}
-          </button>
+          {actions.includes('reserve') && (
+            <button
+              className="form-button"
+              type="button"
+              disabled={authorityPending || pending !== null}
+              onClick={() => void fulfill('reserve')}
+            >
+              {pending === 'reserve' ? 'Reserving…' : 'Reserve selected'}
+            </button>
+          )}
+          {actions.includes('issue') && (
+            <button
+              className="form-button"
+              type="button"
+              disabled={authorityPending || pending !== null}
+              onClick={() => void fulfill('issue')}
+            >
+              {pending === 'issue' ? 'Issuing…' : 'Issue selected'}
+            </button>
+          )}
         </div>
       )}
     </details>

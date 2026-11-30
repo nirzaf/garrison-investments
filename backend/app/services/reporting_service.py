@@ -7,12 +7,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.photo import Photo
 from app.models.project import Project
+from app.models.project_member import ProjectMember
 from app.models.supervisor_update import SupervisorUpdate, SupervisorUpdateSubmission
 from app.models.user import User
 from app.repositories.project_repository import ProjectRepository
 from app.repositories.supervisor_update_repository import SupervisorUpdateRepository
 from app.repositories.user_repository import business_user_visibility
 from app.schemas.supervisor_updates import (
+    SupervisorUpdateAction,
     SupervisorUpdateCorrectionRequest,
     SupervisorUpdateCreateRequest,
     SupervisorUpdateDecisionRequest,
@@ -56,8 +58,73 @@ class ReportingService:
         self.updates = SupervisorUpdateRepository(session)
         self.audit = AuditService(session)
 
+    @staticmethod
+    def _can_edit_update(
+        update: SupervisorUpdate,
+        actor: User,
+        *,
+        project_exists: bool,
+        has_access: bool,
+    ) -> bool:
+        correcting = update.status in {"returned", "rejected"} or (
+            update.status == "submitted" and update.submission_revision is None
+        )
+        return (
+            has_permission(actor, PERMISSION_REPORTS_SUBMIT)
+            and actor.role in SUPERVISOR_ROLES
+            and update.supervisor_id == actor.id
+            and project_exists
+            and has_access
+            and (update.status == "draft" or correcting)
+        )
+
+    @staticmethod
+    def _can_submit_update(
+        update: SupervisorUpdate,
+        actor: User,
+        *,
+        project_active: bool,
+        has_access: bool,
+    ) -> bool:
+        return (
+            has_permission(actor, PERMISSION_REPORTS_SUBMIT)
+            and actor.role in SUPERVISOR_ROLES
+            and update.supervisor_id == actor.id
+            and project_active
+            and has_access
+            and update.status == "draft"
+        )
+
+    @staticmethod
+    def _can_review_update(
+        update: SupervisorUpdate,
+        submission: SupervisorUpdateSubmission | None,
+        actor: User,
+        *,
+        stage: str,
+        project_active: bool,
+        is_member: bool,
+    ) -> bool:
+        roles = (ROLE_QUANTITY_SURVEYOR,) if stage == "qs" else PROJECT_ENGINEER_REVIEW_ROLES
+        if (
+            actor.role not in roles
+            or not project_active
+            or not is_member
+            or submission is None
+            or update.supervisor_id == actor.id
+            or update.status != f"pending_{stage}"
+            or ReportingService._pending_reviewer(update, submission) != actor.id
+        ):
+            return False
+        if stage == "engineer" and submission.qs_id is not None:
+            return (
+                submission.qs_decision == "approved"
+                and submission.qs_decided_at is not None
+            )
+        return True
+
     async def describe_updates(
-        self, updates: list[SupervisorUpdate]
+        self, updates: list[SupervisorUpdate], *, actor: User | None = None
     ) -> list[SupervisorUpdateResponse]:
         verifier_ids = {update.verified_by for update in updates if update.verified_by is not None}
         names: dict[UUID, str] = {}
@@ -94,6 +161,97 @@ class ReportingService:
                 if update.status == "verified" and update.submission_revision is not None
             ]
         )
+        actions_by_id: dict[UUID, list[SupervisorUpdateAction]] = {}
+        if actor is not None and updates:
+            project_ids = {update.project_id for update in updates}
+            project_rows = (
+                await self.session.execute(
+                    select(Project.id, Project.status).where(
+                        Project.id.in_(project_ids),
+                        Project.deleted_at.is_(None),
+                    )
+                )
+            ).all()
+            non_deleted_projects = {pid for pid, _ in project_rows}
+            active_projects = {pid for pid, status in project_rows if status == "active"}
+            member_projects = set(
+                await self.session.scalars(
+                    select(ProjectMember.project_id).where(
+                        ProjectMember.project_id.in_(project_ids),
+                        ProjectMember.user_id == actor.id,
+                        ProjectMember.deleted_at.is_(None),
+                    )
+                )
+            )
+            company_wide = actor.role in COMPANY_RESOURCE_ROLES
+            verified_owned = [
+                update
+                for update in updates
+                if update.status == "verified"
+                and update.supervisor_id == actor.id
+                and actor.role in SUPERVISOR_ROLES
+                and has_permission(actor, PERMISSION_REPORTS_SUBMIT)
+            ]
+            blocked_correction_dates: set[tuple[UUID, object]] = set()
+            if verified_owned:
+                verified_projects = {u.project_id for u in verified_owned}
+                verified_dates = {u.update_date for u in verified_owned}
+                open_rows = (
+                    await self.session.execute(
+                        select(SupervisorUpdate.project_id, SupervisorUpdate.update_date).where(
+                            SupervisorUpdate.supervisor_id == actor.id,
+                            SupervisorUpdate.project_id.in_(verified_projects),
+                            SupervisorUpdate.update_date.in_(verified_dates),
+                            SupervisorUpdate.deleted_at.is_(None),
+                            SupervisorUpdate.status != "verified",
+                        )
+                    )
+                ).all()
+                blocked_correction_dates = {(pid, d) for pid, d in open_rows}
+            for update in updates:
+                submission = reviewers.get(update.id)
+                project_exists = update.project_id in non_deleted_projects
+                project_active = update.project_id in active_projects
+                is_member = update.project_id in member_projects
+                has_access = company_wide or is_member
+                allowed: list[SupervisorUpdateAction] = []
+                if self._can_edit_update(
+                    update, actor, project_exists=project_exists, has_access=has_access
+                ):
+                    allowed.append("edit")
+                if self._can_submit_update(
+                    update, actor, project_active=project_active, has_access=has_access
+                ):
+                    allowed.append("submit")
+                if self._can_review_update(
+                    update,
+                    submission,
+                    actor,
+                    stage="qs",
+                    project_active=project_active,
+                    is_member=is_member,
+                ):
+                    allowed.append("review_qs")
+                if self._can_review_update(
+                    update,
+                    submission,
+                    actor,
+                    stage="engineer",
+                    project_active=project_active,
+                    is_member=is_member,
+                ):
+                    allowed.append("review_engineer")
+                if (
+                    actor.role in SUPERVISOR_ROLES
+                    and has_permission(actor, PERMISSION_REPORTS_SUBMIT)
+                    and update.supervisor_id == actor.id
+                    and update.status == "verified"
+                    and project_exists
+                    and has_access
+                    and (update.project_id, update.update_date) not in blocked_correction_dates
+                ):
+                    allowed.append("correct")
+                actions_by_id[update.id] = allowed
         return [
             SupervisorUpdateResponse.model_validate(update).model_copy(
                 update={
@@ -102,6 +260,7 @@ class ReportingService:
                     else None,
                     "pending_reviewer_id": self._pending_reviewer(update, reviewers.get(update.id)),
                     "eligible_for_report": update.id in linkable,
+                    "allowed_actions": actions_by_id.get(update.id, []),
                 }
             )
             for update in updates

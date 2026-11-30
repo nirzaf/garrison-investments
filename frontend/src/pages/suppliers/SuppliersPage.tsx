@@ -408,77 +408,84 @@ function SupplierCard({
           {error}
         </p>
       )}
-      <fieldset disabled={pending || !canEdit} className="flex flex-wrap items-end gap-2">
-        <button type="button" className={buttonClass} onClick={() => onEdit(supplier)}>
-          Edit supplier
-        </button>
-        {supplier.is_active && (
-          <button type="button" className={buttonClass} onClick={() => setConfirming(!confirming)}>
+      <fieldset disabled={pending} className="flex flex-wrap items-end gap-2">
+        {supplier.allowed_actions?.includes('edit') && (
+          <button type="button" className={buttonClass} disabled={!canEdit} onClick={() => onEdit(supplier)}>
+            Edit supplier
+          </button>
+        )}
+        {supplier.allowed_actions?.includes('deactivate') && (
+          <button type="button" className={buttonClass} disabled={!canEdit} onClick={() => setConfirming(!confirming)}>
             Deactivate supplier
           </button>
         )}
-        <label className="block text-sm">
-          TDS document (30 MiB)
-          <input
-            ref={input}
-            className="form-field mt-1 w-full"
-            type="file"
-            accept=".pdf,.jpg,.jpeg,.png"
-            onChange={(event) => {
-              const selected = event.target.files?.[0];
-              if (tdsAttempt.current && tdsAttempt.current.file !== selected) {
-                tdsAttempt.current = null;
-              }
-              setFile(selected);
-            }}
-          />
-        </label>
-        <button
-          type="button"
-          className={buttonClass}
-          disabled={!file || pending}
-          onClick={() => {
-            if (locked.current || !file) return;
-            if (file.size > 30 * 1024 * 1024) {
-              setError('TDS documents must be 30 MiB or smaller.');
-              return;
-            }
-            const prior = tdsAttempt.current;
-            const attempt =
-              prior &&
-              prior.supplierId === supplier.id &&
-              prior.file === file &&
-              prior.revision === supplier.revision
-                ? prior
-                : {
-                    supplierId: supplier.id,
-                    revision: supplier.revision,
-                    file,
-                    key: crypto.randomUUID(),
-                  };
-            tdsAttempt.current = attempt;
-            void action(
-              async () => {
-                setUploadedSupplier(
-                  await uploadSupplierTdsDocument(attempt.supplierId, attempt.file, {
-                    expectedRevision: attempt.revision,
-                    idempotencyKey: attempt.key,
-                  })
+        {supplier.allowed_actions?.includes('upload_tds') && (
+          <>
+            <label className="block text-sm">
+              TDS document (30 MiB)
+              <input
+                ref={input}
+                className="form-field mt-1 w-full"
+                disabled={!canEdit}
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png"
+                onChange={(event) => {
+                  const selected = event.target.files?.[0];
+                  if (tdsAttempt.current && tdsAttempt.current.file !== selected) {
+                    tdsAttempt.current = null;
+                  }
+                  setFile(selected);
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              className={buttonClass}
+              disabled={!canEdit || !file || pending}
+              onClick={() => {
+                if (locked.current || !file) return;
+                if (file.size > 30 * 1024 * 1024) {
+                  setError('TDS documents must be 30 MiB or smaller.');
+                  return;
+                }
+                const prior = tdsAttempt.current;
+                const attempt =
+                  prior &&
+                  prior.supplierId === supplier.id &&
+                  prior.file === file &&
+                  prior.revision === supplier.revision
+                    ? prior
+                    : {
+                        supplierId: supplier.id,
+                        revision: supplier.revision,
+                        file,
+                        key: crypto.randomUUID(),
+                      };
+                tdsAttempt.current = attempt;
+                void action(
+                  async () => {
+                    setUploadedSupplier(
+                      await uploadSupplierTdsDocument(attempt.supplierId, attempt.file, {
+                        expectedRevision: attempt.revision,
+                        idempotencyKey: attempt.key,
+                      })
+                    );
+                    tdsAttempt.current = null;
+                    setFile(undefined);
+                    if (input.current) input.current.value = '';
+                    refresh();
+                  },
+                  () => {
+                    tdsAttempt.current = null;
+                    refresh();
+                  }
                 );
-                tdsAttempt.current = null;
-                setFile(undefined);
-                if (input.current) input.current.value = '';
-                refresh();
-              },
-              () => {
-                tdsAttempt.current = null;
-                refresh();
-              }
-            );
-          }}
-        >
-          Upload TDS document
-        </button>
+              }}
+            >
+              Upload TDS document
+            </button>
+          </>
+        )}
         {supplier.tds_document_key && (
           <button
             type="button"
@@ -501,7 +508,7 @@ function SupplierCard({
           Processing supplier action…
         </p>
       )}
-      {confirming && supplier.is_active && (
+      {confirming && supplier.allowed_actions?.includes('deactivate') && (
         <div className="space-y-2 rounded-md border border-theme-border p-3">
           <p className="text-sm">
             Deactivate {supplier.name}? It will be unavailable for new selection. Existing records

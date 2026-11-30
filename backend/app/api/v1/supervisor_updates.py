@@ -42,7 +42,7 @@ async def list_supervisor_updates(
         update_id=update_id,
     )
     return SupervisorUpdateListResponse(
-        items=await service.describe_updates(updates),
+        items=await service.describe_updates(updates, actor=current_user),
         total=total,
     )
 
@@ -53,8 +53,9 @@ async def create_supervisor_update(
     current_user: CurrentUser,
     session: DbSession,
 ) -> SupervisorUpdateResponse:
-    update = await ReportingService(session).create_supervisor_update(payload, current_user)
-    return SupervisorUpdateResponse.model_validate(update)
+    service = ReportingService(session)
+    update = await service.create_supervisor_update(payload, current_user)
+    return (await service.describe_updates([update], actor=current_user))[0]
 
 
 @router.post(
@@ -68,10 +69,9 @@ async def correct_verified_supervisor_update(
     current_user: CurrentUser,
     session: DbSession,
 ) -> SupervisorUpdateResponse:
-    update = await ReportingService(session).correct_verified_update(
-        update_id, payload, current_user
-    )
-    return SupervisorUpdateResponse.model_validate(update)
+    service = ReportingService(session)
+    update = await service.correct_verified_update(update_id, payload, current_user)
+    return (await service.describe_updates([update], actor=current_user))[0]
 
 
 @router.post("/{update_id}/submit", response_model=SupervisorUpdateResponse)
@@ -85,7 +85,7 @@ async def submit_supervisor_update(
     update = await service.submit_supervisor_update(
         update_id, current_user, payload.expected_revision
     )
-    return (await service.describe_updates([update]))[0]
+    return (await service.describe_updates([update], actor=current_user))[0]
 
 
 @router.post("/{update_id}/review", response_model=SupervisorUpdateResponse)
@@ -97,7 +97,7 @@ async def review_supervisor_update(
 ) -> SupervisorUpdateResponse:
     service = ReportingService(session)
     update = await service.review_supervisor_update(update_id, payload, current_user)
-    return (await service.describe_updates([update]))[0]
+    return (await service.describe_updates([update], actor=current_user))[0]
 
 
 @router.get("/{update_id}/submissions", response_model=list[SupervisorUpdateSubmissionResponse])
@@ -129,9 +129,10 @@ async def update_supervisor_update(
     current_user: CurrentUser,
     session: DbSession,
 ) -> SupervisorUpdateResponse:
-    update = await ReportingService(session).update_supervisor_update(
+    service = ReportingService(session)
+    update = await service.update_supervisor_update(
         update_id,
         payload,
         current_user,
     )
-    return SupervisorUpdateResponse.model_validate(update)
+    return (await service.describe_updates([update], actor=current_user))[0]

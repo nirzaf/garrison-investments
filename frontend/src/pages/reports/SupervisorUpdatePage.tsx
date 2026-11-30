@@ -1,13 +1,10 @@
 import { PhotoPreview } from '../../components/evidence/PhotoPreview';
 import { Button } from '../../components/shared/Button';
 import { Dialog } from '../../components/shared/Dialog';
-import { zodResolver } from '@hookform/resolvers/zod';
 import { AlertTriangle, Check, ClipboardList, Image, Paperclip, Save, Send } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useForm } from 'react-hook-form';
-import { z } from 'zod';
 
 import { getBrowserSession } from '../../api/browserSession';
 import { sameScope, type OfflineScope } from '../../api/offlineDb';
@@ -47,27 +44,90 @@ import {
 import { useAuth } from '../../context/useAuth';
 import { SupervisorSubmissionHistory } from './SupervisorEvidence';
 
-const updateSchema = z.object({
-  project_id: z.string().min(1, 'Select a project.'),
-  update_date: z.string().min(1, 'Select a date.'),
-  day_type: z.enum(['weekday', 'friday', 'public_holiday']),
-  work_location: z.string().min(1, 'Enter the work location.').max(255),
-  attendance_count: z.coerce.number().int().min(0, 'Attendance cannot be negative.'),
-  overtime_hours: z.coerce.number().min(0, 'Overtime cannot be negative.'),
-  activity_scope: z.string().max(2000).optional(),
-  remaining_work: z.string().max(2000).optional(),
-  completed_area: z.string().max(255).optional(),
-  completed_quantity: z.string().optional(),
-  quantity_unit: z.string().max(30).optional(),
-  progress_percentage: z.string().optional(),
-  progress_notes: z.string().min(1, 'Enter progress notes.'),
-  delay_notes: z.string().optional(),
-  required_notes: z.string().min(1, 'Enter required notes.'),
-  attachment_names: z.string().optional()
-});
+type DayType = 'weekday' | 'friday' | 'public_holiday';
 
-type UpdateFormInput = z.input<typeof updateSchema>;
-type UpdateFormValues = z.output<typeof updateSchema>;
+type UpdateFormValues = {
+  project_id: string;
+  update_date: string;
+  day_type: DayType;
+  work_location: string;
+  attendance_count: number;
+  overtime_hours: number;
+  activity_scope?: string;
+  remaining_work?: string;
+  completed_area?: string;
+  completed_quantity?: string;
+  quantity_unit?: string;
+  progress_percentage?: string;
+  progress_notes: string;
+  delay_notes?: string;
+  required_notes: string;
+  attachment_names?: string;
+};
+
+type UpdateFormInput = Omit<UpdateFormValues, 'attendance_count' | 'overtime_hours' | 'day_type'> & {
+  day_type: string;
+  attendance_count: number | string;
+  overtime_hours: number | string;
+};
+
+type FormFieldErrors = Partial<Record<keyof UpdateFormValues, { message: string }>>;
+
+function validateUpdateForm(
+  input: UpdateFormInput
+): { success: true; data: UpdateFormValues } | { success: false; errors: FormFieldErrors } {
+  const errors: FormFieldErrors = {};
+  if (!input.project_id) errors.project_id = { message: 'Select a project.' };
+  if (!input.update_date) errors.update_date = { message: 'Select a date.' };
+  if (
+    input.day_type !== 'weekday' &&
+    input.day_type !== 'friday' &&
+    input.day_type !== 'public_holiday'
+  ) {
+    errors.day_type = { message: 'Select a valid day type.' };
+  }
+  if (!input.work_location) errors.work_location = { message: 'Enter the work location.' };
+  else if (input.work_location.length > 255) {
+    errors.work_location = { message: 'Work location must be at most 255 characters.' };
+  }
+
+  const attendance = Number(input.attendance_count === '' ? 0 : input.attendance_count);
+  if (!Number.isInteger(attendance) || attendance < 0) {
+    errors.attendance_count = { message: 'Attendance cannot be negative.' };
+  }
+  const overtime = Number(input.overtime_hours === '' ? 0 : input.overtime_hours);
+  if (!Number.isFinite(overtime) || overtime < 0) {
+    errors.overtime_hours = { message: 'Overtime cannot be negative.' };
+  }
+
+  if ((input.activity_scope ?? '').length > 2000) {
+    errors.activity_scope = { message: 'Activity scope must be at most 2000 characters.' };
+  }
+  if ((input.remaining_work ?? '').length > 2000) {
+    errors.remaining_work = { message: 'Remaining work must be at most 2000 characters.' };
+  }
+  if ((input.completed_area ?? '').length > 255) {
+    errors.completed_area = { message: 'Completed area must be at most 255 characters.' };
+  }
+  if ((input.quantity_unit ?? '').length > 30) {
+    errors.quantity_unit = { message: 'Quantity unit must be at most 30 characters.' };
+  }
+  if (!input.progress_notes) errors.progress_notes = { message: 'Enter progress notes.' };
+  if (!input.required_notes) errors.required_notes = { message: 'Enter required notes.' };
+
+  if (Object.keys(errors).length > 0) {
+    return { success: false, errors };
+  }
+  return {
+    success: true,
+    data: {
+      ...input,
+      day_type: input.day_type as DayType,
+      attendance_count: attendance,
+      overtime_hours: overtime
+    }
+  };
+}
 
 function projectAccessEnded(failure: unknown) {
   return ['PROJECT_FORBIDDEN', 'PROJECT_NOT_FOUND', 'SUPERVISOR UPDATE_NOT_FOUND'].includes(
@@ -174,20 +234,59 @@ export function SupervisorUpdatePage() {
   const updatesRequest = useRef<AbortController>(null);
 
   const [draftHydrated, setDraftHydrated] = useState(false);
+  const [formValues, setFormValues] = useState<UpdateFormInput>(createDefaultValues);
+  const [errors, setErrors] = useState<FormFieldErrors>({});
+  const valuesRef = useRef<UpdateFormInput>(formValues);
+  const initialSnapshotRef = useRef(JSON.stringify(formValues));
+  const lastSavedLocalRef = useRef(JSON.stringify(formValues));
+  const formEditedRef = useRef(false);
+  const isDirty = JSON.stringify(formValues) !== initialSnapshotRef.current;
+  const selectedProjectId = formValues.project_id;
 
-  const {
-    formState: { errors, isDirty },
-    getValues,
-    handleSubmit,
-    register,
-    reset,
-    watch
-  } = useForm<UpdateFormInput, unknown, UpdateFormValues>({
-    defaultValues: createDefaultValues(),
-    resolver: zodResolver(updateSchema)
+  const getValues = useCallback(() => valuesRef.current, []);
+
+  const resetForm = useCallback((next: UpdateFormInput) => {
+    valuesRef.current = next;
+    initialSnapshotRef.current = JSON.stringify(next);
+    lastSavedLocalRef.current = initialSnapshotRef.current;
+    formEditedRef.current = false;
+    setFormValues(next);
+    setErrors({});
+  }, []);
+
+  const setField = useCallback(<K extends keyof UpdateFormInput>(field: K, value: UpdateFormInput[K]) => {
+    formEditedRef.current = true;
+    const next = { ...valuesRef.current, [field]: value };
+    valuesRef.current = next;
+    setFormValues(next);
+    setErrors((prev) => {
+      if (!prev[field]) return prev;
+      const copy = { ...prev };
+      delete copy[field];
+      return copy;
+    });
+  }, []);
+
+  const fieldProps = <K extends keyof UpdateFormInput>(field: K) => ({
+    name: field,
+    value: String(formValues[field] ?? ''),
+    onChange: (event: { target: { value: string } }) => setField(field, event.target.value as UpdateFormInput[K])
   });
 
-  const selectedProjectId = watch('project_id');
+  const handleValidatedSubmit = useCallback(
+    (runner: (values: UpdateFormValues) => unknown) =>
+      () => {
+        const result = validateUpdateForm(valuesRef.current);
+        if (!result.success) {
+          setErrors(result.errors);
+          return;
+        }
+        setErrors({});
+        void runner(result.data);
+      },
+    []
+  );
+
   const clearInaccessibleDraft = useCallback((projectId: string) => {
     updatesRequest.current?.abort();
     if (projectId) setUpdates((current) => current.filter((record) => record.project_id !== projectId));
@@ -197,11 +296,11 @@ export function SupervisorUpdatePage() {
     setCorrectionTarget(null);
     setLastAutosavedAt(null);
     setNotice(null);
-    reset(createDefaultValues());
+    resetForm(createDefaultValues());
     if (scope) void clearSupervisorDraft(scope).catch(() => {
       setError('Project access ended. Connect and sign in before opening any saved draft.');
     });
-  }, [reset, scope]);
+  }, [resetForm, scope]);
 
   const loadUpdates = useCallback(
     async (projectId?: string) => {
@@ -257,7 +356,7 @@ export function SupervisorUpdatePage() {
           }
         }
         if (!active || !sameScope(getBrowserSession()?.scope, scope)) return;
-        if (stored) reset({ ...createDefaultValues(), ...stored });
+        if (stored) resetForm({ ...createDefaultValues(), ...stored });
         setDraftHydrated(true);
       })
       .catch(() => {
@@ -266,32 +365,29 @@ export function SupervisorUpdatePage() {
     return () => {
       active = false;
     };
-  }, [clearInaccessibleDraft, reset, scope]);
+  }, [clearInaccessibleDraft, resetForm, scope]);
 
   useEffect(() => {
-    if (!scope || !draftHydrated) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const subscription = watch((value, { name }) => {
-      window.clearTimeout(timer);
-      if (!name && !value.project_id) return;
-      timer = window.setTimeout(() => {
-        void saveSupervisorDraft(scope, value).catch(() => {
-          if (sameScope(getBrowserSession()?.scope, scope))
-            setError('Unable to save the local site update draft.');
-        });
-      }, 800);
-    });
+    if (!scope || !draftHydrated || !formEditedRef.current) return;
+    const serialized = JSON.stringify(formValues);
+    if (serialized === lastSavedLocalRef.current) return;
+    const timer = window.setTimeout(() => {
+      lastSavedLocalRef.current = serialized;
+      void saveSupervisorDraft(scope, formValues).catch(() => {
+        if (sameScope(getBrowserSession()?.scope, scope))
+          setError('Unable to save the local site update draft.');
+      });
+    }, 800);
     return () => {
-      subscription.unsubscribe();
       window.clearTimeout(timer);
     };
-  }, [draftHydrated, scope, watch]);
+  }, [draftHydrated, formValues, scope]);
 
   useEffect(() => {
     if (!scope || !draftHydrated) return;
     const interval = window.setInterval(() => {
       if (!sameScope(getBrowserSession()?.scope, scope)) return;
-      const parsed = updateSchema.safeParse(getValues());
+      const parsed = validateUpdateForm(getValues());
       if (!parsed.success || isSaving || (savedDraft && !isDirty)) return;
       setIsSaving(true);
       void persistDraft(parsed.data, savedDraft, scope)
@@ -341,7 +437,7 @@ export function SupervisorUpdatePage() {
     setLastAutosavedAt(null);
     setUploadedFiles([]);
     setFailedUpload(null);
-    reset({
+    resetForm({
       project_id: update.project_id,
       update_date: update.update_date,
       day_type,
@@ -432,7 +528,20 @@ export function SupervisorUpdatePage() {
       );
       if (errors.length) setError(errors.join(' '));
       if (!items.length) return;
-      const update = savedDraft ?? (await persistDraft(watch() as UpdateFormValues, null, scope));
+      const current = getValues();
+      const parsed = validateUpdateForm(current);
+      const validValues: UpdateFormValues = parsed.success
+        ? parsed.data
+        : ({
+            ...current,
+            day_type:
+              current.day_type === 'friday' || current.day_type === 'public_holiday'
+                ? current.day_type
+                : 'weekday',
+            attendance_count: Number(current.attendance_count) || 0,
+            overtime_hours: Number(current.overtime_hours) || 0
+          } satisfies UpdateFormValues);
+      const update = savedDraft ?? (await persistDraft(validValues, null, scope));
       setSavedDraft(update);
       await recordUploads(update.id, items, errors);
     });
@@ -504,7 +613,7 @@ export function SupervisorUpdatePage() {
       setUploadedFiles([]);
       setFailedUpload(null);
       setLastAutosavedAt(null);
-      reset(createDefaultValues());
+      resetForm(createDefaultValues());
       await clearSupervisorDraft(scope);
       setNotice('Site update submitted.');
       await loadUpdates(values.project_id);
@@ -547,11 +656,14 @@ export function SupervisorUpdatePage() {
 
         <form
           className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs"
-          onSubmit={handleSubmit(submitUpdate)}
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleValidatedSubmit(submitUpdate)();
+          }}
         >
           <div className="grid gap-4 md:grid-cols-2">
             <Field label="Project" error={errors.project_id?.message}>
-              <select className="form-field" disabled={isLoading} {...register('project_id')}>
+              <select className="form-field" disabled={isLoading} {...fieldProps('project_id')}>
                 <option value="">Select project</option>
                 {projects.map((project) => (
                   <option key={project.id} value={project.id}>
@@ -562,11 +674,11 @@ export function SupervisorUpdatePage() {
             </Field>
 
             <Field label="Update date" error={errors.update_date?.message}>
-              <input className="form-field" type="date" {...register('update_date')} />
+              <input className="form-field" type="date" {...fieldProps('update_date')} />
             </Field>
 
             <Field label="Day type" error={errors.day_type?.message}>
-              <select className="form-field" {...register('day_type')}>
+              <select className="form-field" {...fieldProps('day_type')}>
                 <option value="weekday">Weekday</option>
                 <option value="friday">Friday</option>
                 <option value="public_holiday">Public holiday</option>
@@ -577,7 +689,7 @@ export function SupervisorUpdatePage() {
               <input
                 className="form-field"
                 placeholder="Tower A, level 3"
-                {...register('work_location')}
+                {...fieldProps('work_location')}
               />
             </Field>
 
@@ -586,7 +698,7 @@ export function SupervisorUpdatePage() {
                 className="form-field"
                 min="0"
                 type="number"
-                {...register('attendance_count')}
+                {...fieldProps('attendance_count')}
               />
             </Field>
 
@@ -596,44 +708,44 @@ export function SupervisorUpdatePage() {
                 min="0"
                 step="0.25"
                 type="number"
-                {...register('overtime_hours')}
+                {...fieldProps('overtime_hours')}
               />
             </Field>
           </div>
 
           <div className="mt-4 grid gap-4">
             <Field label="Activity and work scope" error={errors.activity_scope?.message}>
-              <textarea className="form-field" maxLength={2000} {...register('activity_scope')} />
+              <textarea className="form-field" maxLength={2000} {...fieldProps('activity_scope')} />
             </Field>
             <Field label="Progress notes" error={errors.progress_notes?.message}>
-              <textarea className="form-field min-h-28" {...register('progress_notes')} />
+              <textarea className="form-field min-h-28" {...fieldProps('progress_notes')} />
             </Field>
 
             <Field label="Remaining work" error={errors.remaining_work?.message}>
-              <textarea className="form-field" maxLength={2000} {...register('remaining_work')} />
+              <textarea className="form-field" maxLength={2000} {...fieldProps('remaining_work')} />
             </Field>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Completed area" error={errors.completed_area?.message}>
-                <input className="form-field" maxLength={255} {...register('completed_area')} />
+                <input className="form-field" maxLength={255} {...fieldProps('completed_area')} />
               </Field>
               <Field label="Progress percentage" error={errors.progress_percentage?.message}>
                 <input className="form-field" type="number" min="0" max="100" step="0.01"
-                  {...register('progress_percentage')} />
+                  {...fieldProps('progress_percentage')} />
               </Field>
               <Field label="Completed quantity" error={errors.completed_quantity?.message}>
                 <input className="form-field" type="number" min="0" step="0.001"
-                  {...register('completed_quantity')} />
+                  {...fieldProps('completed_quantity')} />
               </Field>
               <Field label="Quantity unit" error={errors.quantity_unit?.message}>
-                <input className="form-field" maxLength={30} {...register('quantity_unit')} />
+                <input className="form-field" maxLength={30} {...fieldProps('quantity_unit')} />
               </Field>
             </div>
             <Field label="Delay notes" error={errors.delay_notes?.message}>
-              <textarea className="form-field min-h-24" {...register('delay_notes')} />
+              <textarea className="form-field min-h-24" {...fieldProps('delay_notes')} />
             </Field>
 
             <Field label="Required notes" error={errors.required_notes?.message}>
-              <textarea className="form-field min-h-24" {...register('required_notes')} />
+              <textarea className="form-field min-h-24" {...fieldProps('required_notes')} />
             </Field>
 
             <div className="grid gap-4 md:grid-cols-2">
@@ -742,7 +854,7 @@ export function SupervisorUpdatePage() {
             <button
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-theme-border px-4 py-2 text-sm font-semibold text-theme-text-secondary hover:bg-theme-main disabled:opacity-60"
               disabled={isSaving}
-              onClick={handleSubmit(saveDraft)}
+              onClick={handleValidatedSubmit(saveDraft)}
               type="button"
             >
               <Save className="h-4 w-4" />
@@ -809,16 +921,14 @@ export function SupervisorUpdatePage() {
                   </p>
                 )}
                 {update.previous_id && <p className="text-sm">Correction of {update.previous_id}</p>}
-                {update.status === 'verified' && update.supervisor_id === user?.id && (
+                {update.allowed_actions?.includes('correct') && (
                   <Button disabled={isSaving} onClick={() => {
                     setCorrectionTarget(update);
                     setCorrectionReason('');
                     setCorrectionError('');
                   }}>Correct confirmed progress</Button>
                 )}
-                {(['draft', 'returned', 'rejected'].includes(update.status) ||
-                  (update.status === 'submitted' && update.submission_revision == null)) &&
-                  update.supervisor_id === user?.id ? (
+                {update.allowed_actions?.includes('edit') ? (
                   <button
                     className="mt-3 text-sm font-medium text-brand-600 hover:text-brand-700 disabled:opacity-50"
                     disabled={isSaving}

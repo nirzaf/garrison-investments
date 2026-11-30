@@ -279,3 +279,175 @@ files still match the candidate and `git apply --check --reverse` succeeds.
 Use the retained baseline and the existing lockfile to rebuild assets if
 needed. The patch introduced no schema or persisted-format changes; no
 database downgrade, draft removal, cache purge or data repair is required.
+
+## RBAC parity and technical startup follow-up
+
+The baseline is a new build of `f064f35b7fd81c674cf4c70583a499c28f1085b9`.
+The worktree was clean at discovery. Baseline, action-projection-only, and
+final production builds used the same Bun 1.4.5 lockfile, Node 24.19.0,
+Vite 8.3.8, Apple silicon host, Chrome 158, and local settings. The fixture
+uses loopback PostgreSQL 19, Redis, and object storage and disables mail
+delivery. No hosted or production measurements were taken.
+
+The first technical split deferred the entire authenticated workspace. It
+lowered transfers but moved work onto the sign-in path. Median click-to-
+workspace time increased from 205 ms to 831 ms in that experiment. A second
+split kept the technical shell eager but deferred the directory, raising
+first-directory loading time. The retained build keeps the shell and directory
+eager. It defers User 360, feedback, and owner security. Authorized section
+navigation keeps the existing screen available until a deferred section is
+ready. The protected API calls remain tied to the same session and capability
+checks.
+
+| Asset metric | Fresh baseline | Projection only | Final | Final change |
+| --- | ---: | ---: | ---: | ---: |
+| Bootstrap JS, raw / gzip bytes | 223,285 / 69,465 | 223,285 / 69,468 | 223,293 / 69,469 | +8 / +4 |
+| Business startup, raw / gzip bytes | 669,955 / 209,173 | 669,955 / 209,174 | 669,839 / 209,180 | −116 / +7 |
+| Technical startup, raw / gzip bytes | 407,910 / 110,168 | 407,910 / 110,176 | 366,968 / 103,267 | −40,942 / −6,901 |
+| All emitted JS, raw / gzip bytes | 1,983,988 / 543,920 | 1,984,098 / 544,013 | 1,986,517 / 548,458 | +2,529 / +4,538 |
+| Entire distribution, bytes | 2,663,065 | 2,663,175 | 2,666,890 | +3,825 |
+
+The technical static gzip closure decreased **6.26%**, with **9.94%**
+less actual JS transferred through the technical login and overview in Chrome.
+The 10% gzip goals remain open for both hosts. Total emitted JS increased
+0.13% raw and 0.83% gzip. The business and offline-required entry paths remain
+eager. No overall latency improvement is established.
+
+These selected route closures exclude files already in the host startup
+closure. They describe required static imports for each route independently.
+For example, Analytics charts can share files already loaded by the Analytics
+screen, so the two rows should not be added to estimate a transfer.
+
+| Incremental route closure | Baseline raw / gzip bytes | Projection only raw / gzip bytes | Final raw / gzip bytes |
+| --- | ---: | ---: | ---: |
+| Projects | 57,920 / 14,866 | 57,920 / 14,871 | 57,928 / 14,876 |
+| HR Workspace | 361,394 / 74,199 | 361,394 / 74,206 | 361,394 / 74,200 |
+| Analytics | 10,025 / 3,925 | 10,025 / 3,929 | 10,063 / 3,942 |
+| Analytics charts | 369,778 / 105,269 | 369,778 / 105,271 | 369,778 / 105,269 |
+| Materials | 61,051 / 15,425 | 61,161 / 15,453 | 61,406 / 15,548 |
+| Technical User 360 | Eager | Eager | 27,314 / 6,354 |
+| Technical feedback | Eager | Eager | 6,171 / 2,242 |
+| Technical owner security | Eager | Eager | 11,946 / 3,683 |
+
+The [benchmark](../frontend/scripts/benchmark-portal-performance.mjs)
+alternates five matched pairs after a warm-up. It drives the real synthetic
+business OTP and technical passkey flows on the compiled production previews.
+Technical requests for the support origin are routed to a loopback API with
+the required technical Host header. JS transfer totals are cumulative Chrome
+DevTools encoded bytes. Timings are per interaction; directory completion
+requires a successful directory response. Warm directory return reuses the
+session. Materials opens five assigned requests as their synthetic processor.
+The first expansion waits for the visible submission. The browser request
+count thus distinguishes automatically requested history from explicitly
+requested history.
+
+| Milestone | Baseline ms, in trial order | Final ms, in trial order | Median JS bytes, baseline → final |
+| --- | --- | --- | ---: |
+| Business login field | 64, 63, 54, 81, 65 | 56, 62, 50, 59, 70 | 215,037 → 214,471 |
+| Business dashboard | 111, 117, 102, 98, 220 | 199, 99, 197, 101, 110 | 215,037 → 214,471 |
+| Technical sign-in enabled | 81, 59, 82, 99, 64 | 63, 70, 98, 62, 74 | 409,000 → 368,337 |
+| Technical authenticated overview | 204, 206, 225, 218, 223 | 202, 202, 244, 155, 225 | 409,000 → 368,337 |
+| Technical directory first use | 88, 58, 90, 71, 59 | 70, 47, 107, 66, 59 | 409,000 → 368,337 |
+| Technical directory warm return | 73, 80, 80, 66, 61 | 86, 78, 75, 70, 63 | 409,000 → 368,337 |
+| Materials, five collapsed rows | 755, 724, 741, 745, 730 | 674, 701, 681, 685, 688 | 215,037 → 214,471 |
+| Materials, same navigation through first history expansion | 774, 741, 757, 757, 741 | 758, 781, 766, 783, 780 | 215,037 → 214,471 |
+
+Technical cumulative API request counts were 2 at login, 6 at overview, 7
+after opening the directory, and 8 after returning to it in each trial. The
+Materials register made **5 → 0** history reads when closed, and **5 → 1**
+after opening one history, in all five pairs. The direct single-row expansion
+defers a confirmed authorized read until needed. The collapsed milestone
+includes a network-idle wait. The first history expansion now pays the cost
+of that one request. Overview and directory latency ranges overlap. A separate
+paired Chrome run confirmed one daily report register GET after the first save
+in each of the five baseline and five candidate trials. Cold User 360 and
+other technical panels, HR renders, daily report row commits, full route
+transfer timings, production long tasks, memory and p95 remain unmeasured.
+
+Separate React profiling builds recorded five matched directory interactions.
+The initial directory median stayed at three commits (baseline 3–4, final
+3–4). Median summed render duration was 6.6 ms → 6.8 ms (6.4–7.0 and
+6.3–6.9 ms). The warm return stayed at three commits in every trial, with
+median duration 0.7 ms → 0.9 ms (0.6–0.8 and 0.8–1.0 ms).
+These measurements do not establish a render improvement. Profiler code is
+absent from the production build.
+
+Reproduce with local guarded services and a fresh disposable browser fixture
+database at the checked-in Alembic head. Run `bun install --frozen-lockfile`
+and `bun run build --manifest --outDir <absolute-dist>` from `frontend/` for
+each source snapshot. Run `node scripts/measure-startup.mjs --dist <absolute-dist>`
+on each frozen output, then run
+`node scripts/benchmark-portal-performance.mjs <baseline-dist> <candidate-dist>`
+with the existing `BROWSER_TEST_*` variables. The raw receipts, source
+checkpoint and reversible patch are kept outside the repository at
+`/tmp/garrison-parity.EOL6bW`.
+
+### Verification receipt for this follow-up
+
+The candidate is an uncommitted patch on the baseline SHA. The checkout still
+points to `main` at the same commit as `origin/main`. The local evidence
+folder contains `candidate.patch` and a separate copy of the application and
+test diff (`candidate-code.patch`, SHA-256
+`cef77e4206eeea94beafda1b4fbabe16632bd28d50a9edac8e3249f6934fddff`).
+Concurrent schema and service edits in the shared checkout are outside these
+receipts. The scoped patch omits those paths. The historical receipts above
+relate to the preceding candidate.
+
+| Directory | Command or scenario | Current result |
+| --- | --- | --- |
+| `backend/` | `.venv/bin/ruff check .`, `.venv/bin/mypy .`, `.venv/bin/python scripts/export_openapi.py --check` | All exit 0. Mypy checked 508 source files. |
+| `backend/` | `.venv/bin/pytest --collect-only -q` | Exit 0. 3,114 collected in 2.00 s. |
+| `backend/` | Specified role, project, material, report, attendance, media, workflow, finance and support suites, plus parity and release selectors | Exit 0. 1,072 passed in 488.17 s (`final-targeted-backend.log`). |
+| `backend/` | `.venv/bin/pytest -q -rs` | Exit 0. 3,101 passed, six skipped, 34 warnings, 20m 09s. This runtime run started before five additional identity profiles, the bounded projection test and the final manifest linkage update. The changed parity and accounting cases were rerun below. |
+| `backend/` | `.venv/bin/pytest -q -rs tests/test_rbac_operation_parity.py tests/test_inventory_accounting.py -k 'registered or reviewed_cases or actions_load_fulfillment or selected_quantities'` | Exit 0. 10 passed, 20 deselected in 42.52 s. Covers all six identity profiles, registry, case links, query count and receipt replay. |
+| `backend/` | `.venv/bin/pytest -q -rs tests/test_browser_test_selection.py tests/test_openapi_contract.py tests/test_release_rollback.py tests/test_release_contract.py` | Exit 0. 270 passed in 24.14 s. |
+| Isolated baseline plus scoped patch | OpenAPI export check, generated client type check, Ruff, and `pytest -q -rs tests/test_cfg12_approval_boundaries.py tests/test_inventory.py tests/test_inventory_accounting.py -k 'stale_material_stage or quantity_surveyor_submits or material_actions_load or selected_quantities'` | All exit 0. Six PostgreSQL cases passed in 2.61 s after applying the existing migrations to a fresh disposable database. |
+| `frontend/` | `bun install --frozen-lockfile`, `bun run api:types`, `bun run api:types:check`, `bun run lint`, `bun run build --manifest`, `node scripts/measure-startup.mjs --dist dist`, `bun run test:browser --list` | All exit 0. The generated client and manifest checks used the retained production source. |
+| `frontend/` | `bun run test` | Exit 0. 135 tests in 19 files passed in 0.59 s. |
+| `frontend/` | `bun run format:check` and the archived baseline with the same Prettier | Both exit 1. Precisely the same 164 warning paths. |
+| `frontend/` | `BROWSER_TEST_PREBUILT=true bun run test:browser --workers=2` | Exit 0. 128 passed, one custody opt-in skipped, 5.8 minutes. Uses the final application build. |
+| `frontend/` | `SUPPORT_CUSTODY_MODE=single_owner BROWSER_TEST_PREBUILT=true bun run test:browser --workers=1 e2e/support-identity.e2e.ts -g 'single owner confirms a protected account action'` | Exit 0. One passed in 6.8 s on the dedicated custody database. |
+| `frontend/` | `BROWSER_TEST_PREBUILT=true bun run test:browser --workers=1 e2e/support-company-control.e2e.ts -g 'single owner uses Company Control Centre'` | Exit 0. One passed in 6.7 s. This separately reran the enhanced technical test, which blocked the first User 360 download, recovered on the second request, and verified the technical session stayed active. |
+| Root | Mirrored navigation comparison, `git diff --check`, production Compose configuration and release shell syntax | All exit 0. |
+| Root | Disposable `linux/arm64` frontend Docker build and Nginx static smoke | Exit 0. Both deep-link routes returned the shell. Worker and JavaScript entry bytes matched the built files. |
+| Root | `graphify update .` | Exit 0. Code graph rebuilt. Graphify skipped the HTML visualization for exceeding its size limit. |
+
+The six full-backend skips are five forward-097 Docker opt-ins and one
+maintenance-ingress opt-in. The patch does not modify those areas. Rollback
+instructions above apply to the corresponding code and generated client
+contract together. No database or browser state migration is required.
+
+## Branch follow-up
+
+The revised candidate keeps offline entry routes eager and defers online HR
+tabs, selected technical sections and the business feedback dialog. The
+technical benchmark waits for the actual Operations overview heading after
+sign-in. It uses the same synthetic directory-enabled operator and five
+alternating matched trials. Full data for every technical capability profile
+or deferred HR tab was outside this sample.
+
+| Metric | Baseline | Follow-up | Change |
+| --- | ---: | ---: | ---: |
+| Business startup closure, raw / gzip bytes | 669,955 / 209,173 | 546,320 / 171,142 | 18.18% less gzip |
+| Technical startup closure, raw / gzip bytes | 407,910 / 110,168 | 288,511 / 88,294 | 19.86% less gzip |
+| Total distribution bytes | 2,663,065 | 2,593,156 | 2.63% less |
+| Chrome JS through business dashboard, median encoded bytes | 215,037 | 176,407 | 17.96% less |
+| Chrome JS through technical overview, median encoded bytes | 409,000 | 290,128 | 29.06% less |
+| Materials history calls for five collapsed rows | 5 | 0 | Five calls removed |
+| Materials history calls after opening one row | 5 | 1 | Four calls removed |
+
+The static gzip reductions meet both 10% size targets. The five dashboard
+elapsed samples were 96, 100, 116, 120 and 97 ms before, and 112, 114, 201,
+109 and 98 ms after. Technical sign-in through the overview took 151, 136,
+120, 124 and 205 ms before, and 122, 134, 205, 207 and 226 ms after.
+Both ranges overlap and the medians increased. The byte reductions do not
+establish a startup latency improvement. The raw receipt is
+`exact-browser.json` in `/tmp/garrison-parity-followup-perf.MARgKA`.
+
+Backend lint, mypy, OpenAPI and the generated client check passed. The
+focused authorization, record projection and domain suite passed 19 tests.
+The separate affected backend regression selection passed 435 tests.
+Vitest passed 136 tests. Both Docker images built, and the backend image
+passed `pip check` and application import. The focused Chrome rerun passed
+technical deep-link focus and feedback close, reopen and idempotent retry.
+These results and the measurements use local disposable services.

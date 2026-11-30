@@ -492,11 +492,49 @@ test('site registration posts stock only after assigned engineer review and mate
 
     await directorPage.goto(`/materials?materialRequestId=${material.id}`);
     const fulfillment = directorPage.getByRole('article').filter({ hasText: material.request_number });
+    await expect(fulfillment).toBeVisible();
+    const requestRead = /\/api\/v1\/inventory\/requests\?/;
+    await directorPage.route(requestRead, async (route) => {
+      const current = await route.fetch();
+      const records = (await current.json()) as Record<string, unknown>[];
+      const legacy = records.map((record) => {
+        const copy = { ...record };
+        delete copy.allowed_actions;
+        return copy;
+      });
+      await route.fulfill({ response: current, json: legacy });
+    });
+    const legacyRead = directorPage.waitForResponse((response) =>
+      new URL(response.url()).searchParams.get('request_id') === material.id && response.ok()
+    );
+    await directorPage.reload();
+    await legacyRead;
+    await expect(fulfillment).toBeVisible();
+    await expect(fulfillment.getByRole('button', { name: 'Cancel request' })).toHaveCount(0);
+    await directorPage.unroute(requestRead);
+    await directorPage.route(requestRead, async (route) => {
+      const id = new URL(route.request().url()).searchParams.get('request_id');
+      if (id === material.id) {
+        await route.fulfill({ status: 200, headers: { 'Cache-Control': 'no-store' }, json: [] });
+      } else {
+        await route.fallback();
+      }
+    });
+    const concealedRead = directorPage.waitForResponse((response) =>
+      new URL(response.url()).searchParams.get('request_id') === material.id && response.ok()
+    );
+    await directorPage.reload();
+    await concealedRead;
+    await expect(fulfillment).toHaveCount(0);
+    await directorPage.unroute(requestRead);
+    await directorPage.reload();
     await fulfillment.getByText('Request lines', { exact: true }).click();
+    await expect(fulfillment.getByRole('button', { name: 'Issue selected' })).toHaveCount(0);
     const quantity = fulfillment.getByLabel(`Quantity for Browser receipt ${director.projectCode}`);
     await quantity.fill('2');
     await fulfillment.getByRole('button', { name: 'Reserve selected' }).click();
     await expect(fulfillment).toContainText('2.000 reserved');
+    await expect(fulfillment.getByRole('button', { name: 'Reserve selected' })).toHaveCount(0);
     await quantity.fill('2');
     await fulfillment.getByRole('button', { name: 'Issue selected' }).click();
     await expect(fulfillment).toContainText('2.000 issued');

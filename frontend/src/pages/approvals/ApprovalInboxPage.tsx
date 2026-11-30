@@ -749,61 +749,73 @@ export function ApprovalInboxPage() {
                 <ReportSupervisorEvidence reportId={report.id} />
               )}
 
-              <div className="mt-4">
-                <label className="block">
-                  <span className="mb-1 block text-sm font-medium text-theme-text-secondary">
-                    Approval or rejection comments
-                  </span>
-                  <textarea
-                    className="form-field min-h-20"
-                    onChange={(event) =>
-                      setCommentsByReport({
-                        ...commentsByReport,
-                        [report.id]: event.target.value
-                      })
-                    }
-                    value={commentsByReport[report.id] ?? ''}
-                  />
-                </label>
-                <label className="mt-3 flex items-start gap-2 rounded-md border border-theme-border bg-theme-main p-3 text-sm text-theme-text-secondary">
-                  <input
-                    checked={targetCoveredByReport[report.id] ?? false}
-                    className="mt-1"
-                    onChange={(event) =>
-                      setTargetCoveredByReport({
-                        ...targetCoveredByReport,
-                        [report.id]: event.target.checked
-                      })
-                    }
-                    type="checkbox"
-                  />
-                  <span>
-                    Target covered confirmation reviewed against report content, attachments, and
-                    history.
-                  </span>
-                </label>
-              </div>
+              {report.allowed_actions?.some(
+                (action) => action === 'approve' || action === 'reject'
+              ) && (
+                <>
+                  <div className="mt-4">
+                    <label className="block">
+                      <span className="mb-1 block text-sm font-medium text-theme-text-secondary">
+                        Approval or rejection comments
+                      </span>
+                      <textarea
+                        className="form-field min-h-20"
+                        onChange={(event) =>
+                          setCommentsByReport({
+                            ...commentsByReport,
+                            [report.id]: event.target.value
+                          })
+                        }
+                        value={commentsByReport[report.id] ?? ''}
+                      />
+                    </label>
+                    {report.allowed_actions?.includes('approve') && (
+                      <label className="mt-3 flex items-start gap-2 rounded-md border border-theme-border bg-theme-main p-3 text-sm text-theme-text-secondary">
+                        <input
+                          checked={targetCoveredByReport[report.id] ?? false}
+                          className="mt-1"
+                          onChange={(event) =>
+                            setTargetCoveredByReport({
+                              ...targetCoveredByReport,
+                              [report.id]: event.target.checked
+                            })
+                          }
+                          type="checkbox"
+                        />
+                        <span>
+                          Target covered confirmation reviewed against report content, attachments, and
+                          history.
+                        </span>
+                      </label>
+                    )}
+                  </div>
 
-              <div className="mt-4 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-                <button
-                  className="btn-reject inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60"
-                  disabled={isEntityPending(`report:${report.id}`)}
-                  onClick={() => void runAction(`report:${report.id}`, () => reject(report))}
-                  type="button"
-                >
-                  <X className="h-4 w-4" />
-                  Reject
-                </button>
-                <button
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
-                  disabled={isEntityPending(`report:${report.id}`)}
-                  onClick={() => void runAction(`report:${report.id}`, () => approve(report))}
-                  type="button"
-                >
-                  <Check className="h-4 w-4" />
-                  Approve
-                </button>
-              </div>
+                  <div className="mt-4 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                    {report.allowed_actions?.includes('reject') && (
+                      <button
+                        className="btn-reject inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60"
+                        disabled={isEntityPending(`report:${report.id}`)}
+                        onClick={() => void runAction(`report:${report.id}`, () => reject(report))}
+                        type="button"
+                      >
+                        <X className="h-4 w-4" />
+                        Reject
+                      </button>
+                    )}
+                    {report.allowed_actions?.includes('approve') && (
+                      <button
+                        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
+                        disabled={isEntityPending(`report:${report.id}`)}
+                        onClick={() => void runAction(`report:${report.id}`, () => approve(report))}
+                        type="button"
+                      >
+                        <Check className="h-4 w-4" />
+                        Approve
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
             </article>
           ))}
         </div>

@@ -2,6 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, Header, Query, Response, UploadFile, status
+from sqlalchemy import inspect as sa_inspect
 
 from app.api.dependencies import DbSession, require_permission
 from app.models.user import User
@@ -24,7 +25,7 @@ CanManageSuppliers = Annotated[User, Depends(require_permission(PERMISSION_SUPPL
 
 @router.get("", response_model=SupplierListResponse)
 async def list_suppliers(
-    _: CanManageSuppliers,
+    current_user: CanManageSuppliers,
     session: DbSession,
     active: Annotated[bool | None, Query()] = None,
     compliance_status: Annotated[str | None, Query(max_length=30)] = None,
@@ -32,7 +33,8 @@ async def list_suppliers(
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> SupplierListResponse:
-    suppliers, total = await SupplierService(session).list_suppliers(
+    service = SupplierService(session)
+    suppliers, total = await service.list_suppliers(
         active=active,
         compliance_status=compliance_status,
         search=search,
@@ -40,7 +42,7 @@ async def list_suppliers(
         offset=offset,
     )
     return SupplierListResponse(
-        items=[SupplierResponse.model_validate(supplier) for supplier in suppliers],
+        items=service.describe_suppliers(suppliers, current_user),
         total=total,
     )
 
@@ -51,8 +53,9 @@ async def create_supplier(
     current_user: CanManageSuppliers,
     session: DbSession,
 ) -> SupplierResponse:
-    supplier = await SupplierService(session).create_supplier(payload, current_user)
-    return SupplierResponse.model_validate(supplier)
+    service = SupplierService(session)
+    supplier = await service.create_supplier(payload, current_user)
+    return service.describe_supplier(supplier, current_user)
 
 
 @router.patch("/{supplier_id}", response_model=SupplierResponse)
@@ -62,8 +65,9 @@ async def update_supplier(
     current_user: CanManageSuppliers,
     session: DbSession,
 ) -> SupplierResponse:
-    supplier = await SupplierService(session).update_supplier(supplier_id, payload, current_user)
-    return SupplierResponse.model_validate(supplier)
+    service = SupplierService(session)
+    supplier = await service.update_supplier(supplier_id, payload, current_user)
+    return service.describe_supplier(supplier, current_user)
 
 
 @router.post("/{supplier_id}/tds-document", response_model=SupplierResponse)
@@ -78,14 +82,17 @@ async def upload_tds_document(
 ) -> SupplierResponse:
     response.headers["Cache-Control"] = "no-store"
     await release_read_preflight(session)
-    supplier = await SupplierService(session).upload_tds_document(
+    service = SupplierService(session)
+    supplier = await service.upload_tds_document(
         supplier_id,
         file,
         current_user,
         expected_revision=expected_revision,
         idempotency_key=validate_key(idempotency_key),
     )
-    return SupplierResponse.model_validate(supplier)
+    if sa_inspect(current_user).expired:
+        await session.refresh(current_user)
+    return service.describe_supplier(supplier, current_user)
 
 
 @router.get("/{supplier_id}/tds-document", response_model=SupplierDocumentUrlResponse)
@@ -120,7 +127,8 @@ async def deactivate_supplier(
     session: DbSession,
     expected_revision: Annotated[int, Query(ge=1)],
 ) -> SupplierResponse:
-    supplier = await SupplierService(session).deactivate_supplier(
+    service = SupplierService(session)
+    supplier = await service.deactivate_supplier(
         supplier_id, current_user, expected_revision=expected_revision
     )
-    return SupplierResponse.model_validate(supplier)
+    return service.describe_supplier(supplier, current_user)

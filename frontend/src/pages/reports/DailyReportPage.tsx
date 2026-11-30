@@ -519,25 +519,41 @@ export function DailyReportPage() {
     };
   }
 
-  function clearFieldError(field: string) {
+  const clearFieldError = useCallback((field: string) => {
     setErrors((current) => {
       if (!current[field]) return current;
       const next = { ...current };
       delete next[field];
       return next;
     });
-  }
+  }, []);
 
-  function updateExtraField(key: ReportExtraField, value: string) {
-    clearFieldError(key);
-    setForm({
-      ...form,
-      extra_fields: {
-        ...form.extra_fields,
-        [key]: value
-      }
-    });
-  }
+  const updateExtraField = useCallback(
+    (key: ReportExtraField, value: string) => {
+      clearFieldError(key);
+      setForm((current) => ({
+        ...current,
+        extra_fields: {
+          ...current.extra_fields,
+          [key]: value
+        }
+      }));
+    },
+    [clearFieldError]
+  );
+
+  const handleMetadataChange = useCallback(
+    (field: 'project_id' | 'report_date' | 'work_location' | 'progress_percentage', value: string) => {
+      setForm((current) => ({ ...current, [field]: value }));
+      clearFieldError(field);
+    },
+    [clearFieldError]
+  );
+
+  const handleCheckDraftAccess = useCallback(() => {
+    setDraftAccessMessage(null);
+    setDraftAccessAttempt((attempt) => attempt + 1);
+  }, []);
 
   async function resumeReport(report: DailyReportRecord) {
     const hasLocalEdits =
@@ -719,6 +735,38 @@ export function DailyReportPage() {
       delay_notes: form.delay_notes
     });
   }
+
+  const draftActionHandlers = useRef({
+    reloadServerDraft,
+    copyDraftText,
+    saveDraft,
+    removeQueuedUpload,
+    retryQueuedUploads
+  });
+  useLayoutEffect(() => {
+    draftActionHandlers.current = {
+      reloadServerDraft,
+      copyDraftText,
+      saveDraft,
+      removeQueuedUpload,
+      retryQueuedUploads
+    };
+  });
+  const handleReloadServerDraft = useCallback(() => {
+    void draftActionHandlers.current.reloadServerDraft();
+  }, []);
+  const handleCopyDraftText = useCallback(() => {
+    draftActionHandlers.current.copyDraftText();
+  }, []);
+  const handleSaveDraft = useCallback(() => {
+    void draftActionHandlers.current.saveDraft();
+  }, []);
+  const handleRemoveQueuedUpload = useCallback((issue: QueuedUploadIssue) => {
+    void draftActionHandlers.current.removeQueuedUpload(issue);
+  }, []);
+  const handleRetryQueuedUploads = useCallback(() => {
+    void draftActionHandlers.current.retryQueuedUploads();
+  }, []);
 
   async function submitReport(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -980,7 +1028,7 @@ export function DailyReportPage() {
                   </div>
                 </div>
 
-                {report.status === 'approved' ? (
+                {report.allowed_actions?.includes('export_pdf') ? (
                   <button
                     className="mt-4 rounded-md border border-theme-border px-3 py-2 text-sm font-semibold text-theme-text-secondary hover:bg-theme-main"
                     onClick={() => void downloadPdf(report)}
@@ -1016,13 +1064,10 @@ export function DailyReportPage() {
         <DailyReportDraftStatus draftStatus={draftStatus} syncConflicts={syncConflicts}
           savedReportId={savedReportId} isOnline={isOnline} isSaving={isSaving} draftHydrated={draftHydrated}
           queuedUploadIssues={queuedUploadIssues} queuedUploadPending={queuedUploadPending} queuedUploads={queuedUploads}
-          draftAccessMessage={draftAccessMessage} reloadServerDraft={() => void reloadServerDraft()}
-          copyDraftText={copyDraftText} saveDraft={() => void saveDraft()}
-          removeQueuedUpload={(issue) => void removeQueuedUpload(issue)} retryQueuedUploads={() => void retryQueuedUploads()}
-          checkDraftAccess={() => {
-            setDraftAccessMessage(null);
-            setDraftAccessAttempt((attempt) => attempt + 1);
-          }} />
+          draftAccessMessage={draftAccessMessage} reloadServerDraft={handleReloadServerDraft}
+          copyDraftText={handleCopyDraftText} saveDraft={handleSaveDraft}
+          removeQueuedUpload={handleRemoveQueuedUpload} retryQueuedUploads={handleRetryQueuedUploads}
+          checkDraftAccess={handleCheckDraftAccess} />
         {draftHydrated && <form className="space-y-4" onSubmit={submitReport}>
           {!form.project_id && <WorkflowNotice stage="Report setup"
             prerequisites={[
@@ -1030,10 +1075,7 @@ export function DailyReportPage() {
               'Choose an evidence classification before uploading files.'
             ]} />}
           <ReportMetadata form={form} projects={projects} errors={errors}
-            onChange={(field, value) => {
-              setForm((current) => ({ ...current, [field]: value }));
-              clearFieldError(field);
-            }} onExtraChange={updateExtraField} />
+            onChange={handleMetadataChange} onExtraChange={updateExtraField} />
 
           <section className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">
             <SectionHeader title="Supervisor Updates" />
@@ -1523,9 +1565,7 @@ export function DailyReportPage() {
                 <p className="mt-1 text-xs text-theme-text-muted">
                   {report.progress_percentage}% progress
                 </p>
-                {canSubmitReports &&
-                report.engineer_id === currentUserId &&
-                (report.status === 'draft' || report.status === 'rejected') ? (
+                {report.allowed_actions?.includes('edit') ? (
                   <button
                     className="mt-3 rounded-md border border-theme-border px-3 py-2 text-sm font-semibold text-theme-text-secondary hover:bg-theme-main disabled:opacity-50"
                     disabled={
@@ -1537,7 +1577,7 @@ export function DailyReportPage() {
                     {savedReportId === report.id ? 'Editing this report' : 'Resume report'}
                   </button>
                 ) : null}
-                {report.status === 'approved' ? (
+                {report.allowed_actions?.includes('export_pdf') ? (
                   <button
                     className="mt-3 rounded-md border border-theme-border px-3 py-2 text-sm font-semibold text-theme-text-secondary hover:bg-theme-main"
                     onClick={() => void downloadPdf(report)}

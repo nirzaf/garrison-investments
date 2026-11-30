@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 import structlog
 from fastapi import UploadFile
 from minio import Minio
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
@@ -15,8 +16,16 @@ from starlette.responses import Response
 from app.config import get_settings
 from app.database import AsyncSessionLocal
 from app.models.document import Document, DocumentVersion
+from app.models.project import Project
+from app.models.project_member import ProjectMember
 from app.models.user import User
 from app.repositories.document_repository import DocumentRepository
+from app.schemas.documents import (
+    DocumentAction,
+    DocumentResponse,
+    DocumentVersionAction,
+    DocumentVersionResponse,
+)
 from app.services.audit_service import AuditService
 from app.services.authorization import (
     document_scope_filter,
@@ -50,6 +59,7 @@ from app.services.storage_service import (
 from app.utils.exceptions import AppException, NotFoundException
 from app.utils.links import append_link, document_url
 from app.utils.permissions import (
+    COMPANY_RESOURCE_ROLES,
     PERMISSION_DOCUMENTS_MANAGE,
     PERMISSION_FINANCIAL_VIEW,
     ensure_permission,
@@ -76,6 +86,95 @@ class DocumentService:
         self.documents = DocumentRepository(session)
         self.audit = AuditService(session)
         self.notifications = NotificationService(session)
+
+    async def describe_documents(
+        self, documents: list[Document], actor: User
+    ) -> list[DocumentResponse]:
+        """Project actor-specific document and version actions in one batched scope query."""
+        if not documents:
+            return []
+        if sa_inspect(actor).expired:
+            await self.session.refresh(actor)
+        project_ids = {doc.project_id for doc in documents if doc.project_id is not None}
+        if project_ids:
+            if actor.role in COMPANY_RESOURCE_ROLES:
+                accessible_projects = set(
+                    await self.session.scalars(
+                        select(Project.id).where(
+                            Project.id.in_(project_ids),
+                            Project.deleted_at.is_(None),
+                        )
+                    )
+                )
+            else:
+                accessible_projects = set(
+                    await self.session.scalars(
+                        select(ProjectMember.project_id)
+                        .join(Project, Project.id == ProjectMember.project_id)
+                        .where(
+                            ProjectMember.project_id.in_(project_ids),
+                            ProjectMember.user_id == actor.id,
+                            ProjectMember.deleted_at.is_(None),
+                            Project.deleted_at.is_(None),
+                        )
+                    )
+                )
+        else:
+            accessible_projects = set()
+
+        company_wide = actor.role in COMPANY_RESOURCE_ROLES
+        can_manage = has_permission(actor, PERMISSION_DOCUMENTS_MANAGE)
+        has_financial = has_permission(actor, PERMISSION_FINANCIAL_VIEW)
+        responses: list[DocumentResponse] = []
+        for doc in documents:
+            has_access = (doc.project_id is None and company_wide) or (
+                doc.project_id is not None and doc.project_id in accessible_projects
+            )
+            effective_cls = effective_document_classification(doc)
+            is_financial_doc = doc.document_type.strip().lower() in FINANCIAL_DOCUMENT_TYPES
+            can_view_cls = has_financial or (not is_financial_doc and effective_cls == OPERATIONAL)
+            can_modify = can_manage and has_access and can_view_cls and doc.status != "archived"
+
+            doc_actions: list[DocumentAction] = []
+            if can_modify:
+                doc_actions.append("upload_version")
+            if (
+                can_manage
+                and has_access
+                and company_wide
+                and has_financial
+                and doc.classification == UNCLASSIFIED
+                and doc.uploaded_by != actor.id
+            ):
+                doc_actions.append("review_classification")
+
+            version_responses: list[DocumentVersionResponse] = []
+            for version in doc.versions:
+                ver_actions: list[DocumentVersionAction] = []
+                if (
+                    can_modify
+                    and version.status == "pending_approval"
+                    and version.uploaded_by != actor.id
+                ):
+                    ver_actions.append("approve")
+                version_responses.append(
+                    DocumentVersionResponse.model_validate(version).model_copy(
+                        update={"allowed_actions": ver_actions}
+                    )
+                )
+
+            responses.append(
+                DocumentResponse.model_validate(doc).model_copy(
+                    update={
+                        "allowed_actions": doc_actions,
+                        "versions": version_responses,
+                    }
+                )
+            )
+        return responses
+
+    async def describe_document(self, document: Document, actor: User) -> DocumentResponse:
+        return (await self.describe_documents([document], actor))[0]
 
     async def upload_document(
         self,

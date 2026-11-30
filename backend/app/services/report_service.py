@@ -19,7 +19,12 @@ from app.models.user import User
 from app.repositories.daily_report_repository import DailyReportRepository
 from app.repositories.project_repository import ProjectRepository
 from app.repositories.supervisor_update_repository import SupervisorUpdateRepository
-from app.schemas.daily_reports import DailyReportCreateRequest, DailyReportUpdateRequest
+from app.schemas.daily_reports import (
+    DailyReportAction,
+    DailyReportCreateRequest,
+    DailyReportResponse,
+    DailyReportUpdateRequest,
+)
 from app.services.audit_service import AuditService
 from app.services.authorization import COMPANY_WIDE_ROLES
 from app.services.idempotency import bind, lock_reservation, request_fingerprint
@@ -54,6 +59,93 @@ class ReportService:
         self.supervisor_updates = SupervisorUpdateRepository(session)
         self.audit = AuditService(session)
         self.notifications = NotificationService(session)
+
+    @staticmethod
+    def _can_edit_or_submit(
+        report: DailyReport, actor: User, *, has_access: bool
+    ) -> bool:
+        return (
+            actor.role in OFFICIAL_REPORT_AUTHOR_ROLES
+            and has_permission(actor, PERMISSION_REPORTS_SUBMIT)
+            and report.engineer_id == actor.id
+            and report.status in {"draft", "rejected"}
+            and has_access
+        )
+
+    @staticmethod
+    def _can_approve_or_reject(
+        report: DailyReport, actor: User, *, has_access: bool
+    ) -> bool:
+        return (
+            actor.role in REPORT_APPROVER_ROLES
+            and has_permission(actor, PERMISSION_REPORTS_APPROVE)
+            and report.engineer_id != actor.id
+            and report.status == "submitted"
+            and (actor.role in COMPANY_RESOURCE_ROLES or has_access)
+        )
+
+    @staticmethod
+    def _can_export_pdf(
+        report: DailyReport, actor: User, *, has_access: bool
+    ) -> bool:
+        if report.status != "approved":
+            return False
+        if report.engineer_id == actor.id and has_permission(actor, PERMISSION_REPORTS_SUBMIT):
+            return has_access
+        if actor.role in COMPANY_WIDE_ROLES:
+            return has_access
+        if has_permission(actor, PERMISSION_REPORTS_VIEW):
+            return has_access
+        return False
+
+    async def describe_reports(
+        self, reports: list[DailyReport], actor: User
+    ) -> list[DailyReportResponse]:
+        """Project actor-specific daily report actions in one batched scope query."""
+        if not reports:
+            return []
+        project_ids = {report.project_id for report in reports}
+        if actor.role in COMPANY_RESOURCE_ROLES:
+            accessible_projects = set(
+                await self.session.scalars(
+                    select(Project.id).where(
+                        Project.id.in_(project_ids),
+                        Project.deleted_at.is_(None),
+                    )
+                )
+            )
+        else:
+            accessible_projects = set(
+                await self.session.scalars(
+                    select(ProjectMember.project_id)
+                    .join(Project, Project.id == ProjectMember.project_id)
+                    .where(
+                        ProjectMember.project_id.in_(project_ids),
+                        ProjectMember.user_id == actor.id,
+                        ProjectMember.deleted_at.is_(None),
+                        Project.deleted_at.is_(None),
+                    )
+                )
+            )
+        responses: list[DailyReportResponse] = []
+        for report in reports:
+            has_access = report.project_id in accessible_projects
+            allowed: list[DailyReportAction] = []
+            if self._can_edit_or_submit(report, actor, has_access=has_access):
+                allowed.extend(["edit", "submit"])
+            if self._can_approve_or_reject(report, actor, has_access=has_access):
+                allowed.extend(["approve", "reject"])
+            if self._can_export_pdf(report, actor, has_access=has_access):
+                allowed.append("export_pdf")
+            responses.append(
+                DailyReportResponse.model_validate(report).model_copy(
+                    update={"allowed_actions": allowed}
+                )
+            )
+        return responses
+
+    async def describe_report(self, report: DailyReport, actor: User) -> DailyReportResponse:
+        return (await self.describe_reports([report], actor))[0]
 
     async def create_report(
         self,

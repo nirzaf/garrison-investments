@@ -33,6 +33,7 @@ ROLES = (
     "senior_site_supervisor",
     "site_supervisor",
     "hr_manager",
+    "hr_executive_reader",
     "administrative_executive",
 )
 COMPANY_WIDE = ("managing_director", "operations_director")
@@ -50,6 +51,7 @@ REPORTS_LIST: dict[str, dict[str, int]] = {
     "senior_site_supervisor": {"own": 200, "other": 404, "none": 200},
     "site_supervisor": {"own": 200, "other": 404, "none": 200},
     "hr_manager": {"own": 403, "other": 403, "none": 403},
+    "hr_executive_reader": {"own": 403, "other": 403, "none": 403},
     "administrative_executive": {"own": 403, "other": 403, "none": 403},
 }
 
@@ -63,6 +65,7 @@ REPORTS_GET: dict[str, dict[str, int]] = {
     "senior_site_supervisor": {"own": 404, "other": 404},
     "site_supervisor": {"own": 404, "other": 404},
     "hr_manager": {"own": 404, "other": 404},
+    "hr_executive_reader": {"own": 404, "other": 404},
     "administrative_executive": {"own": 404, "other": 404},
 }
 
@@ -162,7 +165,7 @@ async def build_matrix() -> dict:
     single outsider engineer so its report exists but belongs to nobody in the matrix.
 
     The result is cached at module level: it is plain strings, so it stays valid across
-    the per-test engine disposal and event loops, and 80 parametrised cases share one
+    the per-test engine disposal and event loops, and parametrised cases share one
     setup instead of creating 900 users.
     """
     if _MATRIX_CACHE:

@@ -4,6 +4,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+DocumentVersionAction = Literal["approve", "reject"]
+DocumentAction = Literal["upload_version", "review_classification"]
+
 
 class DocumentVersionResponse(BaseModel):
     id: UUID
@@ -19,6 +22,7 @@ class DocumentVersionResponse(BaseModel):
     approved_by: UUID | None
     approved_at: datetime | None
     approval_comments: str | None
+    allowed_actions: list[DocumentVersionAction] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -36,6 +40,7 @@ class DocumentResponse(BaseModel):
     uploaded_by: UUID | None
     versions: list[DocumentVersionResponse]
     updated_at: datetime
+    allowed_actions: list[DocumentAction] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 

@@ -268,6 +268,11 @@ class MaterialRequestLineResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+MaterialRequestAction = Literal[
+    "save_draft", "submit_correction", "resubmit", "replace_remainder", "reserve", "issue", "cancel"
+]
+
+
 class MaterialRequestResponse(BaseModel):
     id: UUID
     request_number: str
@@ -285,6 +290,8 @@ class MaterialRequestResponse(BaseModel):
     draft_payload: MaterialDraftPayload | None = None
     correction_target_id: UUID | None = None
     correction_expected_revision: int | None = None
+
+    allowed_actions: list[MaterialRequestAction] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -351,6 +358,9 @@ class InventoryRegistrationCorrectionRequest(InventoryRegistrationCreateRequest)
     remove_asset_ids: list[UUID] = Field(default_factory=list, max_length=100)
 
 
+InventoryRegistrationAction = Literal["submit", "approve", "reject", "return", "correct"]
+
+
 class InventoryRegistrationResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -370,6 +380,7 @@ class InventoryRegistrationResponse(BaseModel):
     decision_comments: str | None
     confirmed_item_id: UUID | None
     movement_id: UUID | None
+    allowed_actions: list[InventoryRegistrationAction] = Field(default_factory=list)
 
 
 class InventoryRegistrationPageResponse(BaseModel):

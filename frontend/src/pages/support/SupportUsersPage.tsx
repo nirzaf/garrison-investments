@@ -3,8 +3,14 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { components } from '../../api/schema';
 import { supportRequest } from '../../api/support';
 import { SupportAdminActionDialog } from './SupportAdminActionDialog';
-import { SupportUserDetailPage } from './SupportUserDetailPage';
+import { lazyWithRetry } from '../../components/shared/lazyWithRetry';
 import { buttonClass, formatObserved, panelCardClass } from './supportPanelUtils';
+
+const SupportUserDetailPage = lazyWithRetry(() =>
+  import('./SupportUserDetailPage').then(({ SupportUserDetailPage }) => ({
+    default: SupportUserDetailPage
+  }))
+);
 
 type UserPage = components['schemas']['SupportCompanyUserPage'];
 type UserSummary = components['schemas']['SupportCompanyUserSummary'];

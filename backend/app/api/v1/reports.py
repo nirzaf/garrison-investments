@@ -68,7 +68,7 @@ async def list_reports(
         offset=offset,
     )
     return DailyReportListResponse(
-        items=[DailyReportResponse.model_validate(report) for report in reports],
+        items=await ReportService(session).describe_reports(reports, current_user),
         total=total,
     )
 
@@ -97,12 +97,13 @@ async def create_report(
             status_code=403,
             error_code="OFFLINE_REPORT_OWNER_MISMATCH",
         )
-    report = await ReportService(session).create_report(
+    service = ReportService(session)
+    report = await service.create_report(
         payload,
         current_user,
         idempotency_key=key,
     )
-    return DailyReportResponse.model_validate(report)
+    return await service.describe_report(report, current_user)
 
 
 @router.get("/{report_id}", response_model=DailyReportResponse)
@@ -111,8 +112,9 @@ async def get_report(
     current_user: CurrentUser,
     session: DbSession,
 ) -> DailyReportResponse:
-    report = await ReportService(session).get_report(report_id, current_user)
-    return DailyReportResponse.model_validate(report)
+    service = ReportService(session)
+    report = await service.get_report(report_id, current_user)
+    return await service.describe_report(report, current_user)
 
 
 @router.get("/{report_id}/pdf")
@@ -140,7 +142,7 @@ async def list_report_supervisor_updates(
     report_id: UUID, current_user: CurrentUser, session: DbSession
 ) -> list[SupervisorUpdateResponse]:
     updates = await ReportService(session).list_supervisor_evidence(report_id, current_user)
-    return await ReportingService(session).describe_updates(updates)
+    return await ReportingService(session).describe_updates(updates, actor=current_user)
 
 
 @router.put("/{report_id}", response_model=DailyReportResponse)
@@ -150,8 +152,9 @@ async def update_report(
     current_user: CurrentUser,
     session: DbSession,
 ) -> DailyReportResponse:
-    report = await ReportService(session).update_report(report_id, payload, current_user)
-    return DailyReportResponse.model_validate(report)
+    service = ReportService(session)
+    report = await service.update_report(report_id, payload, current_user)
+    return await service.describe_report(report, current_user)
 
 
 @router.post("/{report_id}/submit", response_model=DailyReportResponse)
@@ -160,8 +163,9 @@ async def submit_report(
     current_user: CurrentUser,
     session: DbSession,
 ) -> DailyReportResponse:
-    report = await ReportService(session).submit_report(report_id, current_user)
-    return DailyReportResponse.model_validate(report)
+    service = ReportService(session)
+    report = await service.submit_report(report_id, current_user)
+    return await service.describe_report(report, current_user)
 
 
 @router.post("/{report_id}/approve", response_model=DailyReportResponse)
@@ -171,13 +175,14 @@ async def approve_report(
     current_user: CurrentUser,
     session: DbSession,
 ) -> DailyReportResponse:
-    report = await ReportService(session).approve_report(
+    service = ReportService(session)
+    report = await service.approve_report(
         report_id,
         current_user,
         comments=payload.comments,
         target_covered=payload.target_covered,
     )
-    return DailyReportResponse.model_validate(report)
+    return await service.describe_report(report, current_user)
 
 
 @router.post("/{report_id}/reject", response_model=DailyReportResponse)
@@ -187,12 +192,13 @@ async def reject_report(
     current_user: CurrentUser,
     session: DbSession,
 ) -> DailyReportResponse:
-    report = await ReportService(session).reject_report(
+    service = ReportService(session)
+    report = await service.reject_report(
         report_id,
         current_user,
         comments=payload.comments,
     )
-    return DailyReportResponse.model_validate(report)
+    return await service.describe_report(report, current_user)
 
 
 @router.post("/{report_id}/override", response_model=DailyReportResponse)
@@ -202,11 +208,12 @@ async def override_report(
     current_user: CurrentUser,
     session: DbSession,
 ) -> DailyReportResponse:
-    report = await ReportService(session).override_report(
+    service = ReportService(session)
+    report = await service.override_report(
         report_id,
         current_user,
         decision=payload.decision,
         reason=payload.reason,
         target_covered=payload.target_covered,
     )
-    return DailyReportResponse.model_validate(report)
+    return await service.describe_report(report, current_user)

@@ -1,11 +1,13 @@
+from collections import defaultdict
 from decimal import Decimal
 from hashlib import sha256
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import Select, func, or_, select, text, update
+from sqlalchemy import Select, func, or_, select, text, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.business_policy import MAX_MONEY
 from app.models.approval import Approval
@@ -34,6 +36,7 @@ from app.schemas.inventory import (
     LocationCreateRequest,
     MaterialDraftSave,
     MaterialQuantityCommand,
+    MaterialRequestAction,
     MaterialRequestDraftCreate,
     MaterialRequestReplacementRequest,
     MaterialRequestResponse,
@@ -74,6 +77,8 @@ from app.utils.security import utc_now
 
 STOCK_OUT_TYPES = {"issue", "consume", "wastage", "damaged"}
 MOVEMENT_IDEMPOTENCY_ROUTE = "inventory.movements.create"
+MATERIAL_FULFILLMENT_STATES = {"approved", "partially_reserved", "reserved", "partially_issued"}
+MATERIAL_REPLACEMENT_STATES = MATERIAL_FULFILLMENT_STATES
 
 
 class InventoryService:
@@ -601,10 +606,10 @@ class InventoryService:
 
     async def _editable_material_draft(self, draft_id: UUID, actor: User) -> MaterialRequest:
         self._ensure_material_submitter(actor)
-        if actor.role not in SUPERVISOR_ROLES | COMPANY_RESOURCE_ROLES:
+        if not self._material_draft_role(actor):
             raise PermissionDeniedException("edit material evidence drafts")
         draft = await self._get_material_request(draft_id, for_update=True, lock_lines=False)
-        if draft.status != "draft" or draft.requester_id != actor.id:
+        if not self._owns_material_draft(draft, actor):
             raise NotFoundException("Material request draft")
         await ensure_project_access(self.session, draft.project_id, actor)
         return draft
@@ -686,24 +691,10 @@ class InventoryService:
                 status_code=409,
                 error_code="REQUEST_REVISION_CONFLICT",
             )
-        legacy_open = request.submission_revision is None and request.status in {
-            "requested",
-            "approved",
-        }
-        own_draft = (
-            request.status == "draft"
-            and request.requester_id == actor.id
-            and actor.role in SUPERVISOR_ROLES
-        )
         approved = request.submission_revision is not None and request.status == "approved"
         if approved and not (payload.reason or "").strip():
             raise AppException("A correction reason is required.", status_code=422)
-        if (
-            not legacy_open
-            and not own_draft
-            and not approved
-            and request.status not in {"returned", "rejected"}
-        ):
+        if not self._material_can_resubmit(request, actor):
             raise AppException(
                 "Only returned or rejected requests may be corrected.",
                 status_code=409,
@@ -711,7 +702,7 @@ class InventoryService:
             )
         await ApprovalService(self.session).cancel_material_request_approvals(request.id, actor)
         await self._lock_request_lines(request.id)
-        if any(line.reserved_quantity or line.issued_quantity for line in request.lines):
+        if self._material_has_stock_activity(request):
             raise AppException(
                 "A request with stock reservations or issues cannot be amended.",
                 status_code=409,
@@ -743,16 +734,11 @@ class InventoryService:
             raise AppException("Give a reason and retain the original project.", status_code=422)
         if original.revision != payload.expected_revision:
             raise AppException("Refresh the request before replacing it.", status_code=409)
-        if original.status not in {
-            "approved",
-            "reserved",
-            "partially_reserved",
-            "partially_issued",
-        }:
+        if original.status not in MATERIAL_REPLACEMENT_STATES:
             raise AppException("This request cannot be replaced.", status_code=409)
         await ApprovalService(self.session).cancel_material_request_approvals(original.id, actor)
         await self._lock_request_lines(original.id)
-        if not any(line.reserved_quantity or line.issued_quantity for line in original.lines):
+        if not self._material_has_stock_activity(original):
             raise AppException(
                 "Use ordinary correction for a request without stock.", status_code=409
             )
@@ -774,10 +760,35 @@ class InventoryService:
         return await self._submit_material_requirements(replacement, payload, actor)
 
     @staticmethod
-    def _ensure_material_submitter(actor: User) -> None:
+    def _can_submit_material(actor: User) -> bool:
+        return actor.role in SUPERVISOR_ROLES | COMPANY_RESOURCE_ROLES | {ROLE_QUANTITY_SURVEYOR}
+
+    @classmethod
+    def _ensure_material_submitter(cls, actor: User) -> None:
         ensure_permission(actor, PERMISSION_INVENTORY_VIEW)
-        if actor.role not in SUPERVISOR_ROLES | COMPANY_RESOURCE_ROLES | {ROLE_QUANTITY_SURVEYOR}:
+        if not cls._can_submit_material(actor):
             raise PermissionDeniedException("submit material requests")
+
+    @staticmethod
+    def _material_draft_role(actor: User) -> bool:
+        return actor.role in SUPERVISOR_ROLES | COMPANY_RESOURCE_ROLES
+
+    @staticmethod
+    def _owns_material_draft(request: MaterialRequest, actor: User) -> bool:
+        return request.status == "draft" and request.requester_id == actor.id
+
+    @staticmethod
+    def _material_can_resubmit(request: MaterialRequest, actor: User) -> bool:
+        return (
+            request.status in {"approved", "returned", "rejected"}
+            or (request.status == "requested" and request.submission_revision is None)
+            or (InventoryService._owns_material_draft(request, actor)
+                and actor.role in SUPERVISOR_ROLES)
+        )
+
+    @staticmethod
+    def _material_has_stock_activity(request: MaterialRequest) -> bool:
+        return any(line.reserved_quantity or line.issued_quantity for line in request.lines)
 
     async def _supporting_document_versions(
         self, document_ids: list[UUID], project_id: UUID, actor: User
@@ -976,7 +987,8 @@ class InventoryService:
     async def _ensure_material_fulfillment(
         self, request: MaterialRequest, actor: User, *, check_decisions: bool = True
     ) -> None:
-        if not has_permission(actor, PERMISSION_INVENTORY_MANAGE):
+        managing = has_permission(actor, PERMISSION_INVENTORY_MANAGE)
+        if not managing:
             if actor.role != ROLE_ADMINISTRATIVE_EXECUTIVE:
                 raise PermissionDeniedException("fulfill material requests")
             await ApprovalService(self.session).require_project_reviewer(
@@ -985,47 +997,168 @@ class InventoryService:
                 approver_id=actor.id,
                 excluded_user_ids=set(),
             )
-            processor = await self.session.scalar(
-                select(MaterialRequestSubmission.processor_id).where(
-                    MaterialRequestSubmission.request_id == request.id,
-                    MaterialRequestSubmission.submission_revision == request.submission_revision,
-                )
-            )
-            if processor != actor.id:
-                raise PermissionDeniedException("fulfill this material request")
-        if not check_decisions:
+        if not check_decisions and managing:
             return
-        if request.submission_revision is not None:
-            submission = await self.session.get(
-                MaterialRequestSubmission, (request.id, request.submission_revision)
-            )
-            stages = frozen_material_stages(submission) if submission is not None else ()
-            if submission is not None and stages:
-                decisions = (
-                    await self.session.execute(
-                        select(Approval.step_order, Approval.decided_by).where(
-                            Approval.request_type == "material_request",
-                            Approval.request_id == request.id,
-                            Approval.submission_revision == request.submission_revision,
-                            Approval.step_order.in_(stages),
-                            Approval.status == "approved",
-                            Approval.deleted_at.is_(None),
-                            Approval.decided_by.is_not(None),
-                            Approval.decided_by != submission.submitted_by,
-                        )
-                    )
-                ).all()
-                if (
-                    len(decisions) == len(stages)
-                    and {stage for stage, _ in decisions} == set(stages)
-                    and len({actor_id for _, actor_id in decisions}) == len(stages)
-                ):
-                    return
+        submissions, decisions = await self._material_fulfillment_context(
+            [request], include_decisions=check_decisions,
+        )
+        if not self._can_process_material(actor, submissions.get(request.id)):
+            raise PermissionDeniedException("fulfill this material request")
+        if not check_decisions or self._material_approvals_recorded(
+            submissions.get(request.id), decisions[request.id]
+        ):
+            return
         raise AppException(
             "Every required approval of the current material submission must be recorded.",
             status_code=409,
             error_code="MATERIAL_APPROVALS_REQUIRED",
         )
+
+    @staticmethod
+    def _can_process_material(actor: User, submission: MaterialRequestSubmission | None) -> bool:
+        return has_permission(actor, PERMISSION_INVENTORY_MANAGE) or (
+            actor.role == ROLE_ADMINISTRATIVE_EXECUTIVE
+            and submission is not None
+            and submission.processor_id == actor.id
+        )
+
+    @staticmethod
+    def _material_approvals_recorded(
+        submission: MaterialRequestSubmission | None, decisions: list[tuple[int, UUID]]
+    ) -> bool:
+        if submission is None:
+            return False
+        stages = frozen_material_stages(submission)
+        required = [
+            (stage, actor_id) for stage, actor_id in decisions
+            if stage in stages and actor_id != submission.submitted_by
+        ]
+        return bool(stages) and (
+            len(required) == len(stages)
+            and {stage for stage, _ in required} == set(stages)
+            and len({actor_id for _, actor_id in required}) == len(stages)
+        )
+
+    async def _material_fulfillment_context(
+        self, requests: list[MaterialRequest], *, include_decisions: bool = True
+    ) -> tuple[dict[UUID, MaterialRequestSubmission], dict[UUID, list[tuple[int, UUID]]]]:
+        keys = [(row.id, row.submission_revision) for row in requests
+                if row.submission_revision is not None]
+        decisions: dict[UUID, list[tuple[int, UUID]]] = defaultdict(list)
+        if not keys:
+            return {}, decisions
+        submissions = {
+            row.request_id: row
+            for row in await self.session.scalars(
+                select(MaterialRequestSubmission).where(
+                    tuple_(MaterialRequestSubmission.request_id,
+                           MaterialRequestSubmission.submission_revision).in_(keys),
+                )
+            )
+        }
+        if submissions and include_decisions:
+            rows = await self.session.execute(
+                select(Approval.request_id, Approval.step_order, Approval.decided_by).where(
+                    Approval.request_type == "material_request",
+                    tuple_(Approval.request_id, Approval.submission_revision).in_(keys),
+                    Approval.status == "approved",
+                    Approval.deleted_at.is_(None),
+                    Approval.decided_by.is_not(None),
+                )
+            )
+            for request_id, stage, actor_id in rows:
+                if actor_id is not None:
+                    decisions[request_id].append((stage, actor_id))
+        return submissions, decisions
+
+    async def material_request_actions(
+        self, requests: list[MaterialRequest], actor: User
+    ) -> dict[UUID, list[MaterialRequestAction]]:
+        """Project record actions after the caller has authorized the listing or write."""
+        if not requests or not has_permission(actor, PERMISSION_INVENTORY_VIEW):
+            return {}
+        managing = has_permission(actor, PERMISSION_INVENTORY_MANAGE)
+        active_projects = set(await self.session.scalars(
+            select(Project.id).where(
+                Project.id.in_({row.project_id for row in requests}),
+                Project.status == "active",
+                Project.deleted_at.is_(None),
+            )
+        ))
+        target_ids = {
+            row.correction_target_id for row in requests
+            if row.correction_target_id is not None and self._owns_material_draft(row, actor)
+        }
+        correction_targets = {}
+        if target_ids:
+            correction_targets = {
+                row.id: row for row in await self.session.scalars(
+                    select(MaterialRequest)
+                    .where(
+                        MaterialRequest.id.in_(target_ids),
+                        MaterialRequest.deleted_at.is_(None),
+                    )
+                    .options(selectinload(MaterialRequest.lines))
+                )
+            }
+        scoped_projects = (
+            set(await accessible_project_ids(self.session, actor) or [])
+            if actor.role == ROLE_ADMINISTRATIVE_EXECUTIVE else set()
+        )
+        fulfillment = [
+            row for row in requests if row.status in MATERIAL_FULFILLMENT_STATES
+            and (managing or row.project_id in scoped_projects)
+        ]
+        submissions, decisions = await self._material_fulfillment_context(fulfillment)
+        actions: dict[UUID, list[MaterialRequestAction]] = {}
+        for row in requests:
+            allowed: list[MaterialRequestAction] = []
+            if managing and row.status not in {"issued", "cancelled"}:
+                allowed.append("cancel")
+            own_draft = self._owns_material_draft(row, actor) and self._material_draft_role(actor)
+            if own_draft:
+                allowed.append("save_draft")
+            if row.project_id in active_projects:
+                target = (correction_targets.get(row.correction_target_id)
+                          if row.correction_target_id is not None else None)
+                if (
+                    own_draft
+                    and target is not None
+                    and target.correction_target_id is None
+                    and target.project_id == row.project_id
+                    and target.revision == row.correction_expected_revision
+                    and (target.requester_id == actor.id or actor.role in COMPANY_RESOURCE_ROLES)
+                    and self._material_can_resubmit(target, actor)
+                    and not self._material_has_stock_activity(target)
+                ):
+                    allowed.append("submit_correction")
+                if managing and row.status in MATERIAL_REPLACEMENT_STATES and (
+                    self._material_has_stock_activity(row)
+                    and any(line.quantity > line.issued_quantity for line in row.lines)
+                ):
+                    allowed.append("replace_remainder")
+                elif (
+                    self._can_submit_material(actor)
+                    and (row.requester_id == actor.id or actor.role in COMPANY_RESOURCE_ROLES)
+                    and row.correction_target_id is None
+                    and self._material_can_resubmit(row, actor)
+                    and not self._material_has_stock_activity(row)
+                ):
+                    allowed.append("resubmit")
+            if (
+                row.status in MATERIAL_FULFILLMENT_STATES
+                and (managing or row.project_id in scoped_projects)
+                and self._can_process_material(actor, submissions.get(row.id))
+                and self._material_approvals_recorded(submissions.get(row.id), decisions[row.id])
+            ):
+                if any(line.quantity > line.issued_quantity + line.reserved_quantity
+                       for line in row.lines):
+                    allowed.append("reserve")
+                if any(line.reserved_quantity > 0 and line.quantity > line.issued_quantity
+                       for line in row.lines):
+                    allowed.append("issue")
+            actions[row.id] = allowed
+        return actions
 
     async def _request_projects_query(self, actor: User) -> Select[Project]:
         if not has_permission(actor, PERMISSION_INVENTORY_VIEW):
@@ -1067,6 +1200,7 @@ class InventoryService:
             select(MaterialRequest)
             .where(
                 MaterialRequest.deleted_at.is_(None),
+                self._material_parent_exists(),
                 or_(MaterialRequest.status != "draft", MaterialRequest.requester_id == actor.id),
             )
             .options(selectinload(MaterialRequest.lines))
@@ -1263,7 +1397,11 @@ class InventoryService:
                     status_code=409,
                     error_code="REQUEST_REPLAY_CONFLICT",
                 )
-            return MaterialRequestResponse.model_validate(record.response_json)
+            receipt = MaterialRequestResponse.model_validate(record.response_json)
+            if receipt.revision == request.revision:
+                actions = await self.material_request_actions([request], actor)
+                receipt.allowed_actions = actions.get(request.id, [])
+            return receipt
 
         request = await self._get_material_request(request_id, for_update=True)
         await self._ensure_material_fulfillment(request, actor)
@@ -1273,7 +1411,7 @@ class InventoryService:
                 status_code=409,
                 error_code="REQUEST_REVISION_CONFLICT",
             )
-        if request.status not in {"approved", "partially_reserved", "reserved", "partially_issued"}:
+        if request.status not in MATERIAL_FULFILLMENT_STATES:
             raise AppException(
                 "This material request is no longer eligible for fulfillment.",
                 status_code=409,
@@ -1371,7 +1509,11 @@ class InventoryService:
         record.resource_type = "material_request"
         record.resource_id = request.id
         record.request_fingerprint = fingerprint
-        record.response_json = response.model_dump(mode="json")
+        record.response_json = response.model_dump(mode="json", exclude={"allowed_actions"})
+        await self.session.flush()
+        response.allowed_actions = (await self.material_request_actions([request], actor)).get(
+            request.id, []
+        )
         await self.session.commit()
         return response
 
@@ -1702,6 +1844,12 @@ class InventoryService:
             ).all()
         )
 
+    @staticmethod
+    def _material_parent_exists() -> ColumnElement[bool]:
+        return select(Project.id).where(
+            Project.id == MaterialRequest.project_id, Project.deleted_at.is_(None)
+        ).exists()
+
     async def _get_material_request(
         self,
         request_id: UUID,
@@ -1714,6 +1862,7 @@ class InventoryService:
             .where(
                 MaterialRequest.id == request_id,
                 MaterialRequest.deleted_at.is_(None),
+                self._material_parent_exists(),
             )
             .options(selectinload(MaterialRequest.lines))
         )

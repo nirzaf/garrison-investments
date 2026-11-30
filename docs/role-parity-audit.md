@@ -943,3 +943,93 @@ Paths found in the React route declarations. Navigation follows the mirrored por
 | `/manual` | [App.tsx:261](../frontend/src/App.tsx#L261) |
 | `/` | [App.tsx:262](../frontend/src/App.tsx#L262) |
 | `*` | [App.tsx:263](../frontend/src/App.tsx#L263) |
+
+## Initial local parity implementation
+
+This update starts from clean `main` at
+`f064f35b7fd81c674cf4c70583a499c28f1085b9`. A read-only fetch confirmed the
+same remote main. Decisions D01–D09, the ten business roles, the historical
+business fixture, the permission catalogue, and the 30 technical capabilities
+were preserved. The prior tables remain historical evidence for their original
+candidates.
+
+### Executable registry and coverage
+
+The [operation manifest](../backend/tests/rbac_operation_cases.json) records
+actual handler and dependency names for **553** registered HTTP method/path
+pairs and **541** OpenAPI operations. It also inventories **32** business route
+patterns, **8** technical sections, **9** technical tool keys, **298** CLI leaf
+commands and **22** registered application worker tasks. The
+[registry test](../backend/tests/test_rbac_operation_parity.py) compares those
+identities to the live FastAPI, CLI and Celery registration, React route and
+section declarations, and exported OpenAPI contract. The HTTP and OpenAPI
+counts match the previous audit.
+
+The common HTTP authentication test uses 440 registered business operations
+for each of six identity profiles. Anonymous requests returned 435
+`401 AUTH_REQUIRED` results. Inactive users, soft-deleted users, stale access
+revisions, revoked sessions and expired sessions each received 435
+`401 INVALID_TOKEN` results. Five intentionally disabled self-service time
+operations per profile returned
+`404 SELF-SERVICE TIME SUBMISSION_NOT_FOUND`. These 2,640 responses verify
+the common identity or disabled-feature boundary. The role/state matrices
+still require valid record payloads and independent actors.
+
+Seven named scenario families link twelve HTTP operation IDs to new or expanded
+evidence, with the material inbox stage scenario executed at the service
+layer. **541 HTTP rows have no independent record-case linkage in this new
+manifest**, and complete role/resource/state closure remains open. Earlier
+tests and historical evidence retain their original scope. The unresolved
+operation IDs can be obtained by taking all keys in `inventory.http` except
+those in `cases[].operations`. A linked operation can still be partial.
+
+### Verified changes
+
+| Finding | Status | Current evidence |
+| --- | --- | --- |
+| RBAC-01 | Partial | Reproduced a material request appearing in the register after its parent was soft-deleted. The owning service now conceals that request from the register, total, history and write entry points. The approved request was still visible to directors before deletion. A Quantity Surveyor lost list visibility and received `403 PROJECT_FORBIDDEN` when trying to resubmit after membership revocation. The independent report and finance matrix now includes the HR Executive and exercises all ten roles. |
+| RBAC-02 | Partial | Three stale approval fixtures previously advertised actions which live execution rejected. Obsolete submission, unmatched stage and completed project now produce empty action lists and retain `409 REQUEST_STATUS_INVALID`. The inbox batch and decision guard use the same current-stage predicate. Invoice inbox actions stay disabled. The database's material-only submission constraint precludes the proposed versioned-invoice fixture. Valid unversioned invoice denials remain covered by the existing approval boundary tests. |
+| RBAC-02 | Partial | Material request list, filtered detail and confirmed writes return typed `allowed_actions` from [InventoryService](../backend/app/services/inventory_service.py). Three SQL statements load director action context for both a one-row and a three-row approved request page once request rows and lines are loaded. Responses preserve cost masking. A replay at an older revision returns its original receipt data and empty actions. The browser obtains actual selected reserve/issue eligibility without reading history on closed rows. The UI keys register and history reads by actor and session generation and conceals a previously loaded linked record after a denied or empty exact lookup. |
+| FE-01 | Partial | See the [matched browser and bundle benchmark](UI_PERFORMANCE_BENCHMARK.md#rbac-parity-and-technical-startup-follow-up). Technical initial JS transfer and material history request count fell. Full render profiling and the business bundle target remain open. |
+
+The current patch retains the existing typed project, approval, leave, and HR
+performance projections; withheld finance write actions; quotation's
+owner-specific `can_edit` for its shared update/PDF-write scope; photo
+`can_delete`; and technical step-up and reviewed options. A full per-record
+action rollout still has to cover the remaining report, inventory registration,
+document, supplier, HR, and technical cases. Existing CLI and worker tests
+remain separate from this operation snapshot.
+
+### Local verification and rollback
+
+The new identity grid ran on PostgreSQL with synthetic login sessions. The
+browser used disposable OTP and technical passkey fixtures. Test run details,
+matched asset measurements and workspace checkpoint are in the
+[benchmark receipt](UI_PERFORMANCE_BENCHMARK.md#rbac-parity-and-technical-startup-follow-up).
+Reverse only the scoped candidate against a matching checkout. If reverting
+the additive material response field, revert the corresponding frontend
+consumers and generated types together. No migration, role, permission, or
+stored client format changed, and all evidence here describes local work.
+
+## Parity follow-up candidate
+
+The operation manifest now binds all 553 registered HTTP operations to named
+tests. Its five domain groups exercise business, HR, public and authentication,
+technical and non-HTTP boundaries on disposable services. The manifest also
+binds the 32 business routes, eight technical sections, nine technical tool
+keys, 298 CLI commands and 22 registered worker tasks. Binding an operation
+means a test accounts for its entry point. Several domain tests intentionally
+use missing records or validation failures to exercise the boundary. Those
+results do not establish a successful action or complete record-state coverage.
+The independent role matrix, grants and technical capability catalogue did
+not change.
+
+| Finding | Follow-up evidence | Remaining acceptance |
+| --- | --- | --- |
+| RBAC-01 | The executable registry and domain tests account for all recorded operations. Six synthetic identity profiles exercise the shared business authentication boundary. | Confirmed denials, reachability checks and successful record actions are distinct. The full per-role, per-record and per-state positive and negative matrix remains open. |
+| RBAC-02 | Added typed actions for daily reports, supervisor updates, inventory registrations, document versions and suppliers. Focused PostgreSQL tests exercise eligible and denied projections, decisions and bounded page queries. | Some existing HR and technical record actions still use their own scoped contracts. Exhaustive per-action browser and stale-state coverage remains open. |
+| FE-01 | Deferred online HR and technical panels and the business feedback dialog. Focused browser regressions cover technical deep-link focus and preservation of feedback retry state across close and reopen. | The matched measurements cover selected startup and material workflows. Full interaction profiling and representative first use of every deferred panel remain open. |
+
+See the [follow-up benchmark and verification receipts](UI_PERFORMANCE_BENCHMARK.md#branch-follow-up)
+for current runtime measurements and check counts. The earlier results above
+apply to the initial parity candidate.

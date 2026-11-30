@@ -1,6 +1,7 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
+import { ChangeEvent, FormEvent, Suspense, useEffect, useRef, useState } from 'react';
+import { lazyWithRetry } from '../../components/shared/lazyWithRetry';
 
 import {
   applyHrWorkbook,
@@ -48,38 +49,94 @@ import { formatApiError as errMsg } from '../../api/errors';
 import { ApiErrorNotice } from '../../components/shared/ApiErrorNotice';
 import { HRAccessForms, hrInputClass } from './HRAccessForms';
 import { HREmployeePicker } from './HREmployeePicker';
-import { HROffboarding } from './HROffboarding';
-import { HRTraining } from './HRTraining';
-import { HRPerformanceReviews, HRPerformanceSetup } from './HRPerformanceReviews';
-import { HRDirectorOffboarding } from './HROffboardingCustody';
 import { HRSummaryPanel } from './HRSummaryPanel';
-import { HRTimePanel } from './HRTimePanel';
-import { HRLeavePolicies } from './HRLeavePolicies';
-import { HRLeaveDateEvidence } from './HRLeaveDateEvidence';
-import { HRLeaveAccrual } from './HRLeaveAccrual';
-import { HRLeaveBaseline } from './HRLeaveBaseline';
-import { HRLeaveRollover } from './HRLeaveRollover';
-import { HRHiringPanel } from './HRHiringPanel';
-import { HREmploymentChanges } from './HREmploymentChanges';
-import { HRDueEmploymentChanges } from './HRDueEmploymentChanges';
-import { HRLettersPanel } from './HRLettersPanel';
-import { HRPolicyPublication } from './HRPolicyPublication';
-import { HRIssuedLetterPicker, HRResponseLetter } from './HRResponseLetter';
-import { HRServiceRequestAssignment } from './HRServiceRequestAssignment';
-import { HRProjectAssignments } from './HRProjectAssignments';
-import { HRCompensation } from './HRCompensation';
-import { HRAdvances } from './HRAdvances';
-import { HRBenefits } from './HRBenefits';
-import { HRReimbursements } from './HRReimbursements';
-import { HRPayroll } from './HRPayroll';
+import { HRDirectoryPanel } from './HRDirectoryPanel';
 import { Dialog } from '../../components/shared/Dialog';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
 import { useAuth } from '../../context/useAuth';
 
 import { useHRWorkspaceData, tabResources, type HrTab, type CoreResource } from './useHRWorkspaceData';
 
-import { HRDirectoryPanel } from './HRDirectoryPanel';
-import { HRLeavePanel, LEAVE_PAGE_SIZE } from './HRLeavePanel';
+const HROffboarding = lazyWithRetry(() =>
+  import('./HROffboarding').then(({ HROffboarding }) => ({ default: HROffboarding }))
+);
+const HRTraining = lazyWithRetry(() =>
+  import('./HRTraining').then(({ HRTraining }) => ({ default: HRTraining }))
+);
+const HRPerformanceReviews = lazyWithRetry(() =>
+  import('./HRPerformanceReviews').then(({ HRPerformanceReviews }) => ({ default: HRPerformanceReviews }))
+);
+const HRPerformanceSetup = lazyWithRetry(() =>
+  import('./HRPerformanceReviews').then(({ HRPerformanceSetup }) => ({ default: HRPerformanceSetup }))
+);
+const HRDirectorOffboarding = lazyWithRetry(() =>
+  import('./HROffboardingCustody').then(({ HRDirectorOffboarding }) => ({ default: HRDirectorOffboarding }))
+);
+const HRTimePanel = lazyWithRetry(() =>
+  import('./HRTimePanel').then(({ HRTimePanel }) => ({ default: HRTimePanel }))
+);
+const HRLeavePanel = lazyWithRetry(() =>
+  import('./HRLeavePanel').then(({ HRLeavePanel }) => ({ default: HRLeavePanel }))
+);
+const HRLeavePolicies = lazyWithRetry(() =>
+  import('./HRLeavePolicies').then(({ HRLeavePolicies }) => ({ default: HRLeavePolicies }))
+);
+const HRLeaveDateEvidence = lazyWithRetry(() =>
+  import('./HRLeaveDateEvidence').then(({ HRLeaveDateEvidence }) => ({ default: HRLeaveDateEvidence }))
+);
+const HRLeaveAccrual = lazyWithRetry(() =>
+  import('./HRLeaveAccrual').then(({ HRLeaveAccrual }) => ({ default: HRLeaveAccrual }))
+);
+const HRLeaveBaseline = lazyWithRetry(() =>
+  import('./HRLeaveBaseline').then(({ HRLeaveBaseline }) => ({ default: HRLeaveBaseline }))
+);
+const HRLeaveRollover = lazyWithRetry(() =>
+  import('./HRLeaveRollover').then(({ HRLeaveRollover }) => ({ default: HRLeaveRollover }))
+);
+const HRHiringPanel = lazyWithRetry(() =>
+  import('./HRHiringPanel').then(({ HRHiringPanel }) => ({ default: HRHiringPanel }))
+);
+const HREmploymentChanges = lazyWithRetry(() =>
+  import('./HREmploymentChanges').then(({ HREmploymentChanges }) => ({ default: HREmploymentChanges }))
+);
+const HRDueEmploymentChanges = lazyWithRetry(() =>
+  import('./HRDueEmploymentChanges').then(({ HRDueEmploymentChanges }) => ({ default: HRDueEmploymentChanges }))
+);
+const HRLettersPanel = lazyWithRetry(() =>
+  import('./HRLettersPanel').then(({ HRLettersPanel }) => ({ default: HRLettersPanel }))
+);
+const HRPolicyPublication = lazyWithRetry(() =>
+  import('./HRPolicyPublication').then(({ HRPolicyPublication }) => ({ default: HRPolicyPublication }))
+);
+const HRIssuedLetterPicker = lazyWithRetry(() =>
+  import('./HRResponseLetter').then(({ HRIssuedLetterPicker }) => ({ default: HRIssuedLetterPicker }))
+);
+const HRResponseLetter = lazyWithRetry(() =>
+  import('./HRResponseLetter').then(({ HRResponseLetter }) => ({ default: HRResponseLetter }))
+);
+const HRServiceRequestAssignment = lazyWithRetry(() =>
+  import('./HRServiceRequestAssignment').then(({ HRServiceRequestAssignment }) => ({ default: HRServiceRequestAssignment }))
+);
+const HRProjectAssignments = lazyWithRetry(() =>
+  import('./HRProjectAssignments').then(({ HRProjectAssignments }) => ({ default: HRProjectAssignments }))
+);
+const HRCompensation = lazyWithRetry(() =>
+  import('./HRCompensation').then(({ HRCompensation }) => ({ default: HRCompensation }))
+);
+const HRAdvances = lazyWithRetry(() =>
+  import('./HRAdvances').then(({ HRAdvances }) => ({ default: HRAdvances }))
+);
+const HRBenefits = lazyWithRetry(() =>
+  import('./HRBenefits').then(({ HRBenefits }) => ({ default: HRBenefits }))
+);
+const HRReimbursements = lazyWithRetry(() =>
+  import('./HRReimbursements').then(({ HRReimbursements }) => ({ default: HRReimbursements }))
+);
+const HRPayroll = lazyWithRetry(() =>
+  import('./HRPayroll').then(({ HRPayroll }) => ({ default: HRPayroll }))
+);
+
+const LEAVE_PAGE_SIZE = 25;
 const LEAVE_REQUESTS_KEY = ['hr', 'leave-requests'];
 const SERVICE_REQUEST_PAGE_SIZE = 25;
 const SERVICE_REQUESTS_KEY = ['hr', 'service-requests'];
@@ -608,6 +665,7 @@ export function HRWorkspacePage() {
           ))}
       </div>
 
+      <Suspense fallback={<p role="status">Loading HR section…</p>}>
       {tab === 'overview' && hasPerm('hr:reports:view') && (
         <HRSummaryPanel departments={departments} />
       )}
@@ -2047,6 +2105,7 @@ export function HRWorkspacePage() {
             </form>
         </Dialog>
       )}
+      </Suspense>
     </div>
   );
 }

@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, event, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import AsyncSessionLocal, check_database, engine
@@ -558,7 +558,12 @@ async def test_selected_quantities_preserve_reservation_balances_and_replay() ->
             action="reserve",
             key=keys[0],
         )
-        assert replay == first
+        assert first is not None
+        assert set(first.allowed_actions) == {"reserve", "issue", "replace_remainder", "cancel"}
+        assert replay.allowed_actions == []
+        assert replay.model_dump(exclude={"allowed_actions"}) == first.model_dump(
+            exclude={"allowed_actions"}
+        )
     command.lines[0].quantity = Decimal("5")
     async with AsyncSessionLocal() as session:
         with pytest.raises(AppException, match="used for different quantities"):
@@ -572,6 +577,36 @@ async def test_selected_quantities_preserve_reservation_balances_and_replay() ->
     balance = await read_stock(fixture.item.id, fixture.location.id)
     assert balance.on_hand_qty == Decimal("2")
     assert balance.reserved_qty == 0
+
+
+async def test_material_actions_load_fulfillment_context_by_page() -> None:
+    fixtures = [
+        await seed(on_hand=Decimal("20"), quantity=Decimal("5")) for _ in range(3)
+    ]
+    director = fixtures[0].store
+    async with AsyncSessionLocal() as session:
+        requests = list(await session.scalars(select(MaterialRequest).where(
+            MaterialRequest.id.in_([fixture.request.id for fixture in fixtures])
+        )))
+        assert len(requests) == 3
+        statements: list[str] = []
+
+        def record(_conn, _cursor, statement, _parameters, _context, _executemany):
+            statements.append(statement)
+
+        event.listen(engine.sync_engine, "before_cursor_execute", record)
+        try:
+            for page in (requests[:1], requests):
+                statements.clear()
+                actions = await InventoryService(session).material_request_actions(page, director)
+                assert set(actions) == {request.id for request in page}
+                assert all(
+                    set(value) == {"resubmit", "reserve", "cancel"} for value in actions.values()
+                )
+                assert len(statements) == 3
+        finally:
+            event.remove(engine.sync_engine, "before_cursor_execute", record)
+
 
 
 async def test_issue_consumes_the_line_reservation() -> None:
