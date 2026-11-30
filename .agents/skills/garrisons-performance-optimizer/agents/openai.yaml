@@ -1,0 +1,4 @@
+interface:
+  display_name: "Garrisons Performance Optimizer"
+  short_description: "Profile query, memory, request, and bundle costs"
+  default_prompt: "Use $garrisons-performance-optimizer to measure or improve Garrisons query plans, transaction duration, memory, React requests, or startup bundles."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Garrisons Test Engineer"
+  short_description: "Select and verify pytest, Vitest, and Chrome"
+  default_prompt: "Use $garrisons-test-engineer to design or run Garrisons regressions with pytest, Vitest, Playwright, or disposable service fixtures."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Garrisons Release Engineer"
+  short_description: "Verify CI and guarded Hostinger releases"
+  default_prompt: "Use $garrisons-release-engineer to prepare, diagnose, deploy, or recover a Garrisons release through GitHub Actions and Hostinger."

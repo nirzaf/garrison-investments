@@ -44,7 +44,8 @@ nginx/ssl/*
 .vscode/
 
 # Downloaded agent skills and generated graph cache
-/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/garrisons-*/
 /graphify-out/cache/
 /graphify-out/
 graphify-out/20??-??-??/

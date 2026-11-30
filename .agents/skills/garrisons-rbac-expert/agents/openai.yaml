@@ -1,0 +1,4 @@
+interface:
+  display_name: "Garrisons RBAC Expert"
+  short_description: "Review project scope and approval authority"
+  default_prompt: "Use $garrisons-rbac-expert to change roles, account visibility, project membership, or approval eligibility in Garrisons."

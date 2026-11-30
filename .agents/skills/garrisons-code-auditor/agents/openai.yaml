@@ -1,0 +1,4 @@
+interface:
+  display_name: "Garrisons Code Auditor"
+  short_description: "Audit findings and trace dormant code"
+  default_prompt: "Use $garrisons-code-auditor to audit Garrisons code, confirm a reported defect, or assess dead code before removing it."

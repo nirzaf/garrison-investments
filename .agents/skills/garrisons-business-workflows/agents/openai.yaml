@@ -1,0 +1,4 @@
+interface:
+  display_name: "Garrisons Business Workflows"
+  short_description: "Verify construction ERP workflow invariants"
+  default_prompt: "Use $garrisons-business-workflows to change site progress, material approval, inventory registration, attendance, leave, or payroll workflow behavior in Garrisons."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Garrisons Offline PWA"
+  short_description: "Trace offline drafts, sync, and account isolation"
+  default_prompt: "Use $garrisons-offline-pwa to change IndexedDB, service workers, offline evidence, reconnect behavior, or drafts in Garrisons."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Garrisons Transaction Integrity"
+  short_description: "Protect concurrent writes and financial precision"
+  default_prompt: "Use $garrisons-transaction-integrity to change locking, idempotency, money, stock movements, storage cleanup, or transaction ownership in Garrisons."

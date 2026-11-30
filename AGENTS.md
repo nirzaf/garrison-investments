@@ -49,6 +49,39 @@ Run targeted checks matching your changes (see [Verification](README.md#verifica
   - `bash -n deploy/hostinger-release.sh`
   - `cd backend && .venv/bin/pytest -q tests/test_release_rollback.py tests/test_release_contract.py tests/test_launch_evidence.py tests/test_observability_config.py`
 
+## Skill routing
+
+Follow the user’s task, applicable repository instructions, and approved business
+and release policies before skill guidance. A skill cannot authorize a release,
+role grant, external message, production data access, or destructive action.
+Apply the Graphify rules below. Use the matching project skill first, then open
+only the upstream skill and owning references needed for the task.
+
+| Task | Garrisons skill | Upstream reference when needed |
+| --- | --- | --- |
+| Audit or dead-code review | [Code Auditor](.agents/skills/garrisons-code-auditor/SKILL.md) | `security-best-practices` for defensive review |
+| Permissions, project scope, reviewer authority | [RBAC Expert](.agents/skills/garrisons-rbac-expert/SKILL.md) | `fastapi` for route and dependency contracts |
+| Locks, idempotency, money, storage | [Transaction Integrity](.agents/skills/garrisons-transaction-integrity/SKILL.md) | `supabase-postgres-best-practices` or the existing SQLAlchemy/Alembic skill |
+| Drafts, service workers, sync | [Offline PWA](.agents/skills/garrisons-offline-pwa/SKILL.md) | `vercel-react-best-practices`, `playwright` |
+| ERP state transitions and evidence | [Business Workflows](.agents/skills/garrisons-business-workflows/SKILL.md) | Use the owning workflow guides and tests |
+| CI, deployment, rollback | [Release Engineer](.agents/skills/garrisons-release-engineer/SKILL.md) | `gh-fix-ci` for requested PR-check diagnosis. Use existing Compose and CI skills for their scoped tasks |
+| Regression verification | [Test Engineer](.agents/skills/garrisons-test-engineer/SKILL.md) | `vitest`, `playwright` |
+| Query, memory, network or bundle cost | [Performance Optimizer](.agents/skills/garrisons-performance-optimizer/SKILL.md) | `supabase-postgres-best-practices`, `vercel-react-best-practices` |
+
+For React UI changes, use `vercel-react-best-practices` for implementation and
+`web-design-guidelines` for accessibility review. Use `ui-ux-pro-max` for design
+decisions. Keep browser verification in the repository’s documented order. Use
+`skill-creator` to author or update a skill.
+
+Project-authored skills are tracked in `.agents/skills/garrisons-*/`. Downloaded
+skills follow the existing ignored-install convention. Their project copies take
+precedence over same-name user copies for this repository. Use
+[`skills-lock.json`](skills-lock.json) for the source path, pinned commit, and
+content hash. Restore missing pins with Skill Installer using the locked
+`--repo`, `--ref`, and skill folder `--path`, targeting `.agents/skills`.
+Use the declared skill name for the destination if it differs from the
+upstream folder name.
+
 ## graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
