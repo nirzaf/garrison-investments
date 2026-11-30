@@ -19,7 +19,7 @@ try {
   );
 
   if (!existsSync(generatedPath)) {
-    console.error(`${generatedPath} does not exist. Run npm run api:types.`);
+    console.error(`${generatedPath} does not exist. Run bun run api:types.`);
     process.exit(1);
   }
 
@@ -27,7 +27,7 @@ try {
   const current = readFileSync(generatedPath, 'utf8');
 
   if (expected !== current) {
-    console.error(`${generatedPath} is stale. Run npm run api:types.`);
+    console.error(`${generatedPath} is stale. Run bun run api:types.`);
     process.exit(1);
   }
 } finally {

@@ -19,7 +19,7 @@ def test_committed_openapi_matches_application() -> None:
     assert generated == committed, (
         "docs/openapi.json has drifted from the application. Run "
         "`cd backend && python scripts/export_openapi.py` then "
-        "`cd frontend && npm run api:types`."
+        "`cd frontend && bun run api:types`."
     )
 
 

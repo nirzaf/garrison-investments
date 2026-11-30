@@ -2,3 +2,5 @@ dist
 node_modules
 .vite
 *.tsbuildinfo
+test-results
+playwright-report

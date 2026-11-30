@@ -120,8 +120,8 @@ Chrome covered keyboard focus restoration and selected routes at 375, 768 and
 1440 pixels. The transfer medians and HR resource traces remain unmeasured.
 The combined backend regression runs did not produce a completed result.
 
-Run `npm run lint`, `npm run api:types:check`, `npm test`, and
-`npm run build` from `frontend/`. Use the existing disposable-service and
+Run `bun run lint`, `bun run api:types:check`, `bun run test`, and
+`bun run build` from `frontend/`. Use the existing disposable-service and
 Chrome instructions for browser coverage. [Project verification](../README.md#verification)
 
 The UI changes are isolated from the existing server and deployment

@@ -1342,7 +1342,16 @@ def test_ci_uses_github_hosted_runners_and_production_stays_isolated() -> None:
     assert ci_source.count("runs-on: ubuntu-24.04") == 4
     assert "runs-on: [self-hosted" not in ci_source
     assert "cache-dependency-path: backend/requirements.lock" in ci_source
-    assert "cache-dependency-path: frontend/package-lock.json" in ci_source
+    assert ci_source.count('node-version: "24"') == 2
+    assert ci_source.count("bun-version-file: frontend/package.json") == 2
+    assert ci_source.count("path: ~/.bun/install/cache") == 2
+    cache_inputs = "hashFiles('frontend/bun.lock', 'frontend/package.json', 'frontend/bunfig.toml')"
+    assert ci_source.count(cache_inputs) == 2
+    assert ci_source.count("bun install --frozen-lockfile") == 2
+    lock_receipt = (
+        "backend/requirements.lock frontend/bun.lock frontend/package.json frontend/bunfig.toml"
+    )
+    assert lock_receipt in ci_source
     assert "max-parallel: 4" in ci_source
     assert "runs-on: ubuntu-24.04" in deploy_source
     assert "runs-on: [self-hosted" not in deploy_source

@@ -10,11 +10,11 @@ const supportRecoveryFixtureKey = env.BROWSER_TEST_SUPPORT_RECOVERY_KEY ??=
   randomBytes(32).toString('hex');
 
 const previewCommand =
-  'npm run preview -- --config e2e/vite.config.ts --host 127.0.0.1 --port 4325 --strictPort';
+  'bun run preview --config e2e/vite.config.ts --host 127.0.0.1 --port 4325 --strictPort';
 const frontendCommand =
   env.BROWSER_TEST_PREBUILT === 'true'
     ? previewCommand
-    : `npm run build && ${previewCommand}`;
+    : `bun run build && ${previewCommand}`;
 const backendDir = fileURLToPath(new URL('../backend/', import.meta.url));
 const fixturePython = env.BROWSER_TEST_PYTHON ?? 'python';
 

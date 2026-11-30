@@ -72,6 +72,16 @@ def test_unknown_path_or_shared_client_dependency_falls_back_to_full_suite() -> 
         assert result.specs == all_specs
 
 
+def test_frontend_package_toolchain_changes_always_run_all_browser_specs() -> None:
+    paths = parse_git_diff_nul(b"D\x00frontend/package-lock.json\x00A\x00frontend/bun.lock\x00")
+    paths += ["frontend/package.json", "frontend/bunfig.toml", "frontend/.bun-version"]
+    for path in paths:
+        result = select_specs(REPO_ROOT, event="push", changed_paths=[path])
+        assert result.mode == "full"
+        assert result.specs == available_e2e_specs(REPO_ROOT)
+        assert result.reason == f"shared/critical path touched: {path}"
+
+
 def test_rename_out_of_shared_directory_triggers_full_suite_via_old_path() -> None:
     payload = b"R100\x00frontend/src/components/shared/Legacy.tsx\x00docs/ARCHIVED.md\x00"
     paths = parse_git_diff_nul(payload)

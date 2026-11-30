@@ -14,3 +14,5 @@ Apply the shared [repository instructions](../../../AGENTS.md) first.
 ## Verification
 
 Run `node frontend/scripts/measure-startup.mjs` with frontend dependencies available for static bundle work. Report the measured closure separately from browser network timing, and run focused regressions.
+
+For a frontend toolchain change, record separate clean-cache, warm-cache and cached Docker trials. Compare asset bytes and test counts before interpreting timings. Measure install savings separately from the hosted CI critical path. See the [Bun benchmark](../../../docs/BUN_MIGRATION_BENCHMARK.md) for the workload and rollback procedure.

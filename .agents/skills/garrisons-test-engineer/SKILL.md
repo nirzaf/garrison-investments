@@ -13,4 +13,6 @@ Apply the shared [repository instructions](../../../AGENTS.md) first.
 
 ## Verification
 
-Use `pytest --collect-only` and `npm run test:browser -- --list` to verify discovery. Acceptance requires executing the relevant checks and reporting skipped or unverified results accurately.
+Use `pytest --collect-only` and `bun run test:browser --list` to verify discovery. Acceptance requires executing the relevant checks and reporting skipped or unverified results accurately.
+
+Install frontend dependencies with `bun install --frozen-lockfile` and keep Node.js 24 on `PATH`. Use `bun run test` to execute the repository's Vitest suite.

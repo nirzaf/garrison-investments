@@ -1,0 +1,5 @@
+# Vite owns mode-specific environment loading, and tooling uses Node.js.
+env = false
+
+[run]
+bun = false

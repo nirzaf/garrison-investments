@@ -59,18 +59,29 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        id: setup-bun
+        with:
+          bun-version-file: frontend/package.json
+      - name: Cache Bun packages
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup-bun.outputs.bun-version }}-${{ hashFiles('frontend/bun.lock', 'frontend/package.json', 'frontend/bunfig.toml') }}
       - name: Install dependencies
-        run: npm ci
+        run: bun install --frozen-lockfile
+      - name: Check frontend dependency advisories
+        continue-on-error: true # Preserve the informational npm ci advisory check.
+        run: bun audit
       - name: ESLint
-        run: npm run lint
+        run: bun run lint
       - name: Generated API types are current
-        run: npm run api:types:check
+        run: bun run api:types:check
       - name: Vitest
-        run: npm test -- --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/frontend.xml"
+        run: bun run test --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/frontend.xml"
       - name: Build
-        run: npm run build
+        run: bun run build
       - name: Select browser tests for push
         id: select-browser
         if: github.event_name == 'push'
@@ -91,7 +102,7 @@ jobs:
             --head "$head" \
             --output-json "$RUNNER_TEMP/browser-selection.json" \
             --github-output "$GITHUB_OUTPUT"
-          sha256sum backend/requirements.lock frontend/package-lock.json > "$RUNNER_TEMP/toolchain-hashes.txt"
+          sha256sum backend/requirements.lock frontend/bun.lock frontend/package.json frontend/bunfig.toml > "$RUNNER_TEMP/toolchain-hashes.txt"
       - name: Set up Python for selected browser tests
         if: github.event_name == 'push' && steps.select-browser.outputs.run_browser == 'true'
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
@@ -133,7 +144,7 @@ jobs:
           (
             cd ../frontend
             if ! google-chrome --version >/dev/null 2>&1; then
-              npx playwright install chrome
+              bun run playwright install chrome
             fi
           ) &
           chrome_pid=$!
@@ -199,14 +210,14 @@ jobs:
             echo "::error::Selector returned empty specs when run_browser=true."
             exit 1
           fi
-          collected="$(npm run test:browser -- --list "${specs[@]}")"
+          collected="$(bun run test:browser --list "${specs[@]}")"
           echo "$collected"
           if ! grep -q "Total: [1-9]" <<< "$collected"; then
             echo "::error::Selected browser specs collected zero tests."
             exit 1
           fi
           PLAYWRIGHT_JUNIT_OUTPUT_FILE="$RUNNER_TEMP/browser-selected.xml" \
-            npm exec --offline -- playwright test --workers=1 --reporter=list,junit "${specs[@]}"
+            bun run playwright test --workers=1 --reporter=list,junit "${specs[@]}"
           echo "Selected-browser execution elapsed=$((SECONDS - test_start))s specs=${#specs[@]}"
       - name: Clean up disposable browser fixtures
         if: always() && github.event_name == 'push'
@@ -308,8 +319,18 @@ jobs:
         if: matrix.suite == 'browser'
         with:
           node-version: "24"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        id: setup-bun
+        if: matrix.suite == 'browser'
+        with:
+          bun-version-file: frontend/package.json
+      - name: Cache Bun packages
+        if: matrix.suite == 'browser'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup-bun.outputs.bun-version }}-${{ hashFiles('frontend/bun.lock', 'frontend/package.json', 'frontend/bunfig.toml') }}
       - name: Prepare test dependencies and storage
         shell: bash
         env:
@@ -376,14 +397,16 @@ jobs:
           if [[ "$TEST_SUITE" == browser ]]; then
             (
               cd ../frontend
-              npm ci
+              install_start=$SECONDS
+              bun install --frozen-lockfile
+              echo "Frontend dependency install elapsed=$((SECONDS - install_start))s"
               # Build while the runner installs Chrome if it is not preinstalled.
-              VITE_API_BASE_URL=/api/v1 npm exec --offline -- vite build &
+              VITE_API_BASE_URL=/api/v1 bun run vite build &
               browser_build_pid=$!
               browser_failed=0
               if ! google-chrome --version; then
                 flock /tmp/garrison-playwright-chrome-install.lock \
-                  bash -c 'google-chrome --version || npx playwright install chrome' || browser_failed=1
+                  bash -c 'google-chrome --version || bun run playwright install chrome' || browser_failed=1
               fi
               wait "$browser_build_pid" || browser_failed=1
               exit "$browser_failed"
@@ -431,7 +454,7 @@ jobs:
             *) exit 2 ;;
           esac
           PLAYWRIGHT_JUNIT_OUTPUT_FILE="$RUNNER_TEMP/test-report.xml" \
-            npm run test:browser -- --fully-parallel --workers=1 --reporter=list,junit "$selection" e2e/ci-shard-1.txt
+            bun run test:browser --fully-parallel --workers=1 --reporter=list,junit "$selection" e2e/ci-shard-1.txt
       - name: Remove the test S3 container
         if: always()
         run: |

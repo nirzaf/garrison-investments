@@ -134,7 +134,7 @@ The [beta release policy](docs/BETA_RELEASE_POLICY.md) defines routine release c
 
 ## Getting started
 
-Install Docker with Compose v2. For native development or tests, use Python 3.14 and Node.js 24, matching the CI toolchain.
+Install Docker with Compose v2. For native development or tests, use Python 3.14, Node.js 24, and the Bun version pinned in [`frontend/package.json`](frontend/package.json). Keep Node.js 24 on `PATH` for Vite, TypeScript, Vitest, and Playwright. Bun manages packages and launches the checked-in scripts.
 
 From a fresh checkout:
 
@@ -185,8 +185,8 @@ In a separate terminal:
 
 ```bash
 cd frontend
-npm ci
-npm run dev
+bun install --frozen-lockfile
+bun run dev
 ```
 
 Use [.env.example](.env.example) as the local configuration reference and the [runbook](docs/OPERATIONS_AND_DEPLOYMENT.md) for production settings, mail, signing keys, and backup encryption. Keep credentials in private environment files. Fresh Compose setups use PostgreSQL 19.0 with the versioned `pgdata19` volume. Existing PostgreSQL 18 data must be migrated with the [PostgreSQL 18-to-19 procedure](docs/OPERATIONS_AND_DEPLOYMENT.md#upgrade-postgresql-18-to-190) before switching the database image or volume.
@@ -211,11 +211,11 @@ pytest -q -rs
 
 ```bash
 cd frontend
-npm ci
-npm run lint
-npm run api:types:check
-npm test
-npm run build
+bun install --frozen-lockfile
+bun run lint
+bun run api:types:check
+bun run test
+bun run build
 ```
 
 The Google Chrome suite uses synthetic accounts, a separate `garrison_browser_test` database, and its own Redis database and object bucket. It exercises offline report recovery, supervisor draft submission, and authorized role changes and auditing. With the disposable services running, prepare its database once and run the suite from the repository root:
@@ -229,9 +229,9 @@ docker compose exec postgres createdb -U garrison garrison_browser_test
 )
 (
   cd frontend
-  npm ci
-  npx playwright install chrome
-  BROWSER_TEST_PYTHON="$PWD/../backend/.venv/bin/python" npm run test:browser
+  bun install --frozen-lockfile
+  bun run playwright install chrome
+  BROWSER_TEST_PYTHON="$PWD/../backend/.venv/bin/python" bun run test:browser
 )
 ```
 
@@ -251,7 +251,7 @@ The API is versioned under `/api/v1`. [`docs/openapi.json`](docs/openapi.json) i
 cd backend
 .venv/bin/python scripts/export_openapi.py
 cd ../frontend
-npm run api:types
+bun run api:types
 ```
 
 ## Repository guide

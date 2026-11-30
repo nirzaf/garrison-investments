@@ -9,7 +9,7 @@ Usage::
     python scripts/export_openapi.py --check  # exit 1 when the committed file is stale
 
 ``docs/openapi.json`` is the source for ``frontend/src/api/schema.d.ts``; after
-rewriting it run ``npm run api:types`` in ``frontend/``.
+rewriting it run ``bun run api:types`` in ``frontend/``.
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{relative_path} is stale.", file=sys.stderr)
         print(
             "Regenerate with: cd backend && python scripts/export_openapi.py "
-            "&& cd ../frontend && npm run api:types",
+            "&& cd ../frontend && bun run api:types",
             file=sys.stderr,
         )
         return 1

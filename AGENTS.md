@@ -28,7 +28,7 @@ On every release iteration, review the [CI and deployment timings](docs/OPERATIO
 ## Engineering and safety guardrails
 
 - **Authorization and transaction boundaries:** Route dependencies enforce baseline permissions; domain services under [backend/app/services/](backend/app/services/) enforce project scoping, record ownership, state transitions, and transactional consistency.
-- **API contract synchronization:** Whenever FastAPI routes ([backend/app/api/v1/](backend/app/api/v1/)) or Pydantic schemas ([backend/app/schemas/](backend/app/schemas/)) change, regenerate both [docs/openapi.json](docs/openapi.json) (`cd backend && .venv/bin/python scripts/export_openapi.py`) and [frontend/src/api/schema.d.ts](frontend/src/api/schema.d.ts) (`cd frontend && npm run api:types`).
+- **API contract synchronization:** Whenever FastAPI routes ([backend/app/api/v1/](backend/app/api/v1/)) or Pydantic schemas ([backend/app/schemas/](backend/app/schemas/)) change, regenerate both [docs/openapi.json](docs/openapi.json) (`cd backend && .venv/bin/python scripts/export_openapi.py`) and [frontend/src/api/schema.d.ts](frontend/src/api/schema.d.ts) (`cd frontend && bun run api:types`).
 - **Database migrations and stateful changes:** Keep models, Alembic revisions, and [schema docs](docs/schema/README.md) in sync. Use the installed launcher's [fast beta path](docs/OPERATIONS_AND_DEPLOYMENT.md#fast-beta-release-path) for supported forward migrations. PostgreSQL major upgrades, rollback-generation changes, and other stateful changes to PostgreSQL, Redis, S3/MinIO, networks, or volumes still require the [production maintenance procedure](docs/OPERATIONS_AND_DEPLOYMENT.md#production-maintenance).
 - **Security and audit retention:** Keep `LOG_PURGE_ENABLED=false` (retain-only audit mode). Never commit secrets, signing keys, TLS certificates, or non-sanitized evidence; commit only unsigned templates under [docs/templates/release-closure/](docs/templates/release-closure/).
 - **Release authorization:** An explicit owner request to release starts the routine beta pipeline without a separate codeword. Follow the approved maintenance procedure for destructive or out-of-band host operations.
@@ -43,7 +43,7 @@ Run targeted checks matching your changes (see [Verification](README.md#verifica
   - `cd backend && .venv/bin/python scripts/export_openapi.py --check`
   - `cd backend && .venv/bin/pytest -q -rs` (or targeted test modules)
 - **Frontend lint, API types, unit tests, and build:**
-  - `cd frontend && npm run lint && npm run api:types:check && npm test && npm run build`
+  - `cd frontend && bun install --frozen-lockfile && bun run lint && bun run api:types:check && bun run test && bun run build`
 - **Production Compose and deployment scripts:**
   - `docker compose --env-file .env.example -f docker-compose.prod.yml config --no-env-resolution --quiet`
   - `bash -n deploy/hostinger-release.sh`

@@ -66,5 +66,5 @@ alongside the objects they identify. [Quotation schema and recovery](schema/quot
 Use disposable PostgreSQL and S3-compatible storage for the quotation tests.
 Run `pytest -q tests/test_quotations.py tests/test_permissions.py
 tests/test_backup_set.py tests/test_openapi_contract.py` in the backend and
-`npm run test:browser -- e2e/quotations.e2e.ts e2e/role-navigation.e2e.ts` in
+`bun run test:browser e2e/quotations.e2e.ts e2e/role-navigation.e2e.ts` in
 the frontend. See the [verification setup](../README.md#verification).
