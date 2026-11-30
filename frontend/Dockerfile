@@ -12,7 +12,9 @@ RUN --mount=type=cache,id=garrisons-bun-1.4.5-alpine-${TARGETARCH},target=/root/
 # Check types before copying static assets or reading deployment-specific arguments.
 COPY tsconfig.json tsconfig.node.json vite.config.ts ./
 COPY public/*.d.ts ./public/
-RUN --mount=type=bind,source=src,target=/app/src bun run tsc --noEmit
+RUN --mount=type=bind,source=src,target=/app/src \
+    --mount=type=cache,id=garrisons-frontend-tsc-${TARGETARCH},target=/var/cache/garrisons/tsc,sharing=locked \
+    bun run tsc --noEmit --incremental --tsBuildInfoFile /var/cache/garrisons/tsc/portal.tsbuildinfo
 
 COPY . .
 ARG VITE_API_BASE_URL
