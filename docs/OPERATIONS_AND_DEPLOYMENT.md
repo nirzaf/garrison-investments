@@ -393,10 +393,19 @@ releases before changing concurrency again.
 
 ### Reproducible dependency pinning & selective main browser checks
 
-- **Hash-locked Python dependencies:** [`backend/requirements.lock`](../backend/requirements.lock) is compiled from `backend/requirements.txt` via `uv 0.12.13` (`uv pip compile backend/requirements.txt --generate-hashes --universal --python-version 3.14 -o backend/requirements.lock`). Both [`backend/Dockerfile`](../backend/Dockerfile) and [CI](../.github/workflows/ci.yml) install with `pip install --no-cache-dir --require-hashes -r requirements.lock` and cache by `backend/requirements.lock`.
+- **Hash-locked Python dependencies:** [`backend/requirements.lock`](../backend/requirements.lock) is compiled from `backend/requirements.txt` via `uv 0.12.13` (`uv pip compile backend/requirements.txt --generate-hashes --universal --python-version 3.14 -o backend/requirements.lock`). Both [`backend/Dockerfile`](../backend/Dockerfile) and [CI](../.github/workflows/ci.yml) enforce `pip install --require-hashes -r requirements.lock`. CI enables pip’s download cache keyed by the lockfile. The production Docker build keeps its wheel-cache-free install.
 - **Exact npm & immutable action/image digests:** [`frontend/package.json`](../frontend/package.json) declares exact versions matching `frontend/package-lock.json` for `npm ci`. Docker build stages (`python:3.14-slim-trixie`, `node:24-alpine`, `alpine:3.23`), service containers (`postgres:19.0-alpine3.24`, `redis:7-alpine`, `motoserver/moto:5.2.2`), and GitHub Actions (`actions/checkout`, `actions/setup-python`, `actions/setup-node`, `actions/upload-artifact`) are pinned by immutable SHA-256 image digests or full commit SHAs.
 - **Apt/PGDG mutability boundary:** While Python wheels and npm packages are hash-locked and base images are digest-pinned, `apt-get install` of `build-essential`, `curl`, `openssl`, `ca-certificates`, and `postgresql-client-19` inside `backend/Dockerfile` pulls from Debian Trixie / `apt.postgresql.org` repositories without a frozen apt snapshot, so the system-package layer is not claimed bit-for-bit reproducible over time.
 - **Selective main push browser verification (`fast-main-v1`):** Push builds on `main` keep the five required CI job names intact and run [`select_browser_tests.py`](../backend/scripts/select_browser_tests.py) inside the existing `Frontend lint, types, tests and build` job (`git diff --name-status -z`). Pure documentation edits report `not selected: documentation-only`; domain edits run their mapped Playwright specs against disposable Postgres/Redis/Moto S3 reusing the exact built `dist/` (`BROWSER_TEST_PREBUILT=true --workers=1`); shared/unknown/lock/missing-base paths fall back to the full browser suite. Pull requests and `workflow_dispatch` continue to run both full Chrome shards.
+
+The selected browser step type-checks once before listing cases. Its test run
+uses the installed Playwright binary with offline npm resolution. The five-job
+main gate, browser selection rules, and empty-selection check remain in place.
+Five warm local collection pairs had median invocations of 1.146 s with the
+repeated browser type-check and 0.366 s without it. Separate fresh Python
+environments resolved identical locked package lists in a local cold-cache
+install (22.18 s) and warm-cache install (8.78 s). Hosted CI savings remain
+unmeasured.
 
 ### Prior self-hosted CI measurements
 

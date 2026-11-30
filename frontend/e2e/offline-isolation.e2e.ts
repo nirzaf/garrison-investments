@@ -124,6 +124,55 @@ async function ownedRecordCount(page: Page, store: string): Promise<number> {
   );
 }
 
+test('foreground sync retains a queued photo when its rules fail to load', async ({
+  browser,
+  baseURL
+}) => {
+  const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+  try {
+    const page = await context.newPage();
+    const account = seed();
+    await signIn(page, account);
+    await fillReport(page, account.projectId, 'Queued without a service worker');
+    await page.getByLabel('Evidence classification').selectOption('operational');
+    await context.setOffline(true);
+    await page.getByLabel('Upload photos').setInputFiles({
+      name: 'retained.jpg', mimeType: 'image/jpeg', buffer: photo
+    });
+    await expect(page.getByText('1 file queued for upload.')).toBeVisible();
+
+    await page.route('**/report-file-sync.js', (route) => route.abort());
+    const failed = page.waitForEvent('requestfailed', (request) =>
+      new URL(request.url()).pathname === '/report-file-sync.js'
+    );
+    await context.setOffline(false);
+    await failed;
+
+    const queuedStatuses = await page.evaluate(() =>
+      new Promise<string[]>((resolve, reject) => {
+        const open = indexedDB.open('garrisons-offline');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction('ownedPhotoQueue', 'readonly');
+          const rows = tx.objectStore('ownedPhotoQueue').getAll();
+          tx.oncomplete = () => {
+            db.close();
+            resolve(rows.result.map(({ status }) => status));
+          };
+          tx.onabort = () => {
+            db.close();
+            reject(tx.error);
+          };
+        };
+      })
+    );
+    expect(queuedStatuses).toEqual(['queued']);
+  } finally {
+    await context.close();
+  }
+});
+
 test('sign-out clears only the departing account and invalidates another open tab', async ({
   page,
   context,

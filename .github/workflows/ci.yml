@@ -33,7 +33,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.lock
       - name: Install dependencies
-        run: pip install --no-cache-dir --require-hashes -r requirements.lock
+        run: pip install --require-hashes -r requirements.lock
       - name: Ruff
         run: ruff check .
       - name: Mypy
@@ -113,7 +113,7 @@ jobs:
           setup_start=$SECONDS
 
           (
-            pip install --no-cache-dir --require-hashes -r requirements.lock
+            pip install --require-hashes -r requirements.lock
           ) &
           pip_pid=$!
 
@@ -206,7 +206,7 @@ jobs:
             exit 1
           fi
           PLAYWRIGHT_JUNIT_OUTPUT_FILE="$RUNNER_TEMP/browser-selected.xml" \
-            npm run test:browser -- --workers=1 --reporter=list,junit "${specs[@]}"
+            npm exec --offline -- playwright test --workers=1 --reporter=list,junit "${specs[@]}"
           echo "Selected-browser execution elapsed=$((SECONDS - test_start))s specs=${#specs[@]}"
       - name: Clean up disposable browser fixtures
         if: always() && github.event_name == 'push'
@@ -322,7 +322,7 @@ jobs:
           set -euo pipefail
 
           (
-            pip install --no-cache-dir --require-hashes -r requirements.lock
+            pip install --require-hashes -r requirements.lock
             # Both suites require an explicitly migrated database.
             APP_ENV=test DATABASE_URL="$MIGRATION_DATABASE_URL" alembic upgrade head
           ) &

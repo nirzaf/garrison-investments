@@ -36,7 +36,7 @@ class ProjectRepository:
         search: str | None,
         limit: int,
         offset: int,
-        include_own_planning: bool = False,
+        own_unassigned_statuses: tuple[str, ...] = (),
     ) -> tuple[list[tuple[Project, bool]], int]:
         query: Select = select(Project).where(Project.deleted_at.is_(None))
         assignment_required: ColumnElement[bool] = false()
@@ -45,11 +45,11 @@ class ProjectRepository:
                 ProjectMember.project_id == Project.id, ProjectMember.user_id == current_user_id
             )
             active_membership = membership.where(ProjectMember.deleted_at.is_(None)).exists()
-            if include_own_planning:
+            if own_unassigned_statuses:
                 # A former assignment must not be recovered through creator visibility.
                 assignment_required = and_(
                     Project.created_by == current_user_id,
-                    Project.status == "planning",
+                    Project.status.in_(own_unassigned_statuses),
                     ~membership.exists(),
                 )
                 query = query.where(or_(active_membership, assignment_required))

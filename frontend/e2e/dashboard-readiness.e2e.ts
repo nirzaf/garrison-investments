@@ -50,6 +50,11 @@ test('dashboard distinguishes missing summary and confirmed empty activity', asy
     .getByRole('button', { name: 'Retry' }).click();
   await expect(page.getByText('Active projects', { exact: true })).toBeVisible();
   await expect(page.getByText('No recent activity')).toBeVisible();
+  const metric = page.getByRole('link', { name: /Active projects 0/ });
+  await page.keyboard.press('Tab');
+  await metric.focus();
+  await expect(metric).toBeFocused();
+  await expect(metric).toHaveCSS('outline-style', 'solid');
 });
 
 test('readiness requires the database field and verifies reconnect', async ({ page, context }) => {

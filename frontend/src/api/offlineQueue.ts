@@ -597,6 +597,7 @@ async function syncQueuedPhoto(
   force: boolean
 ): Promise<'saved' | 'blocked' | 'conflict' | 'pending' | 'waiting'> {
   if (!(await canSync(scope))) return 'pending';
+  const rules = await getReportFileSync();
   const claim = await claimQueuedPhoto(scope, item.id, hasLock, force);
   if (!claim) {
     const retryAfter = item.retryAfter ?? 0;
@@ -605,7 +606,6 @@ async function syncQueuedPhoto(
     }
     return 'pending';
   }
-  const rules = await getReportFileSync();
   let kind: QueuedPhoto['kind'];
   try {
     kind = await rules.classifyQueuedReportFile(claim.file, claim.kind);

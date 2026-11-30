@@ -51,7 +51,10 @@ PROJECT_STATUSES = {"planning", "active", "on_hold", "completed", "cancelled"}
 PROJECT_TASK_STATUSES = {"not_started", "in_progress", "blocked", "completed", "cancelled"}
 READ_ONLY_STATUSES = {"completed", "cancelled"}
 UNRESTRICTED_PROJECT_ROLES = COMPANY_RESOURCE_ROLES
-PLANNING_PROJECT_CREATORS = frozenset({ROLE_GROUP_PROJECT_MANAGER, ROLE_MEP_PROJECT_MANAGER})
+PROJECT_MANAGER_INITIAL_STATUSES = {
+    ROLE_GROUP_PROJECT_MANAGER: ("planning", "active", "on_hold"),
+    ROLE_MEP_PROJECT_MANAGER: ("planning",),
+}
 
 
 def planned_boq_amount(item: BoqItemCreateRequest, field: str) -> Decimal:
@@ -95,9 +98,13 @@ class ProjectService:
         limit: int,
         offset: int,
         include_own_planning: bool = False,
+        include_own_unassigned: bool = False,
     ) -> tuple[list[tuple[Project, bool]], int]:
         ensure_permission(current_user, PERMISSION_PROJECTS_READ)
         self._validate_status(status)
+        own_statuses = PROJECT_MANAGER_INITIAL_STATUSES.get(current_user.role, ())
+        if not include_own_unassigned:
+            own_statuses = ("planning",) if include_own_planning and own_statuses else ()
         return await self.projects.list_projects(
             current_user_id=current_user.id,
             unrestricted=current_user.role in UNRESTRICTED_PROJECT_ROLES,
@@ -105,9 +112,7 @@ class ProjectService:
             search=search,
             limit=min(limit, 200),
             offset=max(offset, 0),
-            include_own_planning=(
-                include_own_planning and current_user.role in PLANNING_PROJECT_CREATORS
-            ),
+            own_unassigned_statuses=own_statuses,
         )
 
     async def list_report_project_options(
@@ -150,7 +155,7 @@ class ProjectService:
     async def create_project(self, payload: ProjectCreateRequest, actor: User) -> Project:
         ensure_permission(actor, PERMISSION_PROJECTS_MANAGE)
         if actor.role not in COMPANY_RESOURCE_ROLES and (
-            actor.role not in PLANNING_PROJECT_CREATORS or payload.status != "planning"
+            payload.status not in PROJECT_MANAGER_INITIAL_STATUSES.get(actor.role, ())
         ):
             raise PermissionDeniedException(PERMISSION_PROJECTS_MANAGE)
         self._validate_status(payload.status)

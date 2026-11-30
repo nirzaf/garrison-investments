@@ -16,7 +16,6 @@ from app.models.hr import (
 )
 from app.models.inventory import InventoryRegistration, MaterialRequest
 from app.models.project import Project
-from app.models.project_member import ProjectMember
 from app.models.supervisor_update import SupervisorUpdate
 from app.models.user import User
 from app.repositories.notification_repository import NotificationRepository
@@ -29,7 +28,7 @@ from app.schemas.dashboard import (
     SiteOperationsSummary,
 )
 from app.services.approval_service import MATERIAL_STAGE_STATES
-from app.services.authorization import document_scope_filter
+from app.services.authorization import accessible_project_ids
 from app.services.evidence_classification import (
     FINANCIAL,
     OPERATIONAL,
@@ -37,7 +36,6 @@ from app.services.evidence_classification import (
     operational_document_predicate,
 )
 from app.utils.permissions import (
-    COMPANY_RESOURCE_ROLES,
     PERMISSION_DASHBOARD_COMPANY,
     PERMISSION_FINANCIAL_VIEW,
     PERMISSION_REPORTS_VIEW,
@@ -54,20 +52,21 @@ class DashboardService:
         self.session = session
 
     async def summary(self, actor: User) -> DashboardSummaryResponse:
-        project_ids = await self._visible_project_ids(actor)
-        active_projects = await self._count_projects(project_ids)
-        pending_reports = await self._count_reports(project_ids, "submitted")
-        approved_reports = await self._count_reports(project_ids, "approved")
-        pending_documents = await self._count_documents(project_ids, actor)
+        assigned_projects = await accessible_project_ids(self.session, actor)
+        project_ids = (
+            None if has_permission(actor, PERMISSION_DASHBOARD_COMPANY) else assigned_projects
+        )
+        active_projects, pending_reports, approved_reports = await self._project_report_counts(
+            project_ids
+        )
+        # Company dashboard grants apply to operational totals, not document visibility.
+        pending_documents = await self._count_documents(assigned_projects, actor)
         unread_notifications = await self._count_notifications(actor)
-        recent_activity: list[str] = []
-        if has_permission(actor, PERMISSION_REPORTS_VIEW):
-            recent_project_ids = (
-                None
-                if actor.role in COMPANY_RESOURCE_ROLES
-                else await self._assigned_project_ids(actor)
-            )
-            recent_activity = await self._recent_activity(recent_project_ids)
+        recent_activity = (
+            await self._recent_activity(assigned_projects)
+            if has_permission(actor, PERMISSION_REPORTS_VIEW)
+            else []
+        )
         return DashboardSummaryResponse(
             active_projects=active_projects,
             pending_reports=pending_reports,
@@ -366,53 +365,32 @@ class DashboardService:
         )
         return SiteOperationsSummary.model_validate(dict(counters))
 
-    async def _visible_project_ids(self, actor: User) -> list | None:
-        if actor.role in COMPANY_RESOURCE_ROLES or has_permission(
-            actor, PERMISSION_DASHBOARD_COMPANY
-        ):
-            return None
-        return await self._assigned_project_ids(actor)
-
-    async def _assigned_project_ids(self, actor: User) -> list:
+    async def _project_report_counts(
+        self, project_ids: list[UUID] | None
+    ) -> tuple[int, int, int]:
+        if project_ids == []:
+            return 0, 0, 0
+        active_projects = select(func.count()).select_from(Project).where(
+            Project.status == "active", Project.deleted_at.is_(None)
+        )
+        report_conditions = [
+            DailyReport.deleted_at.is_(None),
+            DailyReport.status.in_(("submitted", "approved")),
+        ]
+        if project_ids is not None:
+            active_projects = active_projects.where(Project.id.in_(project_ids))
+            report_conditions.append(DailyReport.project_id.in_(project_ids))
         result = await self.session.execute(
-            select(ProjectMember.project_id).where(
-                ProjectMember.user_id == actor.id,
-                ProjectMember.deleted_at.is_(None),
-            )
+            select(
+                active_projects.scalar_subquery(),
+                func.count().filter(DailyReport.status == "submitted"),
+                func.count().filter(DailyReport.status == "approved"),
+            ).where(*report_conditions)
         )
-        return list(result.scalars().all())
+        active, pending, approved = result.one()
+        return int(active), int(pending), int(approved)
 
-    async def _count_projects(self, project_ids: list | None) -> int:
-        query = (
-            select(func.count())
-            .select_from(Project)
-            .where(
-                Project.status == "active",
-                Project.deleted_at.is_(None),
-            )
-        )
-        if project_ids is not None:
-            if not project_ids:
-                return 0
-            query = query.where(Project.id.in_(project_ids))
-        return int(await self.session.scalar(query) or 0)
-
-    async def _count_reports(self, project_ids: list | None, status: str) -> int:
-        query = (
-            select(func.count())
-            .select_from(DailyReport)
-            .where(
-                DailyReport.status == status,
-                DailyReport.deleted_at.is_(None),
-            )
-        )
-        if project_ids is not None:
-            if not project_ids:
-                return 0
-            query = query.where(DailyReport.project_id.in_(project_ids))
-        return int(await self.session.scalar(query) or 0)
-
-    async def _count_documents(self, project_ids: list | None, actor: User) -> int:
+    async def _count_documents(self, project_ids: list[UUID] | None, actor: User) -> int:
         if project_ids is not None and not project_ids:
             return 0
         query = (
@@ -423,9 +401,6 @@ class DashboardService:
                 Document.deleted_at.is_(None),
             )
         )
-        scope_filter = await document_scope_filter(self.session, actor)
-        if scope_filter is not None:
-            query = query.where(scope_filter)
         classification_filter = (
             Document.classification.in_({UNCLASSIFIED, OPERATIONAL, FINANCIAL})
             if has_permission(actor, PERMISSION_FINANCIAL_VIEW)
@@ -439,7 +414,7 @@ class DashboardService:
     async def _count_notifications(self, actor: User) -> int:
         return await NotificationRepository(self.session).unread_count(actor)
 
-    async def _recent_activity(self, project_ids: list | None) -> list[str]:
+    async def _recent_activity(self, project_ids: list[UUID] | None) -> list[str]:
         query = select(DailyReport.report_number, DailyReport.status).where(
             DailyReport.deleted_at.is_(None)
         )
@@ -447,5 +422,7 @@ class DashboardService:
             if not project_ids:
                 return []
             query = query.where(DailyReport.project_id.in_(project_ids))
-        result = await self.session.execute(query.order_by(DailyReport.created_at.desc()).limit(5))
+        result = await self.session.execute(
+            query.order_by(DailyReport.created_at.desc(), DailyReport.id.desc()).limit(5)
+        )
         return [f"{number or 'Draft report'}: {status}" for number, status in result.all()]

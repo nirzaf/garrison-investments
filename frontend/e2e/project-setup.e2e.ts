@@ -418,8 +418,13 @@ test('project teams and task dates persist through reload at narrow and desktop 
   expect(errors).toEqual([]);
 });
 
-for (const role of ['mep_project_manager', 'group_project_manager'] as const) {
-  test(`${role} can create and find an unpriced Planning project before assignment`, async ({ page, request }) => {
+for (const [role, status, label] of [
+  ['mep_project_manager', 'planning', 'Planning'],
+  ['group_project_manager', 'planning', 'Planning'],
+  ['group_project_manager', 'active', 'Active'],
+  ['group_project_manager', 'on_hold', 'On hold'],
+] as const) {
+  test(`${role} can create and find an unpriced ${label} project before assignment`, async ({ page, request }) => {
     const account: TestAccount = JSON.parse(execFileSync(
       env.BROWSER_TEST_PYTHON ?? 'python',
       ['-m', 'tests.browser_fixtures', 'seed', '--role', role],
@@ -428,7 +433,13 @@ for (const role of ['mep_project_manager', 'group_project_manager'] as const) {
     const token = await signIn(page, account);
     const name = `MEP unpriced ${randomUUID().slice(0, 8)}`;
     await openSetup(page, name);
-    await expect(page.getByLabel('Initial status')).toBeDisabled();
+    const initialStatus = page.getByLabel('Initial status');
+    if (role === 'mep_project_manager') {
+      await expect(initialStatus).toBeDisabled();
+    } else {
+      await expect(initialStatus).toBeEnabled();
+      await initialStatus.selectOption(status);
+    }
     await expect(page.getByLabel('Budget', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Add BOQ item' })).toHaveCount(0);
     const rejected = await request.post('/api/v1/projects', {
@@ -442,7 +453,8 @@ for (const role of ['mep_project_manager', 'group_project_manager'] as const) {
     await page.getByRole('button', { name: 'Create project', exact: true }).click();
     const accepted = await response;
     expect(accepted.status()).toBe(201);
-    expect(await accepted.json()).toMatchObject({ name, status: 'planning', budget_amount: null });
+    expect(await accepted.json()).toMatchObject({ name, status, budget_amount: null });
+    await page.reload();
     const row = page.getByRole('row').filter({ hasText: name });
     await expect(row).toContainText('Awaiting project assignment');
     await expect(row.getByRole('button', { name })).toHaveCount(0);
@@ -450,7 +462,60 @@ for (const role of ['mep_project_manager', 'group_project_manager'] as const) {
     await page.goto('/dashboard');
     const dashboardProjects = page.getByRole('region', { name: 'Recent projects' });
     const dashboardProject = dashboardProjects.getByRole('listitem').filter({ hasText: name });
-    await expect(dashboardProject).toContainText('Planning · Awaiting project assignment');
+    await expect(dashboardProject).toContainText(`${label} · Awaiting project assignment`);
     await expect(dashboardProject.getByRole('link')).toHaveCount(0);
+  });
+}
+
+for (const budget of [null, '1000.00']) {
+  test(`GPM can change an assigned ${budget === null ? 'unpriced' : 'priced'} project status without a budget write`, async ({
+    page, browser, baseURL, request
+  }) => {
+    const administrator = seedAdministrator();
+    const account: TestAccount & { projectId: string } = JSON.parse(execFileSync(
+      env.BROWSER_TEST_PYTHON ?? 'python',
+      ['-m', 'tests.browser_fixtures', 'seed', '--role', 'group_project_manager', '--project-id', administrator.projectId],
+      { cwd: backendDirectory, encoding: 'utf8' }
+    ));
+    const path = `/api/v1/projects/${account.projectId}`;
+    const director = await browser.newPage({ baseURL });
+    try {
+      const headers = { Authorization: `Bearer ${await signIn(director, administrator)}` };
+      const project = await (await request.get(path, { headers })).json();
+      const configured = await request.patch(path, {
+        headers, data: { expected_revision: project.revision, status: 'active', budget_amount: budget }
+      });
+      expect(configured.status()).toBe(200);
+    } finally {
+      await director.close();
+    }
+
+    await signIn(page, account);
+    const activeProjects = page.getByRole('link', { name: /Active projects/ });
+    await expect(activeProjects).toContainText('1');
+    const recent = page.getByRole('region', { name: 'Recent projects' });
+    const projectLink = recent.getByRole('link', { name: /^Browser Test / });
+    await projectLink.click();
+    const detail = page.getByRole('region', { name: 'Project details' });
+    await detail.getByRole('button', { name: 'Edit project', exact: true }).click();
+    await expect(detail.getByLabel('Budget', { exact: true })).toHaveCount(0);
+    await detail.getByLabel('Status', { exact: true }).selectOption('on_hold');
+    const updated = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === path && response.request().method() === 'PATCH'
+    );
+    await detail.getByRole('button', { name: 'Save project', exact: true }).click();
+    const response = await updated;
+    expect(response.status()).toBe(200);
+    expect(response.request().postDataJSON()).not.toHaveProperty('budget_amount');
+    const saved = await response.json();
+    expect(saved).toMatchObject({ status: 'on_hold', budget_amount: budget });
+    await expect(detail.getByText('on hold', { exact: true })).toBeVisible();
+
+    await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
+    await expect(activeProjects).toContainText('0');
+    await expect(recent.getByRole('listitem').filter({ hasText: saved.name })).toContainText('on hold');
+    await projectLink.click();
+    await page.reload();
+    await expect(detail.getByText('on hold', { exact: true })).toBeVisible();
   });
 }

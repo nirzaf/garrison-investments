@@ -67,6 +67,7 @@ from app.utils.permissions import (
     PROJECT_ENGINEER_REVIEW_ROLES,
     PROTECTED_USER_ROLES,
     REPORT_APPROVER_ROLES,
+    ROLE_GROUP_PROJECT_MANAGER,
     permissions_for_role,
 )
 from app.utils.portal_navigation import navigation_visibility
@@ -723,15 +724,21 @@ async def read_company_user_access(
             )
 
         if user.role in PROJECT_ENGINEER_REVIEW_ROLES:
+            initial_statuses = (
+                "Planning, Active, or On Hold"
+                if user.role == ROLE_GROUP_PROJECT_MANAGER
+                else "Planning"
+            )
             explanations.append(
                 SupportAccessExplanationItem(
                     subject_key="mep_planning_setup",
-                    label="Planning project creation",
+                    label="Project creation",
                     allowed=user.is_active,
                     category="allowed" if user.is_active else "account_inactive",
                     explanation=(
-                        f"{role_label} may create unpriced Planning projects and see their "
-                        "own entries awaiting assignment. Project details require membership."
+                        f"{role_label} may create unpriced projects in {initial_statuses} status "
+                        "and see their own summaries awaiting assignment. Project details "
+                        "require membership."
                     ),
                 )
             )

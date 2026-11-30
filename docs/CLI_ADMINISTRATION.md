@@ -949,8 +949,9 @@ python -m scripts.garrisonctl projects members list --project-id "$PROJECT_ID" -
 
 Use `roles permissions --role group_project_manager` to read the current grants,
 including `suppliers:manage`. `projects list --include-own-planning` includes
-the same limited Planning entries shown to Group and MEP Project Managers in
-the portal. Project detail and membership commands keep their existing scope.
+limited Planning entries awaiting first assignment for Group and MEP Project
+Managers. The portal also shows a Group Project Manager's own Active and On Hold
+summaries awaiting first assignment. Project detail and membership commands keep their existing scope.
 Supplier and site review actions use the existing portal/API workflows.
 
 Use the IDs returned by these reads as `USER_ID` and `PROJECT_ID` in the examples below. Review a member's company role with `users show --user-id "$USER_ID"` if you have user directory access. Compare the role permissions with project memberships to check assignment scope. List commands use `--limit` and `--offset` where supported.

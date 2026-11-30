@@ -35046,6 +35046,7 @@ export interface operations {
                 limit?: number;
                 offset?: number;
                 include_own_planning?: boolean;
+                include_own_unassigned?: boolean;
             };
             header?: never;
             path?: never;

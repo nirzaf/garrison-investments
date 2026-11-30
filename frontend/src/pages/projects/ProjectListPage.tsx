@@ -20,9 +20,9 @@ export function ProjectListPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const canManage = user?.permissions?.includes('projects:manage') ?? false;
-  const planningOnly = ['group_project_manager', 'mep_project_manager'].includes(user?.role ?? '');
-  const canCreate = canManage &&
-    (planningOnly || ['managing_director', 'operations_director'].includes(user?.role ?? ''));
+  const needsAssignment = ['group_project_manager', 'mep_project_manager'].includes(user?.role ?? '');
+  const canSetUpFinances = ['managing_director', 'operations_director'].includes(user?.role ?? '');
+  const canCreate = canManage && (needsAssignment || canSetUpFinances);
   const [createdNotice, setCreatedNotice] = useState('');
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
@@ -63,14 +63,14 @@ export function ProjectListPage() {
   const debouncedSearch = useDebouncedSearch(search);
   const list = useQuery({
     queryKey: ['projects', 'page', user?.id, user?.role, status, debouncedSearch, page],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       listProjects({
         status: status || undefined,
         search: debouncedSearch || undefined,
         offset: page * pageSize,
         limit: pageSize,
-        include_own_planning: planningOnly
-      })
+        include_own_unassigned: needsAssignment
+      }, signal)
   });
 
   return (
@@ -85,22 +85,24 @@ export function ProjectListPage() {
       </div>
       {canCreate && creating && (
         <ProjectCreateForm
-          planningOnly={planningOnly}
+          planningOnly={user?.role === 'mep_project_manager'}
+          allowFinancialSetup={canSetUpFinances}
           onCancel={() => setCreating(false)}
           onCreated={(project) => {
             setCreating(false);
-            if (planningOnly) {
+            if (needsAssignment) {
               setSearch('');
               setStatus('');
               setPage(0);
             }
-            setProjectId(planningOnly ? '' : project.id);
+            setProjectId(needsAssignment ? '' : project.id);
             setCreatedNotice(
-              planningOnly
+              needsAssignment
                 ? `Project ${project.code} created. A director must assign your project access.`
                 : ''
             );
             void queryClient.invalidateQueries({ queryKey: ['projects'] });
+            void queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
           }}
         />
       )}

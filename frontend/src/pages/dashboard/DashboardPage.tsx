@@ -55,7 +55,7 @@ function DashboardContent() {
     && (user.role === 'group_project_manager' || user.role === 'mep_project_manager'));
   const recentProjects = useQuery({
     queryKey: ['projects', 'dashboard', ...scope],
-    queryFn: ({ signal }) => listProjects({ include_own_planning: true, limit: 5 }, signal),
+    queryFn: ({ signal }) => listProjects({ include_own_unassigned: true, limit: 5 }, signal),
     enabled: showProjects,
     retry: (count, error) => count < 1 && !accessDenied(error)
   });
@@ -117,7 +117,9 @@ function DashboardContent() {
                       </Link>
                     )}
                     <span className="text-sm text-theme-text-secondary">
-                      {project.assignment_required ? 'Planning · Awaiting project assignment' : project.status.replace(/_/g, ' ')}
+                      {project.assignment_required
+                        ? `${project.status.charAt(0).toUpperCase()}${project.status.slice(1).replace(/_/g, ' ')} · Awaiting project assignment`
+                        : project.status.replace(/_/g, ' ')}
                     </span>
                   </li>
                 ))}

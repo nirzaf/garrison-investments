@@ -67399,6 +67399,16 @@
               "title": "Include Own Planning",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "include_own_unassigned",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Own Unassigned",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {

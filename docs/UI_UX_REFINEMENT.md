@@ -52,6 +52,22 @@ gzip bytes, a 21.6% reduction after compression.
 This measurement excludes dynamically fetched workspaces and browser network
 overhead.
 
+## Dashboard and offline follow-up
+
+The dashboard resolves assigned projects once per summary and aggregates active
+projects and both report states in one SQL statement. Document totals and recent
+report details still apply their own access scope. In a local PostgreSQL
+benchmark against `9b2f8bc`, 30 alternating warm calls for one assigned Group
+Project Manager with one submitted report produced identical summaries. SQL
+statements per call fell from 10 to 6 and median service time fell from
+11.39 ms to 9.22 ms. These timings describe the local fixture and exclude HTTP
+and authentication.
+
+Project search now cancels obsolete requests and linked dashboard metrics have
+a visible keyboard focus outline. If the browser cannot load the sync rules,
+the photo remains queued without taking a claim. Background registration no
+longer delays feedback that a file was saved locally.
+
 ## Verification and rollback
 
 ### Follow-up verification

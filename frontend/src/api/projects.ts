@@ -43,6 +43,7 @@ export async function listProjects(params: {
   limit?: number;
   offset?: number;
   include_own_planning?: boolean;
+  include_own_unassigned?: boolean;
 }, signal?: AbortSignal): Promise<ProjectListResponse> {
   const response = await apiClient.get<ProjectListResponse>('/projects', { params, signal });
   return response.data;

@@ -50,11 +50,13 @@ function initialDraft(): ProjectSetupDraft {
 export function ProjectCreateForm({
   onCreated,
   onCancel,
-  planningOnly = false
+  planningOnly,
+  allowFinancialSetup
 }: {
   onCreated: (project: ProjectRecord) => void;
   onCancel: () => void;
-  planningOnly?: boolean;
+  planningOnly: boolean;
+  allowFinancialSetup: boolean;
 }) {
   const [draft, setDraft] = useState(initialDraft);
   const [issues, setIssues] = useState<ReturnType<typeof projectSetupIssues>>([]);
@@ -118,7 +120,7 @@ export function ProjectCreateForm({
     setError('');
     setIssues([]);
     try {
-      const project = await createProject(planningOnly ? { ...draft, status: 'planning' } : draft);
+      const project = await createProject(draft);
       setDraft(initialDraft());
       onCreated(project);
     } catch (failure) {
@@ -191,7 +193,7 @@ export function ProjectCreateForm({
             />
             {rowIssues('target_end_date')}
           </div>
-          {!planningOnly && (
+          {allowFinancialSetup && (
             <div>
               <ProjectInput
                 label="Budget"
@@ -298,7 +300,7 @@ export function ProjectCreateForm({
             </fieldset>
           ))}
         </div>
-          {!planningOnly && (
+          {allowFinancialSetup && (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="font-semibold">Bill of quantities</h4>

@@ -174,6 +174,10 @@ async def test_promoted_project_manager_can_create_and_find_own_planning_project
         colleague_headers = {"Authorization": f"Bearer {await login_for_token(client, *colleague)}"}
         payload = project_payload()
         payload.pop("boq_items")
+        denied_initial = await client.post(
+            endpoint, json={**payload, "status": "active"}, headers=mep_headers
+        )
+        assert denied_initial.status_code == 403
         original = await client.post(endpoint, json=payload, headers=mep_headers)
         assert original.status_code == 201, original.text
         project = original.json()
@@ -216,7 +220,8 @@ async def test_promoted_project_manager_can_create_and_find_own_planning_project
 
         next_payload = {**payload, "name": f"GPM Planning {uuid4().hex[:8]}"}
         for restricted in (
-            {"status": "active"},
+            {"status": "completed"},
+            {"status": "cancelled"},
             {"budget_amount": "0"},
             {"boq_items": project_payload()["boq_items"]},
         ):
@@ -232,6 +237,36 @@ async def test_promoted_project_manager_can_create_and_find_own_planning_project
         assert gpm_projects.json()["items"][0]["id"] == created.json()["id"]
         assert gpm_projects.json()["items"][0]["assignment_required"] is True
 
+        for status in ("active", "on_hold"):
+            name = f"GPM {status} {uuid4().hex[:8]}"
+            created_in_status = await client.post(
+                endpoint, json={**payload, "name": name, "status": status}, headers=headers
+            )
+            assert created_in_status.status_code == 201, created_in_status.text
+            created_project = created_in_status.json()
+            search = {"search": name, "status": status}
+            legacy = await client.get(
+                endpoint, headers=headers, params={**search, "include_own_planning": True}
+            )
+            assert legacy.json() == {"items": [], "total": 0}
+            summaries: dict[str, str | bool] = {**search, "include_own_unassigned": True}
+            owned = await client.get(endpoint, headers=headers, params=summaries)
+            [summary] = owned.json()["items"]
+            assert summary["id"] == created_project["id"]
+            assert summary["status"] == status
+            assert summary["assignment_required"] is True
+            assert summary["budget_amount"] is None and summary["client_name"] is None
+            foreign_summary = await client.get(
+                endpoint, headers=colleague_headers, params=summaries
+            )
+            assert foreign_summary.json() == {"items": [], "total": 0}
+            denied_edit = await client.patch(
+                f"{endpoint}/{summary['id']}",
+                headers=headers,
+                json={"status": "planning", "expected_revision": created_project["revision"]},
+            )
+            assert denied_edit.status_code == 404, denied_edit.text
+
         assigned = await client.post(
             f"{project_url}/members",
             headers=director_headers,
@@ -240,17 +275,49 @@ async def test_promoted_project_manager_can_create_and_find_own_planning_project
         assert assigned.status_code == 201, assigned.text
         detail = await client.get(project_url, headers=headers)
         assert detail.status_code == 200
+        revision = detail.json()["revision"]
         listed = await client.get(endpoint, headers=headers, params=filters)
         assert listed.json()["items"][0]["assignment_required"] is False
+        edit = {"status": "active", "expected_revision": revision}
+        foreign_edit = await client.patch(project_url, headers=colleague_headers, json=edit)
+        assert foreign_edit.status_code == 404
+        budget_edit = await client.patch(
+            project_url, headers=headers, json={**edit, "budget_amount": "200.00"}
+        )
+        assert budget_edit.status_code == 403
+        status_edit = await client.patch(project_url, headers=headers, json=edit)
+        assert status_edit.status_code == 200, status_edit.text
+        assert status_edit.json()["revision"] == revision + 1
+        stale_edit = await client.patch(
+            project_url, headers=headers, json={**edit, "status": "on_hold"}
+        )
+        assert stale_edit.status_code == 409
+        assert stale_edit.json()["error_code"] == "PROJECT_REVISION_CONFLICT"
+        saved = await client.get(project_url, headers=headers)
+        assert saved.json()["status"] == "active"
         revoked = await client.delete(
             f"{project_url}/members/{project['created_by']}",
             headers=director_headers,
-            params={"expected_revision": detail.json()["revision"]},
+            params={"expected_revision": revision + 1},
         )
         assert revoked.status_code == 200, revoked.text
         assert (await client.get(endpoint, headers=headers, params=filters)).json() == {
             "items": [], "total": 0
         }
+        assert (await client.get(
+            endpoint, headers=headers, params={**filters, "include_own_unassigned": True}
+        )).json() == {"items": [], "total": 0}
+
+    async with AsyncSessionLocal() as session:
+        audit = await session.scalar(
+            select(ActivityLog).where(
+                ActivityLog.entity_id == UUID(project["id"]),
+                ActivityLog.action == "projects.updated",
+            )
+        )
+        assert audit is not None and audit.user_id == UUID(project["created_by"])
+        assert audit.old_values == {"status": "planning", "revision": revision}
+        assert audit.new_values == {"status": "active", "revision": revision + 1}
 
 
 async def test_director_can_create_project_without_boq_items() -> None:
@@ -699,6 +766,7 @@ async def test_revoke_project_member_is_scoped_revision_checked_and_audited() ->
 async def test_closed_project_is_read_only(final_status: str) -> None:
     await skip_if_database_unavailable()
     op_email, op_password = await create_user("operations_director")
+    gpm = await create_user("group_project_manager")
 
     async with create_test_client() as client:
         token = await login_for_token(client, op_email, op_password)
@@ -709,6 +777,16 @@ async def test_closed_project_is_read_only(final_status: str) -> None:
                 headers={"Authorization": f"Bearer {token}"},
             )
         ).json()
+        project_url = f"/api/v1/projects/{project['id']}"
+        director_headers = {"Authorization": f"Bearer {token}"}
+        gpm_headers = {"Authorization": f"Bearer {await login_for_token(client, *gpm)}"}
+        gpm_user = await client.get("/api/v1/auth/me", headers=gpm_headers)
+        assigned = await client.post(
+            f"{project_url}/members",
+            headers=director_headers,
+            json={"user_id": gpm_user.json()["id"], "expected_revision": project["revision"]},
+        )
+        assert assigned.status_code == 201, assigned.text
 
         missing_project_rev = await client.patch(
             f"/api/v1/projects/{project['id']}",
@@ -722,7 +800,7 @@ async def test_closed_project_is_read_only(final_status: str) -> None:
             json={
                 "status": final_status,
                 "actual_end_date": "2026-12-30",
-                "expected_revision": project["revision"],
+                "expected_revision": project["revision"] + 1,
             },
             headers={"Authorization": f"Bearer {token}"},
         )
@@ -739,6 +817,13 @@ async def test_closed_project_is_read_only(final_status: str) -> None:
         )
 
         assert update_response.status_code == 409
+        gpm_reopen = await client.patch(
+            project_url,
+            headers=gpm_headers,
+            json={"status": "active", "expected_revision": complete_response.json()["revision"]},
+        )
+        assert gpm_reopen.status_code == 409
+        assert gpm_reopen.json()["error_code"] == "PROJECT_READ_ONLY"
         boq_update = await client.post(
             f"/api/v1/projects/{project['id']}/boq-items",
             json=boq_item_payload(item_code="CLOSED-001"),

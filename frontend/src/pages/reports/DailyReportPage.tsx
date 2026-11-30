@@ -908,7 +908,7 @@ export function DailyReportPage() {
         }
         if (!queuedFilesCount || !sameScope(getBrowserSession()?.scope, scope)) return;
         void flushAfterQueueWrite(scope).catch(() => {});
-        await registerBackgroundSync();
+        void registerBackgroundSync();
         setQueuedUploads(await queuedPhotoCount(scope));
         setQueuedDraftPhotos(await queuedDraftPhotoCount(scope, localDraftId));
         setDraftStatus('local');

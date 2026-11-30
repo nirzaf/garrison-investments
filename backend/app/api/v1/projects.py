@@ -83,6 +83,7 @@ async def list_projects(
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
     include_own_planning: bool = False,
+    include_own_unassigned: bool = False,
 ) -> ProjectListResponse:
     projects, total = await ProjectService(session).list_projects(
         current_user=current_user,
@@ -91,6 +92,7 @@ async def list_projects(
         limit=limit,
         offset=offset,
         include_own_planning=include_own_planning,
+        include_own_unassigned=include_own_unassigned,
     )
     items = []
     for project, assignment_required in projects:

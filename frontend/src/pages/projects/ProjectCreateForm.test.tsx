@@ -5,16 +5,26 @@ import { ProjectCreateForm } from './ProjectCreateForm';
 describe('project creation financial boundary', () => {
   it('hides commercial inputs and locks initial status for MEP', () => {
     const html = renderToStaticMarkup(
-      <ProjectCreateForm planningOnly onCreated={() => {}} onCancel={() => {}} />
+      <ProjectCreateForm planningOnly allowFinancialSetup={false} onCreated={() => {}} onCancel={() => {}} />
     );
     expect(html).not.toContain('Budget');
     expect(html).not.toContain('Add BOQ item');
     expect(html).not.toContain('BOQ description');
     expect(html).toContain('disabled');
   });
+  it('allows GPM to choose any initial status while keeping financial fields out of the form', () => {
+    const html = renderToStaticMarkup(
+      <ProjectCreateForm planningOnly={false} allowFinancialSetup={false} onCreated={() => {}} onCancel={() => {}} />
+    );
+    expect(html).toMatch(/<select(?![^>]*disabled)[^>]*><option value="planning"/);
+    expect(html).toContain('<option value="active">Active</option>');
+    expect(html).toContain('<option value="on_hold">On hold</option>');
+    expect(html).not.toContain('Budget');
+    expect(html).not.toContain('Add BOQ item');
+  });
   it('starts directors with an optional BOQ and mandatory project fields', () => {
     const html = renderToStaticMarkup(
-      <ProjectCreateForm onCreated={() => {}} onCancel={() => {}} />
+      <ProjectCreateForm planningOnly={false} allowFinancialSetup onCreated={() => {}} onCancel={() => {}} />
     );
     expect(html).toContain('Budget');
     expect(html).toContain('Project name');

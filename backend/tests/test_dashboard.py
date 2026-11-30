@@ -43,7 +43,10 @@ async def test_dashboard_summary_counts_pending_reports_and_notifications() -> N
         report = (
             await client.post(
                 "/api/v1/reports",
-                json=report_payload(setup["project_id"], setup["supervisor_update_id"]),
+                json={
+                    **report_payload(setup["project_id"], setup["supervisor_update_id"]),
+                    "material_consumption": [],
+                },
                 headers={"Authorization": f"Bearer {setup['engineer_token']}"},
             )
         ).json()
@@ -59,8 +62,22 @@ async def test_dashboard_summary_counts_pending_reports_and_notifications() -> N
 
         assert response.status_code == 200
         summary = response.json()
-        assert summary["pending_reports"] >= 1
+        assert summary["active_projects"] == 1
+        assert summary["pending_reports"] == 1
+        assert summary["approved_reports"] == 0
         assert summary["unread_notifications"] >= 1
+
+        manager = {"Authorization": f"Bearer {setup['manager_token']}"}
+        approved = await client.post(
+            f"/api/v1/reports/{report['id']}/approve",
+            json={"comments": "Synthetic progress verified.", "target_covered": True},
+            headers=manager,
+        )
+        assert approved.status_code == 200, approved.text
+        updated = await client.get("/api/v1/dashboard/summary", headers=manager)
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["pending_reports"] == 0
+        assert updated.json()["approved_reports"] == 1
 
 
 async def test_dashboard_pending_document_count_uses_document_scope_and_classification() -> None:

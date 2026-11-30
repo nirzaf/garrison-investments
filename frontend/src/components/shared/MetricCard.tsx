@@ -11,6 +11,6 @@ export function MetricCard({ label, value, to }: {
   </>;
   const style = 'min-w-0 rounded-lg border border-theme-border bg-theme-card p-4';
   return to
-    ? <Link className={`${style} hover:border-theme-border-control`} to={to}>{contents}</Link>
+    ? <Link className={`${style} hover:border-theme-border-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600`} to={to}>{contents}</Link>
     : <div className={style}>{contents}</div>;
 }

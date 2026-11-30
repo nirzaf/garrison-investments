@@ -180,18 +180,22 @@ async def test_dashboard_separates_company_aggregates_from_report_details(monkey
     service = DashboardService(cast(AsyncSession, None))
     assigned_project = uuid4()
     recent_scopes: list[list | None] = []
+    aggregate_scopes: list[list | None] = []
+    document_scopes: list[list | None] = []
 
-    async def visible_project_ids(_actor):
-        return None
+    async def assigned_project_ids(_session, actor):
+        return None if actor.role == "managing_director" else [assigned_project]
 
-    async def count(_scope, *_args):
+    async def count_projects_and_reports(scope):
+        aggregate_scopes.append(scope)
+        return 7, 2, 3
+
+    async def count_documents(scope, _actor):
+        document_scopes.append(scope)
         return 7
 
     async def count_notifications(_actor):
         return 0
-
-    async def assigned_project_ids(_actor):
-        return [assigned_project]
 
     async def recent_activity(scope):
         recent_scopes.append(scope)
@@ -200,12 +204,12 @@ async def test_dashboard_separates_company_aggregates_from_report_details(monkey
     async def site_operations(_scope):
         return None
 
-    monkeypatch.setattr(service, "_visible_project_ids", visible_project_ids)
-    monkeypatch.setattr(service, "_count_projects", count)
-    monkeypatch.setattr(service, "_count_reports", count)
-    monkeypatch.setattr(service, "_count_documents", count)
+    monkeypatch.setattr(
+        "app.services.dashboard_service.accessible_project_ids", assigned_project_ids
+    )
+    monkeypatch.setattr(service, "_project_report_counts", count_projects_and_reports)
+    monkeypatch.setattr(service, "_count_documents", count_documents)
     monkeypatch.setattr(service, "_count_notifications", count_notifications)
-    monkeypatch.setattr(service, "_assigned_project_ids", assigned_project_ids)
     monkeypatch.setattr(service, "_recent_activity", recent_activity)
     monkeypatch.setattr(service, "_site_operations", site_operations)
 
@@ -219,3 +223,5 @@ async def test_dashboard_separates_company_aggregates_from_report_details(monkey
     assert ae_summary.recent_activity == []  # AE has no reports:view grant
     assert director_summary.recent_activity == ["R-1: submitted"]
     assert recent_scopes == [None]
+    assert aggregate_scopes == [None, None, None]
+    assert document_scopes == [[assigned_project], [assigned_project], None]

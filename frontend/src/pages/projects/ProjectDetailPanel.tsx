@@ -563,8 +563,9 @@ function ProjectEditor({
     locked.current = true;
     setPending(true);
     setError('');
+    const { budget_amount: budget, ...operationalFields } = draft;
     const payload: ProjectUpdatePayload = {
-      ...draft,
+      ...operationalFields,
       name: draft.name.trim(),
       scope_of_work: draft.scope_of_work.trim(),
       client_name: draft.client_name.trim() || null,
@@ -573,13 +574,14 @@ function ProjectEditor({
       description: draft.description.trim() || null,
       start_date: draft.start_date || null,
       actual_end_date: draft.actual_end_date || null,
-      ...(canEditFinancial ? { budget_amount: draft.budget_amount.trim() || null } : {})
+      ...(canEditFinancial ? { budget_amount: budget.trim() || null } : {})
     };
     try {
       await updateProject(project.id, payload);
       void queryClient.invalidateQueries({ queryKey: ['project-detail', project.id] });
       void queryClient.invalidateQueries({ queryKey: ['project-timeline', project.id] });
       void queryClient.invalidateQueries({ queryKey: ['projects'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
       void queryClient.invalidateQueries({ queryKey: ['finance', 'budget', project.id] });
       onClose();
     } catch (failure) {
