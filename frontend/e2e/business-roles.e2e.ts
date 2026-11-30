@@ -2602,7 +2602,13 @@ test('a linked employee manages their own leave and reopens a completed HR reque
     await workerPage.getByRole('button', { name: 'Edit leave request', exact: true }).click();
     await expect(workerPage.getByLabel('Leave starts')).toHaveValue('2026-12-04');
     await workerPage.getByLabel('Leave starts').fill('2026-12-07');
+    await expect(workerPage.getByRole('alert').filter({
+      hasText: 'The leave end date must be on or after the start date.'
+    })).toBeVisible();
+    await expect(workerPage.getByRole('button', { name: 'Resubmit leave request', exact: true })).toBeDisabled();
     await workerPage.getByLabel('Leave ends').fill('2026-12-07');
+    await expect(workerPage.getByLabel('Leave type', { exact: true })).toHaveValue(leaveTypeId);
+    await expect(workerPage.getByText('Scheduled leave days: 1', { exact: true })).toBeVisible();
     await workerPage.getByRole('button', { name: 'Resubmit leave request', exact: true }).click();
     await expect(workerPage.getByText('Leave request resubmitted.', { exact: true })).toBeVisible();
     await workerPage.reload();

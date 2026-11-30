@@ -132,8 +132,9 @@ export function HRMePage() {
   const [leavePending, setLeavePending] = useState(false);
   const [editingLeave, setEditingLeave] = useState<LeaveRequestRecord | null>(null);
   const [visibleLeaveCount, setVisibleLeaveCount] = useState(5);
+  const leaveDateOrderInvalid = Boolean(leaveStart && leaveEnd && leaveStart > leaveEnd);
   const selectedLeaveDateKey = `${leaveStart}|${leaveEnd}`;
-  const leaveTypesCurrentForDates = loadedLeaveTypeDates === selectedLeaveDateKey;
+  const leaveTypesCurrentForDates = !leaveDateOrderInvalid && loadedLeaveTypeDates === selectedLeaveDateKey;
   const leaveDates = {
     leave_type_id: leaveTypeId,
     start_date: leaveStart,
@@ -269,6 +270,11 @@ export function HRMePage() {
 
   const loadLeaveTypes = useCallback(async (startDate?: string, endDate?: string) => {
     leaveTypeController.current?.abort();
+    if (startDate && endDate && startDate > endDate) {
+      leaveTypeController.current = null;
+      setRecordLoading((current) => ({ ...current, leaveTypes: false }));
+      return;
+    }
     const controller = new AbortController();
     leaveTypeController.current = controller;
     const requestSequence = ++leaveTypeRequestSequence.current;
@@ -828,7 +834,9 @@ export function HRMePage() {
               value={leaveTypeId}
             >
               <option value="">
-                {recordLoading.leaveTypes || !leaveTypesCurrentForDates
+                {leaveDateOrderInvalid
+                  ? 'Correct leave dates'
+                  : recordLoading.leaveTypes || !leaveTypesCurrentForDates
                   ? 'Loading leave types…'
                   : recordErrors.leaveTypes
                     ? 'Leave types unavailable'
@@ -887,6 +895,7 @@ export function HRMePage() {
                 value={leaveEnd}
               />
             </div>
+            {leaveDateOrderInvalid && <p role="alert">The leave end date must be on or after the start date.</p>}
             <label className="block text-sm">
               Half-day period
               <select
