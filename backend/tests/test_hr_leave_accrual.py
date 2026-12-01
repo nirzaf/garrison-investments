@@ -1900,6 +1900,7 @@ async def test_annual_block_reassesses_after_reviewed_legacy_date_evidence(
     from app.services.hr_leave_rollover import process_leave_rollover
     from app.services.hr_workforce_service import HrWorkforceService
     from app.utils.security import utc_now
+    from tests.test_hr_annual_block_basis import synthetic_rules
 
     monkeypatch.setenv("HR_ENCRYPTION_KEY", Fernet.generate_key().decode("ascii"))
     get_settings.cache_clear()
@@ -1957,10 +1958,7 @@ async def test_annual_block_reassesses_after_reviewed_legacy_date_evidence(
             effective_to=date(2025, 12, 31),
             approved_by_id=reviewer.id,
             approved_at=now,
-            entitlement_rules={
-                "profile": "garrisons_annual_v1",
-                "seven_day_block_basis": "chargeable_workdays",
-            },
+            entitlement_rules=synthetic_rules("chargeable_workdays"),
         )
         request = HrLeaveRequest(
             id=request_id,
