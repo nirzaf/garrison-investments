@@ -22,6 +22,9 @@ import {
   type DailyReportRecord
 } from '../../api/reports';
 import { EmptyState } from '../../components/shared/EmptyState';
+import { Button } from '../../components/shared/Button';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
+import { PageGuide } from '../../components/help/PageGuide';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/useAuth';
 import { labelledAmount } from '../../api/businessPolicy';
@@ -83,6 +86,8 @@ export function ApprovalInboxPage() {
   };
   const [statusFilter, setStatusFilter] = useState('open');
   const [offset, setOffset] = useState(0);
+  const viewRevision = JSON.stringify([tab, canApprove, focusedApprovalId, focusedReportId, statusFilter, offset]);
+  const [lastLoaded, setLastLoaded] = useState<{ view: string; at: number }>();
   const [total, setTotal] = useState(0);
   const requestVersion = useRef(0);
   const [notice, setNotice] = useState<string | null>(null);
@@ -172,6 +177,7 @@ export function ApprovalInboxPage() {
             ? await getDailyReport(focusedReportId).catch(() => null)
             : null;
         if (version === requestVersion.current) {
+          setLastLoaded({ view: viewRevision, at: Date.now() });
           setReports(
             focusedReport?.status === 'submitted' ? [focusedReport, ...response.items] : response.items
           );
@@ -192,6 +198,7 @@ export function ApprovalInboxPage() {
           : Promise.resolve(null)
       ]);
       if (version !== requestVersion.current) return;
+      setLastLoaded({ view: viewRevision, at: Date.now() });
       setTotal(genericResponse.total);
       setGenericApprovals(
         focusedApproval && !genericResponse.items.some((item) => item.id === focusedApproval.id)
@@ -202,11 +209,12 @@ export function ApprovalInboxPage() {
       if (version !== requestVersion.current) return;
       setReports([]);
       setGenericApprovals([]);
+      setLastLoaded(undefined);
       setError(formatApiError(cause, 'Unable to load approvals.'));
     } finally {
       if (version === requestVersion.current) setIsLoading(false);
     }
-  }, [canApprove, focusedApprovalId, focusedReportId, offset, statusFilter, tab]);
+  }, [canApprove, focusedApprovalId, focusedReportId, offset, statusFilter, tab, viewRevision]);
 
   useEffect(() => {
     void loadReports();
@@ -329,6 +337,15 @@ export function ApprovalInboxPage() {
     }
   }
 
+  const currentResults = !isLoading && lastLoaded?.view === viewRevision;
+  const reviewerActions = new Set(
+    currentResults && canApprove && tab !== 'outbox'
+      ? (tab === 'reports' ? reports : genericApprovals).flatMap((item) => item.allowed_actions ?? [])
+      : []
+  );
+  const hasRevisionedDecision = tab === 'workflow' && currentResults && canApprove &&
+    genericApprovals.some((item) => item.submission_revision != null && item.allowed_actions?.length);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
@@ -336,9 +353,18 @@ export function ApprovalInboxPage() {
           <p className="text-sm font-medium text-brand-600">Approvals</p>
           <h2 className="text-2xl font-semibold text-theme-text-primary">Approvals</h2>
         </div>
-        <StatusBadge tone="info">
-          {isLoading ? 'Loading' : `${tab === 'reports' ? reports.length : total} matching`}
-        </StatusBadge>
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge tone="info">
+            {isLoading ? 'Loading' : `${tab === 'reports' ? reports.length : total} matching`}
+          </StatusBadge>
+          <HelpTooltip topic="approvalRevision" reserve={tab === 'workflow'} authorized={hasRevisionedDecision} />
+          <PageGuide view="approvals" freshAt={currentResults ? lastLoaded?.at : undefined} steps={[
+            tab === 'outbox' && 'outbox', tab === 'workflow' && 'workflow', tab === 'reports' && 'reports',
+            reviewerActions.has('approve') && 'approve', reviewerActions.has('reject') && 'reject',
+            reviewerActions.has('return') && 'return', reviewerActions.has('delegate') && 'delegate',
+            tab !== 'reports' && 'clear'
+          ]} />
+        </div>
       </div>
 
       <div className="inline-flex rounded-md border border-theme-border bg-theme-card p-1">
@@ -451,8 +477,15 @@ export function ApprovalInboxPage() {
       ) : tab !== 'reports' ? (
         genericApprovals.length === 0 ? (
           <EmptyState
-            description="Matching workflow requests will appear here."
+            description={tab === 'outbox'
+              ? 'Requests you submit appear here with their current status.'
+              : 'Workflow requests assigned to you will appear here.'}
             title="No workflow approvals"
+            action={!error && statusFilter !== 'all' && (
+              <Button variant="primary" onClick={() => { setStatusFilter('all'); setOffset(0); }}>
+                Show all statuses
+              </Button>
+            )}
           />
         ) : (
           <div className="grid gap-4">

@@ -26,6 +26,9 @@ import { getBrowserSession } from '../../api/browserSession';
 import { formatApiError, isAccessDenied } from '../../api/errors';
 import { listProjects } from '../../api/projects';
 import { EmptyState } from '../../components/shared/EmptyState';
+import { Button } from '../../components/shared/Button';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
+import { PageGuide } from '../../components/help/PageGuide';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/useAuth';
 import { useBusinessPolicy } from '../../api/businessPolicy';
@@ -233,6 +236,11 @@ export function InventoryPage() {
     return () => window.clearTimeout(timer);
   }, [itemSearch]);
 
+  const requestActions = materialRequests.isSuccess && !materialRequests.isFetching && !focusedRequest.isFetching
+    ? new Set(visibleRequests.filter((request) => !focusedRequestId || request.id === focusedRequestId)
+        .flatMap((request) => request.allowed_actions ?? []))
+    : new Set<string>();
+
   return (
     <section className="space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
@@ -240,10 +248,18 @@ export function InventoryPage() {
           <p className="text-sm font-medium text-brand-600">Materials</p>
           <h2 className="text-2xl font-semibold text-theme-text-primary">Inventory And Stores</h2>
         </div>
-        <StatusBadge tone={!lowStock.data || lowStock.isError ? 'neutral' : lowStock.data.length > 0 ? 'warning' : 'success'}>
-          {lowStock.isPending ? 'Checking stock…' : lowStock.isError || !lowStock.data
-            ? 'Stock status unavailable' : `${lowStock.data.length} low stock`}
-        </StatusBadge>
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge tone={!lowStock.data || lowStock.isError ? 'neutral' : lowStock.data.length > 0 ? 'warning' : 'success'}>
+            {lowStock.isPending ? 'Checking stock…' : lowStock.isError || !lowStock.data
+              ? 'Stock status unavailable' : `${lowStock.data.length} low stock`}
+          </StatusBadge>
+          <PageGuide view="inventory" freshAt={materialRequests.dataUpdatedAt} steps={[
+            (requestActions.has('resubmit') || requestActions.has('submit_correction') ||
+              requestActions.has('replace_remainder')) && 'correct',
+            requestActions.has('reserve') && 'reserve',
+            requestActions.has('issue') && 'issue', requestActions.has('cancel') && 'cancel',
+            'track', 'stock']} />
+        </div>
       </div>
 
       <nav aria-label="Materials sections" className="flex flex-wrap gap-2">
@@ -688,8 +704,10 @@ export function InventoryPage() {
         )}
 
         <div className="rounded-lg border border-theme-border bg-theme-card">
-          <div className="border-b border-theme-border px-4 py-3">
+          <div className="flex items-center gap-1 border-b border-theme-border px-4 py-3">
             <h3 id="inventory-requests" tabIndex={-1} className="scroll-mt-28 text-base font-semibold text-theme-text-primary">Request lifecycle</h3>
+            <HelpTooltip topic="materialStages" reserve
+              authorized={visibleRequests.some((request) => request.submission_revision != null)} />
           </div>
           {visibleRequests.length ? (
             <div className="divide-y divide-theme-border">
@@ -743,11 +761,22 @@ export function InventoryPage() {
                 </article>
               ))}
             </div>
-          ) : (
+          ) : materialRequests.isSuccess ? (
             <EmptyState
               title="No material requests"
-              description="Create a request to reserve and issue stock."
+              description={canCreateMaterialRequest
+                ? 'Choose an eligible project to start a material request.'
+                : 'Requests available to your account will appear here.'}
+              action={canCreateMaterialRequest && (
+                <Button variant="primary" onClick={() => document.getElementById('new-material-request')?.focus()}>
+                  Go to material request form
+                </Button>
+              )}
             />
+          ) : materialRequests.isPending ? (
+            <p className="p-4" role="status">Loading material requests…</p>
+          ) : (
+            <p className="p-4" role="alert">{formatApiError(materialRequests.error, 'Unable to load material requests.')}</p>
           )}
           <InventoryPager
             label="Material request pages"

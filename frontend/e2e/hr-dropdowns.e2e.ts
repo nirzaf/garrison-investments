@@ -831,12 +831,13 @@ test('a direct supervisor makes the final leave decision in My HR while HR retai
 
     await page.goto('/hr');
     await page.getByRole('button', { name: 'Leave', exact: true }).click();
-    const requestsSection = page.getByRole('heading', { name: /^Leave Requests/ }).locator('..');
-    const requestRow = requestsSection
-      .locator('div.flex.items-center.justify-between')
-      .filter({ hasText: seeded.leaveDate })
-      .first();
+    await page.getByRole('combobox', { name: 'Request status', exact: true }).selectOption('rejected');
+    const requestRow = page.getByTestId(`leave-request-${seeded.id}`);
     await expect(requestRow).toContainText(`Final decision by ${rejectedForDisplay?.decided_by_name}`);
+    await page.getByRole('button', { name: 'Guide: Leave requests', exact: true }).click();
+    const guide = page.getByRole('region', { name: 'What to do next' });
+    await expect(guide).toContainText('Filter the leave queue by status');
+    await expect(guide).not.toContainText(/deciding an assigned request|current route before changing/);
   } finally {
     await supervisorPage.close();
   }
@@ -883,12 +884,13 @@ test('HR restores a temporary leave fallback through the advertised reasoned act
 
   await page.goto('/hr');
   await page.getByRole('button', { name: 'Leave', exact: true }).click();
-  const requestsSection = page.getByRole('heading', { name: /^Leave Requests/ }).locator('..');
-  const requestRow = requestsSection
-    .locator('div.flex.items-center.justify-between')
-    .filter({ hasText: seeded.leaveDate })
-    .first();
+  const requestRow = page.getByTestId(`leave-request-${seeded.id}`);
   await expect(requestRow).toContainText('Pending decision: HR fallback');
+  const guide = page.getByRole('button', { name: 'Guide: Leave requests', exact: true });
+  await guide.click();
+  await expect(page.getByRole('region', { name: 'What to do next' }))
+    .toContainText('Check the current route before changing it.');
+  await guide.click();
   await requestRow.getByRole('button', { name: 'Restore current supervisor' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Restore the current supervisor' });

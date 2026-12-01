@@ -31,6 +31,52 @@ uses authenticated content, current access checks, and the existing byte limit.
 The [UI performance benchmark](UI_PERFORMANCE_BENCHMARK.md) records the scope of
 this work, local measurements, test evidence, and remaining surface coverage.
 
+## Contextual guidance
+
+The business portal mounts a guidance owner inside the existing authentication
+and routing providers. [The registry](../frontend/src/guidance/registry.ts)
+makes copy and IDs reusable. [Selectors](../frontend/src/guidance/selectors.ts)
+require the authenticated owner, current session generation, and the eligibility
+supplied by the existing screen. Route-level permission arrays retain their ANY
+semantics. Detail guidance also requires every applicable record, state and
+action check. The selectors grant no additional access.
+
+| Surface | Guidance and controlling evidence |
+| --- | --- |
+| [Project register](../frontend/src/pages/projects/ProjectListPage.tsx) and [detail](../frontend/src/pages/projects/ProjectDetailPanel.tsx) | Register and creation steps use the existing create gate. Never-assigned summaries have no detail help. BOQ terminology is visible in authorized details. Priced BOQ, edits, tasks and direct team guidance depend on the applicable [project projections](../backend/app/services/project_service.py#L410). Finalized projects retain review guidance. |
+| [Daily reports](../frontend/src/pages/reports/DailyReportPage.tsx) and [draft status](../frontend/src/pages/reports/DailyReportDraftStatus.tsx) | The author guide uses the eligible project picker, verified draft context and [report actions](../backend/app/services/report_service.py#L130). It distinguishes local drafts, server saves and conflict recovery. The report reader receives read and history steps. |
+| [Supervisor entry](../frontend/src/pages/reports/SupervisorUpdatePage.tsx) and [review](../frontend/src/pages/reports/SupervisorReviewPage.tsx) | Submission guidance follows the current draft and eligible project. Correction, QS and engineer instructions use the [project- and actor-scoped update projection](../backend/app/services/reporting_service.py#L126). The available review action governs the stage presented. |
+| [Inventory](../frontend/src/pages/inventory/InventoryPage.tsx) and [material requests](../frontend/src/pages/inventory/MaterialRequestControls.tsx) | Request setup uses the eligible project options. Authorized request rows supply correction, reserve and issue steps through the [material action projection](../backend/app/services/inventory_service.py#L1074). Opening guidance does not open submission history. |
+| [Approvals](../frontend/src/pages/approvals/ApprovalInboxPage.tsx) | The current inbox tab, matching query result, submission revision and [available approval actions](../backend/app/schemas/approvals.py#L59) govern guidance. The outbox explains tracking the actor’s submissions. |
+| [Finance](../frontend/src/pages/finance/FinancePage.tsx) | Existing financial route access governs filters. The authorized project response governs budget guidance. The [finance service](../backend/app/services/finance_service.py#L119) continues to withhold invoice and payment writes. |
+| [HR workspace](../frontend/src/pages/hr/HRWorkspacePage.tsx), [leave](../frontend/src/pages/hr/HRLeavePanel.tsx), [payroll](../frontend/src/pages/hr/HRPayroll.tsx) and [My HR](../frontend/src/pages/hr/HRMePage.tsx) | The active authorized tab or linked employee owns the help. Leave decisions and rerouting follow the [current action projection](../backend/app/services/hr_workforce_service.py#L480). The snapshot definition is inside the existing payroll-read gate. My HR explains owned leave and available self-service actions. |
+| [Quotations](../frontend/src/pages/quotations/QuotationsPage.tsx) | Register access permits search and status guidance. Attachments control PDF guidance. The existing create gate and [record edit capability](../backend/app/schemas/quotations.py#L86) control mutation instructions. |
+
+The **Guide** button expands a labeled inline region on request. It starts
+collapsed, keeps focus on its trigger, and closes from inside with Escape.
+Expansion deliberately moves the following content. Micro-help uses a native
+top-layer popover with a 200 ms mouse delay and a 100 ms crossing grace. Escape
+closes the active tooltip before its parent Dialog or Drawer. A tooltip that
+cannot fit safely opens the same definition inline when explicitly activated.
+Browsers without native popovers use that inline presentation on activation.
+
+Optional report and material-request hints store a dismissal marker under
+`garrisons:guidance:<encoded namespace>:business:<encoded user ID>:<view>:<hint ID>:<revision>`.
+The value contains only schema version and the dismissal flag. Matching
+open tabs synchronize dismissal. Storage failure falls back to page-lifetime
+memory and the open guide explains the limitation. The word **Guide** remains
+available after dismissal and opening it never replays a workflow action.
+
+Guidance has no API endpoints, asset fetch on open, or persisted record
+capabilities. An already available authorized view can display appropriate
+terminology and local-draft steps while offline. Server-action instructions
+wait for current data after reconnect. The existing session and offline draft
+rules determine whether the view itself is available. A disconnected browser
+cannot discover a server-side revocation until contact resumes.
+
+See the [contextual guidance measurements](UI_PERFORMANCE_BENCHMARK.md#contextual-guidance)
+for browser, layout and bundle evidence.
+
 ## Previous refinement baseline
 
 The local implementation started at `d3fd94f`. That checkout included the

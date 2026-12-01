@@ -9,6 +9,7 @@ import {
 } from '../../api/projects';
 import { ApiErrorNotice } from '../../components/shared/ApiErrorNotice';
 import { Dialog } from '../../components/shared/Dialog';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
 import { useAuth } from '../../context/useAuth';
 import { ProjectInput, projectActionClass, projectSubmitClass } from './ProjectFields';
 import { ProjectHrAssignments } from './ProjectHrAssignments';
@@ -236,6 +237,7 @@ export function ProjectTeam({
         )}
         <button
           type="button"
+          data-help-avoid=""
           className={projectActionClass}
           disabled={pending || !removalMember || needsReview}
           onClick={() => void revoke()}
@@ -251,6 +253,7 @@ export function ProjectTeam({
         >
           Cancel
         </button>
+        {removalMember && <HelpTooltip topic="projectAccess" />}
       </Dialog>
       {canAssign && active && (
         <form

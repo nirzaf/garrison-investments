@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react';
-import { Children, cloneElement, isValidElement, memo, useId } from 'react';
+import { Children, cloneElement, isValidElement, memo, useId, type RefObject } from 'react';
 import type { ProjectOption } from '../../api/projects';
 import type { DailyReportPayload } from '../../api/reports';
 import { extraValue, type ReportExtraField } from './dailyReportForm';
@@ -94,12 +94,14 @@ export function RemoveButton({ onClick }: { onClick: () => void }) {
 export const ReportMetadata = memo(function ReportMetadata({
   form,
   projects,
+  projectInputRef,
   errors,
   onChange,
   onExtraChange
 }: {
   form: DailyReportPayload;
   projects: ProjectOption[];
+  projectInputRef?: RefObject<HTMLSelectElement | null>;
   errors: Record<string, string>;
   onChange: (
     field: 'project_id' | 'report_date' | 'work_location' | 'progress_percentage',
@@ -112,6 +114,7 @@ export const ReportMetadata = memo(function ReportMetadata({
       <div className="grid gap-4 md:grid-cols-2">
         <Field label="Project" error={errors.project_id}>
           <select
+            ref={projectInputRef}
             className="form-field"
             onChange={(event) => onChange('project_id', event.target.value)}
             value={form.project_id}

@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent } from 'react';
 import { formatApiError } from '../../api/errors';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
 import {
   normalizeProjectCreate,
   projectSetupIssues,
@@ -161,19 +162,22 @@ export function ProjectBoqItemForm({
           value={draft.phase ?? ''}
           onChange={(event) => updateDraft({ phase: event.target.value })}
         />
-        <div>
-          <ProjectSelect
-            label="Linked milestone"
-            value={draft.milestoneId}
-            onChange={(event) => updateDraft({ milestoneId: event.target.value })}
-          >
-            <option value="">No milestone</option>
-            {project.milestones.map((milestone) => (
-              <option key={milestone.id} value={milestone.id}>
-                {milestone.name}
-              </option>
-            ))}
-          </ProjectSelect>
+        <div data-help-avoid="">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
+            <ProjectSelect
+              label="Linked milestone"
+              value={draft.milestoneId}
+              onChange={(event) => updateDraft({ milestoneId: event.target.value })}
+            >
+              <option value="">No milestone</option>
+              {project.milestones.map((milestone) => (
+                <option key={milestone.id} value={milestone.id}>
+                  {milestone.name}
+                </option>
+              ))}
+            </ProjectSelect>
+            <HelpTooltip topic="milestone" />
+          </div>
           {fieldIssues('milestone_name')}
         </div>
         <div>

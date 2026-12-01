@@ -1,4 +1,7 @@
 import type { ProjectDetail } from '../../api/projects';
+import { Button } from '../../components/shared/Button';
+import { EmptyState } from '../../components/shared/EmptyState';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
 import { ProjectBoqItemForm } from './ProjectBoqItemForm';
 import { projectActionClass } from './ProjectFields';
 
@@ -16,12 +19,17 @@ export function ProjectBoq({
   setAddingBoqItem: (adding: boolean) => void;
 }) {
   const milestoneNames = new Map(project.milestones.map((item) => [item.id, item.name]));
+  const hasItems = project.boq_items.length > 0;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="font-semibold">Bill of quantities</h4>
-        {canAddBoqItem && !addingBoqItem && (
+        <div className="flex items-center gap-1">
+          <h4 className="font-semibold">Bill of quantities</h4>
+          {!hasItems && <HelpTooltip topic="boq" />}
+        </div>
+        {hasItems && canAddBoqItem && !addingBoqItem && (
           <button
+            data-help-avoid=""
             className={projectActionClass}
             type="button"
             onClick={() => setAddingBoqItem(true)}
@@ -37,9 +45,11 @@ export function ProjectBoq({
           onCreated={() => setAddingBoqItem(false)}
         />
       )}
-      <div className="overflow-x-auto">
-        <table className="min-w-full text-left text-sm">
-          <caption className="mb-2 text-left font-semibold">Bill of quantities</caption>
+      {hasItems ? <div className="overflow-x-auto">
+        <table className="min-w-full text-left text-sm" aria-label="Bill of quantities">
+          <caption className="mb-2 text-left font-semibold">
+            <div className="flex flex-wrap items-center gap-1">Bill of quantities <HelpTooltip topic="boq" /></div>
+          </caption>
           <thead className="bg-theme-main">
             <tr>
               {[
@@ -74,8 +84,11 @@ export function ProjectBoq({
             ))}
           </tbody>
         </table>
-        {!project.boq_items.length && <p className="p-2 text-sm">No BOQ items added yet.</p>}
-      </div>
+      </div> : <EmptyState title="No BOQ items added yet." description={canAddBoqItem
+        ? 'Add the first planned item with its unit and quantity.' : 'Planned items will appear here once they are recorded.'}
+        action={canAddBoqItem && !addingBoqItem && (
+          <Button data-help-avoid="" variant="primary" onClick={() => setAddingBoqItem(true)}>Add BOQ Item</Button>
+        )} />}
     </div>
   );
 }

@@ -2570,9 +2570,11 @@ test('a linked employee manages their own leave and reopens a completed HR reque
     await managerPage.getByRole('button', { name: 'Leave', exact: true }).click();
     await managerPage.getByText('Post approved leave accrual', { exact: true }).click();
     const accrualEmployee = managerPage.getByRole('combobox', { name: 'Accrual employee' });
+    const accrualSearch = managerPage.getByRole('searchbox', { name: 'Search Accrual employee' });
     const accrualMonth = managerPage.getByRole('spinbutton', {
       name: 'Accrual month (blank for full year)'
     });
+    await accrualSearch.fill(`PART-${unique}`);
     await accrualEmployee.selectOption(partialEmployeeId);
     await managerPage
       .getByRole('combobox', { name: 'Accrual leave type' })
@@ -2584,6 +2586,7 @@ test('a linked employee manages their own leave and reopens a completed HR reque
     await expect(managerPage.getByText(/Prorated for 2025-02-15 through 2025-02-28/)).toBeVisible();
     await managerPage.getByRole('button', { name: 'Confirm and post accrual' }).click();
     await expect(managerPage.getByText(/Posted. Ledger reference/)).toHaveCount(1);
+    await accrualSearch.fill(`LEAVE-${unique}`);
     await accrualEmployee.selectOption(employeeId);
     await accrualMonth.fill('1');
     await managerPage.getByRole('spinbutton', { name: 'Catch-up end month (optional)' }).fill('12');
@@ -2632,6 +2635,7 @@ test('a linked employee manages their own leave and reopens a completed HR reque
     expect(receipts.every((period) => period.days === '1.00' && period.ledger_entry_id)).toBe(true);
 
     await managerPage.getByText('Review year-end leave rollover', { exact: true }).click();
+    await managerPage.getByRole('searchbox', { name: 'Search Rollover employee' }).fill(`LEAVE-${unique}`);
     await managerPage.getByRole('combobox', { name: 'Rollover employee' }).selectOption(employeeId);
     await managerPage
       .getByRole('combobox', { name: 'Rollover leave type' })
@@ -2686,6 +2690,12 @@ test('a linked employee manages their own leave and reopens a completed HR reque
     await workerPage.getByRole('navigation', { name: 'HR self-service sections' })
       .getByRole('button', { name: 'Leave', exact: true }).click();
     await workerPage.getByLabel('Leave type', { exact: true }).selectOption(leaveTypeId);
+    const employeeGuide = workerPage.getByRole('button', { name: 'Guide: My HR', exact: true });
+    await employeeGuide.click();
+    const employeeSteps = workerPage.getByRole('region', { name: 'What to do next' });
+    await expect(employeeSteps).toContainText('Choose leave dates and an available type');
+    await expect(employeeSteps).not.toContainText(/rerout|deciding an assigned request/i);
+    await employeeGuide.click();
     await workerPage.getByLabel('Leave starts').fill('2026-12-04');
     await workerPage.getByLabel('Leave ends').fill('2026-12-04');
     await expect(workerPage.getByText('Scheduled leave days: 1', { exact: true })).toBeVisible();

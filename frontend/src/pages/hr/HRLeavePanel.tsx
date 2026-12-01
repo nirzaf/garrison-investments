@@ -3,6 +3,10 @@ import type { Dispatch, SetStateAction } from 'react';
 import type { HrSchemas, LeaveRequestRecord, listLeaveRequests } from '../../api/hr';
 import { isAccessDenied, normalizeApiError } from '../../api/errors';
 import { ApiErrorNotice } from '../../components/shared/ApiErrorNotice';
+import { Button } from '../../components/shared/Button';
+import { EmptyState } from '../../components/shared/EmptyState';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
+import { PageGuide } from '../../components/help/PageGuide';
 import { hrInputClass } from './HRAccessForms';
 
 export const LEAVE_PAGE_SIZE = 25;
@@ -52,11 +56,23 @@ export function HRLeavePanel({
   onRestoreSupervisor: (record: LeaveRequestRecord) => void;
 }) {
   const queueData = isAccessDenied(leaveQueue.error) ? undefined : leaveQueue.data;
+  const queueActions = leaveQueue.isSuccess && !leaveQueue.isFetching && !leaveQueue.isPlaceholderData
+    ? new Set(leaveQueue.data.items.flatMap((item) => item.allowed_actions ?? []))
+    : new Set<string>();
   return (
     <div className="rounded-lg border border-theme-border bg-theme-card p-5 space-y-3">
-      <h3 className="text-base font-semibold">
-        Leave Requests{queueData && ` (${queueData.total})`}
-      </h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1">
+          <h3 className="text-base font-semibold">
+            Leave Requests{queueData && ` (${queueData.total})`}
+          </h3>
+          <HelpTooltip topic="leaveRouting" reserve authorized={Boolean(queueData)} />
+        </div>
+        <PageGuide view="hrLeave" reserve authorized={Boolean(queueData)} freshAt={leaveQueue.dataUpdatedAt} steps={['find',
+          (queueActions.has('approve') || queueActions.has('reject')) && 'review',
+          (queueActions.has('route_to_hr_fallback') || queueActions.has('refresh_route') ||
+            queueActions.has('restore_supervisor')) && 'reroute']} />
+      </div>
       <label className="block">
         Request status
         <select
@@ -100,7 +116,15 @@ export function HRLeavePanel({
           actions={[{ label: 'Retry', onClick: () => void leaveQueue.refetch(), retry: true }]}
         />
       )}
-      {queueData?.items.length === 0 && <p>No matching requests on this page.</p>}
+      {queueData?.items.length === 0 && <EmptyState title="No matching leave requests"
+        description={leaveStatus || leaveNeedsAttention
+          ? 'Clear the filters to see any other leave requests in your scope.'
+          : 'Leave requests in your scope will appear when employees submit them.'}
+        action={(leaveStatus || leaveNeedsAttention) && <Button variant="primary" onClick={() => {
+          setLeaveOffset(0);
+          setLeaveStatus('');
+          setLeaveNeedsAttention(false);
+        }}>Clear filters</Button>} />}
       {queueData?.items.map((lr) => (
         <div
           className="flex flex-wrap items-center justify-between gap-2 rounded border border-theme-border p-2.5 text-xs"

@@ -47,6 +47,7 @@ import {
 import { downloadProtectedBlob } from '../../api/fileUrls';
 import { formatApiError as errMsg } from '../../api/errors';
 import { ApiErrorNotice } from '../../components/shared/ApiErrorNotice';
+import { PageGuide } from '../../components/help/PageGuide';
 import { HRAccessForms, hrInputClass } from './HRAccessForms';
 import { HREmployeePicker } from './HREmployeePicker';
 import { HRSummaryPanel } from './HRSummaryPanel';
@@ -612,16 +613,21 @@ export function HRWorkspacePage() {
             Manage workforce records and access requests.
           </p>
         </div>
-        <button
-          className="button-secondary bg-theme-card text-theme-text-primary"
-          onClick={() => {
-            void loadCore();
-            void queryClient.invalidateQueries({ queryKey: ['hr', 'report-summary'] });
-          }}
-          type="button"
-        >
-          Refresh
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            className="button-secondary bg-theme-card text-theme-text-primary"
+            onClick={() => {
+              void loadCore();
+              void queryClient.invalidateQueries({ queryKey: ['hr', 'report-summary'] });
+            }}
+            type="button"
+          >
+            Refresh
+          </button>
+          {tab && <PageGuide view="hrWorkspace" steps={['tabs',
+            tab === 'directory' && !coreErrors.employees && 'directory',
+            tab === 'overview' && 'overview']} />}
+        </div>
       </div>
 
       {notice ? (

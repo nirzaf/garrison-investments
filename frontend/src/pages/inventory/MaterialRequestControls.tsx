@@ -1,4 +1,3 @@
-import { WorkflowNotice } from '../../components/shared/WorkflowNotice';
 import { downloadProtectedBlob } from '../../api/fileUrls';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
@@ -29,6 +28,8 @@ import {
   EvidenceClassificationField,
   type EvidenceClassification
 } from '../../components/evidence/EvidenceClassificationField';
+import { GuideHint } from '../../components/help/GuideHint';
+import { PageGuide } from '../../components/help/PageGuide';
 import { useAuth } from '../../context/useAuth';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
 
@@ -80,6 +81,7 @@ export function MaterialRequestForm({
   const supervisor = user?.role === 'site_supervisor' || user?.role === 'senior_site_supervisor';
   const [search, setSearch] = useState('');
   const [project, setProject] = useState<RequestProjectOption>();
+  const projectInput = useRef<HTMLSelectElement>(null);
   const projectId = correction?.request.project_id ?? project?.id;
   const [locationId, setLocationId] = useState(saved?.from_location_id ?? correction?.request.from_location_id ?? '');
   const [reason, setReason] = useState(saved?.reason ?? '');
@@ -205,9 +207,13 @@ export function MaterialRequestForm({
     : correction?.replaceRemainder ? 'replace_remainder' : 'resubmit';
   const maySubmit = !existing || existing.allowed_actions?.includes(submitAction);
   const maySaveDraft = !draft || draft.allowed_actions?.includes('save_draft');
+  const canChooseProject = !correction && !project && !search.trim() && projects.isSuccess && options.length > 0;
+  const canProceed = Boolean(maySubmit && projectId && !authorityPending && !projects.isError);
 
   return (
     <form
+      id={!correction ? 'new-material-request' : undefined}
+      tabIndex={!correction ? -1 : undefined}
       className="space-y-3 rounded-lg border border-theme-border bg-theme-card p-4"
       onSubmit={async (event) => {
         event.preventDefault();
@@ -241,13 +247,21 @@ export function MaterialRequestForm({
         }
       }}
     >
-      <h3 className="font-semibold">
-        {correction ? 'Correct material request' : 'Material request'}
-      </h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold">
+          {correction ? 'Correct material request' : 'Material request'}
+        </h3>
+        <PageGuide view="materialRequest" reserve freshAt={projects.dataUpdatedAt}
+          hint={correction ? undefined : 'materialRequest'} steps={[
+          canChooseProject && 'chooseProject',
+          canProceed && !correction && 'enterDetails',
+          canProceed && (correction ? 'resubmit' : 'submit'),
+          !correction && !project && !search.trim() && projects.isSuccess && options.length === 0 && 'noProject'
+        ]} />
+      </div>
       {!correction && <>
-      {!project && <WorkflowNotice stage="Request setup"
-        prerequisites={['Choose an eligible project and enter the requested items and quantities.']}
-        resolution="An assigned technical reviewer and a separate project manager review the submitted request." />}
+      {!project && <GuideHint view="materialRequest" eligible={canChooseProject}
+        focusTarget={() => projectInput.current?.focus({ preventScroll: true })} />}
       <label className="block text-sm">
         Search eligible projects
         <input
@@ -259,6 +273,7 @@ export function MaterialRequestForm({
       <label className="block text-sm">
         Request project
         <select
+          ref={projectInput}
           className="form-field"
           required
           disabled={Boolean(draft) || media.isPending || save.isPending}

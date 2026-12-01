@@ -20,6 +20,10 @@ import {
 } from '../../api/finance';
 import { businessDate } from '../../businessDate';
 import { DataState } from '../../components/shared/DataState';
+import { Button } from '../../components/shared/Button';
+import { EmptyState } from '../../components/shared/EmptyState';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
+import { PageGuide } from '../../components/help/PageGuide';
 import { useAuth } from '../../context/useAuth';
 import { FinancePicker } from './FinancePicker';
 import { InvoiceForm } from './InvoiceForm';
@@ -93,6 +97,8 @@ export function FinancePage() {
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-2xl font-semibold text-theme-text-primary">Invoices and payments</h2>
+        <PageGuide view="finance" steps={['find', budget.isSuccess && 'budget',
+          invoices.isSuccess && !invoices.isPlaceholderData && invoices.data.items.length > 0 && 'detail']} />
       </div>
       <WorkflowNotice stage="Read-only finance"
         blockedReason="Finance is read-only under the current role policy. Invoice changes and payments are disabled."
@@ -145,11 +151,10 @@ export function FinancePage() {
         </div>
         {projectId && (
           <div className="mt-4 border-t border-theme-border pt-3">
-            <h3 className="font-semibold">Project budget and billable invoices</h3>
-            <p className="text-xs text-theme-text-secondary">
-              Billable invoices exclude drafts and rejected invoices. Payments reflect recorded
-              payments for the project.
-            </p>
+            <div className="flex items-center gap-1">
+              <h3 className="font-semibold">Project budget and billable invoices</h3>
+              <HelpTooltip topic="billableInvoices" reserve authorized={budget.isSuccess} />
+            </div>
             {budget.isPending && <p role="status">Loading budget summary…</p>}
             {budget.isError && (
               <p role="alert">
@@ -275,7 +280,15 @@ export function FinancePage() {
                 </table>
               </div>
             ) : (
-              <p>No invoices match the selected filters.</p>
+              <EmptyState title="No invoices on this page"
+                description={projectId || status
+                  ? 'Clear the filters to check for other invoices.'
+                  : 'Recorded invoices available to your account will appear here.'}
+                action={(projectId || status) && !invoices.isError && (
+                  <Button variant="primary" onClick={() => { setProjectId(''); setStatus(''); setPage(0); }}>
+                    Clear filters
+                  </Button>
+                )} />
             )}
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
               <span>{invoices.data.total} matching invoices</span>

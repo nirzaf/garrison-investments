@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import { isAccessDenied, normalizeApiError } from '../../api/errors';
 import { getProject } from '../../api/projects';
 import { ApiErrorNotice } from '../../components/shared/ApiErrorNotice';
+import { PageGuide } from '../../components/help/PageGuide';
 import { WorkflowNotice } from '../../components/shared/WorkflowNotice';
 import { useAuth } from '../../context/useAuth';
 import { ProjectBoq } from './ProjectBoq';
@@ -61,9 +62,21 @@ export function ProjectDetailPanel({
           <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold">{project?.name ?? 'Project details'}</h3>
           {project && <p className="text-sm text-theme-text-secondary">{project.code}</p>}
         </div>
-        <button className={projectActionClass} type="button" onClick={onClose}>
-          Close details
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button className={projectActionClass} type="button" onClick={onClose}>
+            Close details
+          </button>
+          {project && <PageGuide view="projectDetails" freshAt={detail.dataUpdatedAt} stage={project.status.replace(/_/g, ' ')}
+            steps={[
+              tab === 'overview' && 'overview', tab === 'overview' && detail.isSuccess && canEdit && 'edit',
+              tab === 'boq' && 'boq', tab === 'boq' && detail.isSuccess && actions.includes('add_boq_item') && 'addBoq',
+              tab === 'team' && 'team',
+              tab === 'team' && detail.isSuccess && project.allowed_member_actions?.includes('assign') && 'assignTeam',
+              tab === 'team' && detail.isSuccess && project.allowed_member_actions?.includes('revoke') && 'revokeTeam',
+              tab === 'timeline' && 'overview', tab === 'timeline' && detail.isSuccess && actions.includes('manage_tasks') && 'tasks',
+              project.is_read_only && 'finalized'
+            ]} />}
+        </div>
       </div>
       {detail.isPending && <p role="status">Loading project details…</p>}
       {detail.isError && (
@@ -82,7 +95,7 @@ export function ProjectDetailPanel({
             <WorkflowNotice stage={project.status === 'cancelled' ? 'Cancelled' : 'Completed'}
               blockedReason="This project is finalized and cannot be edited. Contact a director if a correction is required." />
           )}
-          <nav className="flex flex-wrap gap-2" aria-label="Project detail views">
+          <nav data-help-avoid="" className="flex flex-wrap gap-2" aria-label="Project detail views">
             {views.map(([key, name]) => (
               <button
                 key={name}

@@ -18,6 +18,8 @@ import { hrButtonClass, hrInputClass } from './HRAccessForms';
 import { HRPayrollAdjustments } from './HRPayrollAdjustments';
 import { HRPayrollCorrections } from './HRPayrollCorrections';
 import { HRPayrollFinance } from './HRPayrollFinance';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
+import { PageGuide } from '../../components/help/PageGuide';
 import { FrozenPayrollInputs, HRPayrollInputs } from './HRPayrollInputs';
 import { HRPayrollPolicy } from './HRPayrollPolicy';
 
@@ -238,7 +240,13 @@ export function HRPayroll({ actorId, canPrepare, canRead, canApprove }: Props) {
             setError('');
             setNotice('');
           }}>
-            <h3 className="font-semibold">Review a payroll snapshot</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1">
+                <h3 className="font-semibold">Review a payroll snapshot</h3>
+                <HelpTooltip topic="payrollSnapshot" />
+              </div>
+              <PageGuide view="hrPayroll" steps={['read']} />
+            </div>
             <label className="block">Payroll run ID<input className={hrInputClass} name="run" pattern={uuidPattern} required /></label>
             <button className={hrButtonClass} type="submit" disabled={pending}>Open snapshot by ID</button>
           </form>

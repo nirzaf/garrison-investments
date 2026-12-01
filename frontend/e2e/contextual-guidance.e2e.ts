@@ -1,0 +1,477 @@
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { env } from 'node:process';
+import { fileURLToPath } from 'node:url';
+
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+type Account = { email: string; password: string; projectId: string };
+const backend = fileURLToPath(new URL('../../backend/', import.meta.url));
+
+function seed(role = 'managing_director', projectId?: string): Account {
+  return JSON.parse(
+    execFileSync(
+      env.BROWSER_TEST_PYTHON ?? 'python',
+      [
+        '-m',
+        'tests.browser_fixtures',
+        'seed',
+        '--role',
+        role,
+        ...(projectId ? ['--project-id', projectId] : [])
+      ],
+      { cwd: backend, encoding: 'utf8' }
+    )
+  );
+}
+
+async function signIn(page: Page, account: Account) {
+  await page.goto('/login');
+  await page.getByLabel('Email', { exact: true }).fill(account.email);
+  await page.getByLabel('Password', { exact: true }).fill(account.password);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  const code = (await page.getByText(/^Development code:/).innerText()).match(/\d{6}/)?.[0];
+  if (!code) throw new Error('No OTP from the disposable fixture.');
+  await page.getByLabel('Verification code').fill(code);
+  const verified = page.waitForResponse(
+    (response) => response.url().endsWith('/auth/verify-otp') && response.ok()
+  );
+  await page.getByRole('button', { name: 'Verify and sign in' }).click();
+  const { access_token } = (await (await verified).json()) as { access_token: string };
+  await expect(page).toHaveURL(/\/dashboard$/);
+  return { Authorization: `Bearer ${access_token}` };
+}
+
+async function openProject(page: Page, account: Account, view: 'overview' | 'boq' | 'team') {
+  await page.goto(`/projects?projectId=${account.projectId}&view=${view}`);
+  await expect(
+    page.getByRole('region', { name: 'Project details' }).getByRole('button', {
+      name: 'Guide: Project details',
+      exact: true
+    })
+  ).toBeVisible();
+}
+
+async function checkTopLayer(tooltip: Locator) {
+  await expect(tooltip).toBeVisible();
+  const position = await tooltip.evaluate((node) => {
+    const rect = node.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return {
+      inViewport:
+        rect.left >= 7 &&
+        rect.top >= 7 &&
+        rect.right <= document.documentElement.clientWidth - 7 &&
+        rect.bottom <= window.innerHeight - 7,
+      onTop: node.contains(hit),
+      native: node.matches(':popover-open')
+    };
+  });
+  expect(position).toEqual({ inViewport: true, onTop: true, native: true });
+}
+
+test('table tooltip hover is stable and the header guide expands inline on request', async ({
+  page,
+  request
+}, testInfo) => {
+  const account = seed();
+  const headers = await signIn(page, account);
+  const created = await request.post(`/api/v1/projects/${account.projectId}/boq-items`, {
+    headers,
+    data: {
+      item_code: 'HELP-BOQ',
+      description: 'Synthetic material',
+      unit: 'lot',
+      planned_quantity: '1',
+      unit_rate: '0'
+    }
+  });
+  expect(created.status()).toBe(201);
+  await openProject(page, account, 'boq');
+  const addItem = page.getByRole('button', { name: 'Add BOQ Item', exact: true });
+  const trigger = page.getByRole('button', { name: 'About Bill of quantities', exact: true });
+  const tooltip = page.getByRole('tooltip');
+  await expect(trigger).toHaveAccessibleDescription(/unit and quantity for each item/);
+  await trigger.scrollIntoViewIfNeeded();
+  await expect(tooltip).toBeHidden();
+  const guide = page.getByRole('button', { name: 'Guide: Project details', exact: true });
+  await expect(guide).toHaveAttribute('aria-expanded', 'false');
+  await page.mouse.move(2, 2);
+  await page.evaluate(() => {
+    const evidence = { shifts: [] as { value: number; recent: boolean }[], hoverStarted: 0 };
+    Object.assign(window, { helpEvidence: evidence });
+    new PerformanceObserver((records) => {
+      for (const entry of records.getEntries()) {
+        const shift = entry as PerformanceEntry & { value: number; hadRecentInput: boolean };
+        evidence.shifts.push({ value: shift.value, recent: shift.hadRecentInput });
+      }
+    }).observe({ type: 'layout-shift' });
+  });
+  await trigger.evaluate((node) => {
+    node.addEventListener('pointerenter', () => {
+      (
+        window as typeof window & { helpEvidence: { hoverStarted: number } }
+      ).helpEvidence.hoverStarted = performance.now();
+    });
+  });
+
+  const position = await addItem.boundingBox();
+  const times: number[] = [];
+  const requests: string[] = [];
+  const closedRequests: string[] = [];
+  const observe = (r: { url: () => string; method: () => string }) => {
+    const path = new URL(r.url()).pathname;
+    if (path.startsWith('/api/') || path === '/health/readiness')
+      requests.push(`${r.method()} ${path}`);
+  };
+  page.on('request', observe);
+  await page.waitForTimeout(500); // Same-page idle control interval for help request attribution.
+  closedRequests.push(...requests.splice(0));
+  for (let run = 0; run < 5; run++) {
+    await trigger.hover();
+    await expect(tooltip).toBeHidden();
+    await checkTopLayer(tooltip);
+    const elapsed = await page.evaluate(
+      () =>
+        performance.now() -
+        (window as typeof window & { helpEvidence: { hoverStarted: number } }).helpEvidence
+          .hoverStarted
+    );
+    expect(elapsed).toBeGreaterThanOrEqual(190);
+    times.push(Math.round(elapsed));
+    expect(await addItem.boundingBox()).toEqual(position);
+    await tooltip.hover();
+    await expect(tooltip).toBeVisible();
+    if (run === 0) await page.screenshot({ path: testInfo.outputPath('boq-tooltip.png') });
+    await page.mouse.move(2, 2);
+    await expect(tooltip).toBeHidden();
+  }
+  const unsolicited = await page.evaluate(
+    () =>
+      (window as typeof window & { helpEvidence: { shifts: { value: number; recent: boolean }[] } })
+        .helpEvidence.shifts
+  );
+  expect(unsolicited).toEqual([]);
+
+  await guide.focus();
+  await page.keyboard.press('Enter');
+  await expect(guide).toBeFocused();
+  await expect(guide).toHaveAttribute('aria-expanded', 'true');
+  const panel = page.getByRole('region', { name: 'What to do next' });
+  await expect(panel).toContainText('Choose Add BOQ Item');
+  expect(await panel.evaluate((node) => node.hasAttribute('popover'))).toBe(false);
+  const duringDisclosure = await addItem.boundingBox();
+  expect(duringDisclosure!.y).toBeGreaterThan(position!.y);
+  await page.keyboard.press('Tab');
+  await expect(panel.getByRole('button', { name: 'Close guide' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(guide).toBeFocused();
+  await expect(panel).toBeHidden();
+  expect((await addItem.boundingBox())?.y).toEqual(position!.y);
+  expect(requests).toEqual([]);
+  page.off('request', observe);
+
+  writeFileSync(
+    testInfo.outputPath('interactions.json'),
+    JSON.stringify(
+      {
+        hoverMs: times,
+        layoutShifts: unsolicited,
+        requests,
+        closedRequests,
+        position,
+        inlineReflowPx: duringDisclosure!.y - position!.y
+      },
+      null,
+      2
+    )
+  );
+});
+
+test('Tab opens dialog help and the first Escape preserves the dialog and its controls', async ({
+  page
+}) => {
+  const account = seed();
+  seed('group_project_manager', account.projectId);
+  await signIn(page, account);
+  await openProject(page, account, 'team');
+  const guide = page.getByRole('button', { name: 'Guide: Project details' });
+  await guide.click();
+  await expect(page.getByRole('region', { name: 'What to do next' })).toContainText(
+    'Use Assign team member'
+  );
+  await guide.click();
+  const remove = page.getByRole('button', { name: /^Remove Browser Test Group Project Manager/ });
+  await remove.click();
+  const dialog = page.getByRole('dialog', { name: 'Remove project access' });
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  const trigger = dialog.getByRole('button', { name: 'About Project access' });
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(trigger).toBeFocused();
+  await checkTopLayer(dialog.getByRole('tooltip'));
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(dialog.getByRole('tooltip')).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(dialog.getByRole('tooltip')).toBeVisible();
+  await page.keyboard.press('Shift+Tab');
+  await expect(cancel).toBeFocused();
+  await expect(dialog.getByRole('tooltip')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(remove).toBeFocused();
+});
+
+test.describe('touch navigation', () => {
+  test.use({ viewport: { width: 320, height: 700 }, hasTouch: true });
+
+  test('tap toggles help inside the native drawer and outside tap still navigates', async ({
+    page
+  }, testInfo) => {
+    const account = seed();
+    await signIn(page, account);
+    await page.getByRole('button', { name: 'Open navigation' }).tap();
+    const drawer = page.getByRole('dialog', { name: 'Navigation' });
+    const trigger = drawer.getByRole('button', { name: 'About Offline access' });
+    expect((await trigger.boundingBox())?.width).toBeGreaterThanOrEqual(44);
+    await expect(drawer.getByRole('tooltip')).toBeHidden();
+    await trigger.tap();
+    await checkTopLayer(drawer.getByRole('tooltip'));
+    await page.screenshot({ path: testInfo.outputPath('drawer-touch-tooltip.png') });
+    await trigger.tap();
+    await expect(drawer.getByRole('tooltip')).toBeHidden();
+    await expect(drawer).toBeVisible();
+    await trigger.tap();
+    await expect(drawer.getByRole('tooltip')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(drawer.getByRole('tooltip')).toBeHidden();
+    await expect(drawer).toBeVisible();
+    await trigger.tap();
+    await drawer.getByRole('link', { name: 'Projects', exact: true }).tap();
+    await expect(page).toHaveURL(/\/projects$/);
+    await expect(drawer).toBeHidden();
+    await expect(page.getByRole('tooltip')).toBeHidden();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  });
+});
+
+test('assigned project managers see BOQ context without director team instructions', async ({
+  page
+}) => {
+  const director = seed();
+  const manager = seed('group_project_manager', director.projectId);
+  await signIn(page, manager);
+  await openProject(page, manager, 'team');
+  const panel = page.getByRole('region', { name: 'What to do next' });
+  await page.getByRole('button', { name: 'Guide: Project details' }).click();
+  await expect(panel).toContainText('current assignments');
+  await expect(panel).not.toContainText(/use assign team member|choose remove/i);
+  await expect(page.getByRole('button', { name: 'About Project access' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'BOQ', exact: true }).click();
+  await expect(panel).toBeHidden();
+  await expect(page.getByRole('button', { name: 'About Bill of quantities' })).toBeVisible();
+  await page.goto('/approvals?tab=outbox');
+  await page.getByRole('button', { name: 'Guide: Approvals' }).click();
+  await expect(panel).toContainText('My submitted requests');
+  await expect(panel).not.toContainText(/Use Approve|Delegate is available|Return for correction/);
+});
+
+test('dismissal is per view and owner, synchronizes tabs and leaves the offline guide available', async ({
+  page,
+  context
+}) => {
+  const first = seed();
+  await signIn(page, first);
+  await page.goto('/reports/daily');
+  const dismiss = page.getByRole('button', { name: 'Dismiss tip', exact: true });
+  const guide = page.getByRole('button', { name: 'Guide: Daily reports', exact: true });
+  await expect(dismiss).toBeVisible();
+  const select = page.getByRole('combobox', { name: 'Project', exact: true });
+  const tab = await context.newPage();
+  await tab.goto('/reports/daily');
+  await expect(tab.getByRole('button', { name: 'Dismiss tip' })).toBeVisible();
+  const otherSelect = tab.getByRole('combobox', { name: 'Project', exact: true });
+  const otherBefore = await otherSelect.boundingBox();
+  const before = await select.boundingBox();
+  await dismiss.click();
+  await expect(select).toBeFocused();
+  await expect(tab.getByRole('button', { name: 'Dismiss tip' })).toBeHidden();
+  expect(await select.boundingBox()).toEqual(before);
+  expect(await otherSelect.boundingBox()).toEqual(otherBefore);
+  await tab.close();
+
+  await context.setOffline(true);
+  await guide.click();
+  await expect(page.getByRole('region', { name: 'What to do next' })).toContainText(
+    'Recent Daily Reports'
+  );
+  await expect(page.getByRole('region', { name: 'What to do next' })).not.toContainText(
+    'Submit report'
+  );
+  const tipTrigger = page.getByRole('button', { name: 'About Local and server drafts' });
+  await tipTrigger.hover();
+  await checkTopLayer(page.getByRole('tooltip'));
+  await context.setOffline(false);
+  await page.reload();
+  await expect(
+    select.getByRole('option').filter({ hasText: 'Browser Test' }).first()
+  ).toBeAttached();
+  await expect(dismiss).toBeHidden();
+  await expect(guide).toHaveAttribute('aria-expanded', 'false');
+  await guide.click();
+  await expect(page.getByRole('region', { name: 'What to do next' })).toContainText(
+    'Choose an eligible project'
+  );
+
+  await page.goto('/materials');
+  await expect(page.getByRole('button', { name: 'Dismiss tip' })).toBeVisible();
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
+  page.once('dialog', (dialog) => void dialog.accept());
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await signIn(page, seed());
+  await page.goto('/reports/daily');
+  await expect(dismiss).toBeVisible();
+});
+
+test('explicit tooltip fallback works without native popovers', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(HTMLElement.prototype, 'showPopover', {
+      configurable: true,
+      value: undefined
+    });
+  });
+  const account = seed();
+  await signIn(page, account);
+  await openProject(page, account, 'boq');
+  const trigger = page.getByRole('button', { name: 'About Bill of quantities' });
+  await expect(trigger).toHaveAccessibleDescription(/lists planned work and materials/);
+  await expect(page.getByRole('region', { name: 'Bill of quantities' })).toBeHidden();
+  await trigger.click();
+  await expect(page.getByRole('region', { name: 'Bill of quantities' })).toContainText(
+    'unit and quantity'
+  );
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('region', { name: 'Bill of quantities' })).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
+test('tooltip bounds hold across phone, tablet and desktop sizes and contrast modes', async ({
+  page
+}, testInfo) => {
+  const account = seed();
+  await signIn(page, account);
+  await openProject(page, account, 'boq');
+  const trigger = page.getByRole('button', { name: 'About Bill of quantities' });
+  const tooltip = page.getByRole('tooltip');
+  for (const [width, height] of [
+    [375, 720],
+    [390, 780],
+    [768, 830],
+    [1024, 720],
+    [1440, 900],
+    [667, 375]
+  ]) {
+    await page.setViewportSize({ width, height });
+    await trigger.scrollIntoViewIfNeeded();
+    await trigger.hover();
+    await checkTopLayer(tooltip);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.keyboard.press('Escape');
+    await expect(tooltip).toBeHidden();
+    await page.mouse.move(2, 2);
+  }
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await trigger.hover();
+  await checkTopLayer(tooltip);
+  await page.screenshot({ path: testInfo.outputPath('boq-dark-reduced-motion.png') });
+  await page.keyboard.press('Escape');
+  await page.mouse.move(2, 2);
+  await page.emulateMedia({ forcedColors: 'active' });
+  await trigger.hover();
+  await checkTopLayer(tooltip);
+  await page.keyboard.press('Escape');
+  await page.mouse.move(2, 2);
+  const chrome = await page.context().newCDPSession(page);
+  await chrome.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
+  await trigger.scrollIntoViewIfNeeded();
+  await trigger.click();
+  const fallback = page.getByRole('region', { name: 'Bill of quantities', exact: true });
+  await expect(tooltip.or(fallback)).toBeVisible();
+  const viewport = await page.evaluate(() => ({
+    width: visualViewport!.width,
+    height: visualViewport!.height
+  }));
+  if (await tooltip.isVisible()) {
+    const box = await tooltip.boundingBox();
+    expect(box?.width).toBeLessThanOrEqual(viewport.width - 16);
+    expect(box?.height).toBeLessThanOrEqual(viewport.height - 16);
+  } else {
+    await expect(fallback).toContainText('unit and quantity for each item');
+  }
+});
+
+test('blocked preference storage keeps the hint dismissed for this document and the guide reopens', async ({
+  page
+}) => {
+  await page.addInitScript(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('garrisons:guidance:'))
+        throw new DOMException('Synthetic quota error', 'QuotaExceededError');
+      original.call(this, key, value);
+    };
+  });
+  await signIn(page, seed());
+  await page.goto('/reports/daily');
+  const dismiss = page.getByRole('button', { name: 'Dismiss tip' });
+  await dismiss.click();
+  await expect(dismiss).toBeHidden();
+  await page.getByRole('button', { name: 'Guide: Daily reports' }).click();
+  await expect(page.getByRole('region', { name: 'What to do next' })).toContainText(
+    'last until you leave this page'
+  );
+  await page.reload();
+  await expect(dismiss).toBeVisible();
+});
+
+test('supervisor reporting, finance and quotations guide only their authorized roles', async ({
+  page,
+  browser,
+  baseURL
+}) => {
+  const supervisor = seed('site_supervisor');
+  await signIn(page, supervisor);
+  await page.goto('/reports/supervisor-update');
+  const guide = page.getByRole('button', { name: 'Guide: Supervisor site update' });
+  const panel = page.getByRole('region', { name: 'What to do next' });
+  await page
+    .getByRole('combobox', { name: 'Project', exact: true })
+    .selectOption(supervisor.projectId);
+  await guide.click();
+  await expect(panel).toContainText('Submit update');
+  await expect(panel).not.toContainText(/QS decision|engineer decision/);
+  await page.goto('/finance');
+  await expect(page.getByRole('button', { name: 'Guide: Finance' })).toHaveCount(0);
+
+  const director = await browser.newPage({ baseURL });
+  try {
+    await signIn(director, seed());
+    await director.goto('/finance');
+    await director.getByRole('button', { name: 'Guide: Finance' }).click();
+    const finance = director.getByRole('region', { name: 'What to do next' });
+    await expect(finance).toContainText('Filter by project or status');
+    await expect(finance).not.toContainText(/create invoice|pay an invoice|approve an invoice/i);
+    await director.goto('/quotations');
+    await director.getByRole('button', { name: 'Guide: Quotations' }).click();
+    const quotations = director.getByRole('region', { name: 'What to do next' });
+    await expect(quotations).toContainText('Search by quotation number or client');
+    await expect(quotations).not.toContainText(/add quotation|use edit/i);
+  } finally {
+    await director.close();
+  }
+});

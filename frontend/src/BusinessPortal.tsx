@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
 
 import { App } from './App';
+import { GuidanceProvider } from './components/help/GuidanceProvider';
 import { AuthProvider } from './context/AuthContext';
 
 const queryClient = new QueryClient({
@@ -27,7 +28,7 @@ export function BusinessPortal() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <BrowserRouter>
-          <App />
+          <GuidanceProvider><App /></GuidanceProvider>
         </BrowserRouter>
       </AuthProvider>
     </QueryClientProvider>

@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import { DataTable } from '../../components/shared/DataTable';
+import { Button } from '../../components/shared/Button';
+import { EmptyState } from '../../components/shared/EmptyState';
+import { PageGuide } from '../../components/help/PageGuide';
 import { Pagination } from '../../components/shared/Pagination';
 import { formatApiError } from '../../api/errors';
 import { listProjects } from '../../api/projects';
@@ -72,16 +75,22 @@ export function ProjectListPage() {
         include_own_unassigned: needsAssignment
       }, signal)
   });
+  const filtered = Boolean(status || search.trim() || debouncedSearch);
+  const emptyRegister = list.isSuccess && list.data.total === 0 && !filtered && page === 0;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-2xl font-semibold text-theme-text-primary">Projects</h2>
-        {canCreate && !creating && (
-          <button className={projectActionClass} type="button" onClick={() => setCreating(true)}>
-            New project
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {canCreate && !creating && !emptyRegister && (
+            <button className={projectActionClass} type="button" onClick={() => setCreating(true)}>
+              New project
+            </button>
+          )}
+          <PageGuide view="projects" freshAt={list.dataUpdatedAt} steps={['browse', canCreate && 'create',
+            canCreate && needsAssignment && 'awaitAssignment']} />
+        </div>
       </div>
       {canCreate && creating && (
         <ProjectCreateForm
@@ -195,7 +204,19 @@ export function ProjectListPage() {
                 </>}
               />
             ) : (
-              <p className="p-4 text-sm">No projects match these filters.</p>
+              <EmptyState
+                title={emptyRegister ? 'No projects yet' : 'No projects on this page'}
+                description={filtered ? 'No projects match these filters.' : emptyRegister
+                  ? canCreate ? 'Create a project to enter its details and dates.' : 'Projects available to your account will appear here.'
+                  : 'Go back to another page to see your projects.'}
+                action={filtered ? (
+                  <Button variant="primary" onClick={() => { setSearch(''); setStatus(''); setPage(0); }}>
+                    Clear filters
+                  </Button>
+                ) : emptyRegister && canCreate && !creating ? (
+                  <Button variant="primary" onClick={() => setCreating(true)}>New project</Button>
+                ) : undefined}
+              />
             )}
             <Pagination label="Project pages" offset={page * pageSize} limit={pageSize}
               total={list.data.total} pending={list.isFetching} onOffsetChange={(offset) => setPage(offset / pageSize)} />

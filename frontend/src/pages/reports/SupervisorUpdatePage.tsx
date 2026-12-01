@@ -42,6 +42,8 @@ import {
   type EvidenceClassification
 } from '../../components/evidence/EvidenceClassificationField';
 import { useAuth } from '../../context/useAuth';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
+import { PageGuide } from '../../components/help/PageGuide';
 import { SupervisorSubmissionHistory } from './SupervisorEvidence';
 
 type DayType = 'weekday' | 'friday' | 'public_holiday';
@@ -625,15 +627,32 @@ export function SupervisorUpdatePage() {
     }
   }
 
+  const eligibleProject = Boolean(scope && draftHydrated &&
+    projects.some((project) => project.id === selectedProjectId));
+  const currentUpdates = isLoading ? [] : updates.filter((update) => update.project_id === selectedProjectId);
+
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
       {photoPreview && uploadedFiles.some((file) => file.id === photoPreview && !file.restricted) && (
         <PhotoPreview key={photoPreview} id={photoPreview} onClose={() => setPhotoPreview(null)} />
       )}
       <section className="space-y-4">
-        <div>
-          <p className="text-sm font-medium text-brand-600">Reports</p>
-          <h2 className="text-2xl font-semibold text-theme-text-primary">Supervisor Site Update</h2>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <p className="text-sm font-medium text-brand-600">Reports</p>
+            <div className="flex items-center gap-1">
+              <h2 className="text-2xl font-semibold text-theme-text-primary">Supervisor Site Update</h2>
+              <HelpTooltip topic="supervisorDraft" reserve authorized={Boolean(scope && draftHydrated)} />
+            </div>
+          </div>
+          <PageGuide view="supervisorUpdate" steps={[
+            !selectedProjectId && draftHydrated && projects.length > 0 && 'choose',
+            eligibleProject && 'draft', eligibleProject && !isSaving &&
+              (!savedDraft || savedDraft.allowed_actions?.includes('edit')) && 'submit',
+            currentUpdates.some((update) => update.allowed_actions?.includes('edit')) && 'edit',
+            currentUpdates.some((update) => update.allowed_actions?.includes('correct')) && 'correct',
+            'history'
+          ]} />
         </div>
 
         {notice ? (
@@ -877,7 +896,7 @@ export function SupervisorUpdatePage() {
           <p className="text-sm font-medium text-brand-600">Current Records</p>
           <h3 className="text-xl font-semibold text-theme-text-primary">Recent Site Updates</h3>
         </div>
-        {updates.length === 0 ? (
+        {isLoading ? <p role="status">Loading site updates…</p> : updates.length === 0 && !error ? (
           <EmptyState
             description="Submitted and draft site updates for the selected project will appear here."
             title="No updates found"

@@ -1,4 +1,3 @@
-import { WorkflowNotice } from '../../components/shared/WorkflowNotice';
 import { WorkflowTimeline } from '../../components/shared/WorkflowTimeline';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Check, Save, Send } from 'lucide-react';
@@ -49,6 +48,10 @@ import {
   type SupervisorUpdateRecord
 } from '../../api/supervisorUpdates';
 import { EmptyState } from '../../components/shared/EmptyState';
+import { Button } from '../../components/shared/Button';
+import { GuideHint } from '../../components/help/GuideHint';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
+import { PageGuide } from '../../components/help/PageGuide';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import {
   EvidenceClassificationField,
@@ -76,9 +79,11 @@ export function DailyReportPage() {
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [supervisorUpdates, setSupervisorUpdates] = useState<SupervisorUpdateRecord[]>([]);
   const [form, setForm] = useState(createEmptyPayload);
+  const projectInput = useRef<HTMLSelectElement>(null);
   const [reportResult, setReportResult] = useState<{ scope: OfflineScope; projectId: string; items: DailyReportRecord[] }>();
-  const reportList = reportResult?.projectId === form.project_id && sameScope(scope, reportResult.scope)
-    ? reportResult.items : emptyReports;
+  const visibleReportResult = reportResult?.projectId === form.project_id && sameScope(scope, reportResult.scope)
+    ? reportResult : undefined;
+  const reportList = visibleReportResult?.items ?? emptyReports;
   const reportRequest = useRef<AbortController | null>(null);
   const currentProject = useRef(form.project_id);
   useLayoutEffect(() => { currentProject.current = form.project_id; }, [form.project_id]);
@@ -941,20 +946,26 @@ export function DailyReportPage() {
   if (!canSubmitReports) {
     return (
       <section className="space-y-4">
-        <div>
-          <p className="text-sm font-medium text-brand-600">Reports</p>
-          <h2 className="text-2xl font-semibold text-theme-text-primary">Daily Reports</h2>
-          <p className="mt-1 text-sm text-theme-text-muted">
-            Review submitted and approved site reports across accessible projects.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <p className="text-sm font-medium text-brand-600">Reports</p>
+            <h2 className="text-2xl font-semibold text-theme-text-primary">Daily Reports</h2>
+            <p className="mt-1 text-sm text-theme-text-muted">
+              Review submitted and approved site reports across accessible projects.
+            </p>
+          </div>
+          <PageGuide view="dailyReports" steps={['read',
+            reports.some((report) => report.approval_history.length > 0) && 'readHistory']} />
         </div>
 
         {error ? <Alert tone="error" message={error} /> : null}
         {linkedReportError ? <Alert tone="error" message={linkedReportError} /> : null}
 
-        {reports.length === 0 ? (
+        {reports.length === 0 && !visibleReportResult ? (
+          !error && !linkedReportError && <p role="status">Loading daily reports…</p>
+        ) : reports.length === 0 ? (
           <EmptyState
-            description="Submitted and draft engineer reports will appear here."
+            description="Daily reports for projects you can access will appear here."
             title="No daily reports found"
           />
         ) : (
@@ -1045,17 +1056,37 @@ export function DailyReportPage() {
     );
   }
 
+  const canChooseProject = Boolean(scope && draftHydrated && projects.length);
+  const canWorkOnDraft = Boolean(scope && draftHydrated && !draftAccessMessage &&
+    (selectedProject || (!isOnline && form.project_id)));
+  const canSubmitCurrent = !savedReportId ||
+    reports.some((report) => report.id === savedReportId && report.allowed_actions?.includes('submit'));
+
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
       <section className="space-y-4">
-        <div>
-          <p className="text-sm font-medium text-brand-600">Reports</p>
-          <h2 className="text-2xl font-semibold text-theme-text-primary">Engineer Daily Report</h2>
-          {selectedProject ? (
-            <p className="mt-1 text-sm text-theme-text-muted">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <p className="text-sm font-medium text-brand-600">Reports</p>
+            <div className="flex items-center gap-1">
+              <h2 className="text-2xl font-semibold text-theme-text-primary">Engineer Daily Report</h2>
+              <HelpTooltip topic="reportDraft" reserve authorized={canChooseProject || canWorkOnDraft} />
+            </div>
+            {selectedProject && <p className="mt-1 text-sm text-theme-text-muted">
               {selectedProject.code} - {selectedProject.name}
-            </p>
-          ) : null}
+            </p>}
+          </div>
+          <PageGuide view="dailyReports" hint="dailyReports" steps={[
+            canWorkOnDraft && (draftStatus === 'conflict' || syncConflicts > 0) && 'conflict',
+            canWorkOnDraft && queuedUploads > 0 && 'queued',
+            canWorkOnDraft && draftStatus === 'saved' && 'saved',
+            canChooseProject && !form.project_id && 'chooseProject',
+            canWorkOnDraft && 'start', canWorkOnDraft && 'draft',
+            canWorkOnDraft && isOnline && canSubmitCurrent && draftStatus !== 'conflict' && syncConflicts === 0 && 'submit',
+            canWorkOnDraft && !isOnline && 'reconnect',
+            reports.some((report) => report.id !== savedReportId && report.allowed_actions?.includes('edit')) && 'edit',
+            'history'
+          ]} />
         </div>
 
         {notice ? <Alert tone="success" message={notice} /> : null}
@@ -1069,12 +1100,9 @@ export function DailyReportPage() {
           removeQueuedUpload={handleRemoveQueuedUpload} retryQueuedUploads={handleRetryQueuedUploads}
           checkDraftAccess={handleCheckDraftAccess} />
         {draftHydrated && <form className="space-y-4" onSubmit={submitReport}>
-          {!form.project_id && <WorkflowNotice stage="Report setup"
-            prerequisites={[
-              'Choose an eligible project and enter the report date, work location, completed work, and next-day plan.',
-              'Choose an evidence classification before uploading files.'
-            ]} />}
-          <ReportMetadata form={form} projects={projects} errors={errors}
+          {!form.project_id && <GuideHint view="dailyReports" eligible={canChooseProject}
+            focusTarget={() => projectInput.current?.focus({ preventScroll: true })} />}
+          <ReportMetadata form={form} projects={projects} errors={errors} projectInputRef={projectInput}
             onChange={handleMetadataChange} onExtraChange={updateExtraField} />
 
           <section className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">
@@ -1504,7 +1532,7 @@ export function DailyReportPage() {
             ) : null}
           </section>
 
-          <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 flex flex-wrap gap-3 rounded-lg border border-theme-border bg-theme-card p-3 sm:justify-end lg:static lg:border-0 lg:bg-transparent lg:p-0">
+          <div data-help-avoid="" className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 flex flex-wrap gap-3 rounded-lg border border-theme-border bg-theme-card p-3 sm:justify-end lg:static lg:border-0 lg:bg-transparent lg:p-0">
             <button
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-theme-border px-4 py-2 text-sm font-semibold text-theme-text-secondary hover:bg-theme-main disabled:opacity-60"
               disabled={isSaving || uploadPending}
@@ -1531,10 +1559,16 @@ export function DailyReportPage() {
           <p className="text-sm font-medium text-brand-600">Official Reports</p>
           <h3 className="text-xl font-semibold text-theme-text-primary">Recent Daily Reports</h3>
         </div>
-        {reports.length === 0 ? (
+        {reports.length === 0 && !visibleReportResult ? (
+          !error && !linkedReportError && <p role="status">Loading daily reports…</p>
+        ) : reports.length === 0 ? (
           <EmptyState
-            description="Draft and submitted engineer reports will appear here."
+            description={canChooseProject && !form.project_id
+              ? 'Choose a project to start a daily report.'
+              : 'Draft and submitted reports you can access will appear here.'}
             title="No daily reports found"
+            action={canChooseProject && !form.project_id &&
+              <Button variant="primary" onClick={() => projectInput.current?.focus()}>Choose project</Button>}
           />
         ) : (
           <div className="space-y-3">

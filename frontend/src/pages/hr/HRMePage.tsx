@@ -38,6 +38,8 @@ import { HRResponseLetter } from './HRResponseLetter';
 import { HRLetterRecords } from './HRLetterRecords';
 import { HRPayslips } from './HRPayslips';
 import { useAuth } from '../../context/useAuth';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
+import { PageGuide } from '../../components/help/PageGuide';
 import { HRMeWorkflowPanel } from './HRMeWorkflowPanel';
 import { HRMyTraining } from './HRMyTraining';
 import { HRPerformanceReviews } from './HRPerformanceReviews';
@@ -615,15 +617,29 @@ export function HRMePage() {
     );
   }
 
+  const ownedProfile = profile.employee.user_id === user?.id;
+  const currentLeave = section === 'leave' && !recordErrors.leaveRequests && !recordLoading.leaveRequests
+    ? leaveRequests.filter((request) => request.requested_by_id === profile.employee.user_id) : [];
+
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-sm font-medium text-brand-600">Employee Self-Service</p>
-        <h2 className="text-2xl font-semibold text-theme-text-primary">My HR Profile</h2>
-        <p className="text-sm text-theme-text-muted">
-          Employee Code: <strong>{profile.employee.employee_code}</strong> · Status:{' '}
-          <StatusBadge tone="info">{profile.employee.employment_status}</StatusBadge>
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="text-sm font-medium text-brand-600">Employee Self-Service</p>
+          <h2 className="text-2xl font-semibold text-theme-text-primary">My HR Profile</h2>
+          <p className="text-sm text-theme-text-muted">
+            Employee Code: <strong>{profile.employee.employee_code}</strong> · Status:{' '}
+            <StatusBadge tone="info">{profile.employee.employment_status}</StatusBadge>
+          </p>
+        </div>
+        <PageGuide view="myHr" authorized={ownedProfile} steps={[
+          section !== 'leave' && 'overview',
+          section === 'leave' && !recordErrors.leaveRequests && 'leave',
+          section === 'leave' && leaveTypesCurrentForDates && leaveTypes.length > 0 &&
+            !recordLoading.leaveTypes && !recordErrors.leaveTypes && 'request',
+          currentLeave.some((request) => ['draft', 'rejected'].includes(request.status)) && 'edit',
+          currentLeave.some((request) => request.allowed_actions?.includes('cancel')) && 'cancel'
+        ]} />
       </div>
 
       <nav aria-label="HR self-service sections" className="flex flex-wrap gap-2">
@@ -772,7 +788,11 @@ export function HRMePage() {
 
       <section hidden={section !== 'leave'}>
         <div className="rounded-lg border border-theme-border bg-theme-card p-5 shadow-xs">
-          <h3 className="text-base font-semibold text-theme-text-primary">My Leave Balances</h3>
+          <div className="flex items-center gap-1">
+            <h3 className="text-base font-semibold text-theme-text-primary">My Leave Balances</h3>
+            <HelpTooltip topic="myLeaveBalance" authorized={ownedProfile && !recordErrors.balances &&
+              balances.some((balance) => balance.entitlement_status === 'configured' && balance.due_entitlement_days !== null)} />
+          </div>
           <div className="mt-3 space-y-2 text-sm">
             {recordLoading.balances ? (
               <p role="status" className="text-theme-text-muted">Loading leave balances…</p>

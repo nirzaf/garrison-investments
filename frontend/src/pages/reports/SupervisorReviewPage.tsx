@@ -10,6 +10,7 @@ import {
   type SupervisorUpdateRecord
 } from '../../api/supervisorUpdates';
 import { useAuth } from '../../context/useAuth';
+import { PageGuide } from '../../components/help/PageGuide';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
 import { SupervisorUpdateDetails } from './SupervisorEvidence';
 
@@ -44,9 +45,19 @@ export function SupervisorReviewPage() {
       }),
   });
 
+  const reviewable = updates.isSuccess && !updates.isFetching && !updates.isPlaceholderData
+    ? updates.data.items.filter((update) => update.submission_revision != null)
+    : [];
+
   return (
     <section className="space-y-4">
-      <h2 className="text-2xl font-semibold text-theme-text-primary">Supervisor site updates</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-2xl font-semibold text-theme-text-primary">Supervisor site updates</h2>
+        <PageGuide view="supervisorReview" reserve authorized={updates.isSuccess} freshAt={updates.dataUpdatedAt} steps={['read',
+          reviewable.some((update) => update.allowed_actions?.includes('review_qs')) && 'qs',
+          reviewable.some((update) => update.allowed_actions?.includes('review_engineer')) && 'engineer'
+        ]} />
+      </div>
       {updateId && <Link className="text-brand-600 underline" to="/reports/supervisor-update">All updates</Link>}
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block text-sm">

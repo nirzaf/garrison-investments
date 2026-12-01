@@ -451,3 +451,133 @@ Vitest passed 136 tests. Both Docker images built, and the backend image
 passed `pip check` and application import. The focused Chrome rerun passed
 technical deep-link focus and feedback close, reopen and idempotent retry.
 These results and the measurements use local disposable services.
+
+## Contextual guidance
+
+### Candidate and measurement method
+
+The inspected local `main`, fetched remote `main` and reference revision all
+resolved to `def53822960181d19ca6fa8f51e2a41b996e9abb`. The initial working
+tree already had edits in `AGENTS.md`, `docs/README.md`,
+`docs/UI_UX_REFINEMENT.md`, `docs/local-handoffs/GARR-87-OPS-04.md` and
+`skills-lock.json`. The local recovery directory
+`/tmp/garrisons-guidance-checkpoint.BrUmzO` contains the preexisting diff and
+dirty-file archive and a pristine `git archive HEAD frontend`. The archive
+was made when the detailed contract arrived, after initial guidance work had
+started. Its baseline frontend comes from the pinned commit.
+
+The final frontend patch covers 39 files. Its SHA-256 fingerprint is
+`8f8f039a91a75befd46835880ac4373add7b78852dbed3708cc6659fc7be238f`,
+calculated over sorted changed paths and their file hashes.
+
+The same arm64 macOS host, frozen Bun 1.4.5 lockfile, Node 24.19.0, Vite 8.3.8
+and `VITE_API_BASE_URL=/api/v1` were used for both fresh builds. From each
+frontend directory, `node scripts/measure-startup.mjs` built an isolated
+manifest and measured the deduplicated JavaScript closures. Distribution
+bytes include all emitted files. Closure gzip numbers measure static output
+and are independent of browser request timings.
+
+| Measure | Pinned baseline | Candidate | Change |
+| --- | ---: | ---: | ---: |
+| Business startup JS | 546,320 B | 568,226 B | +21,906 B |
+| Business startup JS gzip | 171,142 B | 179,302 B | +8,160 B |
+| Technical startup JS gzip | 88,294 B | 88,343 B | +49 B |
+| Distribution | 2,593,156 B | 2,630,390 B | +37,234 B |
+
+The business startup addition is 32 bytes under the 8 KiB gzip budget. The
+technical branch imports no guidance renderer or guidance stylesheet. The
+shared Vite entry grew by 103 raw bytes, including preload bookkeeping for
+the other branch. The technical closure therefore misses the strict zero-byte
+growth target by 49 gzip bytes even though its guidance imports remain empty.
+The raw manifests and measurements are represented in `baseline-bundle.json`
+and `candidate-bundle.json` in the recovery directory.
+
+### Browser methodology
+
+[The guidance browser scenarios](../frontend/e2e/contextual-guidance.e2e.ts)
+run in Chrome 158.0.8127.89 with synthetic credentials and OTPs against
+disposable PostgreSQL 19.0, Redis 7.4.12 and object storage. Browser assertions
+inspect actual hover, touch, keyboard,
+accessibility descriptions, top-layer hit testing and geometry. The BOQ
+interaction test records five pointer-to-visible samples, raw layout-shift
+entries and API/readiness requests during an idle interval and help use.
+Guide expansion is a deliberate input and is recorded separately as a pixel
+change in the underlying control position.
+
+The final five hover-to-visible samples were **212, 219, 214, 221 and 226 ms**
+with a 219 ms median. They include browser and assertion scheduling after the
+configured 200 ms delay. The observer recorded zero raw layout-shift entries.
+The tested BOQ action held the same bounding box in all five cycles. Opening
+the inline disclosure moved that action down 210 px and closing it restored
+its original position. The idle interval and the hover, guide-open and
+guide-close cycles each recorded zero API or readiness requests.
+
+The touch drawer was exercised at 320 CSS px. The BOQ scenario checked 375,
+390, 768, 1024 and 1440 CSS px, a 667 × 375 landscape viewport and 2× Chromium
+visual viewport scaling. The browser exercised dark mode, reduced motion and
+forced colors. Cross-tab dismissal kept the project picker in the same place
+in both tabs. Screenshots and raw samples are in `verified-evidence` under
+the recovery directory.
+
+The tested interaction model follows the
+[WAI disclosure pattern](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/),
+[WAI tooltip pattern](https://www.w3.org/WAI/ARIA/apg/patterns/tooltip/) and
+[hover and focus accessibility criterion](https://www.w3.org/WAI/WCAG22/Understanding/content-on-hover-or-focus.html).
+The browser layer behavior comes from the
+[native Popover API](https://developer.mozilla.org/en-US/docs/Web/API/Popover_API/Using).
+
+The semantic text and background colors produce measured contrast ratios of
+17.87:1 in light mode and 13.78:1 in dark mode for tooltip text. The inline
+guide ratios are 17.10:1 and 12.54:1, respectively. These calculations use the
+effective theme tokens for the two surfaces. Browser coverage separately
+exercises forced colors, reduced motion and focus behavior.
+
+### Verification receipts
+
+| Directory | Executed check | Result |
+| --- | --- | --- |
+| `frontend/` | `bun install --frozen-lockfile` | Exit 0. The manifest and lockfile stayed byte-identical. |
+| `frontend/` | `bun run lint`, `bun run api:types:check`, `bun run build --manifest` | Exit 0. API clients matched the existing OpenAPI contract and the production build included the business help styles. |
+| `frontend/` | `bun run test` | Exit 0. 160 passed across 23 Vitest files. |
+| `frontend/` | `bun run test:browser --list` | Exit 0. 138 scenarios across 22 files, including nine guidance scenarios. The existing selector collected the new spec by filename and selected full coverage for a primitive or registry edit. |
+| `frontend/` | `BROWSER_TEST_PREBUILT=true bun run test:browser --workers=2 e2e/contextual-guidance.e2e.ts e2e/reliability-accessibility.e2e.ts e2e/offline-isolation.e2e.ts e2e/project-setup.e2e.ts e2e/business-roles.e2e.ts e2e/materials-analytics.e2e.ts e2e/quotations.e2e.ts` | Exit 0. 85 passed in 5.0 minutes on the preceding candidate. The later drawer adjustment is covered by the focused navigation rerun and final ordinary suite. |
+| `frontend/` | Navigation and guidance rerun with `--workers=2 -g 'touch navigation\|tooltip bounds\|mobile navigation contains'` | Exit 0. Three passed on the final build in 9.3 seconds. |
+| `frontend/` | `BROWSER_TEST_PREBUILT=true bun run test:browser --workers=2` with a separate local artifact directory | Exit 0. 137 passed in 5.7 minutes and the dedicated custody case skipped by design in this invocation. All nine context guidance cases passed. |
+| `frontend/` | `SUPPORT_CUSTODY_MODE=single_owner BROWSER_TEST_PREBUILT=true bun run test:browser --workers=1 e2e/support-identity.e2e.ts -g 'single owner confirms a protected account action'` with a separate local artifact directory | Exit 0. One passed in 6.9 seconds against a dedicated custody database. |
+| `backend/` | `.venv/bin/pytest -q -rs tests/test_permissions.py tests/test_authorization_matrix.py tests/test_role_scope_guards.py tests/test_rbac_action_projections.py tests/test_browser_test_selection.py` | Exit 0. 171 passed on disposable PostgreSQL in 28.57 seconds. |
+| Root | Mirrored navigation `cmp`, `graphify update .`, `git diff --check` | Exit 0. The source graph was rebuilt and the navigation policies match. |
+
+During the first combined browser run, closed guide content and explicitly
+labeled quotation headers caused five locator collisions. The guide now
+mounts its content only when expanded, and quotation form labels remain
+distinct. The linked-employee scenario timed out because its synthetic
+employees were outside the first picker page. The scenario now uses the
+existing search fields before selecting the same IDs and retains its original
+workflow assertions. The first full run also exposed the drawer Tab-order
+regression and two leave tests that relied on the heading's parent element.
+The tooltip now follows the drawer links, and the leave checks select the
+exact seeded request. The zoom scenario checks the rendered inline fallback
+when a native popup cannot fit.
+
+### Finding disposition
+
+| Finding | Status | Evidence and remaining scope |
+| --- | --- | --- |
+| HLP-00 | Complete | Pinned and fetched SHAs matched. The preserved files and checkpoint timing are recorded above. |
+| HLP-01 | Complete | The inventory traces eligibility to existing scopes and record actions. The owner, generation and denied-view selectors have targeted unit and browser evidence. |
+| HLP-02 | Complete | Static, typed IDs and bounded copy compiled. Source references and hints are centralized in the registry. |
+| HLP-03 | Complete | Reload, account and view isolation, cross-tab dismissal, malformed records, revision changes and blocked storage were exercised. |
+| HLP-04 | Complete on Chrome | Real hover, focus, touch, Escape, modal, drawer and overflow-table checks passed. The constrained inline fallback and unavailable native API were exercised. |
+| HLP-05 | Partial | Inline expansion, collapse and the two-tab hint geometry were measured. Unsolicited layout shifts during hydration across every portal route remain unmeasured. |
+| HLP-06 | Partial | The integrations and owning action gates are in place. Browser coverage pairs allowed and denied cases for selected states. Dedicated guidance coverage for every material and supervisor review action remains open. |
+| HLP-07 | Partial | Role-specific Finance and quotation guidance, owned My HR leave and HR rerouting passed. Dedicated guidance coverage for every quotation attachment and payroll snapshot state remains open. |
+| HLP-08 | Complete for warmed views | Help opened with networking disabled on the reporting view. Existing session, access-loss and offline isolation regressions passed. |
+| HLP-09 | Complete | Vitest covered eligibility, preferences, timers and geometry. Existing error normalization tests ran in the same suite. |
+| HLP-10 | Complete for the local suite | The ordinary Chrome suite and the separate custody case passed. Touch and zoom evidence uses Chrome emulation. Physical devices and other browser engines were outside the measured run. |
+| HLP-11 | Partial | The business gzip budget passed. The technical entry misses the strict zero-byte growth target by 49 gzip bytes. |
+
+Use the [integration inventory](UI_UX_REFINEMENT.md#contextual-guidance) for
+the source-to-copy mapping. Roll back guidance by reverting its scoped
+frontend and documentation changes. Existing dismissal markers are inert
+when the registry no longer references them. They require no storage cleanup
+or changes to records.

@@ -23,6 +23,7 @@ import { StatusBadge } from '../shared/StatusBadge';
 import { loginNavigationId, navigationGroups, preferredNavigation, resolveScreen, safeReturnPath, visibleNavigation, type NavItem } from './navigation';
 import { ROLE_LABELS } from './roleLabels';
 import { Drawer } from '../shared/Drawer';
+import { HelpTooltip } from '../help/HelpTooltip';
 import { DataState } from '../shared/DataState';
 
 export function AppLayout() {
@@ -132,7 +133,13 @@ export function AppLayout() {
       </aside>
 
       <Drawer key={sidebarKey} open={isSidebarOpen} title="Navigation" onClose={closeSidebar}>
-        <SidebarNav items={visibleNavItems} onNavigate={closeSidebar} />
+        <div data-help-avoid=""><SidebarNav items={visibleNavItems} onNavigate={closeSidebar} /></div>
+        {user?.permissions?.includes('reports:submit') && (
+          <div className="help-drawer-info mt-2 flex items-center justify-between gap-2 border-t border-theme-border pt-1 text-sm text-theme-text-secondary">
+            <span>Offline access</span>
+            <HelpTooltip topic="offlineNavigation" />
+          </div>
+        )}
       </Drawer>
 
       <div className="min-w-0 pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0">

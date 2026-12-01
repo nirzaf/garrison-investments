@@ -20,6 +20,10 @@ import {
   type QuotationFields,
   type QuotationStatus
 } from '../../api/quotations';
+import { Button } from '../../components/shared/Button';
+import { EmptyState } from '../../components/shared/EmptyState';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
+import { PageGuide } from '../../components/help/PageGuide';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/useAuth';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
@@ -138,6 +142,7 @@ function QuotationRegister({
   const policy = useBusinessPolicy();
   const editorHeading = useRef<HTMLHeadingElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
+  const addQuotation = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     return () => previewRequest.current?.abort();
@@ -204,7 +209,9 @@ function QuotationRegister({
   function closeEditor() {
     setEditor(null);
     const opener = returnFocus.current;
-    window.requestAnimationFrame(() => opener?.focus());
+    window.requestAnimationFrame(() => {
+      (opener?.isConnected ? opener : addQuotation.current)?.focus();
+    });
   }
 
   function saved(record: Quotation) {
@@ -304,20 +311,28 @@ function QuotationRegister({
     );
   }
 
+  const filtered = Boolean(search.trim() || debouncedSearch || status || dates.from || dates.to);
+  const emptyRegister = online && register.isSuccess && register.data.total === 0 && !filtered && offset === 0;
+  const currentRows = online && register.isSuccess ? register.data.items : [];
+  const newQuotation = canManage && <Button
+    ref={addQuotation}
+    data-help-avoid=""
+    variant="primary"
+    disabled={!online || !!editor}
+    onClick={(event) => openEditor({ mode: 'create' }, event.currentTarget)}
+  >Add quotation</Button>;
+
   return (
     <section className="space-y-4">
-      {canManage && (
-        <div className="flex justify-end">
-          <button
-            type="button"
-            className={PRIMARY}
-            disabled={!online || !!editor}
-            onClick={(event) => openEditor({ mode: 'create' }, event.currentTarget)}
-          >
-            Add quotation
-          </button>
-        </div>
-      )}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {!emptyRegister && newQuotation}
+        {currentRows.length > 0 && <div className="md:hidden"><HelpTooltip topic="quotationStatus" /></div>}
+        <PageGuide view="quotations" freshAt={register.dataUpdatedAt} steps={['find',
+          canManage && !editor && currentRows.some((row) => row.can_edit && row.attachment) && 'replace',
+          currentRows.some((row) => Boolean(row.attachment)) && 'pdf',
+          canManage && !editor && currentRows.some((row) => row.can_edit) && 'edit',
+          online && canManage && !editor && 'create']} />
+      </div>
       {!online && <p role="status">Connect to the internet to use the Quotation Register.</p>}
       {notice && (
         <p role="status" className="text-sm">
@@ -508,8 +523,11 @@ function QuotationRegister({
                             'PDF',
                             'Actions'
                           ].map((label) => (
-                            <th scope="col" className="p-2" key={label}>
-                              {label}
+                            <th scope="col" className="p-2" key={label}
+                              aria-label={label === 'Status' ? label : undefined}>
+                              {label === 'Status' ? <div className="flex items-center gap-1">
+                                {label}<HelpTooltip topic="quotationStatus" />
+                              </div> : label}
                             </th>
                           ))}
                         </tr>
@@ -544,8 +562,8 @@ function QuotationRegister({
                                 {STATUSES[record.status].label}
                               </StatusBadge>
                             </td>
-                            <td className="p-2">{pdfActions(record)}</td>
-                            <td className="p-2">{editActions(record)}</td>
+                            <td className="p-2" data-help-avoid="">{pdfActions(record)}</td>
+                            <td className="p-2" data-help-avoid="">{editActions(record)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -553,13 +571,16 @@ function QuotationRegister({
                   </div>
                 </div>
               ) : (
-                <p>
-                  {debouncedSearch || status || dates.from || dates.to
-                    ? 'No quotations match these filters.'
-                    : offset
-                      ? 'No quotations on this page.'
-                      : 'No quotations have been recorded yet.'}
-                </p>
+                <EmptyState title={emptyRegister ? 'No quotations have been recorded yet.' : 'No quotations on this page.'}
+                  description={filtered ? 'No quotations match these filters.' : emptyRegister && canManage
+                    ? 'Record an issued quotation to track its status.'
+                    : 'Quotations available to your account will appear here.'}
+                  action={filtered ? (
+                    <Button variant="primary" onClick={() => {
+                      setSearch(''); setStatus(''); setDateDraft({ from: '', to: '' });
+                      setDates({ from: '', to: '' }); setDateError(''); setOffset(0);
+                    }}>Clear filters</Button>
+                  ) : emptyRegister && newQuotation} />
               )}
               {(offset > 0 || result.total > PAGE_SIZE) && (
                 <nav className="mt-3 flex items-center gap-3 text-sm" aria-label="Quotation pages">

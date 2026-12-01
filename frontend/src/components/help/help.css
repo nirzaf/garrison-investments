@@ -1,0 +1,37 @@
+@reference '../../styles/index.css';
+
+.help-info-trigger {
+  @apply inline-flex size-11 shrink-0 items-center justify-center rounded-md text-theme-text-secondary hover:bg-theme-card-elevated md:size-8;
+}
+
+@media (pointer: coarse) {
+  .help-info-trigger {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
+.help-tooltip {
+  @apply fixed inset-auto m-0 w-64 rounded-lg border border-theme-border bg-theme-card p-3 text-sm font-normal text-theme-text-primary shadow-lg;
+  overflow-wrap: anywhere;
+  visibility: hidden;
+}
+
+.help-drawer-info .help-tooltip {
+  width: 14rem;
+  padding: 0.5rem;
+}
+
+.help-hint-slot {
+  min-height: 3.25rem;
+}
+
+.help-inline-hint {
+  @apply grid min-h-[3.25rem] grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-lg border border-theme-border bg-theme-card-elevated px-2 py-0.5 text-sm text-theme-text-secondary;
+  overflow-wrap: anywhere;
+}
+
+.help-disclosure {
+  @apply mt-1 max-w-full rounded-lg border border-theme-border bg-theme-card-elevated p-3 text-sm;
+  overflow-wrap: anywhere;
+}
