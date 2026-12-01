@@ -1,12 +1,12 @@
 import type { AxiosProgressEvent } from 'axios';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { labelledAmount, useBusinessPolicy } from '../../api/businessPolicy';
 import { onBrowserSessionCleared } from '../../api/browserSession';
 import { downloadProtectedBlob } from '../../api/fileUrls';
-import { formatApiError } from '../../api/errors';
+import { formatApiError, isAccessDenied } from '../../api/errors';
 import { QUOTATION_PDF_ACCEPT, validateQuotationPdf } from '../../api/fileValidation';
 import {
   attachQuotationPdf,
@@ -106,7 +106,10 @@ function QuotationRegister({
   role: string;
   canManage: boolean;
 }) {
-  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine);
+  const [{ online, connectionRevision }, setConnection] = useState(() => ({
+    online: navigator.onLine,
+    connectionRevision: 0
+  }));
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<QuotationStatus | ''>('');
   const [offset, setOffset] = useState(0);
@@ -143,7 +146,7 @@ function QuotationRegister({
     enabled: online
   });
   const documentDetail = useQuery({
-    queryKey: [...queryScope, 'document-record', documents?.id],
+    queryKey: [...queryScope, 'document-record', documents?.id, connectionRevision],
     queryFn: ({ signal }) => getQuotation(documents!.id, signal),
     enabled: online && Boolean(documents),
     retry: false,
@@ -155,6 +158,19 @@ function QuotationRegister({
   const addQuotation = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    function syncConnection() {
+      const nextOnline = navigator.onLine;
+      setConnection((current) => current.online === nextOnline ? current : {
+        online: nextOnline,
+        connectionRevision: current.connectionRevision + 1
+      });
+    }
+    const unsubscribe = subscribeOnline(syncConnection);
+    syncConnection();
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
     return () => previewRequest.current?.abort();
   }, [online, search, status, dates, offset]);
 
@@ -163,7 +179,11 @@ function QuotationRegister({
       previewRequest.current?.abort();
       setPreview(null);
     }
-    const unsubscribe = onBrowserSessionCleared(clearPreview);
+    const unsubscribe = onBrowserSessionCleared(() => {
+      clearPreview();
+      setDocuments(undefined);
+      setNotice('');
+    });
     window.addEventListener('offline', clearPreview);
     window.addEventListener('online', clearPreview);
     window.addEventListener('focus', clearPreview);
@@ -358,6 +378,8 @@ function QuotationRegister({
   const emptyRegister = online && register.isSuccess && register.data.total === 0 && !filtered && offset === 0;
   const currentRows = online && register.isSuccess ? register.data.items : [];
   const documentRecord = online && documentDetail.isSuccess ? documentDetail.data : undefined;
+  const accessDenied = isAccessDenied(documentDetail.error);
+  const composeUnavailable = documents?.mode === 'compose' && documentRecord?.can_edit === false;
   const newQuotation = canManage && <Button
     ref={addQuotation}
     data-help-avoid=""
@@ -389,20 +411,28 @@ function QuotationRegister({
       {documents && online && documentDetail.isError && (
         <div className="space-y-2">
           <p role="alert">{formatApiError(documentDetail.error, 'Could not open this quotation.')}</p>
+          {!accessDenied && <Button loading={documentDetail.isFetching}
+            onClick={() => void documentDetail.refetch()}>Retry checking quotation access</Button>}
           <Button onClick={closeDocuments}>Close quotation documents</Button>
         </div>
       )}
-      {documents?.mode === 'compose' && documentRecord?.can_edit && canManage && (
+      {composeUnavailable && (
+        <div className="space-y-2">
+          <p role="status">Editing this quotation is no longer available.</p>
+          <Button onClick={closeDocuments}>Close quotation documents</Button>
+        </div>
+      )}
+      {documents?.mode === 'compose' && canManage && !accessDenied && !composeUnavailable && (
         <QuotationPdfComposer
-          key={documentRecord.id}
+          key={documents.id}
           record={documentRecord}
           onClose={closeDocuments}
           onRefresh={() => void documentDetail.refetch()}
-          onSaved={(_record, version) => {
+          onSaved={(version) => {
             setNotice(`Saved quotation PDF version ${version}.`);
             closeDocuments();
             void cache.invalidateQueries({ queryKey: queryScope });
-            void cache.invalidateQueries({ queryKey: ['quotation-pdf-history', userId, documentRecord.id] });
+            void cache.invalidateQueries({ queryKey: ['quotation-pdf-history', userId, documents.id] });
           }}
         />
       )}

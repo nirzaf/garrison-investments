@@ -4,10 +4,11 @@ import asyncio
 import threading
 from decimal import Decimal
 from hashlib import sha256
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.config import get_settings
 from app.database import AsyncSessionLocal, engine
@@ -17,6 +18,7 @@ from app.models.finance import Invoice
 from app.models.project_member import ProjectMember
 from app.models.report_export import ReportExport
 from app.services import pdf_delivery
+from app.services.report_export_service import ReportExportService
 from app.services.storage_service import minio_client
 from app.utils.time import utc_now
 from tests.concurrency_helpers import require_database
@@ -179,7 +181,7 @@ async def test_live_member_revocation_stops_rendered_project_document(monkeypatc
         )
 
 
-async def test_daily_report_original_is_canonical_when_file_disappears(tmp_path):
+async def test_daily_report_original_is_canonical_when_file_is_unavailable(tmp_path, monkeypatch):
     async with create_test_client() as client:
         team = await setup_project_team(client)
         author = {"Authorization": f"Bearer {team['engineer_token']}"}
@@ -207,6 +209,9 @@ async def test_daily_report_original_is_canonical_when_file_disappears(tmp_path)
         )
         assert first.status_code == 200 and concurrent.status_code == 200
         assert first.content == concurrent.content
+        digest = sha256(first.content).hexdigest()
+        assert first.headers["X-Document-SHA256"] == digest
+        assert concurrent.headers["X-Document-SHA256"] == digest
         (tmp_path / "official-report.pdf").write_bytes(first.content)
         evidence = await client.get(f"{path}/evidence.pdf", headers=approver)
         assert evidence.status_code == 200, evidence.text
@@ -228,6 +233,20 @@ async def test_daily_report_original_is_canonical_when_file_disappears(tmp_path)
             ).all()
             assert len(exports) == 1
             reference = exports[0].object_key
+            assert exports[0].sha256 == digest
+        assert sha256(evidence.content).hexdigest() != digest
+        incorrect_file = Mock()
+        incorrect_file.read.return_value = evidence.content
+        storage = Mock()
+        storage.get_object.return_value = incorrect_file
+        with monkeypatch.context() as patched:
+            patched.setattr(ReportExportService, "_client", lambda _: storage)
+            incorrect = await client.get(f"{path}/pdf", headers=approver)
+        assert incorrect.status_code == 503
+        assert incorrect.json()["error_code"] == "FILE_OBJECT_INVALID"
+        assert "X-Document-SHA256" not in incorrect.headers
+        incorrect_file.close.assert_called_once()
+        incorrect_file.release_conn.assert_called_once()
         settings = get_settings()
         await asyncio.to_thread(
             minio_client(settings).remove_object, settings.minio_bucket, reference
@@ -242,4 +261,11 @@ async def test_daily_report_original_is_canonical_when_file_disappears(tmp_path)
                     )
                 )
             ).all()
-            assert len(retained) == 1 and retained[0].object_key == reference
+            assert len(retained) == 1
+            assert retained[0].object_key == reference and retained[0].sha256 == digest
+            assert await session.scalar(
+                select(func.count(ActivityLog.id)).where(
+                    ActivityLog.entity_id == UUID(report_id),
+                    ActivityLog.action == "report_exports.downloaded",
+                )
+            ) == 2

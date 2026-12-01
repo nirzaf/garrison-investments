@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 
 import { onBrowserSessionCleared } from '../../api/browserSession';
 import { isAccessDenied, normalizeApiError, type NormalizedApiError } from '../../api/errors';
@@ -17,6 +17,7 @@ import { Button } from '../../components/shared/Button';
 import { PdfDocumentActions } from '../../components/shared/PdfDocumentActions';
 
 type Line = QuotationPdfComposition['lines'][number] & { key: number };
+type SaveStatus = 'idle' | 'saving' | 'checking' | 'unconfirmed';
 const emptyLine = { description: '', unit: '', quantity: '', unit_rate: '', discount_amount: '' };
 const numericFields = { quantity: 'Quantity', unit_rate: 'Unit rate', discount_amount: 'Discount' } as const;
 const fieldLabels = { 'composition.lines': 'Quotation items', 'composition.valid_until': 'Valid until' };
@@ -24,9 +25,9 @@ const fieldLabels = { 'composition.lines': 'Quotation items', 'composition.valid
 export function QuotationPdfComposer({
   record, onClose, onSaved, onRefresh
 }: {
-  record: Quotation;
+  record?: Quotation;
   onClose: () => void;
-  onSaved: (record: Quotation, version: number) => void;
+  onSaved: (version: number) => void;
   onRefresh: () => void;
 }) {
   const title = useId();
@@ -39,20 +40,82 @@ export function QuotationPdfComposer({
   const [editVersion, setEditVersion] = useState(0);
   const [preview, setPreview] = useState<{ digest: string; revision: number; editVersion: number }>();
   const [confirmed, setConfirmed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [uncertain, setUncertain] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const [error, setError] = useState<NormalizedApiError>();
   const active = useRef<AbortController | null>(null);
   const attempt = useRef<{ key: string; body: QuotationPdfGenerateRequest } | null>(null);
+  const recordId = record?.can_edit ? record.id : undefined;
+  const checking = saveStatus === 'checking';
+  const busy = checking || saveStatus === 'saving';
+  const uncertain = checking || saveStatus === 'unconfirmed';
 
   useEffect(() => {
-    heading.current?.focus({ preventScroll: true });
-    const stop = onBrowserSessionCleared(() => active.current?.abort());
+    if (recordId) heading.current?.focus({ preventScroll: true });
+  }, [recordId]);
+
+  useEffect(() => {
+    function onOffline() {
+      if (!attempt.current) return;
+      active.current?.abort();
+      active.current = null;
+      setSaveStatus('checking');
+    }
+    const stop = onBrowserSessionCleared(() => {
+      attempt.current = null;
+      active.current?.abort();
+    });
+    window.addEventListener('offline', onOffline);
     return () => {
       stop();
+      window.removeEventListener('offline', onOffline);
       active.current?.abort();
     };
   }, []);
+
+  const announceRecoveredSave = useEffectEvent(onSaved);
+  const closeOnAccessLoss = useEffectEvent(() => {
+    onClose();
+    onRefresh();
+  });
+
+  useEffect(() => {
+    const submission = attempt.current;
+    if (!checking || !recordId || !submission || !navigator.onLine) return;
+    const { expected_revision, preview_digest } = submission.body;
+    const controller = new AbortController();
+    active.current = controller;
+
+    async function checkSavedVersions(quotationId: string) {
+      try {
+        const history = await listQuotationAttachments(quotationId, 0, controller.signal);
+        if (controller.signal.aborted) return;
+        const saved = history.items.find((version) =>
+          version.source_kind === 'generated' &&
+          version.generated_from_revision === expected_revision &&
+          version.generation_digest === preview_digest
+        );
+        if (saved) {
+          attempt.current = null;
+          announceRecoveredSave(saved.version);
+          return;
+        }
+      } catch (failure) {
+        if (controller.signal.aborted) return;
+        if (isAccessDenied(failure)) {
+          closeOnAccessLoss();
+          return;
+        }
+        setError(normalizeApiError(failure, 'Could not check whether the quotation PDF was saved.'));
+      }
+      setSaveStatus('unconfirmed');
+    }
+
+    void checkSavedVersions(recordId);
+    return () => {
+      controller.abort();
+      if (active.current === controller) active.current = null;
+    };
+  }, [checking, recordId]);
 
   const composition: QuotationPdfComposition = {
     ...details,
@@ -66,7 +129,7 @@ export function QuotationPdfComposer({
   const complete = lines.every((line) => Object.keys(emptyLine).every(
     (field) => line[field as keyof typeof emptyLine].trim()
   )) && Boolean(details.tax_amount.trim());
-  const ready = preview && preview.revision === record.record_revision && preview.editVersion === editVersion;
+  const ready = preview && preview.revision === record?.record_revision && preview.editVersion === editVersion;
 
   function edited() {
     setEditVersion((value) => value + 1);
@@ -75,7 +138,7 @@ export function QuotationPdfComposer({
   }
 
   async function save() {
-    if (active.current || !navigator.onLine || !record.can_edit) return;
+    if (active.current || !navigator.onLine || !record?.can_edit) return;
     if (!attempt.current) {
       if (!ready || !confirmed) return;
       attempt.current = {
@@ -88,11 +151,14 @@ export function QuotationPdfComposer({
     const submission = attempt.current;
     const controller = new AbortController();
     active.current = controller;
-    setBusy(true);
+    setSaveStatus('saving');
     setError(undefined);
     try {
       const result = await generateQuotationPdf(record.id, submission.body, submission.key, controller.signal);
-      if (!controller.signal.aborted) onSaved(result.record, result.generated_attachment.version);
+      if (!controller.signal.aborted) {
+        attempt.current = null;
+        onSaved(result.generated_attachment.version);
+      }
     } catch (failure) {
       if (controller.signal.aborted) return;
       if (isAccessDenied(failure)) {
@@ -103,21 +169,21 @@ export function QuotationPdfComposer({
       const problem = normalizeApiError(failure, 'Could not confirm that the quotation PDF was saved.');
       setError(problem);
       if (problem.status === undefined || problem.status >= 500 || problem.status === 408) {
-        setUncertain(true);
+        setSaveStatus('checking');
       } else {
         attempt.current = null;
-        setUncertain(false);
+        setSaveStatus('idle');
         setPreview(undefined);
         setConfirmed(false);
         if (problem.status === 409) onRefresh();
       }
     } finally {
-      if (active.current === controller) {
-        active.current = null;
-        if (!controller.signal.aborted) setBusy(false);
-      }
+      if (active.current === controller) active.current = null;
     }
   }
+
+  // Keep the draft and save attempt in memory while the register rechecks access.
+  if (!record?.can_edit) return null;
 
   return (
     <section aria-labelledby={title} className="space-y-4 rounded-lg border border-theme-border bg-theme-card p-4">
@@ -227,7 +293,10 @@ export function QuotationPdfComposer({
           I reviewed the preview and want to save a new PDF version.
         </label>
       )}
-      {uncertain && <p role="status">The save outcome is unconfirmed. Retry the same request to check it.</p>}
+      {checking && <p role="status">Checking whether the quotation PDF was saved…</p>}
+      {saveStatus === 'unconfirmed' && (
+        <p role="status">The save outcome is unconfirmed. Retry the same request to check it.</p>
+      )}
       <Button variant="primary" loading={busy} disabled={!uncertain && !(ready && confirmed)}
         onClick={() => void save()}>
         {uncertain ? 'Retry the same save' : 'Generate and save PDF'}

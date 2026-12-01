@@ -176,6 +176,7 @@ class ReportExportService:
         object_key = f"reports/{report.project_id}/{report_id}/{uuid4().hex}/{file_name}"
         await release_read_preflight(self.session)
         pdf_bytes = await asyncio.to_thread(self.build_pdf, data)
+        digest = sha256(pdf_bytes).hexdigest()
         try:
             await run_storage_operation(partial(self._upload_pdf, object_key, pdf_bytes))
             report = await self._approved_report(report_id, actor, lock=True)
@@ -191,7 +192,7 @@ class ReportExportService:
                 )
             export = await self.exports.add(ReportExport(
                 report_id=report_id, generated_by=actor_id,
-                file_name=file_name, object_key=object_key,
+                file_name=file_name, object_key=object_key, sha256=digest,
                 content_type=PDF_CONTENT_TYPE, status="ready", generated_at=utc_now(),
             ))
             await self.audit.record(
@@ -200,9 +201,10 @@ class ReportExportService:
                 entity_type="daily_reports",
                 entity_id=report_id,
                 new_values={
+                    "export_id": str(export.id),
                     "template": self.settings.report_pdf_template_name,
                     "template_version": TEMPLATE_VERSION,
-                    "sha256": sha256(pdf_bytes).hexdigest(),
+                    "sha256": digest,
                 },
             )
             await self.session.commit()
@@ -276,7 +278,9 @@ class ReportExportService:
             export = await self.generate_pdf_export(report_id, actor, reuse_existing=True)
         await release_read_preflight(self.session)
         try:
-            pdf = await run_storage_operation(partial(self._download_pdf, export.object_key))
+            pdf = await run_storage_operation(
+                partial(self._download_pdf, export.object_key, export.sha256)
+            )
         except S3Error as exc:
             if exc.code not in {"NoSuchKey", "NoSuchBucket"}:
                 raise
@@ -291,6 +295,7 @@ class ReportExportService:
             current_export is None or current_export.status != "ready"
             or current_export.report_id != report_id
             or current_export.object_key != export.object_key
+            or current_export.sha256 != export.sha256
         ):
             raise AppException(
                 "The original report PDF is unavailable.",
@@ -304,7 +309,8 @@ class ReportExportService:
             new_values={
                 "export_id": str(export.id),
                 "file_name": export.file_name,
-                "sha256": sha256(pdf).hexdigest(),
+                "sha256": export.sha256 or sha256(pdf).hexdigest(),
+                "checksum_verified": export.sha256 is not None,
             },
         )
         await self.session.commit()
@@ -328,13 +334,18 @@ class ReportExportService:
             content_type=PDF_CONTENT_TYPE,
         )
 
-    def _download_pdf(self, object_key: str) -> bytes:
+    def _download_pdf(self, object_key: str, expected_sha256: str | None) -> bytes:
         response = self._client().get_object(self.settings.minio_bucket, object_key)
         try:
             content = response.read(MAX_PDF_BYTES + 1)
             if len(content) > MAX_PDF_BYTES or not content.startswith(b"%PDF-"):
                 raise AppException(
                     "The original report PDF could not be read.",
+                    status_code=503, error_code="FILE_OBJECT_INVALID",
+                )
+            if expected_sha256 is not None and sha256(content).hexdigest() != expected_sha256:
+                raise AppException(
+                    "The retained report PDF does not match its original checksum.",
                     status_code=503, error_code="FILE_OBJECT_INVALID",
                 )
             return content

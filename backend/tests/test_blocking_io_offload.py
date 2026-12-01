@@ -172,8 +172,9 @@ async def test_report_pdf_build_upload_and_download_offload_without_orm_objects(
         recorder.calls.append(Call("_upload_pdf", threading.get_ident(), (object_key, data)))
         stored["pdf"] = data
 
-    def download_pdf(self, object_key):
+    def download_pdf(self, object_key, expected_sha256):
         recorder.calls.append(Call("_download_pdf", threading.get_ident(), (object_key,)))
+        assert expected_sha256 is not None
         return stored["pdf"]
 
     monkeypatch.setattr(ReportExportService, "build_pdf", build_pdf)

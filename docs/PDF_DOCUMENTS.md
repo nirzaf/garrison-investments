@@ -75,6 +75,8 @@ from its caches.
 
 The approved daily report worker retains its existing outbox and mail flow.
 It stages new bytes before locking the report and publishes one ready version.
+The export stores its generation SHA-256. Downloads compare the bytes to that
+checksum and return `FILE_OBJECT_INVALID` when it differs.
 If a retained report object is missing, its original reference is preserved
 and the download returns `FILE_OBJECT_MISSING`. Restore the exact original
 from a verified backup. Evidence copies are produced separately.
@@ -84,6 +86,12 @@ schema, retained objects and idempotency receipts during a verified application
 rollback. The previous uploader can still write on the new schema. Use the
 existing backup enumeration to recover every attachment version and ready
 report export, and verify hashes when restoring them. [Release and recovery runbook](OPERATIONS_AND_DEPLOYMENT.md)
+
+Migration `202605310120` also recovers original report checksums when a single
+export can be paired with a single generation audit event that recorded a valid
+checksum. Older exports without recorded provenance keep their existing bounded
+download checks and omit the canonical SHA-256 header.
+[Report export schema](schema/report_exports.md)
 
 ## Local verification
 

@@ -46,14 +46,16 @@ leaves the quotation's existing date and client-response status intact.
 
 Open **PDF history** for the record summary and individual uploaded or
 generated versions. Directors can view and download records within company
-scope. If a save outcome is uncertain, use **Retry the same save** to recover
-that attempt. [Business PDF access and recovery](PDF_DOCUMENTS.md)
+scope. Keep the tab open after an interrupted PDF save. Once reconnected, the
+portal checks access and looks for the saved version. If the result is still
+unconfirmed, **Retry the same save** submits the original request with its
+original key. [Business PDF access and recovery](PDF_DOCUMENTS.md)
 
 If a save or upload response is interrupted, retry the same submission. The
 portal reuses its request key and returns the current record for an exact
 retry. If someone changed the record in the meantime, use **Reload latest
-quotation** after reviewing any unsaved input. Download links expire after
-five minutes. Select **Preview PDF** and then **Open PDF preview** to open
+quotation** after reviewing any unsaved input. Downloads use authenticated API
+requests. Select **Preview PDF** and then **Open PDF preview** to open
 the current file in the browser's PDF viewer. If a retained file is reported
 unavailable, contact support so they can recover the exact object. The
 register requires an online connection.

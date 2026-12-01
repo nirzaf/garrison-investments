@@ -4,7 +4,7 @@ Daily report export status, object-storage keys, and email delivery state.
 
 [Schema index](README.md) · [SQLAlchemy model](../../backend/app/models/report_export.py)
 
-The report export record tracks generation and email outcomes separately. The file itself is stored under `object_key`.
+The report export record tracks generation and email outcomes separately. The file itself is stored under `object_key`. When `sha256` is present, the download verifies the bytes against that original generation checksum.
 
 ## Columns
 
@@ -15,6 +15,7 @@ The report export record tracks generation and email outcomes separately. The fi
 | `generated_by` | `uuid` | Yes | — |
 | `file_name` | `varchar(255)` | No | — |
 | `object_key` | `varchar(512)` | No | — |
+| `sha256` | `varchar(64)` | Yes | — |
 | `content_type` | `varchar(120)` | No | — |
 | `status` | `varchar(20)` | No | `'ready'` |
 | `error_message` | `text` | Yes | — |
@@ -31,6 +32,7 @@ The report export record tracks generation and email outcomes separately. The fi
 | Constraint | Rule |
 | --- | --- |
 | `pk_report_exports` | `PRIMARY KEY (id)` |
+| `ck_report_exports_sha256` | Present checksums are 64 lowercase hexadecimal characters. |
 
 ## Foreign keys
 

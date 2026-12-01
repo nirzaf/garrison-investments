@@ -129,6 +129,123 @@ test('itemized quotations require a preview and save one authenticated PDF versi
   }
 });
 
+for (const outcome of ['committed', 'uncommitted', 'access denied'] as const) {
+  test(`quotation PDF save reconnects after an interrupted response (${outcome})`, async ({
+    page, context, request
+  }) => {
+    const owner = await signIn(page, 'group_project_manager');
+    await page.goto('/quotations');
+    const number = `Reconnect print fixture ${randomUUID().slice(0, 8)}`;
+    await fillQuotation(page, number);
+    const created = page.waitForResponse((response) =>
+      response.url().endsWith(endpoint) && response.request().method() === 'POST'
+    );
+    await page.getByRole('button', { name: 'Save quotation', exact: true }).click();
+    const record = await (await created).json();
+    const quotationPath = `${endpoint}/${record.id}`;
+    const generatePath = `**${quotationPath}/pdf/generate`;
+    const detailPath = `**${quotationPath}`;
+
+    const row = page.getByRole('row').filter({ hasText: number });
+    await row.getByRole('button', { name: /Compose PDF for/ }).click();
+    const composer = page.getByRole('region', { name: /Compose PDF for/ });
+    const item = composer.getByRole('group', { name: 'Item 1' });
+    const description = item.getByLabel('Description', { exact: true });
+    await description.fill('Synthetic filter valve');
+    await item.getByLabel('Unit', { exact: true }).fill('Nos');
+    await item.getByLabel('Quantity', { exact: true }).fill('1');
+    await item.getByLabel('Unit rate', { exact: true }).fill('123.45');
+    await item.getByLabel('Discount', { exact: true }).fill('0');
+    await composer.getByLabel('Tax amount').fill('0');
+    await composer.getByRole('button', { name: 'Preview itemized quotation PDF' }).click();
+    await expect(page.getByRole('dialog', { name: 'Preview itemized quotation PDF' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await composer.getByRole('checkbox', { name: /I reviewed the preview/ }).check();
+
+    const writes: { key: string; body: string | null }[] = [];
+    let historyReads = 0;
+    page.on('request', (entry) => {
+      if (new URL(entry.url()).pathname === `${quotationPath}/attachments`) historyReads += 1;
+    });
+    let captureSave!: () => void;
+    const saveCaptured = new Promise<void>((resolve) => { captureSave = resolve; });
+    let releaseSave!: () => void;
+    const saveResponseHeld = new Promise<void>((resolve) => { releaseSave = resolve; });
+    let captureAccess!: () => void;
+    const accessCaptured = new Promise<void>((resolve) => { captureAccess = resolve; });
+    let releaseAccess!: () => void;
+    const accessResponseHeld = new Promise<void>((resolve) => { releaseAccess = resolve; });
+
+    await page.route(generatePath, async (route) => {
+      writes.push({ key: route.request().headers()['idempotency-key'], body: route.request().postData() });
+      if (writes.length > 1) return route.continue();
+      if (outcome === 'committed') expect((await route.fetch()).status()).toBe(200);
+      captureSave();
+      await saveResponseHeld;
+      await route.abort('failed').catch(() => {});
+    });
+    try {
+      await composer.getByRole('button', { name: 'Generate and save PDF' }).click();
+      await saveCaptured;
+      await context.setOffline(true);
+      await expect(composer).toHaveCount(0);
+      releaseSave();
+
+      await page.route(detailPath, async (route) => {
+        captureAccess();
+        await accessResponseHeld;
+        if (outcome === 'access denied') {
+          return route.fulfill({ status: 404, json: { detail: 'Quotation unavailable' } });
+        }
+        await route.continue();
+      });
+      await context.setOffline(false);
+      await accessCaptured;
+      await expect(composer).toHaveCount(0);
+      expect(historyReads).toBe(0);
+      releaseAccess();
+
+      switch (outcome) {
+        case 'committed':
+          await expect(page.getByText('Saved quotation PDF version 1.')).toBeVisible();
+          expect(historyReads).toBe(1);
+          expect(writes).toHaveLength(1);
+          break;
+        case 'uncommitted':
+          await expect(composer.getByText(/The save outcome is unconfirmed/)).toBeVisible();
+          await expect(description).toHaveValue('Synthetic filter valve');
+          expect(historyReads).toBe(1);
+          expect(writes).toHaveLength(1);
+          await composer.getByRole('button', { name: 'Retry the same save' }).click();
+          await expect(page.getByText('Saved quotation PDF version 1.')).toBeVisible();
+          expect(writes).toHaveLength(2);
+          expect(writes[0].key).toBeTruthy();
+          expect(writes[1]).toEqual(writes[0]);
+          break;
+        case 'access denied':
+          await expect(page.getByRole('button', { name: 'Close quotation documents' })).toBeVisible();
+          await expect(composer).toHaveCount(0);
+          expect(historyReads).toBe(0);
+          expect(writes).toHaveLength(1);
+          await page.getByRole('button', { name: 'Close quotation documents' }).click();
+          await page.unroute(detailPath);
+          await row.getByRole('button', { name: /Compose PDF for/ }).click();
+          await expect(description).toHaveValue('');
+          break;
+      }
+
+      const versions = await request.get(`${quotationPath}/attachments`, { headers: owner });
+      expect((await versions.json()).total).toBe(outcome === 'access denied' ? 0 : 1);
+    } finally {
+      releaseSave();
+      releaseAccess();
+      await context.setOffline(false);
+      await page.unroute(generatePath);
+      await page.unroute(detailPath);
+    }
+  });
+}
+
 test('owners record, search, edit and replace quotation PDFs, and directors can download', async ({
   browser,
   page,

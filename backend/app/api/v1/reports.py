@@ -1,5 +1,4 @@
 from functools import partial
-from hashlib import sha256
 from typing import Annotated
 from uuid import UUID
 
@@ -134,16 +133,14 @@ async def download_report_pdf(
         report_id,
         current_user,
     )
-    return Response(
-        content=pdf_bytes,
-        media_type=PDF_CONTENT_TYPE,
-        headers={
-            "Content-Disposition": f'attachment; filename="{export.file_name}"',
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-            "X-Document-SHA256": sha256(pdf_bytes).hexdigest(),
-        },
-    )
+    headers = {
+        "Content-Disposition": f'attachment; filename="{export.file_name}"',
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if export.sha256 is not None:
+        headers["X-Document-SHA256"] = export.sha256
+    return Response(content=pdf_bytes, media_type=PDF_CONTENT_TYPE, headers=headers)
 
 
 @router.get("/{report_id}/evidence.pdf",
