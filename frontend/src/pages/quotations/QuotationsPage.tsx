@@ -27,6 +27,7 @@ import { PageGuide } from '../../components/help/PageGuide';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/useAuth';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
+import { QuotationPdfComposer, QuotationPdfHistory } from './QuotationPdfPanel';
 
 const PAGE_SIZE = 25;
 const BUTTON = 'rounded-md border border-theme-border px-3 py-2 text-sm disabled:opacity-50';
@@ -119,6 +120,8 @@ function QuotationRegister({
   } | null>(null);
   const previewRequest = useRef<AbortController | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [documents, setDocuments] = useState<{ id: string; mode: 'compose' | 'history' }>();
+  const documentOpener = useRef<HTMLElement | null>(null);
   const [notice, setNotice] = useState('');
   const [downloadError, setDownloadError] = useState('');
   const [downloading, setDownloading] = useState(false);
@@ -138,6 +141,13 @@ function QuotationRegister({
     queryKey: [...queryScope, filters],
     queryFn: ({ signal }) => listQuotations(filters, signal),
     enabled: online
+  });
+  const documentDetail = useQuery({
+    queryKey: [...queryScope, 'document-record', documents?.id],
+    queryFn: ({ signal }) => getQuotation(documents!.id, signal),
+    enabled: online && Boolean(documents),
+    retry: false,
+    gcTime: 0
   });
   const policy = useBusinessPolicy();
   const editorHeading = useRef<HTMLHeadingElement>(null);
@@ -197,9 +207,26 @@ function QuotationRegister({
 
   function openEditor(value: Editor, opener: HTMLElement) {
     closePreview();
+    setDocuments(undefined);
     returnFocus.current = opener;
     setEditor(value);
     setNotice('');
+  }
+
+  function openDocuments(
+    record: Quotation, mode: 'compose' | 'history', opener: HTMLElement
+  ) {
+    closePreview();
+    documentOpener.current = opener;
+    setDocuments({ id: record.id, mode });
+    setNotice('');
+  }
+
+  function closeDocuments() {
+    setDocuments(undefined);
+    window.requestAnimationFrame(() => {
+      if (documentOpener.current?.isConnected) documentOpener.current.focus();
+    });
   }
 
   useEffect(() => {
@@ -262,9 +289,11 @@ function QuotationRegister({
       : null;
 
   function pdfActions(record: Quotation) {
-    if (!record.attachment) return 'No PDF';
     return (
       <div className="flex flex-wrap gap-2">
+        {!record.attachment && <span className="self-center text-sm">No PDF</span>}
+        {record.attachment && (
+          <>
         <button
           type="button"
           className={BUTTON}
@@ -283,6 +312,15 @@ function QuotationRegister({
         >
           Download PDF
         </button>
+          </>
+        )}
+        <Button
+          disabled={!!editor || !!documents}
+          aria-label={`PDF history for ${record.quotation_number}`}
+          onClick={(event) => openDocuments(record, 'history', event.currentTarget)}
+        >
+          PDF history
+        </Button>
       </div>
     );
   }
@@ -294,7 +332,7 @@ function QuotationRegister({
         <button
           type="button"
           className={BUTTON}
-          disabled={!!editor}
+          disabled={!!editor || !!documents}
           onClick={(event) => openEditor({ mode: 'edit', record }, event.currentTarget)}
         >
           Edit
@@ -302,11 +340,16 @@ function QuotationRegister({
         <button
           type="button"
           className={BUTTON}
-          disabled={!!editor}
+          disabled={!!editor || !!documents}
           onClick={(event) => openEditor({ mode: 'attach', record }, event.currentTarget)}
         >
           {record.attachment ? 'Replace PDF' : 'Attach PDF'}
         </button>
+        <Button disabled={!!editor || !!documents}
+          aria-label={`Compose PDF for ${record.quotation_number}`}
+          onClick={(event) => openDocuments(record, 'compose', event.currentTarget)}>
+          Compose PDF
+        </Button>
       </div>
     );
   }
@@ -314,11 +357,12 @@ function QuotationRegister({
   const filtered = Boolean(search.trim() || debouncedSearch || status || dates.from || dates.to);
   const emptyRegister = online && register.isSuccess && register.data.total === 0 && !filtered && offset === 0;
   const currentRows = online && register.isSuccess ? register.data.items : [];
+  const documentRecord = online && documentDetail.isSuccess ? documentDetail.data : undefined;
   const newQuotation = canManage && <Button
     ref={addQuotation}
     data-help-avoid=""
     variant="primary"
-    disabled={!online || !!editor}
+    disabled={!online || !!editor || !!documents}
     onClick={(event) => openEditor({ mode: 'create' }, event.currentTarget)}
   >Add quotation</Button>;
 
@@ -328,8 +372,10 @@ function QuotationRegister({
         {!emptyRegister && newQuotation}
         {currentRows.length > 0 && <div className="md:hidden"><HelpTooltip topic="quotationStatus" /></div>}
         <PageGuide view="quotations" freshAt={register.dataUpdatedAt} steps={['find',
+          canManage && !editor && currentRows.some((row) => row.can_edit) && 'compose',
           canManage && !editor && currentRows.some((row) => row.can_edit && row.attachment) && 'replace',
           currentRows.some((row) => Boolean(row.attachment)) && 'pdf',
+          currentRows.length > 0 && 'history',
           canManage && !editor && currentRows.some((row) => row.can_edit) && 'edit',
           online && canManage && !editor && 'create']} />
       </div>
@@ -338,6 +384,33 @@ function QuotationRegister({
         <p role="status" className="text-sm">
           {notice}
         </p>
+      )}
+      {documents && online && documentDetail.isPending && <p role="status">Checking quotation access…</p>}
+      {documents && online && documentDetail.isError && (
+        <div className="space-y-2">
+          <p role="alert">{formatApiError(documentDetail.error, 'Could not open this quotation.')}</p>
+          <Button onClick={closeDocuments}>Close quotation documents</Button>
+        </div>
+      )}
+      {documents?.mode === 'compose' && documentRecord?.can_edit && canManage && (
+        <QuotationPdfComposer
+          key={documentRecord.id}
+          record={documentRecord}
+          onClose={closeDocuments}
+          onRefresh={() => void documentDetail.refetch()}
+          onSaved={(_record, version) => {
+            setNotice(`Saved quotation PDF version ${version}.`);
+            closeDocuments();
+            void cache.invalidateQueries({ queryKey: queryScope });
+            void cache.invalidateQueries({ queryKey: ['quotation-pdf-history', userId, documentRecord.id] });
+          }}
+        />
+      )}
+      {documents?.mode === 'history' && documentRecord && (
+        <QuotationPdfHistory
+          key={documentRecord.id} record={documentRecord} ownerId={userId}
+          onClose={closeDocuments}
+        />
       )}
       {editor && (
         <div className={PANEL}>

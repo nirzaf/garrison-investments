@@ -27,6 +27,7 @@ import { PageGuide } from '../../components/help/PageGuide';
 import { useAuth } from '../../context/useAuth';
 import { FinancePicker } from './FinancePicker';
 import { InvoiceForm } from './InvoiceForm';
+import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 
 const pageSize = 25;
 const invoiceIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
@@ -220,6 +221,7 @@ export function FinancePage() {
               timeZone={policy.data?.business_timezone}
               key={`${user?.id}:${invoiceId}`}
               invoice={detail.data}
+              canExport={detail.isSuccess}
               refresh={refresh}
               reload={() => void detail.refetch()}
             />
@@ -322,12 +324,14 @@ function InvoiceDetails({
   currency,
   timeZone,
   invoice,
+  canExport,
   refresh,
   reload
 }: {
   currency: string | undefined;
   timeZone: string | undefined;
   invoice: InvoiceRecord;
+  canExport: boolean;
   refresh: (invoice: InvoiceRecord) => void;
   reload: () => void;
 }) {
@@ -435,6 +439,12 @@ function InvoiceDetails({
 
   return (
     <div className="mt-3 space-y-3">
+      <PdfRecordActions
+        label="invoice record PDF" authorized={canExport}
+        path={`/finance/invoices/${invoice.id}/record.pdf`}
+        sourceIdentity={`${invoice.id}:${invoice.revision}:${invoice.paid_total}`}
+        onDenied={reload}
+      />
       <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
         {(
           [
@@ -598,7 +608,7 @@ function InvoiceDetails({
           <caption className="mb-1 text-left font-semibold">Payment history</caption>
           <thead className="bg-theme-main">
             <tr>
-              {['Date', 'Amount', 'Method', 'Reference'].map((heading) => (
+              {['Date', 'Amount', 'Method', 'Reference', 'Document'].map((heading) => (
                 <th className="p-2" scope="col" key={heading}>
                   {heading}
                 </th>
@@ -612,6 +622,14 @@ function InvoiceDetails({
                 <td className="p-2">{labelledAmount(payment.amount, currency)}</td>
                 <td className="p-2">{payment.method.replace(/_/g, ' ')}</td>
                 <td className="p-2">{payment.reference_number || '—'}</td>
+                <td className="p-2">
+                  <PdfRecordActions
+                    label="payment PDF" preview={false} authorized={canExport}
+                    path={`/finance/invoices/${invoice.id}/payments/${payment.id}/record.pdf`}
+                    sourceIdentity={`${invoice.id}:${invoice.revision}:${payment.id}`}
+                    onDenied={reload}
+                  />
+                </td>
               </tr>
             ))}
           </tbody>

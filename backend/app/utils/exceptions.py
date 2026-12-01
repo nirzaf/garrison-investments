@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from typing import Literal
 
 from pydantic import BaseModel
@@ -34,11 +35,13 @@ class AppException(Exception):
         status_code: int = 400,
         error_code: str = "APP_ERROR",
         errors: list[ErrorDetail] | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> None:
         self.message = message
         self.status_code = status_code
         self.error_code = error_code
         self.errors = [error.model_dump() for error in errors or []]
+        self.headers = headers
         super().__init__(message)
 
 

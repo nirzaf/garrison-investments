@@ -1,11 +1,13 @@
 import { CanceledError, type AxiosRequestConfig } from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { fetchKnownProtectedContent, fetchProtectedDocument } from './fileUrls';
+import { fetchDocumentPdf, fetchKnownProtectedContent, fetchProtectedDocument } from './fileUrls';
 
 const get = vi.hoisted(() => vi.fn());
 const scope = vi.hoisted(() => ({ namespace: 'test', ownerUserId: 'user', generation: 1 }));
-vi.mock('./client', () => ({ apiClient: { get }, sessionRequestConfig: () => ({}) }));
+vi.mock('./client', () => ({
+  apiClient: { get }, EXPORT_TIMEOUT_MS: 180_000, sessionRequestConfig: () => ({})
+}));
 vi.mock('./browserSession', () => ({ getBrowserSession: () => ({ scope }) }));
 
 const documentId = '74310f71-3738-4a50-af0d-cce26fc886bf';
@@ -124,5 +126,39 @@ describe('protected content locators', () => {
     transfer.progress(60 * 1024 * 1024 + 1);
     await tooLarge;
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('generated document content', () => {
+  const options = { disposition: 'attachment' as const, signal: new AbortController().signal };
+  const resource = `/quotations/${documentId}/record-summary.pdf`;
+
+  it.each([
+    `https://other.example.test${resource}`,
+    `${resource}?return=https://other.example.test`,
+    '/quotations/not-a-uuid/record-summary.pdf'
+  ])('rejects an unrecognized document path before making a request', async (path) => {
+    const previous = get.mock.calls.length;
+    await expect(fetchDocumentPdf(path, options)).rejects.toThrow('Invalid document reference');
+    expect(get).toHaveBeenCalledTimes(previous);
+  });
+
+  it('checks the authenticated response type, byte signature and checksum', async () => {
+    const blob = new Blob(['%PDF-1.4\nsynthetic'], { type: 'application/pdf' });
+    const headers = { 'content-type': 'application/pdf', 'content-length': String(blob.size) };
+    get.mockResolvedValueOnce({ data: blob, headers: { ...headers, 'x-document-sha256': '0'.repeat(64) } });
+    await expect(fetchDocumentPdf(resource, options)).rejects.toThrow('checksum did not match');
+    get.mockResolvedValueOnce({ data: blob, headers: { ...headers, 'content-type': 'text/html' } });
+    await expect(fetchDocumentPdf(resource, options)).rejects.toThrow('could not be read');
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
+    get.mockResolvedValueOnce({
+      data: blob, headers: {
+        ...headers, 'x-document-sha256': Array.from(hash, (byte) =>
+          byte.toString(16).padStart(2, '0')).join('')
+      }
+    });
+    await expect(fetchDocumentPdf(resource, options)).resolves.toMatchObject({ blob });
+    expect(get).toHaveBeenLastCalledWith(`${resource}?disposition=attachment`,
+      expect.objectContaining({ fetchOptions: { redirect: 'error' }, 'axios-retry': { retries: 0 } }));
   });
 });

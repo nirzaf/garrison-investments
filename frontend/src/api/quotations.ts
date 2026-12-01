@@ -1,5 +1,5 @@
 import type { AxiosProgressEvent } from 'axios';
-import { apiClient } from './client';
+import { apiClient, EXPORT_TIMEOUT_MS } from './client';
 import { fetchKnownProtectedContent, verifyFileRecordId } from './fileUrls';
 import type { components, paths } from './schema';
 
@@ -12,6 +12,8 @@ type CreateForm = QuotationPath['post']['requestBody']['content']['multipart/for
 export type Quotation = Schemas['QuotationResponse'];
 export type QuotationStatus = Quotation['status'];
 export type QuotationFields = Omit<Schemas['QuotationUpdateRequest'], 'expected_revision'>;
+export type QuotationPdfComposition = Schemas['QuotationPdfComposition'];
+export type QuotationPdfGenerateRequest = Schemas['QuotationPdfGenerateRequest'];
 
 export async function listQuotations(filters: QuotationFilters, signal: AbortSignal) {
   const { data } = await apiClient.get<Schemas['QuotationListResponse']>('/quotations', {
@@ -88,4 +90,25 @@ export function getQuotationDownload(id: string, signal: AbortSignal) {
 
 export function getQuotationPreview(id: string, signal: AbortSignal) {
   return getQuotationFile(id, 'preview', signal);
+}
+
+export async function generateQuotationPdf(
+  id: string, body: QuotationPdfGenerateRequest, key: string, signal: AbortSignal
+) {
+  verifyFileRecordId(id);
+  const { data } = await apiClient.post<Schemas['QuotationPdfGenerateResponse']>(
+    `/quotations/${id}/pdf/generate`, body, {
+      headers: { 'Idempotency-Key': key }, timeout: EXPORT_TIMEOUT_MS, signal,
+      'axios-retry': { retries: 0 }
+    }
+  );
+  return data;
+}
+
+export async function listQuotationAttachments(id: string, offset: number, signal: AbortSignal) {
+  verifyFileRecordId(id);
+  const { data } = await apiClient.get<Schemas['QuotationAttachmentListResponse']>(
+    `/quotations/${id}/attachments`, { params: { offset, limit: 20 }, signal }
+  );
+  return data;
 }

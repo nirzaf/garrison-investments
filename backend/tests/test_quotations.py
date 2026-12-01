@@ -23,9 +23,10 @@ from app.schemas.quotations import QuotationCreateRequest
 from app.services.quotation_service import QuotationPdf, QuotationService, read_quotation_pdf
 from app.services.storage_service import minio_client
 from app.utils.exceptions import AppException
-from app.utils.time import business_today
+from app.utils.time import business_today, utc_now
 from scripts.backup_set import BackupSetError, capture_object, references
 from tests.concurrency_helpers import require_database
+from tests.test_blocking_io_offload import pdf_text
 from tests.test_daily_reports import create_test_client, create_user, login_for_token
 from tests.test_documents import pdf_bytes
 
@@ -77,6 +78,108 @@ async def create(
 
 def pdf(name: str) -> tuple[str, bytes, str]:
     return name, pdf_bytes(name), "application/pdf"
+
+
+async def test_generated_quote_preview_replay_and_historical_access(client: httpx.AsyncClient):
+    owner = await auth(client, "group_project_manager")
+    foreign = await auth(client, "mep_project_manager")
+    director = await auth(client, "operations_director")
+    historical = pdf("historical.pdf")
+    created = await create(client, owner, payload(), pdf=historical)
+    assert created.status_code == 201
+    record = created.json()
+    detail = f"{PATH}/{record['id']}"
+    composition = {
+        "client_reference": "Synthetic reference",
+        "terms": "Recorded <terms>",
+        "tax_amount": "4",
+        "lines": [
+            {"description": "Pump handling", "unit": "Each", "quantity": "2.125",
+             "unit_rate": "60.00", "discount_amount": "8.10"},
+        ],
+    }
+    preview_body = {"expected_revision": 1, "composition": composition}
+    for who, status in ((director, 403), (foreign, 404)):
+        assert (await client.post(
+            f"{detail}/pdf/preview", headers=who, json=preview_body,
+        )).status_code == status
+        assert (await client.post(
+            f"{detail}/pdf/generate", headers=who,
+            json={**preview_body, "preview_digest": "a" * 64},
+        )).status_code == status
+    mismatch = await client.post(
+        f"{detail}/pdf/preview", headers=owner,
+        json={**preview_body, "composition": {**composition, "tax_amount": "0"}},
+    )
+    assert mismatch.status_code == 422
+    assert mismatch.json()["error_code"] == "QUOTATION_PDF_TOTAL_MISMATCH"
+    preview = await client.post(f"{detail}/pdf/preview", headers=owner, json=preview_body)
+    assert preview.status_code == 200, preview.text
+    assert preview.headers["Cache-Control"] == "private, no-store"
+    assert "PREVIEW" in pdf_text(preview.content)
+    assert "123.40" in pdf_text(preview.content)
+    assert preview.headers["X-Document-SHA256"] == sha256(preview.content).hexdigest()
+    assert (await client.get(detail, headers=owner)).json()["record_revision"] == 1
+    body = {**preview_body, "preview_digest": preview.headers["X-Document-Digest"]}
+    headers = {**owner, "Idempotency-Key": uuid4().hex}
+    other_key = {**owner, "Idempotency-Key": uuid4().hex}
+    api = f"{detail}/pdf/generate"
+    changed = await client.post(
+        api, headers=headers, json={**body, "preview_digest": "0" * 64},
+    )
+    assert changed.status_code == 409
+    assert changed.json()["error_code"] == "QUOTATION_PDF_PREVIEW_CHANGED"
+    results = await asyncio.gather(*(
+        client.post(api, headers=candidate, json=body)
+        for candidate in (headers, headers, other_key)
+    ))
+    # Whichever key publishes first produces one immutable new attachment.
+    assert sorted(response.status_code for response in results) in (
+        [200, 200, 409], [200, 409, 409],
+    )
+    successful = next(response.json() for response in results if response.status_code == 200)
+    generated = successful["generated_attachment"]
+    assert generated["version"] == 2 and generated["source_kind"] == "generated"
+    assert generated["generated_from_revision"] == 1
+    assert generated["generation_digest"] == body["preview_digest"]
+    assert successful["record"]["record_revision"] == 2
+    assert successful["record"]["status"] == "pending"
+    winner_headers = headers if results[0].status_code == 200 else other_key
+    replay = await client.post(api, headers=winner_headers, json=body)
+    assert replay.status_code == 200 and replay.json() == successful
+    conflicting = await client.post(
+        api, headers=winner_headers,
+        json={**body, "composition": {**composition, "terms": "New terms"}},
+    )
+    assert conflicting.json()["error_code"] == "QUOTATION_REPLAY_CONFLICT"
+    listed = await client.get(f"{detail}/attachments", headers=director)
+    assert [row["source_kind"] for row in listed.json()["items"]] == ["generated", "uploaded"]
+    assert listed.json()["total"] == 2
+    assert (await client.get(f"{detail}/attachments", headers=foreign)).status_code == 404
+    original_path = f"{detail}/attachments/{record['attachment']['id']}/content"
+    original = await client.get(original_path, headers=director)
+    assert original.status_code == 200 and original.content == historical[1]
+    generated_path = f"{detail}/attachments/{generated['id']}/content"
+    final = await client.get(generated_path, headers=owner)
+    assert final.status_code == 200 and "Grand total" in pdf_text(final.content)
+    assert "PREVIEW" not in pdf_text(final.content)
+    part = await client.get(generated_path, headers={**owner, "Range": "bytes=0-4"})
+    assert part.status_code == 206 and part.content == b"%PDF-"
+    assert (await client.get(generated_path, headers=foreign)).status_code == 404
+    summary = await client.get(f"{detail}/record-summary.pdf", headers=director)
+    assert summary.status_code == 200 and "NOT AN ISSUED QUOTATION" in pdf_text(summary.content)
+    assert (await client.get(f"{detail}/record-summary.pdf", headers=foreign)).status_code == 404
+    async with AsyncSessionLocal() as session:
+        persisted = await session.get(QuotationAttachment, UUID(generated["id"]))
+        assert persisted is not None and persisted.sha256 == sha256(final.content).hexdigest()
+        assert persisted.generation_snapshot is not None
+        assert "generation_snapshot" not in generated
+        connection = await session.connection()
+        quote_refs = [
+            key for key in await references(connection, utc_now())
+            if key.startswith(f"quotations/{record['id']}/")
+        ]
+        assert len(quote_refs) == 2
 
 
 @pytest.mark.parametrize("role", ["group_project_manager", "mep_project_manager"])
@@ -230,7 +333,18 @@ async def test_pdf_versions_protected_download_and_backup(
         "size_bytes",
         "mime_type",
         "uploaded_at",
+        "source_kind",
+        "generated_from_revision",
+        "generation_digest",
+        "template_version",
+        "generated_at",
     }
+    assert record["attachment"]["source_kind"] == "uploaded"
+    assert all(
+        record["attachment"][field] is None for field in (
+            "generated_from_revision", "generation_digest", "template_version", "generated_at",
+        )
+    )
     attachment_url = f"{PATH}/{record['id']}/attachment"
     download_url = f"{PATH}/{record['id']}/download"
     attachment_key = uuid4().hex

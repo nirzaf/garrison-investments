@@ -44,6 +44,7 @@ from app.services.approval_service import (
 from app.services.audit_service import AuditService
 from app.services.authorization import accessible_project_ids, ensure_project_access
 from app.services.idempotency import bind, resolve_or_reserve
+from app.services.pdf_rendering import PdfDocumentSpec, PdfMetadata, PdfTable, PdfTextBlock
 from app.services.storage_service import (
     ProtectedContent,
     minio_client,
@@ -327,6 +328,60 @@ class FinanceService:
                 )
             )
         return items
+
+    async def record_pdf_document(
+        self, invoice_id: UUID, actor: User, *, payment_id: UUID | None = None,
+    ) -> PdfDocumentSpec:
+        invoice = await self.get_invoice(invoice_id, actor)
+        project_exists = await self.session.scalar(
+            select(Project.id).where(Project.id == invoice.project_id, Project.deleted_at.is_(None))
+        )
+        if project_exists is None:
+            raise NotFoundException("Invoice")
+        row = (await self.invoice_responses([invoice], actor))[0]
+        currency = (
+            "Currency was not recorded on this financial record. "
+            f"The current business display currency is {self.settings.business_currency}."
+        )
+        if payment_id is not None:
+            payment = next((item for item in row.payments if item.id == payment_id), None)
+            if payment is None:
+                raise NotFoundException("Payment")
+            return PdfDocumentSpec(
+                PdfMetadata(
+                    "PAYMENT RECORD SUMMARY", f"payment-record-{payment.id}.pdf",
+                    reference=row.invoice_number, source_date=payment.payment_date,
+                    status="Recorded", revision=row.revision,
+                    document_label="NOT PROOF OF BANK SETTLEMENT",
+                ),
+                (
+                    PdfTextBlock(currency),
+                    PdfTable(("Record field", "Value"), (
+                        ("Invoice number", row.invoice_number), ("Project", row.project_name),
+                        ("Supplier", row.supplier_name), ("Payment date", payment.payment_date),
+                        ("Recorded amount", payment.amount), ("Method", payment.method),
+                        ("Payment reference", payment.reference_number),
+                    ), column_weights=(1, 2)),
+                ),
+            )
+        return PdfDocumentSpec(
+            PdfMetadata(
+                "INVOICE RECORD SUMMARY", f"invoice-record-{row.invoice_number}.pdf",
+                reference=row.invoice_number, status=row.status, source_date=row.invoice_date,
+                revision=row.revision, document_label="RECORD SUMMARY",
+            ),
+            (
+                PdfTextBlock("Record of an existing invoice. This PDF does not issue an invoice."),
+                PdfTextBlock(currency),
+                PdfTable(("Record field", "Value"), (
+                    ("Project", row.project_name), ("Supplier", row.supplier_name),
+                    ("Invoice date", row.invoice_date), ("Due date", row.due_date),
+                    ("Net", row.amount), ("Tax", row.tax_amount), ("Total", row.total_amount),
+                    ("Payment status", row.payment_status), ("Recorded paid", row.paid_total),
+                    ("Outstanding", row.outstanding_amount), ("Approved at", row.approved_at),
+                ), column_weights=(1, 2)),
+            ),
+        )
 
     @staticmethod
     def _invoice_actions(

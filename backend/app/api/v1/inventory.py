@@ -2,10 +2,14 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import CurrentUser, DbSession, require_permission
 from app.models.inventory import InventoryItem, InventoryLocationStock, MaterialRequest
+from app.models.project import Project
 from app.models.user import User
+from app.repositories.user_repository import UserRepository
 from app.schemas.inventory import (
     AssetCreateRequest,
     AssetResponse,
@@ -41,7 +45,16 @@ from app.services.evidence_classification import readable_document_ids, readable
 from app.services.idempotency import validate_key
 from app.services.inventory_registration_service import InventoryRegistrationService
 from app.services.inventory_service import InventoryService
-from app.utils.exceptions import AppException
+from app.services.pdf_delivery import PDF_RESPONSES, PdfDisposition, render_authorized_pdf
+from app.services.pdf_rendering import (
+    MAX_PDF_ROWS,
+    PdfDocumentSpec,
+    PdfMetadata,
+    PdfTable,
+    PdfTextBlock,
+    pdf_limit,
+)
+from app.utils.exceptions import AppException, NotFoundException
 from app.utils.permissions import (
     COMPANY_RESOURCE_ROLES,
     PERMISSION_FINANCIAL_VIEW,
@@ -51,6 +64,7 @@ from app.utils.permissions import (
     ensure_permission,
     has_permission,
 )
+from app.utils.time import utc_now
 
 router = APIRouter(prefix="/inventory", tags=["Inventory"])
 
@@ -617,3 +631,266 @@ async def _registration_responses(rows, session, actor) -> list[InventoryRegistr
         )
         for response in responses
     ]
+
+
+@router.get("/requests/{request_id}/pdf",
+    response_class=Response, responses=PDF_RESPONSES,
+)
+async def material_request_pdf(
+    request_id: UUID, actor: CanViewInventory, session: DbSession,
+    disposition: PdfDisposition = "attachment",
+) -> Response:
+    as_of = utc_now()
+
+    async def load(fresh: AsyncSession, current: User) -> PdfDocumentSpec:
+        rows, _ = await InventoryService(fresh).list_material_requests(
+            current, request_id=request_id, limit=1,
+        )
+        if not rows:
+            raise NotFoundException("Material request")
+        record = material_request_response(rows[0], current)
+        project_name = await fresh.scalar(
+            select(Project.name).where(
+                Project.id == record.project_id, Project.deleted_at.is_(None),
+            )
+        )
+        if project_name is None:
+            raise NotFoundException("Material request")
+        history = await material_submission_history(request_id, current, fresh)
+        frozen = next((
+            item.requirements for item in history.submissions
+            if item.submission_revision == record.submission_revision
+        ), None)
+        frozen_lines = {line.item_id: line for line in frozen.lines} if frozen else {}
+        ids = {line.item_id for line in record.lines}
+        if record.draft_payload is not None:
+            ids.update(line.item_id for line in record.draft_payload.lines if line.item_id)
+        items = {
+            item.id: item for item in await fresh.scalars(select(InventoryItem).where(
+                InventoryItem.id.in_(ids - frozen_lines.keys()), InventoryItem.deleted_at.is_(None),
+            ))
+        } if ids - frozen_lines.keys() else {}
+        blocks: list[PdfTextBlock | PdfTable] = [PdfTextBlock(project_name, "Project")]
+        if record.status == "draft" and record.draft_payload is not None:
+            blocks.append(PdfTable(("Item", "Draft quantity", "Unit"), tuple((
+                items[line.item_id].name if line.item_id in items else "Unspecified item",
+                line.quantity, items[line.item_id].unit if line.item_id in items else None,
+            ) for line in record.draft_payload.lines), "Draft items"))
+        else:
+            blocks.append(PdfTable(
+                ("Item", "Unit", "Requested", "Reserved", "Issued", "Remaining"),
+                tuple((
+                    frozen_lines[line.item_id].name if line.item_id in frozen_lines
+                    else items[line.item_id].name if line.item_id in items else str(line.item_id),
+                    frozen_lines[line.item_id].unit if line.item_id in frozen_lines
+                    else items[line.item_id].unit if line.item_id in items else None,
+                    frozen_lines[line.item_id].quantity if line.item_id in frozen_lines
+                    else line.quantity,
+                    line.reserved_quantity, line.issued_quantity,
+                    line.quantity - line.issued_quantity,
+                ) for line in record.lines),
+                "Recorded quantities",
+            ))
+        if has_permission(current, PERMISSION_FINANCIAL_VIEW):
+            blocks.append(PdfTable(
+                ("Valuation", "Recorded estimated cost"),
+                ((record.valuation_status, record.total_estimated_cost),),
+                "Recorded valuation (currency unavailable)",
+            ))
+        if history.submissions:
+            blocks.append(PdfTable(
+                ("Submission revision", "Submitted"),
+                tuple((item.submission_revision, item.created_at) for item in history.submissions),
+                "Submission history",
+            ))
+        if history.decisions:
+            blocks.append(PdfTable(
+                ("Submission revision", "Step", "Status", "Decision time"),
+                tuple((item.submission_revision, item.step_order, item.status, item.decided_at)
+                      for item in history.decisions), "Review history",
+            ))
+        return PdfDocumentSpec(
+            PdfMetadata(
+                "MATERIAL REQUEST", "material-request.pdf", reference=record.request_number,
+                status=record.status, as_of=as_of, revision=record.submission_revision,
+                document_label=(
+                    "DRAFT — NOT APPROVED" if record.status == "draft" else "RECORD SUMMARY"
+                ),
+            ),
+            tuple(blocks), wide=True,
+        )
+
+    return await render_authorized_pdf(
+        session, actor, load=load, entity_id=request_id, entity_type="material_requests",
+        disposition=disposition,
+    )
+
+
+@router.get("/movements/{movement_id}/pdf",
+    response_class=Response, responses=PDF_RESPONSES,
+)
+async def inventory_movement_pdf(
+    movement_id: UUID, actor: CanViewInventory, session: DbSession,
+    disposition: PdfDisposition = "attachment",
+) -> Response:
+    async def load(fresh: AsyncSession, current: User) -> PdfDocumentSpec:
+        service = InventoryService(fresh)
+        rows, _ = await service.list_movements(actor=current, movement_id=movement_id, limit=1)
+        if not rows:
+            raise NotFoundException("Inventory movement")
+        row = MovementResponse.model_validate(rows[0])
+        if row.project_id is not None and not await fresh.scalar(select(Project.id).where(
+            Project.id == row.project_id, Project.deleted_at.is_(None),
+        )):
+            raise NotFoundException("Inventory movement")
+        item = await fresh.scalar(select(InventoryItem).where(
+            InventoryItem.id == row.item_id, InventoryItem.deleted_at.is_(None),
+        ))
+        location_ids = {value for value in (row.from_location_id, row.to_location_id) if value}
+        locations = {
+            location.id: location.name for location in await service.list_locations(
+                current, location_ids=location_ids,
+            )
+        }
+        handler = (
+            await UserRepository(fresh).display_names({row.handled_by})
+            if row.handled_by else {}
+        )
+        title = {
+            "issue": "MATERIAL ISSUE VOUCHER", "receive": "GOODS RECEIPT",
+        }.get(row.movement_type, "STOCK MOVEMENT RECORD")
+        return PdfDocumentSpec(
+            PdfMetadata(
+                title, "stock-movement.pdf", reference=str(row.id), status=row.movement_type,
+                source_date=row.created_at, document_label="RECORDED MOVEMENT",
+            ),
+            (
+                PdfTable(
+                    ("Item", "Quantity", "Unit"),
+                    ((item.name if item is not None else str(row.item_id), row.quantity,
+                      item.unit if item is not None else None),),
+                ),
+                PdfTable(
+                    ("From", "To", "Handled by", "Reference", "Reference type"),
+                    ((locations.get(row.from_location_id) if row.from_location_id else None,
+                      locations.get(row.to_location_id) if row.to_location_id else None,
+                      handler.get(row.handled_by) if row.handled_by else None,
+                      str(row.reference_id) if row.reference_id else None, row.reference_type),),
+                ),
+            ),
+        )
+
+    return await render_authorized_pdf(
+        session, actor, load=load, entity_id=movement_id, entity_type="inventory_movements",
+        disposition=disposition,
+    )
+
+
+@router.get("/registrations/{registration_id}/pdf",
+    response_class=Response, responses=PDF_RESPONSES,
+)
+async def inventory_registration_pdf(
+    registration_id: UUID, actor: CanViewInventory, session: DbSession,
+    disposition: PdfDisposition = "attachment",
+) -> Response:
+    async def load(fresh: AsyncSession, current: User) -> PdfDocumentSpec:
+        page = await list_inventory_registrations(current, fresh, registration_id, limit=1)
+        if not page.items:
+            raise NotFoundException("Inventory registration")
+        row = page.items[0]
+        item = row.requirements
+        blocks: list[PdfTextBlock | PdfTable] = [
+            PdfTextBlock(item.name, "Item"),
+            PdfTextBlock(item.description, "Description"),
+            PdfTable(
+                ("Category", "Unit", "Quantity", "Condition", "Serial number"),
+                ((item.category, item.unit, item.quantity, item.condition, item.serial_number),),
+            ),
+            PdfTable(
+                ("Submitted", "Decision time", "Previous version"),
+                ((row.submitted_at, row.decided_at,
+                  str(row.previous_id) if row.previous_id else None),),
+            ),
+        ]
+        if row.previous_id or row.status == "approved":
+            history = await inventory_registration_history(registration_id, current, fresh)
+            blocks.append(PdfTable(
+                ("Revision", "Status", "Quantity", "Decision time"),
+                tuple((entry.submission_revision, entry.status, entry.requirements.quantity,
+                       entry.decided_at) for entry in history),
+                "Registration history",
+            ))
+        return PdfDocumentSpec(
+            PdfMetadata(
+                "INVENTORY REGISTRATION", "inventory-registration.pdf", reference=str(row.id),
+                source_date=item.received_date, status=row.status, revision=row.submission_revision,
+                document_label="CONFIRMED RECORD" if row.status == "approved" else "NOT APPROVED",
+            ),
+            tuple(blocks),
+        )
+
+    return await render_authorized_pdf(
+        session, actor, load=load, entity_id=registration_id, entity_type="inventory_registrations",
+        disposition=disposition,
+    )
+
+
+@router.get("/stock.pdf",
+    response_class=Response, responses=PDF_RESPONSES,
+)
+async def stock_page_pdf(
+    actor: CanViewInventory, session: DbSession, location_id: UUID,
+    search: Annotated[str | None, Query(max_length=100)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    disposition: PdfDisposition = "attachment",
+) -> Response:
+    as_of = utc_now()
+
+    async def load(fresh: AsyncSession, current: User) -> PdfDocumentSpec:
+        service = InventoryService(fresh)
+        locations = await service.list_locations(current, location_ids={location_id})
+        if not locations:
+            raise NotFoundException("Storage location")
+        location = locations[0]
+        if location.project_id is not None and not await fresh.scalar(select(Project.id).where(
+            Project.id == location.project_id, Project.deleted_at.is_(None),
+        )):
+            raise NotFoundException("Storage location")
+        items, total = await service.list_item_page(search, limit=limit, offset=offset)
+        projections = {item.id: item_response(item, current) for item in items}
+        stock = await service.list_stock_for_items([item.id for item in items], current,
+                                                   location_id=location_id)
+        if len(stock) > MAX_PDF_ROWS:
+            raise pdf_limit()
+        stock_by_item = {row.item_id: row for row in stock}
+        rows = []
+        for item in items:
+            projection = projections[item.id]
+            row = stock_by_item.get(item.id)
+            view = stock_response(row) if row is not None else None
+            rows.append((
+                projection.item_code, projection.name, projection.unit,
+                view.on_hand_qty if view else None, view.reserved_qty if view else None,
+                view.available_qty if view else None,
+            ))
+        return PdfDocumentSpec(
+            PdfMetadata(
+                "STOCK PAGE", "stock-page.pdf", reference=location.code, as_of=as_of,
+                document_label="CURRENT CATALOGUE PAGE AT THE SELECTED LOCATION",
+            ),
+            (
+                PdfTextBlock(location.name, "Location"),
+                PdfTextBlock(
+                    f"Search: {search or 'All items'}. Offset {offset}, page size {limit}, "
+                    f"{total} matching catalogue items.", "Filters",
+                ),
+                PdfTable(("Code", "Item", "Unit", "On hand", "Reserved", "Available"), tuple(rows)),
+            ),
+            wide=True,
+        )
+
+    return await render_authorized_pdf(
+        session, actor, load=load, entity_id=location_id, entity_type="inventory_stock",
+        disposition=disposition,
+    )

@@ -1,7 +1,7 @@
 import { WorkflowTimeline } from '../../components/shared/WorkflowTimeline';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Check, Save, Send } from 'lucide-react';
-import { FormEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
 import { getBrowserSession } from '../../api/browserSession';
@@ -63,11 +63,29 @@ import { createEmptyPayload, emptyPayload, extraValue, formHasDraftContent, pars
 import { DynamicRows, Field, RemoveButton, ReportMetadata, SectionHeader } from './DailyReportFormSections';
 import { DailyReportDraftStatus, type DraftStatus } from './DailyReportDraftStatus';
 
+const ReportPdfCopyBody = lazy(() => import('./PdfEvidenceActions')
+  .then(({ ReportPdfCopyBody }) => ({ default: ReportPdfCopyBody })));
+
 const storageFullMessage =
   'Browser storage is full. Your changes are still in this form. Free space and retry before closing this page.';
 
 const t = (str: string) => str;
 const emptyReports: DailyReportRecord[] = [];
+
+function ReportPdfCopy({ reportId, revision }: { reportId: string; revision: number }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="mt-3 rounded-md border border-theme-border p-2 text-sm"
+      onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="min-h-11 cursor-pointer py-2 font-medium">PDF evidence copy</summary>
+      {open && (
+        <Suspense fallback={<p role="status">Opening PDF controls…</p>}>
+          <ReportPdfCopyBody reportId={reportId} revision={revision} />
+        </Suspense>
+      )}
+    </details>
+  );
+}
 
 export function DailyReportPage() {
   const { user } = useAuth();
@@ -1048,6 +1066,9 @@ export function DailyReportPage() {
                     Download PDF
                   </button>
                 ) : null}
+                {scope && isOnline && report.allowed_actions?.includes('export_pdf') && (
+                  <ReportPdfCopy key={report.revision} reportId={report.id} revision={report.revision} />
+                )}
               </article>
             ))}
           </div>
@@ -1620,6 +1641,9 @@ export function DailyReportPage() {
                     Download PDF
                   </button>
                 ) : null}
+                {scope && isOnline && report.allowed_actions?.includes('export_pdf') && (
+                  <ReportPdfCopy key={report.revision} reportId={report.id} revision={report.revision} />
+                )}
               </article>
             ))}
           </div>

@@ -1399,7 +1399,7 @@ async def test_business_core_endpoints_role_and_scope_parity(monkeypatch) -> Non
 
 
 async def test_hr_operations_role_and_self_service_parity(monkeypatch) -> None:
-    """Exercise all 290 /api/v1/hr/* endpoints across roles, gated routes, and /me."""
+    """Exercise the HR endpoints across roles, gated routes, and self-service."""
     await skip_if_database_unavailable()
     monkeypatch.setattr(
         "app.api.v1.hr.get_settings",
@@ -1505,10 +1505,14 @@ async def test_hr_operations_role_and_self_service_parity(monkeypatch) -> None:
         for op in sorted(manifest["inventory"]["http"])
         if op.split(" ", 1)[1].startswith("/api/v1/hr")
     ]
-    assert len(hr_ops) == 290
+    assert len(hr_ops) == 296
 
     hr_params: dict[str, dict[str, str]] = {
         "GET /api/v1/hr/site-attendance/completeness": {
+            "project_id": hr_ids["project_id"],
+            "work_date": date.today().isoformat(),
+        },
+        "GET /api/v1/hr/site-attendance/report.pdf": {
             "project_id": hr_ids["project_id"],
             "work_date": date.today().isoformat(),
         },
@@ -1518,6 +1522,7 @@ async def test_hr_operations_role_and_self_service_parity(monkeypatch) -> None:
         },
     }
     hr_bodies: dict[str, dict[str, Any]] = {
+        "POST /api/v1/hr/offers/{offer_id}/pdf/preview": {"expected_version_number": 1},
         "POST /api/v1/hr/site-attendance": {
             "employee_id": hr_ids["employee_id"],
             "project_id": hr_ids["project_id"],
@@ -1646,7 +1651,9 @@ async def test_hr_operations_role_and_self_service_parity(monkeypatch) -> None:
                 continue
 
             # Standard operational HR endpoints: HR Manager passes gate; non-HR roles get 403.
-            ok_resp = await client.request(method, path, params=params, headers=hr_headers)
+            ok_resp = await client.request(
+                method, path, params=params, json=body, headers=hr_headers,
+            )
             if ok_resp.status_code in (401, 403, 500):
                 hr_failures.append(
                     f"Op allow {op} as hr_manager: got {ok_resp.status_code} ({ok_resp.text[:120]})"
@@ -1656,7 +1663,9 @@ async def test_hr_operations_role_and_self_service_parity(monkeypatch) -> None:
                 ("site_supervisor", sup_headers),
                 ("administrative_executive", admin_headers),
             ):
-                bad_resp = await client.request(method, path, params=params, headers=denied_hdr)
+                bad_resp = await client.request(
+                    method, path, params=params, json=body, headers=denied_hdr,
+                )
                 if bad_resp.status_code != 403:
                     hr_failures.append(
                         f"Op deny {op} as {denied_role}: got {bad_resp.status_code} "

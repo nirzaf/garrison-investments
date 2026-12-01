@@ -7007,7 +7007,8 @@ class HrWorkforceService:
         )
 
     async def get_letter(
-        self, letter_id: UUID, employee_id: UUID | None, actor: User
+        self, letter_id: UUID, employee_id: UUID | None, actor: User,
+        *, record_access: bool = True,
     ) -> LetterDetail:
         emp = await self._letter_employee(employee_id, actor)
         query = (
@@ -7025,7 +7026,7 @@ class HrWorkforceService:
         row, name = result
         reviewer = actor if employee_id is not None and emp.user_id != actor.id else None
         detail = self._letter_detail(row, name, reviewer)
-        if row.compensation_term_id is not None:
+        if record_access and row.compensation_term_id is not None:
             await self.audit.record(
                 action="hr.letter.salary_viewed",
                 user_id=actor.id,

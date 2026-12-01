@@ -1,13 +1,9 @@
 from csv import writer
 from datetime import timedelta
-from io import BytesIO, StringIO
+from io import StringIO
 from typing import Literal
 from uuid import UUID
-from xml.sax.saxutils import escape
 
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,6 +33,13 @@ from app.schemas.hr import (
     HrSummaryReportResponse,
 )
 from app.services.analytics_service import build_xlsx
+from app.services.pdf_rendering import (
+    PdfDocumentSpec,
+    PdfMetadata,
+    PdfTable,
+    PdfTextBlock,
+    render_pdf_bytes,
+)
 from app.utils.permissions import PERMISSION_HR_TRAINING_MANAGE, has_permission
 from app.utils.time import business_today
 
@@ -230,9 +233,7 @@ async def get_hr_summary(
     )
 
 
-def build_hr_summary_export(
-    summary: HrSummaryReportResponse, output_format: HrReportFormat
-) -> bytes:
+def _summary_rows(summary: HrSummaryReportResponse) -> tuple[list[list[str]], str]:
     counts = {
         "Total employees": summary.total_employees,
         "Active employees": summary.active_employees,
@@ -262,23 +263,31 @@ def build_hr_summary_export(
         f"to {summary.attendance_window.date_to}\n"
         f"Due dates: {summary.due_window.date_from} to {summary.due_window.date_to}"
     )
+    return rows, context
+
+
+def hr_summary_pdf_document(summary: HrSummaryReportResponse) -> PdfDocumentSpec:
+    rows, context = _summary_rows(summary)
+    return PdfDocumentSpec(
+        PdfMetadata("HR summary", "hr-summary.pdf", as_of=summary.as_of,
+                    document_label="RECORD SUMMARY"),
+        (
+            PdfTextBlock(context),
+            PdfTable(tuple(rows[0]), tuple(tuple(row) for row in rows[1:]), column_weights=(3, 1)),
+        ),
+    )
+
+
+def build_hr_summary_export(
+    summary: HrSummaryReportResponse, output_format: HrReportFormat
+) -> bytes:
+    if output_format == "pdf":
+        return render_pdf_bytes(hr_summary_pdf_document(summary))
+    rows, context = _summary_rows(summary)
     if output_format == "xlsx":
         return build_xlsx("HR summary", rows, context=context)
-    if output_format == "csv":
-        output = StringIO(newline="")
-        csv = writer(output)
-        csv.writerows(rows)
-        csv.writerows([[], *([line] for line in context.splitlines())])
-        return output.getvalue().encode("utf-8")
-    output_pdf = BytesIO()
-    styles = getSampleStyleSheet()
-    document = SimpleDocTemplate(output_pdf, pagesize=A4, title="HR summary")
-    document.build(
-        [
-            Paragraph("HR summary", styles["Title"]),
-            *(Paragraph(escape(line), styles["BodyText"]) for line in context.splitlines()),
-            Spacer(1, 12),
-            Table(rows, repeatRows=1),
-        ]
-    )
-    return output_pdf.getvalue()
+    output = StringIO(newline="")
+    csv = writer(output)
+    csv.writerows(rows)
+    csv.writerows([[], *([line] for line in context.splitlines())])
+    return output.getvalue().encode("utf-8")

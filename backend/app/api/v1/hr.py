@@ -1,16 +1,19 @@
 import json
 from collections.abc import Callable
 from datetime import date
+from functools import partial
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, File, Form, Header, Query, UploadFile, status
 from fastapi.responses import Response
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import CurrentUser, DbSession, require_permission
 from app.config import get_settings
 from app.models.hr import HrEmployee, HrLeaveRequest, HrLeaveType
+from app.models.project import Project
 from app.models.user import User
 from app.repositories.user_repository import business_user_visibility
 from app.schemas.hr import (
@@ -188,6 +191,7 @@ from app.schemas.hr import (
     OfferCreateRequest,
     OfferDecisionRequest,
     OfferListResponse,
+    OfferPdfPreviewRequest,
     OfferReissueRequest,
     OfferResponse,
     OnboardingCaseCreateRequest,
@@ -372,6 +376,12 @@ from app.services.hr_payroll_snapshot import (
     submit_payroll_adjustment,
 )
 from app.services.hr_payroll_time import payroll_leave_inputs, payroll_time_inputs
+from app.services.hr_pdf_documents import (
+    draft_offer_document,
+    issued_letter_document,
+    own_payslip_document,
+    payroll_summary_document,
+)
 from app.services.hr_performance import (
     get_performance_review,
     list_performance_reviews,
@@ -383,6 +393,7 @@ from app.services.hr_reporting import (
     HrReportFormat,
     build_hr_summary_export,
     get_hr_summary,
+    hr_summary_pdf_document,
     list_hr_report_sites,
 )
 from app.services.hr_separation_settlement import (
@@ -399,6 +410,8 @@ from app.services.hr_training_requirements import (
     save_rule,
 )
 from app.services.hr_workbook import apply_workbook, preview_workbook_upload
+from app.services.pdf_delivery import PDF_RESPONSES, PdfDisposition, render_authorized_pdf
+from app.services.pdf_rendering import PdfDocumentSpec, PdfMetadata, PdfTable, PdfTextBlock
 from app.utils.exceptions import (
     AppException,
     NotFoundException,
@@ -430,6 +443,7 @@ from app.utils.permissions import (
     PERMISSION_USERS_MANAGE,
     has_permission,
 )
+from app.utils.time import utc_now
 
 router = APIRouter(prefix="/hr", tags=["HR & Workforce"])
 
@@ -585,6 +599,75 @@ CanReadPayrollSensitive = Annotated[
 ]
 CanManageCases = Annotated[User, Depends(require_permission(PERMISSION_HR_CASES_RESTRICTED))]
 CanViewHrReports = Annotated[User, Depends(require_permission(PERMISSION_HR_REPORTS_VIEW))]
+
+
+@router.get("/me/payslips/{run_id}/pdf",
+    response_class=Response, responses=PDF_RESPONSES,
+)
+async def my_payslip_pdf(
+    run_id: UUID, actor: CurrentUser, session: DbSession,
+    disposition: PdfDisposition = "attachment",
+) -> Response:
+    return await render_authorized_pdf(
+        session, actor, load=partial(own_payslip_document, run_id=run_id),
+        entity_type="hr_payslips", entity_id=run_id, disposition=disposition,
+    )
+
+
+@router.get("/me/letters/{letter_id}/pdf",
+    response_class=Response, responses=PDF_RESPONSES,
+)
+async def my_issued_letter_pdf(
+    letter_id: UUID, actor: CurrentUser, session: DbSession,
+    disposition: PdfDisposition = "attachment",
+) -> Response:
+    return await render_authorized_pdf(
+        session, actor, load=partial(issued_letter_document, letter_id=letter_id, employee_id=None),
+        entity_type="hr_issued_letters", entity_id=letter_id, disposition=disposition,
+    )
+
+
+@router.get("/employees/{employee_id}/letters/{letter_id}/pdf",
+    response_class=Response, responses=PDF_RESPONSES,
+)
+async def employee_issued_letter_pdf(
+    employee_id: UUID, letter_id: UUID, actor: CanProcessRequests, session: DbSession,
+    disposition: PdfDisposition = "attachment",
+) -> Response:
+    return await render_authorized_pdf(
+        session, actor, entity_type="hr_issued_letters", entity_id=letter_id,
+        load=partial(issued_letter_document, letter_id=letter_id, employee_id=employee_id),
+        disposition=disposition,
+    )
+
+
+@router.post("/offers/{offer_id}/pdf/preview",
+    response_class=Response, responses=PDF_RESPONSES,
+)
+async def preview_draft_offer_pdf(
+    offer_id: UUID, payload: OfferPdfPreviewRequest,
+    actor: CanManageRecruitment, session: DbSession, disposition: PdfDisposition = "inline",
+) -> Response:
+    return await render_authorized_pdf(
+        session, actor, entity_type="hr_offers", entity_id=offer_id, disposition=disposition,
+        load=partial(
+            draft_offer_document, offer_id=offer_id,
+            expected_version=payload.expected_version_number,
+        ),
+    )
+
+
+@router.get("/payroll/runs/{run_id}/summary.pdf",
+    response_class=Response, responses=PDF_RESPONSES,
+)
+async def approved_payroll_summary_pdf(
+    run_id: UUID, actor: CanReadPayrollSensitive, session: DbSession,
+    disposition: PdfDisposition = "attachment",
+) -> Response:
+    return await render_authorized_pdf(
+        session, actor, load=partial(payroll_summary_document, run_id=run_id),
+        entity_type="hr_payroll_runs", entity_id=run_id, disposition=disposition,
+    )
 
 
 # --- Employee Self-Service (/api/v1/hr/me) ---
@@ -4077,6 +4160,13 @@ async def export_hr_summary(
     session: DbSession,
     filters: Annotated[HrReportFilters, Query()],
 ) -> Response:
+    if output_format == "pdf":
+        async def load(fresh: AsyncSession, current: User) -> PdfDocumentSpec:
+            return hr_summary_pdf_document(await get_hr_summary(fresh, current, filters))
+
+        return await render_authorized_pdf(
+            session, actor, load=load, entity_type="hr_summary", entity_id=filters.project_id,
+        )
     summary = await get_hr_summary(session, actor, filters)
     return Response(
         build_hr_summary_export(summary, output_format),
@@ -4147,6 +4237,68 @@ async def list_site_attendance(
         entry_id=entry_id,
         limit=limit,
         offset=offset,
+    )
+
+
+@router.get("/site-attendance/report.pdf",
+    response_class=Response, responses=PDF_RESPONSES,
+)
+async def site_attendance_pdf(
+    actor: CurrentUser, session: DbSession, project_id: UUID, work_date: date,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    disposition: PdfDisposition = "attachment",
+) -> Response:
+    as_of = utc_now()
+
+    async def load(fresh: AsyncSession, current: User) -> PdfDocumentSpec:
+        service = HrSiteAttendanceService(fresh)
+        totals = await service.completeness(project_id, work_date, current, limit=1, offset=0)
+        page = await service.list_entries(
+            current, project_id=project_id, work_date=work_date, entry_id=None,
+            limit=limit, offset=offset,
+        )
+        project = await fresh.scalar(select(Project).where(
+            Project.id == project_id, Project.deleted_at.is_(None),
+        ))
+        if project is None:
+            raise NotFoundException("Project")
+        return PdfDocumentSpec(
+            PdfMetadata(
+                "SITE ATTENDANCE REPORT", "site-attendance.pdf", reference=project.code,
+                source_date=work_date, as_of=as_of, document_label="RECORDED ATTENDANCE",
+            ),
+            (
+                PdfTextBlock(project.name, "Project"),
+                PdfTable(("Expected", "Recorded", "Confirmed", "Missing", "Unresolved"), ((
+                    totals.expected_workers, totals.recorded_workers, totals.confirmed_workers,
+                    totals.missing_workers, totals.unresolved_workers,
+                ),), "Roster completeness"),
+                PdfTextBlock(f"Offset {offset}, page size {limit}, {page.total} matching entries.",
+                             "Current filtered page"),
+                PdfTable(
+                    ("Worker", "Code", "Attendance", "Worked hours", "Overtime", "Stage",
+                     "Scheduled start", "Recorded arrival", "Engineer decision", "HR decision",
+                     "Revision"),
+                    tuple((
+                        row.worker.full_name, row.worker.employee_code,
+                        row.submission.requirements.attendance_status,
+                        row.submission.requirements.worked_hours,
+                        row.submission.requirements.overtime_hours, row.stage,
+                        row.submission.requirements.scheduled_start_at,
+                        row.submission.requirements.check_in_at,
+                        row.submission.engineer_decision, row.submission.hr_decision,
+                        row.submission.submission_revision,
+                    ) for row in page.items),
+                    column_weights=(3, 3, 2, 2, 2, 3, 4, 4, 2, 2, 1),
+                ),
+            ),
+            wide=True,
+        )
+
+    return await render_authorized_pdf(
+        session, actor, load=load, entity_type="site_attendance", entity_id=project_id,
+        disposition=disposition,
     )
 
 

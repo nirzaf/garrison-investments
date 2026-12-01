@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import { isAccessDenied, normalizeApiError } from '../../api/errors';
 import { getProject } from '../../api/projects';
 import { ApiErrorNotice } from '../../components/shared/ApiErrorNotice';
+import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 import { PageGuide } from '../../components/help/PageGuide';
 import { WorkflowNotice } from '../../components/shared/WorkflowNotice';
 import { useAuth } from '../../context/useAuth';
@@ -127,6 +128,12 @@ export function ProjectDetailPanel({
             />
           </div>
           <div hidden={tab !== 'boq'}>
+            <PdfRecordActions
+              label="BOQ PDF" authorized={tab === 'boq' && detail.isSuccess}
+              path={`/projects/${project.id}/boq.pdf`}
+              sourceIdentity={`${project.id}:${project.revision}:boq`}
+              onDenied={() => void detail.refetch()}
+            />
             <ProjectBoq
               project={project}
               canViewFinancial={canViewFinancial}
@@ -144,7 +151,7 @@ export function ProjectDetailPanel({
             />
           </div>
           <ProjectTimeline project={project} canEdit={actions.includes('manage_tasks')}
-            active={tab === 'timeline'} />
+            active={tab === 'timeline'} canExport={detail.isSuccess} />
         </>
       )}
     </section>

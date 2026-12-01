@@ -1,5 +1,11 @@
 # HR and workforce
 
+Authorized records offer private PDF actions in the existing views. Employees
+can print their own published payslips and issued letters. Staff can print
+issued letters within their current scope, and eligible recruitment staff
+can preview a saved draft offer. Approved payroll summaries still require
+sensitive payroll read access. [Business PDFs](PDF_DOCUMENTS.md)
+
 The HR workspace at `/hr` uses the existing portal sign-in. Its API lives under
 `/api/v1/hr`. An employee record has its own ID and can exist without a portal
 account. The optional account link requires an active user with the same verified

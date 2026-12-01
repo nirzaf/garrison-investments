@@ -1964,6 +1964,21 @@ async def test_hr_e_recruitment_offer_and_onboarding() -> None:
         assert offer.json()["version_number"] == 1
         assert offer.json()["valid_until"] == business_today().isoformat()
         offer_id = offer.json()["id"]
+        from tests.test_blocking_io_offload import pdf_text
+
+        offer_pdf = f"/api/v1/hr/offers/{offer_id}/pdf/preview"
+        rendered = await client.post(
+            offer_pdf, headers=_auth(tok), json={"expected_version_number": 1},
+        )
+        assert rendered.status_code == 200, rendered.text
+        assert "REQUIRES REVIEW" in pdf_text(rendered.content)
+        assert "Site Foreman" in pdf_text(rendered.content)
+        stale = await client.post(
+            offer_pdf, headers=_auth(tok), json={"expected_version_number": 2},
+        )
+        assert stale.status_code == 409 and stale.json()["error_code"] == "OFFER_VERSION_CONFLICT"
+        after_preview = await client.get(f"/api/v1/hr/offers/{offer_id}", headers=_auth(tok))
+        assert after_preview.json() == offer.json()
 
         for status_step in ("pending_approval", "approved", "issued", "accepted"):
             res = await client.post(
@@ -4893,6 +4908,12 @@ async def test_hr_i_policies_letters_requests_and_offboarding(monkeypatch) -> No
         manager_letter = f"/api/v1/hr/employees/{emp_id}/letters/{draft_id}"
         decision = f"{manager_letter}/decision"
         assert (await client.get(employee_letter, headers=_auth(staff_tok))).status_code == 404
+        assert (await client.get(
+            f"{manager_letter}/pdf", headers=_auth(hrm_tok),
+        )).status_code == 404
+        assert (await client.get(
+            f"{employee_letter}/pdf", headers=_auth(staff_tok),
+        )).status_code == 404
         assert (
             await client.post(decision, json={"decision": "issued"}, headers=_auth(hrm_tok))
         ).status_code == 403
@@ -4917,6 +4938,19 @@ async def test_hr_i_policies_letters_requests_and_offboarding(monkeypatch) -> No
         assert result.headers["cache-control"] == "no-store"
         assert result.json()["body"] == preview.json()["body"]
         assert result.json()["can_decide"] is False
+        from tests.test_blocking_io_offload import pdf_text
+
+        for url, token in ((employee_letter, staff_tok), (manager_letter, hrm_tok)):
+            printed = await client.get(f"{url}/pdf", headers=_auth(token))
+            assert printed.status_code == 200, printed.text
+            assert "ISSUED HR LETTER" in pdf_text(printed.content)
+            assert "confidential use." in pdf_text(printed.content)
+        assert (await client.get(
+            f"{manager_letter}/pdf", headers=_auth(staff_tok),
+        )).status_code == 403
+        assert (await client.get(
+            f"{employee_letter}/pdf", headers=_auth(hre_tok),
+        )).status_code == 404
         assert (await client.get(manager_letter, headers=_auth(staff_tok))).status_code == 403
         assert (await client.get(employee_letter, headers=_auth(hre_tok))).status_code == 404
         async with AsyncSessionLocal() as session:
@@ -6860,6 +6894,9 @@ async def test_hr_payroll_snapshot_freezes_inputs_and_locks_one_approval(monkeyp
         ).status_code == 409
 
         confirmation = {"expected_snapshot_digest": digest}
+        unapproved_pdf = await client.get(f"{first}/summary.pdf", headers=reviewer)
+        assert unapproved_pdf.status_code == 409
+        assert unapproved_pdf.json()["error_code"] == "PDF_SOURCE_NOT_FINAL"
         assert (
             await client.post(f"{first}/publish-payslips", headers=reviewer, json=confirmation)
         ).status_code == 409
@@ -7190,6 +7227,7 @@ async def test_hr_payroll_snapshot_freezes_inputs_and_locks_one_approval(monkeyp
         payslip = f"{payslips}/{approved.json()['id']}"
         assert (await client.get(payslips, headers=owner)).json() == {"items": [], "total": 0}
         assert (await client.get(payslip, headers=owner)).status_code == 404
+        assert (await client.get(f"{payslip}/pdf", headers=owner)).status_code == 404
         assert (await client.get(f"{winner}/snapshot", headers=owner)).status_code == 403
         publish = f"{winner}/publish-payslips"
         accepted_digest = {"expected_snapshot_digest": approved.json()["snapshot_digest"]}
@@ -7214,6 +7252,17 @@ async def test_hr_payroll_snapshot_freezes_inputs_and_locks_one_approval(monkeyp
         )
         assert all(release.status_code == 200 for release in releases), [r.text for r in releases]
         assert releases[0].json() == releases[1].json()
+        from tests.test_blocking_io_offload import pdf_text
+
+        summary_pdf = await client.get(f"{winner}/summary.pdf", headers=reviewer)
+        assert summary_pdf.status_code == 200, summary_pdf.text
+        assert "90.04" in pdf_text(summary_pdf.content)
+        assert employee_id not in pdf_text(summary_pdf.content)
+        assert (await client.get(f"{winner}/summary.pdf", headers=owner)).status_code == 403
+        own_pdf = await client.get(f"{payslip}/pdf", headers=owner)
+        assert own_pdf.status_code == 200, own_pdf.text
+        assert "90.04" in pdf_text(own_pdf.content)
+        assert not (await client.get(f"{payslip}/pdf", headers=other)).is_success
         assert (await client.post(close, headers=owner, json=close_payload)).status_code == 403
         assert (await client.post(close, headers=preparer, json=close_payload)).status_code == 403
         assert (await client.post(close, headers=reviewer, json=close_payload)).status_code == 409

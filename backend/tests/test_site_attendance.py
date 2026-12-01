@@ -1,4 +1,5 @@
 import asyncio
+import re
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -182,6 +183,17 @@ async def test_site_attendance_requires_independent_engineer_and_hr_checks(
         created = await client.post(site_path, json=payload, headers=writer)
         assert created.status_code == 201, created.text
         entry = created.json()
+        from tests.test_blocking_io_offload import pdf_text
+
+        pdf_path = f"{site_path}/report.pdf"
+        allowed_pdf = await client.get(pdf_path, params=counts_params, headers=reviewer)
+        assert allowed_pdf.status_code == 200, allowed_pdf.text
+        printed = "".join(re.findall(r"\(([^()]*)\) Tj", pdf_text(allowed_pdf.content)))
+        assert employee.employee_code in printed
+        assert "pending_engineer" in printed
+        assert (await client.get(pdf_path, params=counts_params, headers=outsider)).status_code in (
+            403, 404,
+        )
         entry_id = entry["id"]
         assert entry["stage"] == "pending_engineer"
         assert entry["submission"]["requirements"]["arrival_variance_seconds"] == 720

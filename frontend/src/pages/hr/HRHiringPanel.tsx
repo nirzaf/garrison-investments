@@ -29,6 +29,7 @@ import {
   type RequisitionRecord
 } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
+import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 import { HRApplicationWithdrawal } from './HRApplicationWithdrawal';
 import { HRApplicationRejection } from './HRApplicationRejection';
 import { HRApplicationHistory } from './HRApplicationHistory';
@@ -583,6 +584,13 @@ export function HRHiringPanel({
                 {row.valid_until ? ` · Valid until ${row.valid_until}` : ''}
               </p>
               <div className="flex flex-wrap gap-2">
+                <PdfRecordActions label="draft offer PDF"
+                  authorized={hiring.isSuccess && canManageCVs && row.status === 'draft' && !row.superseded_by_id}
+                  path={`/hr/offers/${row.id}/pdf/preview`}
+                  body={{ expected_version_number: row.version_number }}
+                  sourceIdentity={`${row.id}:${row.version_number}:${row.updated_at}`}
+                  onDenied={() => void hiring.refetch()}
+                />
                 {canManageCVs && row.document_version_id && (
                   <button
                     className={hrButtonClass}

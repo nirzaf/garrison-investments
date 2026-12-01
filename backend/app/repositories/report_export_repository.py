@@ -18,7 +18,11 @@ class ReportExportRepository:
     async def latest_for_report(self, report_id: UUID) -> ReportExport | None:
         result = await self.session.execute(
             select(ReportExport)
-            .where(ReportExport.report_id == report_id, ReportExport.deleted_at.is_(None))
+            .where(
+                ReportExport.report_id == report_id,
+                ReportExport.deleted_at.is_(None),
+                ReportExport.status == "ready",
+            )
             .order_by(ReportExport.created_at.desc())
             .limit(1)
         )

@@ -9,7 +9,7 @@ a description in the register to read its full text.
 
 ## Access
 
-| Role | Read and download | Create, edit and attach PDFs |
+| Role | Read and download | Create, edit, attach and generate PDFs |
 | --- | --- | --- |
 | Group Project Manager | Own records | Own records |
 | MEP Project Manager (Site Engineer mapping) | Own records | Own records |
@@ -34,6 +34,20 @@ finance and the document library. [Business role decisions](BUSINESS-ROLE-DECISI
 4. Optionally select a PDF up to 60 MiB. The portal checks the PDF extension,
    declared file type and signature. A file may also be attached or replaced
    later through its own action.
+
+## Compose and review PDF versions
+
+On a saved quotation you can edit, select **Compose PDF**. Enter ordered
+items, units, quantities, rates and explicit discounts, then enter the explicit
+tax amount. Use zero when the entered discount or tax is zero. Preview the
+itemization and verify it against the saved amount before confirming
+**Generate and save PDF**. The save keeps a new attachment version and
+leaves the quotation's existing date and client-response status intact.
+
+Open **PDF history** for the record summary and individual uploaded or
+generated versions. Directors can view and download records within company
+scope. If a save outcome is uncertain, use **Retry the same save** to recover
+that attempt. [Business PDF access and recovery](PDF_DOCUMENTS.md)
 
 If a save or upload response is interrupted, retry the same submission. The
 portal reuses its request key and returns the current record for an exact

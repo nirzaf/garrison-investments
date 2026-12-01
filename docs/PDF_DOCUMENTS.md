@@ -1,0 +1,137 @@
+# Business PDFs
+
+The portal prepares PDFs on demand from records the current account can read.
+Use the document controls in the owning view. A preview opens an authenticated
+browser copy. **Generate and save PDF** saves a new quotation attachment version
+after a separate confirmation.
+
+## Document inventory
+
+All paths are under `/api/v1`.
+
+| Document | Endpoint | Source and access | Retention |
+| --- | --- | --- | --- |
+| Official daily report | `GET /reports/{report_id}/pdf` | Approved report and the existing export eligibility. Includes the authorized project name and code. | One canonical ready export for new generation. Historical bytes and references are preserved. |
+| Daily report evidence copy | `GET /reports/{report_id}/evidence.pdf` | Approved report and the existing export eligibility. Optional repeated `photo_id` values select currently readable report photos or exact linked supervisor submission evidence. | Private request only. |
+| Supervisor site progress | `GET /supervisor-updates/{update_id}/pdf` | Exact visible update, submitted revision and authorized review history. Optional selected photos use the existing update and classification checks. Supply `project_id` when the existing submit-only reader requires it. | Private request only. |
+| Quotation record summary | `GET /quotations/{quotation_id}/record-summary.pdf` | Own quotations for GPM/MEP and current company read scope for directors. Prints the saved aggregate amount and describes the output as a record summary. | Private request only. |
+| Itemized quotation preview | `POST /quotations/{quotation_id}/pdf/preview` | Own GPM/MEP quotation with the current revision and explicit itemization. Returns the source digest in `X-Document-Digest`. | Private request only. Preview is marked **PREVIEW — NOT ISSUED**. |
+| Save itemized quotation PDF | `POST /quotations/{quotation_id}/pdf/generate` | Own GPM/MEP quotation, matching revision and preview digest, and required `Idempotency-Key`. | Creates one immutable attachment version. Exact replay returns that version. |
+| Quotation PDF history | `GET /quotations/{quotation_id}/attachments` and `GET /quotations/{quotation_id}/attachments/{attachment_id}/content` | Current quotation view scope, with the exact attachment nested under the quotation. Listing max 50 per page. Content supports one byte range. | Both uploaded and generated versions are retained. The legacy download and preview still select the latest. |
+| Invoice record | `GET /finance/invoices/{invoice_id}/record.pdf` | Existing financial read and current project access. Exact projected invoice amounts and status. | Private request only. |
+| Payment record | `GET /finance/invoices/{invoice_id}/payments/{payment_id}/record.pdf` | Exact visible payment on the authorized invoice. | Private request only. Marked **NOT PROOF OF BANK SETTLEMENT**. |
+| Published payslip | `GET /hr/me/payslips/{run_id}/pdf` | Linked employee's own digest-verified publication from an approved run and locked period. | Private request only. No plaintext HR object is created. |
+| Issued HR letter | `GET /hr/me/letters/{letter_id}/pdf` and `GET /hr/employees/{employee_id}/letters/{letter_id}/pdf` | Linked employee or already authorized staff. Only issued content is printed. The staff route retains compensation-sensitive filtering. | Private request only. Uses the retained encrypted subject and body. |
+| Draft offer | `POST /hr/offers/{offer_id}/pdf/preview` | Recruitment management, document management and sensitive employee access, exact saved draft version and current candidate application. | Private request only. The approved, pinned candidate file and independent review workflow continue separately. |
+| Payroll snapshot summary | `GET /hr/payroll/runs/{run_id}/summary.pdf` | Existing sensitive payroll read, approved digest-verified snapshot. Prints frozen totals and publication/closure timestamps. | Private request only. No per-employee or bank data. |
+| BOQ and project status | `GET /projects/{project_id}/boq.pdf` and `GET /projects/{project_id}/status.pdf` | Exact project detail and timeline access. BOQ rates and financial status totals require the corresponding existing financial projection. | Private request only. |
+| Material request | `GET /inventory/requests/{request_id}/pdf` | Scoped request and current submission history. Draft access is owner-only. | Private request only. |
+| Stock movement record | `GET /inventory/movements/{movement_id}/pdf` | Exact currently visible committed movement. Receipt and issue labels follow its actual movement type. | Private request only. |
+| Inventory registration | `GET /inventory/registrations/{registration_id}/pdf` | Exact visible registration and permitted history. | Private request only. |
+| Stock page | `GET /inventory/stock.pdf` | Current catalogue search and page at one visible `location_id`. Includes location balances for up to 200 displayed items. | Private request only. |
+| Site attendance | `GET /hr/site-attendance/report.pdf` | Existing attendance and completeness rules for an explicit project and work date. Includes the current page of up to 100 recorded entries. | Private request only. |
+| Management and project analytics | `GET /export/management-summary` and `GET /export/project-progress.pdf` | Existing management scope, project/date/location/department filters, and financial or inventory visibility where applicable. | Private request only. XLSX exports remain available. |
+| Aggregate HR summary | `GET /hr/reports/summary.pdf` | Current HR report permission and aggregate summary filters. | Private request only. XLSX and CSV remain available. |
+
+## Commercial and document rules
+
+- Item gross is quantity × rate rounded to two decimals using half-up rounding.
+  Subtract the explicit line discounts and add the explicit tax amount once.
+  The final total must equal the saved quotation amount in its stored currency.
+  Generate only after previewing the same source. A save preserves the saved
+  status, amount and date, and sends no client mail.
+- Retained quotation history labels uploads and generated versions. Generated
+  versions store the source revision, preview digest, template version and
+  generation time. The frozen composition remains internal. Uploaded versions
+  have no generation metadata. [Quotation schema](schema/quotations.md)
+- Invoice and payment documents record existing financial data. The records
+  lack a stored currency code, so the PDF identifies the missing currency and
+  labels the current business display currency separately. Customer tax
+  issuance, payment execution and bank settlement certification remain
+  outside these workflows.
+- The renderer uses `garrisons-print-v1`, the existing company display name,
+  ReportLab’s standard Helvetica print fonts and A4 pages. Long tables repeat
+  their headings. Text is escaped and wrapped. Characters outside the
+  supported font repertoire produce `PDF_UNSUPPORTED_TEXT`.
+- One generation accepts up to 1,000 rows, 100,000 text characters, 100 pages,
+  and 20 MiB of output. Select up to 20 distinct authorized thumbnails, each
+  up to 1 MiB and 2,048 pixels per side with at most four million decoded
+  pixels. Narrow the existing filters if a document exceeds a limit.
+- The on-demand renderer runs at most two jobs per API process. Queue wait
+  is five seconds and the render wait is 30 seconds. A timed-out render
+  retains its slot until it settles. `PDF_GENERATION_BUSY` includes a
+  five-second `Retry-After`. `PDF_SOURCE_CHANGED` requires a fresh preview or
+  refresh before retry.
+
+## Access and recovery
+
+New generated documents are delivered with private, no-store headers and
+SHA-256 identification. The service rechecks the current account and source
+before delivery and on each chunk. The portal aborts pending requests and
+releases temporary previews on scope changes or close. Bytes already delivered
+or saved by the user remain outside portal control. PDF requests require a live
+authorized session. The service worker continues to exclude protected routes
+from its caches.
+
+The approved daily report worker retains its existing outbox and mail flow.
+It stages new bytes before locking the report and publishes one ready version.
+If a retained report object is missing, its original reference is preserved
+and the download returns `FILE_OBJECT_MISSING`. Restore the exact original
+from a verified backup. Evidence copies are produced separately.
+
+Migration `202605310119` extends quotation attachments additively. Preserve the
+schema, retained objects and idempotency receipts during a verified application
+rollback. The previous uploader can still write on the new schema. Use the
+existing backup enumeration to recover every attachment version and ready
+report export, and verify hashes when restoring them. [Release and recovery runbook](OPERATIONS_AND_DEPLOYMENT.md)
+
+## Local verification
+
+- Baseline `9fc93292a77253aa935da6387c7b37b9e6a4a117`. Local verification uses
+  isolated PostgreSQL 19, Redis and synthetic S3-compatible storage. ReportLab
+  5.1.0, Python 3.14.7, Bun 1.4.5 and Node 24.19.0 match the local measurements.
+- The service inventory contains 575 HTTP method/path entries, with 22
+  additions mapped to named local authorization tests. Use the
+  [operation manifest](../backend/tests/rbac_operation_cases.json) and
+  [API specification](openapi.json) for exact paths and error shapes.
+- Baseline testing reproduced two ready export rows pointing to the same
+  deterministic object key when the retained report bytes disappeared. The new
+  test exercises two concurrent authorized PDF reads, one ready row, identical
+  bytes, and a recovery error after removing only the synthetic object.
+- Startup measurement after the evidence controls were deferred to explicit
+  expansion measured 179,302 B → 181,974 B gzip for the business startup
+  closure, an increase of 2,672 B. The support closure measured 88,343 B →
+  88,374 B gzip. The business/support entry split remains in place.
+- The first alternating render benchmark used the same synthetic 55-material-row
+  report in five baseline and five candidate processes. Baseline render times
+  were 6.179, 5.952, 5.518, 5.720 and 5.488 ms. The pre-pagination-adjustment
+  candidate measured 22.814, 24.313, 22.415, 23.278 and 21.603 ms. The first
+  candidate measurement after allowing tables to split under their own
+  headings was 20.647 ms. The repeating print layout takes more render time
+  than the legacy template. This comparison excludes API and storage time.
+- A separate renderer probe completed a 1,000-row document in 196.71 ms
+  and eight concurrent 1,000-row requests in 1.70 seconds at the last
+  completion. A 100-row document with 20 small synthetic photos took
+  34.09 ms. These are local measurements of synthetic inputs.
+- The new provenance migration ran on a fresh database and on a populated
+  predecessor. The old upload kept its quotation ID, version, SHA-256,
+  record revision and idempotency receipt. Running the previous binary
+  against the migrated database produced a successful upload and download.
+  The pinned Linux backend and frontend images built locally, and an
+  authenticated quotation summary read in the backend image returned valid
+  2,135-byte PDF content with a verified response hash.
+- The focused PDF, quotation, HR, finance, project, attendance, inventory,
+  registration, reporting, browser selection, operation inventory and backup
+  checks passed 65 tests. The current frontend passed all 164 Vitest tests.
+  Chrome passed the focused quotation, finance and analytics suite with nine
+  tests. The generated-quotation test exercises the action on 320, 375, 390,
+  768, 1024 and 1440 CSS pixels.
+
+The sample review extracted and inspected 13 pages from eight synthetic
+documents. The sample set is limited to the inspected invoice, payment,
+project and report layouts. The local image tests cover the renderer's
+bounded decode path and supervisor evidence. Complete per-document print
+acceptance and a production backup restore are separate verification steps.
+
+Check the current candidate's CI, exact deployment receipt, and public
+readiness separately from these synthetic checks.

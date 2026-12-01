@@ -72,6 +72,73 @@ class QuotationUpdateRequest(QuotationCreateRequest):
     expected_revision: Annotated[ExpectedRevision, Field(strict=True)]
 
 
+class QuotationPdfLine(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    description: str = Field(min_length=1, max_length=500)
+    unit: str = Field(min_length=1, max_length=30)
+    quantity: Annotated[
+        str, StringConstraints(strict=True, pattern=r"^[0-9]{1,14}(\.[0-9]{1,3})?$")
+    ]
+    unit_rate: MoneyInput
+    discount_amount: MoneyInput
+
+    @field_validator("quantity")
+    @classmethod
+    def validate_quantity(cls, value: str) -> str:
+        if len(value.replace(".", "")) > 14 or Decimal(value) <= 0:
+            raise ValueError("Enter a positive quantity with at most 14 digits.")
+        return format(Decimal(value).normalize(), "f")
+
+    @field_validator("description", "unit")
+    @classmethod
+    def validate_text(cls, value: str) -> str:
+        if has_control_characters(value):
+            raise ValueError("Control characters are not allowed.")
+        return value
+
+
+class QuotationPdfComposition(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    client_address: str | None = Field(default=None, max_length=500)
+    client_reference: str | None = Field(default=None, max_length=120)
+    valid_until: date | None = None
+    terms: str = Field(max_length=4000)
+    notes: str | None = Field(default=None, max_length=1000)
+    lines: list[QuotationPdfLine] = Field(min_length=1, max_length=100)
+    tax_amount: MoneyInput
+
+    @field_validator("valid_until", mode="before")
+    @classmethod
+    def validate_validity(cls, value: object) -> date | None:
+        if value is None:
+            return None
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            raise ValueError("Use an ISO calendar date (YYYY-MM-DD).")
+        return date.fromisoformat(value)
+
+    @field_validator("client_address", "client_reference", "terms", "notes")
+    @classmethod
+    def validate_text(cls, value: str | None) -> str | None:
+        if value is not None and has_control_characters(
+            value.translate({9: None, 10: None, 13: None})
+        ):
+            raise ValueError("Control characters are not allowed.")
+        return value
+
+
+class QuotationPdfPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_revision: Annotated[ExpectedRevision, Field(strict=True)]
+    composition: QuotationPdfComposition
+
+
+class QuotationPdfGenerateRequest(QuotationPdfPreviewRequest):
+    preview_digest: Annotated[str, StringConstraints(strict=True, pattern=r"^[0-9a-f]{64}$")]
+
+
 class QuotationAttachmentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -81,6 +148,11 @@ class QuotationAttachmentResponse(BaseModel):
     size_bytes: int
     mime_type: Literal["application/pdf"]
     uploaded_at: datetime
+    source_kind: Literal["uploaded", "generated"] = "uploaded"
+    generated_from_revision: int | None = None
+    generation_digest: str | None = None
+    template_version: str | None = None
+    generated_at: datetime | None = None
 
 
 class QuotationResponse(BaseModel):
@@ -121,6 +193,16 @@ class QuotationListResponse(BaseModel):
     items: list[QuotationResponse]
     total: int
     status_counts: QuotationStatusCounts
+
+
+class QuotationPdfGenerateResponse(BaseModel):
+    record: QuotationResponse
+    generated_attachment: QuotationAttachmentResponse
+
+
+class QuotationAttachmentListResponse(BaseModel):
+    items: list[QuotationAttachmentResponse]
+    total: int = Field(ge=0)
 
 
 class QuotationDownloadResponse(BaseModel):

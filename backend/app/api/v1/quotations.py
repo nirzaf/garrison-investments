@@ -9,20 +9,34 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, ValidationError
 from python_multipart.exceptions import MultipartParseError
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import FormData, UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from app.api.dependencies import CurrentUser, DbSession, require_permission
+from app.models.user import User
 from app.schemas.quotations import (
     ExpectedRevision,
+    QuotationAttachmentListResponse,
     QuotationCreateRequest,
     QuotationDownloadResponse,
     QuotationListResponse,
+    QuotationPdfGenerateRequest,
+    QuotationPdfGenerateResponse,
+    QuotationPdfPreviewRequest,
     QuotationResponse,
     QuotationStatus,
     QuotationUpdateRequest,
 )
 from app.services.document_service import MAX_DOCUMENT_SIZE
+from app.services.pdf_delivery import (
+    PDF_RESPONSES,
+    PdfDisposition,
+    pdf_source_changed,
+    render_authorized_pdf,
+)
+from app.services.pdf_rendering import PdfDocumentSpec
+from app.services.quotation_pdf import quotation_record_document
 from app.services.quotation_service import QuotationService, read_quotation_pdf
 from app.utils.exceptions import AppException
 from app.utils.permissions import PERMISSION_QUOTATIONS_MANAGE, PERMISSION_QUOTATIONS_VIEW
@@ -30,6 +44,115 @@ from app.utils.permissions import PERMISSION_QUOTATIONS_MANAGE, PERMISSION_QUOTA
 router = APIRouter(prefix="/quotations", tags=["Quotations"])
 view = [Depends(require_permission(PERMISSION_QUOTATIONS_VIEW))]
 manage = [Depends(require_permission(PERMISSION_QUOTATIONS_MANAGE))]
+
+
+@router.get(
+    "/{quotation_id}/record-summary.pdf",
+    dependencies=view,
+    response_class=Response, responses=PDF_RESPONSES,
+)
+async def quotation_record_summary_pdf(
+    quotation_id: UUID,
+    actor: CurrentUser,
+    session: DbSession,
+    disposition: PdfDisposition = "attachment",
+) -> Response:
+    async def load(fresh: AsyncSession, current: User) -> PdfDocumentSpec:
+        return quotation_record_document(await QuotationService(fresh)._get(current, quotation_id))
+
+    return await render_authorized_pdf(
+        session,
+        actor,
+        load=load,
+        entity_type="quotations",
+        entity_id=quotation_id,
+        disposition=disposition,
+    )
+
+
+@router.post(
+    "/{quotation_id}/pdf/preview",
+    dependencies=manage,
+    response_class=Response, responses=PDF_RESPONSES,
+)
+async def preview_composed_quotation_pdf(
+    quotation_id: UUID,
+    payload: QuotationPdfPreviewRequest,
+    actor: CurrentUser,
+    session: DbSession,
+    disposition: PdfDisposition = "inline",
+) -> Response:
+    source = await QuotationService(session).preview_source(actor, quotation_id, payload)
+
+    async def load(fresh: AsyncSession, current: User) -> PdfDocumentSpec:
+        latest = await QuotationService(fresh).preview_source(current, quotation_id, payload)
+        if latest.digest != source.digest:
+            raise pdf_source_changed()
+        return latest.preview()
+
+    return await render_authorized_pdf(
+        session,
+        actor,
+        load=load,
+        entity_type="quotations",
+        entity_id=quotation_id,
+        disposition=disposition,
+        source_digest=source.digest,
+    )
+
+
+@router.post(
+    "/{quotation_id}/pdf/generate",
+    dependencies=manage,
+    response_model=QuotationPdfGenerateResponse,
+)
+async def generate_quotation_pdf(
+    quotation_id: UUID,
+    payload: QuotationPdfGenerateRequest,
+    actor: CurrentUser,
+    session: DbSession,
+    idempotency_key: Annotated[str | None, Header()] = None,
+) -> QuotationPdfGenerateResponse:
+    return await QuotationService(session).generate_pdf(
+        actor, quotation_id, payload, idempotency_key
+    )
+
+
+@router.get(
+    "/{quotation_id}/attachments",
+    dependencies=view,
+    response_model=QuotationAttachmentListResponse,
+)
+async def list_quotation_attachments(
+    quotation_id: UUID,
+    actor: CurrentUser,
+    session: DbSession,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+) -> QuotationAttachmentListResponse:
+    return await QuotationService(session).list_attachments(actor, quotation_id, limit, offset)
+
+
+@router.get(
+    "/{quotation_id}/attachments/{attachment_id}/content",
+    dependencies=view,
+    response_class=Response, responses=PDF_RESPONSES,
+)
+async def quotation_attachment_version_content(
+    quotation_id: UUID,
+    attachment_id: UUID,
+    actor: CurrentUser,
+    session: DbSession,
+    disposition: PdfDisposition = "attachment",
+    range_header: Annotated[str | None, Header(alias="Range")] = None,
+) -> Response:
+    return await QuotationService(session).attachment_content(
+        actor,
+        quotation_id,
+        "preview" if disposition == "inline" else "download",
+        range_header,
+        attachment_id=attachment_id,
+    )
 
 
 class AttachmentForm(BaseModel):
@@ -262,7 +385,9 @@ async def preview_quotation(
 
 @router.get("/{quotation_id}/download/content", dependencies=view, response_model=None)
 async def download_quotation_content(
-    quotation_id: UUID, session: DbSession, actor: CurrentUser,
+    quotation_id: UUID,
+    session: DbSession,
+    actor: CurrentUser,
     range_header: Annotated[str | None, Header(alias="Range")] = None,
 ) -> Response:
     return await QuotationService(session).attachment_content(
@@ -272,7 +397,9 @@ async def download_quotation_content(
 
 @router.get("/{quotation_id}/preview/content", dependencies=view, response_model=None)
 async def preview_quotation_content(
-    quotation_id: UUID, session: DbSession, actor: CurrentUser,
+    quotation_id: UUID,
+    session: DbSession,
+    actor: CurrentUser,
     range_header: Annotated[str | None, Header(alias="Range")] = None,
 ) -> Response:
     return await QuotationService(session).attachment_content(

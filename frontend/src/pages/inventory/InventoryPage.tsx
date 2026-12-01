@@ -30,6 +30,7 @@ import { Button } from '../../components/shared/Button';
 import { HelpTooltip } from '../../components/help/HelpTooltip';
 import { PageGuide } from '../../components/help/PageGuide';
 import { StatusBadge } from '../../components/shared/StatusBadge';
+import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 import { useAuth } from '../../context/useAuth';
 import { useBusinessPolicy } from '../../api/businessPolicy';
 import { businessDate } from '../../businessDate';
@@ -457,6 +458,20 @@ export function InventoryPage() {
                   ))}
                 </select>
               </label>
+              {stockLocation && (
+                <PdfRecordActions
+                  label="stock page PDF" preview={false}
+                  authorized={stock.isSuccess && visibleItems.isSuccess &&
+                    stock.data.some((row) => row.location_id === stockLocation)}
+                  path="/inventory/stock.pdf"
+                  params={{
+                    location_id: stockLocation, search: committedSearch || undefined,
+                    limit: inventoryPageSize, offset: itemOffset
+                  }}
+                  sourceIdentity={`${requestScope}:${stockLocation}:${visibleItems.dataUpdatedAt}`}
+                  onDenied={() => void stock.refetch()}
+                />
+              )}
               {stock.isPending && <p role="status">Loading stock balances…</p>}
               {stock.isError && (
                 <p role="alert">
@@ -730,6 +745,15 @@ export function InventoryPage() {
                         : request.status === 'pending_md' ? 'Pending MD approval' : request.status}
                     </StatusBadge>
                   </div>
+                  <PdfRecordActions
+                    label="material request PDF" preview={false}
+                    authorized={request.id === focusedRequestId
+                      ? focusedRequest.isSuccess || materialRequests.isSuccess
+                      : materialRequests.isSuccess}
+                    path={`/inventory/requests/${request.id}/pdf`}
+                    sourceIdentity={`${requestScope}:${request.id}:${request.revision}`}
+                    onDenied={refreshInventory}
+                  />
                   <MaterialRequestReview
                     request={request}
                     items={items.data ?? []}
@@ -846,6 +870,12 @@ export function InventoryPage() {
                   <StatusBadge tone="info">
                     {businessDate(new Date(movement.created_at), businessPolicy?.business_timezone)}
                   </StatusBadge>
+                  <PdfRecordActions
+                    label="movement PDF" preview={false} authorized={movements.isSuccess}
+                    path={`/inventory/movements/${movement.id}/pdf`}
+                    sourceIdentity={`${requestScope}:${movement.id}`}
+                    onDenied={() => void movements.refetch()}
+                  />
                 </div>
               ))}
             </div>
