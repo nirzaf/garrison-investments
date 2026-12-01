@@ -1,5 +1,133 @@
 # GARR-84 OPS-02 exact-candidate local verification
 
+## Current exact-candidate evidence (2026-12-01)
+
+**Status: `Verified` for the executed local exact-candidate scope.** OPS-02 is
+`COMPLETED` for local verification in the
+[owning register](../HR_COMPLETION_LEDGER.md#60-finding-implementation-closure-register--local-candidate).
+Six historical Docker opt-ins remain skipped. Live authorization, signed-in
+production verification and formal acceptance are separate. The
+[older failed candidate](#historical-failed-candidate-2026-11-29) remains below
+with its original results and scope; its historical next actions do not direct
+this evidence-only refresh.
+
+### Candidate, provenance and containment
+
+The sole admitted candidate is local `main` at
+**`4ce44beb962ec649ccc4024aba6527c686551c07`**, Git tree
+`370626d3a30b9e837f9a8c7895c2874b66708b26`. Pre-edit checks found a clean
+checkout, unchanged HEAD and no other writer of the two target documents.
+All **1,034 tracked paths**, including executable modes, matched the retained
+archive before these documentation edits. This record describes that tested
+commit, not a test run of the later evidence text.
+
+Existing private verification receipts:
+**`~/.qts-garrisons-verification/ops02-4ce4-matrix.6Hhq3b/`**.
+The independently executed matrix used the exact tracked archive, isolated
+fresh UTF-8 PostgreSQL 19, Redis and Moto pinned to
+`sha256:d8ae5edc2bf080e7e4c13f9bd4b29b53ac3b4427e92956318db3dbe23ec43eb7`.
+Only sanitized counts, result lines, migration endpoints and receipt hashes
+were inspected. No credentials, raw payloads or production/real data were
+inspected or copied. No existing historical opt-in infrastructure was enabled.
+
+### Exact-candidate results
+
+All receipt paths below are relative to that private root. Counts are
+passed / failed / skipped; backend errors are zero.
+
+| Check | Independently retained result | Receipt |
+| --- | --- | --- |
+| Backend shard 1 | **1,112 / 0 / 1**, 278.90s; 1,113 cases | `backend-shard-1/backend.xml`, `backend-shard-1/exit` (0) |
+| Backend shard 2 | **2,007 / 0 / 5**, 409.07s; 2,012 cases | `backend-shard-2/backend.xml`, `backend-shard-2/exit` (0) |
+| Frontend units | **136 / 0 / 0**, 20 files | `frontend.xml`, `frontend-unit.log` |
+| Frozen Bun install and production build | Passed | `install.log`, `build.log`, `static-exit` (0) |
+| Frontend lint and generated API types | Passed | `frontend-lint.log`, `frontend-api-types.log`, `static-exit` (0) |
+| Ruff / Mypy / OpenAPI | Passed; Mypy **510 source files** | `ruff.log`, `mypy.log`, `openapi.log`, `static-exit` (0) |
+| Compose config / release shell syntax | Passed per supplied independent static-check summary | `static-exit` (0) |
+| Ordinary Chrome shard 1 | **53 / 0 / 0**, 4.3m | `shard-1/browser.xml`, `shard-1/exit` (0) |
+| Ordinary Chrome shard 2 | **75 / 0 / 1**, 5.0m | `shard-2/browser.xml`, `shard-2/exit` (0) |
+| Dedicated Single Owner Chrome | **1 / 0 / 0**, 6.2s | `single-owner/browser.xml`, `single-owner/exit` (0) |
+| Fresh migrations | Applied through **`202605310118`** in all five isolated databases | `migration.log` in both backend shards, both ordinary Chrome shards and `single-owner/` |
+
+Backend totals are **3,119 passed / 0 failed / 6 skipped / 0 errors**, with all
+3,125 cases accounted for. `matrix-exit` records `backend1=0 backend2=0 chrome1=0`;
+the individual shard/dedicated exit files also confirm all five exits are zero.
+The six unexecuted backend cases remain visible individually:
+
+| Historical maintenance case | Retained skip reason |
+| --- | --- |
+| `test_forward097_stack.py::test_actual_api_tls_drain_and_controlled_reopen[controls]` | Disposable Docker opt-in |
+| `test_forward097_stack.py::test_actual_api_tls_drain_and_controlled_reopen[dispatch]` | Disposable Docker opt-in |
+| `test_forward097_stack.py::test_actual_api_tls_drain_and_controlled_reopen[migration_failure]` | Disposable Docker opt-in |
+| `test_forward097_stack.py::test_actual_api_tls_drain_and_controlled_reopen[activation_failure]` | Disposable Docker opt-in |
+| `test_forward097_stack.py::test_actual_api_tls_drain_and_controlled_reopen[reopen_kill]` | Disposable Docker opt-in |
+| `test_maintenance_ingress.py::test_real_nginx_blocks_business_and_mutating_requests` | Explicit local Docker ingress verification |
+
+The ordinary Chrome skip is
+`support-identity.e2e.ts::single owner confirms a protected account action only in the proposing session`.
+It passed independently in the exact dedicated Single Owner mode. The original
+ordinary-mode skip is preserved; the three successful browser selections have
+no overlapping identities and total **129 unique successfully executed
+scenarios**. Existing automated Chrome results are not a claim of interactive
+browser or Computer Use verification by this documentation task.
+
+### Populated migration evidence belongs to the ancestor
+
+The supplied earlier exact PostgreSQL 19 populated rehearsal belongs to
+**`f064f35b7fd81c674cf4c70583a499c28f1085b9`**: upgrade
+`202605310117`→`202605310118` retained **three synthetic records** and read
+sequences **913/914**. It was not rerun on `4ce44be`. Read-only Git comparison
+confirmed `f064f35b` is an ancestor and that **all Alembic revision files are
+unchanged** through `4ce44beb962ec649ccc4024aba6527c686551c07`, including
+[117](../../backend/alembic/versions/202605310117_quotation_register.py) and
+[118](../../backend/alembic/versions/202605310118_project_code_sequence.py).
+This supports the unchanged migration-source scope, not a new populated
+current-SHA, previous-binary or production-data compatibility claim.
+
+### Hosted observations and timing boundaries
+
+The supplied independent observation of exact push
+[CI `46502936517`](https://github.com/nirzaf/garrison-investments/actions/runs/46502936517)
+records **five green jobs**, **20m22s** total elapsed, with frontend the longest
+job at **20m20s**. Its selected-browser step passed; it does **not** establish
+full hosted Chrome coverage. The complete local Chrome evidence above is
+separate. No manual hosted CI was dispatched for this documentation refresh.
+
+Following the [pipeline timing review](../OPERATIONS_AND_DEPLOYMENT.md#review-pipeline-time-on-every-release),
+the observed hosted critical path is the frontend job. A separately authorized
+optimization review can inspect its browser/setup/cache steps; no queue/cache
+or step-level bottleneck cause, repeatable speedup or workflow change is claimed
+from the supplied totals. Local backend shard 2 (409.07s) and ordinary Chrome
+shard 2 (5.0m) are the slower local shards, not hosted timing measurements.
+
+[Release `46506639904`](https://github.com/nirzaf/garrison-investments/actions/runs/46506639904)
+was separately observed and was **not initiated by this task**. The observation
+does not establish signed-in production behavior or formal acceptance here.
+Local tests and hosted run references confer no live account, policy or release
+authorization. The [beta policy](../BETA_RELEASE_POLICY.md#status-and-scope)
+keeps optional formal acceptance separate from the technical evidence.
+
+### Receipt integrity and documentation-only handoff
+
+| Exact-candidate JUnit receipt | SHA-256 |
+| --- | --- |
+| `backend-shard-1/backend.xml` | `f71f7fba023d7d9fda4c5b67eded30f5bca19d5610652e78118946c76e489722` |
+| `backend-shard-2/backend.xml` | `75be82f66de9c5f2400d89af05235291d4f2e023256ab64fa6ebdfcc316d2169` |
+| `frontend.xml` | `9d5a24319758dbeec716c7ad935e55c852c370dbca8fe3ee8e03691550e6904f` |
+| `shard-1/browser.xml` | `840aee62182741d98a1a2e1afc0ce13f21433434592d262f49c6623d01233b1f` |
+| `shard-2/browser.xml` | `0212b584eea5cd470b8f6920b70b76fa144e0cea02c28ba11779f828817ba8a4` |
+| `single-owner/browser.xml` | `bb3ace8b2f988835e9161a67652c879a46d7b9c924854583535cb109ce736a9a` |
+
+Only this handoff and the OPS-02 row/records in
+[`docs/HR_COMPLETION_LEDGER.md`](../HR_COMPLETION_LEDGER.md#garr-84-ops-02-exact-candidate-evidence-refresh-2026-12-01)
+are edited. No new test matrix, production retest, historical opt-in execution,
+branch/worktree, code change, staging, commit/amend, push, merge, deployment or
+Plane change was performed. Documentation checks are `git diff --check` and
+scoped relative Markdown path/anchor validation. All other finding rows and
+existing user work remain intact; the older failure evidence follows.
+
+## Historical failed candidate (2026-11-29)
+
 Date: 2026-11-29 (Asia/Qatar). Scope: **OPS-02 in the Garrisons 60-finding
 queue only**. GARR-83 / OPS-09 is already Done and is unchanged. The separate
 26-finding assignment, company-policy decisions and live acceptance are outside
@@ -12,7 +140,7 @@ remains **PARTIAL** in the owning register; no hosted CI, production or release
 acceptance is claimed. All requested local suites finished; source repairs are
 documented and left to their owners.
 
-## Frozen candidate and preservation
+### Frozen candidate and preservation
 
 At snapshot capture the existing Mac checkout was on `main`, HEAD
 `a3698331e041fdc39b1227b0e1c2d1656aee83fe`. Tests ran from a private APFS
@@ -64,7 +192,7 @@ row/appended receipt in the
 Incoming HR-04–10 and all other files are preserved. No source,
 test, migration, workflow or runtime configuration repair is authorized here.
 
-## Actual toolchain and containment
+### Actual toolchain and containment
 
 Commands were located in the current [README](../../README.md#verification),
 [CI workflow](../../.github/workflows/ci.yml),
@@ -108,7 +236,7 @@ process-local to its synthetic loopback server; they establish no company grant
 or policy approval. Defensive authorization regressions use existing fixtures;
 no exploit was developed or separately reproduced.
 
-## Executed checks
+### Executed checks
 
 Private receipts and logs:
 `/private/tmp/garr84-ops02-20261129-5tb5_k4i/`.
@@ -168,7 +296,7 @@ retain exact argv, start time, exit code and wall time. The backend command is
 the complete `python -m pytest -q -rs --durations=15 --junitxml=.../backend.xml`.
 Automation uses installed Chrome; no manual browser/Computer Use claim is made.
 
-## Diagnosed failures; no source repair
+### Diagnosed failures; no source repair
 
 The **ten full-backend failures are test fixture/isolation defects**: six
 HR-07 assertions assume no other globally due employment changes, two assume
@@ -218,7 +346,7 @@ The browser skip is the source-gated single-owner protected-action test:
 “Run against a dedicated single-owner browser database.” The normal paired
 fixture is retained. Overall Chrome result: **100 passed / 1 failed / 1 skipped**.
 
-## Preserved preliminary failures and remaining acceptance
+### Preserved preliminary failures and remaining acceptance
 
 - The first task-owned internal Docker bridge started PostgreSQL but exposed
   no host port under OrbStack/Docker 29. Its empty fixture was replaced by the
@@ -248,7 +376,7 @@ fixture is retained. Overall Chrome result: **100 passed / 1 failed / 1 skipped*
   [post-release actions](../POST_RELEASE_ACTIONS.md) remains separate from the
   mandatory technical gates; neither is inferred from local results.
 
-## Candidate timing review and receipts
+### Candidate timing review and receipts
 
 These are **local Mac command timings**, not hosted job timings or a claimed
 CI speedup. `executions.jsonl` pins the exact commands and UTC starts. The
@@ -291,7 +419,7 @@ unnamed interruption placeholder beyond its 266 named cases; that placeholder
 is not counted as a pass. Raw logs, synthetic credential material and database
 archives are not committed or copied into this handoff.
 
-## Disposal, preservation and next action
+### Disposal, preservation and next action
 
 Six synthetic-only database dumps were privately archived before cleanup
 (6,523,733 compressed bytes total; exact file hashes in `fixture-archive.json`).

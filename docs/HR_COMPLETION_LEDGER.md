@@ -2213,7 +2213,7 @@ reasons to weaken the existing role or policy controls.
 | HR-09 | PARTIAL — local CLI parity Verified | GARR-81: existing six commands retained; reproduced plan/privacy/receipt gaps corrected through existing APIs. 95 scoped synthetic PG19/mock/contract checks passed, including 40 new HR-09 cases. See [HR-09 receipts](#garr-81-hr-09-cli-parity-local-verification-2026-11-29) and [local handoff](local-handoffs/GARR-81-HR-09.md). | Authorized local ordinary parity is complete. Actual company actors, approved baseline sources/policies and live readback remain unverified and outside this assignment; no permission, policy or production activation occurred. |
 | HR-10 | PARTIAL — local inventory Verified | GARR-82: accepted lifecycle CLI/API/permission/test matrix recorded; existing commands retained, no verified missing accepted action justified code changes. See [HR-10 inventory](#garr-82-hr-10-accepted-lifecycle-cli-inventory-2026-11-29) and [local handoff](local-handoffs/GARR-82-HR-10.md). | Partial legacy receipt paths and source-only CLI scenarios remain identified. Payroll/case/correction execution and automatic activation retain preceding policy/authorization gates; no grant, policy or live operation added. |
 | OPS-01 | UNVERIFIED_LIVE | GARR-85 records owner-supplied successful push CI `46220601075` (all five jobs) and Deploy production `46221750173` for `ab953a46bcb7fa32831af1b400618ba6fa907b44`; see [evidence boundaries and future readback checklist](local-handoffs/GARR-85-OPS-01.md). | No independent current live SHA, host receipt, schema, image, API/proxy/dependency or worker/beat readback is available. External access is prohibited in this slice. Workflow success does not verify live state or qualify GARR-84's failed cumulative uncommitted candidate. |
-| OPS-02 | PARTIAL | GARR-84 tested the frozen Mac `a369833` worktree, payload `3a23de24…2f76d6`: full backend **2,968 passed / 10 failed / 6 skipped**; frontend **93 passed** plus static/build checks; Chrome shards **39 passed** and **61 passed / 1 failed / 1 skipped**; fresh/populated migrations and 279 release-safety tests passed. See [exact candidate, failures, timings and receipts](local-handoffs/GARR-84-OPS-02.md). | Full local status **Failed**: HR-07/HR-05 global-state test assumptions and mobile HR directory overflow remain. No source repair, hosted CI/manual exact-commit result, publication, deployment or live acceptance is authorized or claimed. |
+| OPS-02 | COMPLETED — exact-candidate local verification | GARR-84: exact tracked archive of `4ce44beb962ec649ccc4024aba6527c686551c07`; backend shards **1,112 + 2,007 passed / 0 failed / 6 skipped**; frontend **136 passed**, frozen Bun build, lint/types and backend/static checks passed; ordinary Chrome **53/0/0 + 75/0/1**, dedicated Single Owner **1/0/0**, **129 unique scenarios passed**. Fresh migrations reached `202605310118`. See [current evidence and boundaries](#garr-84-ops-02-exact-candidate-evidence-refresh-2026-12-01) and [receipt references](local-handoffs/GARR-84-OPS-02.md#current-exact-candidate-evidence-2026-12-01). The older failed payload remains historical below. | Six historical Docker opt-ins remain unexecuted: five forward-stack cases and one ingress case. Exact push CI `46502936517` passed five jobs including selected browsers; full hosted Chrome remains unverified. Populated 117→118 proof belongs to ancestor `f064f35b`, with unchanged revision files. Local verification supplies no live authorization, signed-in production verification or formal acceptance; separately observed release `46506639904` was not initiated by this task. |
 | OPS-03 | PARTIAL | GARR-86: unchanged actual CLI verified on fresh loopback PostgreSQL 19 / disposable head `202605310116`, Mac `main` `ab953a46…907b44` and frozen cumulative backend payload `b13f3a3e…e9c68e`; 65 existing report tests passed, zero skips. Six synthetic counts: 513 legacy material, 514 incomplete valuation, 2 stock activity, 2 legacy attendance, 2 attendance eligibility, 6 unclassified evidence. Actual read-only repeatable-read snapshot, 30s timeout, stable bounded fixture aggregates and nonzero partial-result failures verified; see [SHA/tree/time/counts/digests and commands](local-handoffs/GARR-86-OPS-03.md). | Local scope **Verified**; overall **Partially Verified**. Live authorization/execution and restricted production evidence remain unexecuted and prohibited in this slice. Timeout/error prefixes are unverified, not zero findings. Concurrent worktree edits are unqualified. No report repair, account check, live-schema/data proof, production status, Plane write or release action. |
 | OPS-04 | BLOCKED_AUTHORIZATION | No live findings were accessed or altered | Assigning owners and applying live disposition requires approved production read access and task-specific authority. |
 | OPS-05 | PARTIAL | Isolated mocked notification/mail tests and both browser shards pass | Approved live recipient/provider and worker/beat readback are unavailable. |
@@ -5743,6 +5743,11 @@ change, real data access, policy activation or audit purge occurred.
 
 ## GARR-84 OPS-02 exact-candidate local verification (2026-11-29)
 
+**Historical failed candidate.** The results and next actions in this section
+belong only to the older payload below. They remain preserved; the
+[2026-12-01 exact-candidate record](#garr-84-ops-02-exact-candidate-evidence-refresh-2026-12-01)
+owns the current OPS-02 local verification status.
+
 Scope: **OPS-02 in the 60-finding queue only**. GARR-83 / OPS-09 is already
 Done; its row and historical evidence are unchanged. Incoming cumulative
 HR-04–10 work remains intact. Only this task's OPS-02 row, this appended receipt
@@ -5838,3 +5843,78 @@ independent HEAD/index advance is preserved; branch remains `main` and final
 staged diff is empty. The snapshot's base remains `a369833` and its exact
 payload digest above remains authoritative. This task made no commit, and
 neither SHA alone contains the complete cumulative candidate.
+
+## GARR-84 OPS-02 exact-candidate evidence refresh (2026-12-01)
+
+**Status: `Verified` for the executed local exact-candidate scope.** OPS-02 is
+`COMPLETED` for local verification under this register's definition. The six
+opt-in historical infrastructure cases remain skipped, not passed. This
+evidence-only refresh changes only the OPS-02 row and its records in this
+ledger and the [owning handoff](local-handoffs/GARR-84-OPS-02.md#current-exact-candidate-evidence-2026-12-01).
+All other finding rows and the older failed evidence remain intact.
+
+Candidate: local `main` at **`4ce44beb962ec649ccc4024aba6527c686551c07`**,
+Git tree `370626d3a30b9e837f9a8c7895c2874b66708b26`. Before editing, the checkout
+was clean, no other target-file writer was found, and all **1,034 tracked
+archive paths matched the candidate's bytes and executable modes**. The
+existing verification used that exact tracked archive with isolated fresh
+UTF-8 PostgreSQL 19, Redis and digest-pinned Moto. Only sanitized result
+summaries were inspected; no credentials, raw payloads or real data were used.
+These subsequent documentation edits are outside the tested commit.
+
+Private receipt root:
+**`~/.qts-garrisons-verification/ops02-4ce4-matrix.6Hhq3b/`**.
+The handoff records exact receipt paths and JUnit hashes.
+
+| Independently executed check | Retained result / receipt |
+| --- | --- |
+| Backend shard 1 | **1,112 passed / 0 failed / 1 skipped / 0 errors**, 278.90s; `backend-shard-1/backend.xml`. |
+| Backend shard 2 | **2,007 passed / 0 failed / 5 skipped / 0 errors**, 409.07s; `backend-shard-2/backend.xml`. Combined **3,119 passed / 6 skipped**, all 3,125 cases accounted for. |
+| Frontend units | **136 passed**, 20 files, no failures/skips; `frontend.xml`, `frontend-unit.log`. |
+| Frozen Bun install/build, frontend lint and API types | Passed; `install.log`, `build.log`, `frontend-lint.log`, `frontend-api-types.log`, `static-exit` (0). |
+| Ruff, Mypy, OpenAPI, Compose config and release shell syntax | Passed; Mypy checked **510** files. `ruff.log`, `mypy.log`, `openapi.log`, `static-exit` (0); Compose/shell outcomes are retained in the supplied independent static-check summary. |
+| Ordinary Chrome shard 1 | **53 passed / 0 failed / 0 skipped**, 4.3m; `shard-1/browser.xml`, `shard-1/exit` (0). |
+| Ordinary Chrome shard 2 | **75 passed / 0 failed / 1 skipped**, 5.0m; `shard-2/browser.xml`, `shard-2/exit` (0). |
+| Dedicated Single Owner Chrome | **1 passed / 0 failed / 0 skipped**, 6.2s; `single-owner/browser.xml`, `single-owner/exit` (0). This independently executes the ordinary-mode skipped scenario. |
+| Fresh migrations | Applied through **`202605310118`**; `migration.log` in both backend shards, both ordinary Chrome shards and `single-owner/`. |
+
+The six backend skips are explicit opt-ins in historical maintenance tests:
+[`test_forward097_stack.py`](../backend/tests/test_forward097_stack.py) retains
+five `Disposable Docker opt-in` variants (`controls`, `dispatch`,
+`migration_failure`, `activation_failure`, `reopen_kill`), and
+[`test_maintenance_ingress.py`](../backend/tests/test_maintenance_ingress.py)
+retains one `Explicit local Docker ingress verification` case. Those flags
+were not enabled. The ordinary Chrome Single Owner skip remains recorded in
+its original shard; the exact dedicated-mode pass adds the missing scenario
+without relabeling that skip. JUnit identities reconcile to **129 unique
+successfully executed scenarios**, with no overlap between successful runs.
+These are existing automated Chrome receipts, not interactive browser work by
+this documentation task.
+
+**Ancestor-only populated migration evidence:** the earlier exact
+`f064f35b7fd81c674cf4c70583a499c28f1085b9` PostgreSQL 19 rehearsal upgraded
+`202605310117`→`202605310118`, retained three synthetic records and read
+sequences **913/914**. That independently supplied result belongs to the
+ancestor, not a new populated rehearsal on `4ce44be`. Read-only Git comparison
+confirmed the ancestor relationship and no changes to any Alembic revision
+files through the current SHA. Fresh current-candidate migrations and unchanged
+revision files do not establish previous-binary or production compatibility.
+
+**Hosted evidence remains separate:** exact push
+[CI `46502936517`](https://github.com/nirzaf/garrison-investments/actions/runs/46502936517)
+has **five green jobs**, **20m22s** elapsed; frontend is the slowest job at
+**20m20s**, including a passed selected-browser step. This is selected hosted
+browser coverage, not full hosted Chrome qualification. The next timing review
+can inspect that job's browser/setup/cache steps; no step-level cause or
+measured speedup is established here. No workflow or test coverage changed.
+[Release `46506639904`](https://github.com/nirzaf/garrison-investments/actions/runs/46506639904)
+was separately observed, not initiated by this task. Neither reference supplies
+live account authorization, signed-in production verification or formal
+acceptance. Optional acceptance remains separate under the
+[beta policy](BETA_RELEASE_POLICY.md#status-and-scope).
+
+This task started no new local matrix or manual hosted CI and performed no
+production retest or opt-in historical infrastructure execution. It made no
+code, branch/worktree, index, commit, remote, deployment or Plane change. Only
+the two authorized documents were edited; documentation verification is
+`git diff --check` and scoped relative Markdown path/anchor validation.
