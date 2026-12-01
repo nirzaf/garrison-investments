@@ -12,12 +12,18 @@ existing database columns, API fields, runtime statuses or an enabled workflow.
 
 ## Source identity and queue section 2 references
 
-Checked-in workflow and permission claims below were inspected using
+The original workflow and permission review used
 `git show HEAD:<path>` at
 `ab953a46bcb7fa32831af1b400618ba6fa907b44`.
-Links open local files; the revision above identifies the inspected source.
-Incoming application edits and dirty shared guides are outside this review.
+Incoming application edits and dirty shared guides were outside that review.
 The shared ledger is left untouched for parent reconciliation.
+
+Reviewer-role descriptions were reconciled locally on 2026-12-01 against the
+clean existing Mac `main` at
+`def53822960181d19ca6fa8f51e2a41b996e9abb`. Links open local files; the
+service-specific line references below identify source at this latter revision.
+Original evidence, digests and blocked dispositions are retained. Only this
+handoff is edited; no shared-guide reconciliation is asserted.
 
 | Required source | Use in this handoff |
 | --- | --- |
@@ -49,8 +55,8 @@ owner or approve a business consequence.
 
 | Review lane | Current checked-in boundary; proposed routing only |
 | --- | --- |
-| Material valuation and stock activity — SO-06 | Route to an explicitly authorized inventory/management reviewer. Only `managing_director` and `operations_director` currently have `inventory:manage` and company resource scope. `group_project_manager` has financial reads for assigned projects; `mep_project_manager` has the technical stage, without financial read authority. An eligible supervisor acts on its own scoped request; the service also supports an eligible director correction. Frozen current-submission stages require independent assigned MEP then Group PM decisions and any configured director stages. Assigned Administrative Executives may process their frozen approved fulfillment assignment, not cancel, replace, classify or take general stock authority. |
-| Historical attendance/employment — SO-02/03 | Route employment evidence to `hr_manager` and project/date evidence to the assigned project reviewer. The engineer decision requires the frozen `mep_project_manager`, still currently eligible and assigned; the subsequent `hr_manager` needs `hr:attendance:approve` and independence from maker, subject and engineer. Ordinary historical correction belongs to the original recorder, with unchanged employee/project/work date and fresh revision/reviews. HR Executive, a peer supervisor, a director title or a leave-supervisor fallback supplies no substitute attendance authority. HR attendance access does not grant project-report, financial or payroll authority. |
+| Material valuation and stock activity — SO-06 | Route to an explicitly authorized inventory/management reviewer. Only `managing_director` and `operations_director` currently have `inventory:manage` and company resource scope. `group_project_manager` has financial reads for assigned projects; `mep_project_manager` has no financial read authority. A new technical-stage assignment prefers an eligible assigned MEP Project Manager and allows a Group PM fallback, excluding the submitter. The separately selected Group PM second stage excludes both submitter and technical reviewer. An eligible supervisor acts on its own scoped request; the service also supports an eligible director correction. Required stages and first-/second-stage reviewer IDs are frozen per submission; decisions require independent actors, any configured director stages and the material-specific action/delegation checks below. Assigned Administrative Executives may process their frozen approved fulfillment assignment, not cancel, replace, classify or take general stock authority. |
+| Historical attendance/employment — SO-02/03 | Route employment evidence to `hr_manager` and project/date evidence to the assigned project reviewer. The engineer decision requires the exact frozen `engineer_id`, whose current role may be `mep_project_manager` or `group_project_manager`, still currently eligible and assigned. New engineer assignments prefer MEP and allow Group PM fallback, excluding submitter and linked subject. The subsequent `hr_manager` needs `hr:attendance:approve` and independence from maker, subject and engineer; this is a separate HR check, not a Group PM second stage. Ordinary historical correction belongs to the original recorder, with unchanged employee/project/work date and fresh revision/reviews. HR Executive, a peer supervisor, a director title or a leave-supervisor fallback supplies no substitute attendance authority. HR attendance access does not grant project-report, financial or payroll authority. |
 | Confidential evidence — SO-04 | Route to an independently appointed, currently eligible `managing_director` or `operations_director` with both `documents:manage` and `financial:view`, after owning-record scope checks and uploader-independence verification. Financial read access alone, including Group PM access, does not permit classification. Exact originals and all retained versions require approved content review; separate version-uploader independence is not established by the existing parent review check. |
 
 [InventoryService](../../backend/app/services/inventory_service.py),
@@ -64,6 +70,19 @@ resolution checks nondeleted active actors and membership. Future operators must
 verify the actual actor, required employee linkage, scope, current assignment,
 independence, record revision and evidence digest at the authorized action.
 A stale mapping or approval is insufficient.
+
+### Reconciled selector and decision evidence
+
+These are local source observations at `def53822960181d19ca6fa8f51e2a41b996e9abb`,
+not executed workflow tests, an actor appointment or a policy/grant change.
+
+| Source, symbol and lines | Exact service boundary |
+| --- | --- |
+| [permissions.py](../../backend/app/utils/permissions.py), `PROJECT_ENGINEER_REVIEW_ROLES`, lines 185–186; [approval_service.py](../../backend/app/services/approval_service.py), `ApprovalService.require_project_reviewer`, lines 1140–1177 | The ordered roles are MEP then Group PM. New selection ranks eligible active, nondeleted project members by role, then assignment time and user ID. With an explicit `approver_id`, the selector validates that actor without reranking or substituting a newly available MEP. Missing eligibility returns `409 APPROVER_NOT_CONFIGURED`. |
+| [inventory_service.py](../../backend/app/services/inventory_service.py), `InventoryService._submit_material_requirements`, lines 829–836 and 925–932; [approval_service.py](../../backend/app/services/approval_service.py), `MATERIAL_STAGE_ROLES`, lines 62–66 | Material first-stage selection excludes the submitter; second-stage selection is Group PM only and additionally excludes the selected first reviewer. Both IDs are stored with the submission. A fallback Group PM cannot fill both stages; no distinct eligible second reviewer means submission cannot proceed. |
+| [approval_service.py](../../backend/app/services/approval_service.py), `ApprovalService.create_approval`, lines 150–166; `delegate`, lines 547–568; `_ensure_delegate_eligible`, lines 1337–1395; `_can_act`, lines 1430–1444; `_apply_material_submission_decision`, lines 1542–1598 | Material stage creation validates the frozen first-/second-stage IDs. Decisions require the assigned approver or a recorded eligible delegate, current stage role/project scope and independent earlier decisions. Existing guarded material delegation is distinct from automatic reviewer substitution and supplies no attendance delegation. |
+| [hr_site_attendance_service.py](../../backend/app/services/hr_site_attendance_service.py), `HrSiteAttendanceService._save_submission`, lines 501–524; `_hr_reviewers`, lines 746–765; `decide`, lines 390–430 and 439–460 | Attendance freezes only the selected engineer ID after excluding submitter and linked subject, and separately requires an available independent active, nondeleted HR Manager. Engineer action requires that exact frozen ID and current eligible project membership, even if a MEP becomes available after Group PM assignment. HR action follows engineer approval, checks `hr:attendance:approve`, excludes submitter, subject and engineer, and records `hr_id` at decision time rather than freezing a named HR reviewer at submission. |
+| [permissions.py](../../backend/app/utils/permissions.py), `ROLE_PERMISSIONS`, lines 188–237 and `COMPANY_RESOURCE_ROLES`, lines 239–242; [evidence_classification.py](../../backend/app/services/evidence_classification.py), `ensure_evidence_classification_reviewer`, lines 69–80; [document_service.py](../../backend/app/services/document_service.py), `DocumentService.classify_document`, lines 600–656; [photo_service.py](../../backend/app/services/photo_service.py), `PhotoService.classify`, lines 467–523 | The reviewer-role allowance adds no inventory-management, classification or HR grant. Classification still requires company-resource director role, `documents:manage`, `financial:view` and owning-record scope. Document review checks the document uploader; photo review checks the photo uploader. Document review does not separately check each retained version uploader; repeating an operational parent label still returns `409 EVIDENCE_CLASSIFICATION_ALREADY_REVIEWED`. The version-only review and version-uploader independence gaps remain open. |
 
 `super_admin` has technical permissions only. No current role has
 `hr:payroll:prepare`, `hr:payroll:approve`, `hr:payroll:sensitive` or
@@ -356,13 +375,24 @@ Source/document review was local and read-only. No application, test, schema,
 API, permission, UI or runtime change was made or qualified. No application
 tests, browser session, live report, account use or remediation was executed.
 
-Draft checks passed for 27 relative links, 12 heading/explicit anchors in both
-checked-in and local guides, seven existing readback GET paths/query fields,
-static role grants/report categories, whitespace and fenced commands. These
+Original draft checks passed for 27 relative links, 12 heading/explicit anchors
+in both checked-in and local guides, seven existing readback GET paths/query
+fields, static role grants/report categories, whitespace and fenced commands. These
 are documentation/source checks, not application or live verification.
 
-The new-file target was absent at preflight; existing tracked/nonignored
-untracked file bytes/modes, HEAD/branch, local refs and index/staged contents
-were fingerprinted for preservation. Final link, diff and preservation results
+At the original draft preflight, the new-file target was absent; existing
+tracked/nonignored untracked file bytes/modes, HEAD/branch, local refs and
+index/staged contents were fingerprinted for preservation. Final link, diff and preservation results
 are recorded in the task completion report. No branch switch, ref update,
 staging, commit, remote access or shared-ledger edit is part of this handoff.
+
+**2026-12-01 reconciliation: Verified for local documentation only.** Preflight
+was clean at the exact `main` revision above. `git diff --check` and all 37
+relative-link occurrences (27 distinct targets), including 12 heading/explicit
+anchors in working files and `HEAD`, passed. Cited symbols, relevant static
+permission boundaries and both retained OPS-03 digests were checked locally.
+Only this handoff differs; the other 1,033 tracked/nonignored files retain their
+bytes/modes, and HEAD, branch, source refs and index remain unchanged. All
+disposition/checklist sections and the overall `Partially Verified` status are
+retained. Actual finding review and live corrections remain
+**BLOCKED_AUTHORIZATION**.

@@ -1,5 +1,94 @@
 # Garrisons UI and workflow refinement
 
+## Portal design system and skill workflow
+
+Keep the construction ERP readable at a desk and usable on site. Give each
+screen a clear purpose and make the next authorized action easy to find. Keep
+registers dense enough for comparison and give validation and recovery messages
+enough space to be understood.
+
+| Area | Project guidance |
+| --- | --- |
+| Stack and theme | React and TypeScript use Vite, Tailwind v4, and the repository's own components. Reuse the light and dark surface, text, border, focus, link, and status tokens from [the theme stylesheet](../frontend/src/styles/index.css) and [Tailwind mappings](../frontend/tailwind.config.ts). |
+| Typography and spacing | Use the existing Inter-first system stack, established text sizes, and Tailwind spacing. Match nearby shared control and surface spacing. Align comparable figures and use tabular numbers for changing counts or amounts. |
+| Composition | Prefer shared Button, Dialog, Drawer, FilterBar, DataTable, Pagination, MetricCard, StatusBadge, and DataState. Keep one primary action per task and use feature-local composition where business fields differ. |
+| Dashboards and registers | Put actionable summaries first and retain visible units and statuses. Use headers and aligned values for comparable columns. Use the existing mobile card pattern where useful, or provide a named keyboard-accessible scroll region for wide tables. |
+| Forms and navigation | Use persistent labels, preserve input after recoverable failures, and associate errors with the relevant fields. Use existing page titles, active navigation, safe return paths, and role or project guards. Confirm consequential actions with the established dialog. |
+| Responsive and accessible behavior | Target WCAG 2.2 AA. Verify keyboard navigation, visible focus, labels, announcements, contrast in both themes, and responsive reflow on phone, tablet, and desktop. Prefer 44 CSS px touch targets for primary actions and icon controls. Check dense controls against applicable WCAG size and spacing requirements. |
+| Interaction and motion | Use clear pending, disabled, confirmed, and recovery states. Keep motion short and tied to feedback or orientation. Prefer interruptible property-specific transitions and honor reduced motion. Preserve focus on dialogs and after route changes. |
+
+Follow the sequence in [AGENTS.md](../AGENTS.md#uiux-engineering). For each
+relevant change, exercise the real workflow with existing Playwright fixtures
+or an authorized local browser. Check the permitted role and failure states,
+keyboard focus, long text, extreme values, mobile scrolling, and reduced motion
+as applicable. Run the affected lint, type, build, and regression checks. Use
+source inspection to guide the audit and distinguish it from reproduced behavior.
+
+### Design skills and restoration
+
+| Collection | Location and verified revision | Load when |
+| --- | --- | --- |
+| UI/UX Pro Max | Existing project `.agents/skills/ui-ux-pro-max` at `968fb3156775cd86f2b2be8652fa25971b9ecacd`. Its instructions match the pinned upstream file. The pre-existing global copy is preserved and the project copy takes precedence. | Designing a system, dashboard, information hierarchy, responsive layout, or accessible visual treatment. Use its design suggestions with the established theme. |
+| Impeccable | Existing `~/.codex/skills/impeccable-reviewed`, a customized instruction-only copy based on `d41d9860b0094dcb68030657da63461212835aaa`. The full upstream installer is `npx impeccable install`. This project reuses the reviewed copy. | Auditing or refining existing screens. Use its product-interface and critique references. |
+| Taste | Project `.agents/skills/design-taste-frontend`, version 2.5.1 at `952435f63acece7d2fcb4b4d3c1786c1c43603e0`. Installed as a project agent skill with the upstream Claude stop hook removed. | Visual composition, branding, onboarding, and customer-facing pages. Keep award-site effects and template rules out of the operational portal unless the brief calls for them. |
+| Emil's Skills | Project `.agents/skills/{review-animations,mobile-native,animation-performance,break-ui}` from `cdc447ac47ade70daa931b5134a56f9ba0b26e95`. | Select one for motion review, mobile platform behavior, measured animation performance, or stress testing. |
+
+The downloaded project copies follow the ignored-install convention. The pins
+and installed hashes are in [skills-lock.json](../skills-lock.json). To restore,
+check out the pinned source in a temporary directory and review it before
+installation. Run the commands below from a disposable workspace because the
+installer records a local path in that workspace's lockfile. Copy the missing
+skill directories it creates under `.agents/skills/` into the repository and
+keep the repository's GitHub pins intact. For Emil, the supported Codex command is
+`npx skills@1.9.1 add <reviewed-checkout> --agent codex --skill review-animations mobile-native animation-performance break-ui --copy`.
+For Taste, copy `skills/taste-skill` to a staging folder and remove the
+top-level `hooks` stanza from `SKILL.md` front matter, leaving the name,
+description, and body intact. Add that reviewed copy with
+`npx skills@1.9.1 add <reviewed-copy> --agent codex --skill design-taste-frontend --copy`.
+The Taste lock entry marks this restoration step. Use existing Playwright for
+portal verification. Run a third-party helper only after reviewing its inputs,
+file access, browser profile, and network behavior. Avoid third-party browser
+profiles for production or authenticated portal data.
+
+Keep the reviewed Impeccable copy on workstations where it is already available.
+On other workstations, obtain the reviewed instruction-only copy before using
+it on the portal. The upstream project installer also provisions executable
+features and should receive a separate review before use. Keep the existing
+UI/UX Pro Max pin and restore it using the project skill restoration policy.
+
+### Initial read-only design audit
+
+On 2026-12-01, rendered Chrome was inspected against build
+`def53822960181d19ca6fa8f51e2a41b996e9abb` with a disposable Managing Director
+fixture. Sign-in, dashboard, project register and detail, daily reports,
+inventory, audit logs, notifications, and HR were sampled. The probe measured
+panels and controls at 320, 390, 768, and 1440 CSS px after sign-in with reduced
+motion emulated. The dashboard, project register, and daily report mobile
+screens were captured. No page-level horizontal overflow was observed in
+those sampled states.
+
+| ID / priority | Route and component | Observed evidence and impact | Minimal correction and verification |
+| --- | --- | --- | --- |
+| DUX-01 / P1 | `/reports/daily`, [DailyReportPage manpower rows][dux-manpower] | The initial row shows two number inputs without labels, placeholders, or ARIA naming. Count and overtime are hard to distinguish, especially in the stacked phone layout. | Reuse the report field pattern for persistent Trade, Count, and Overtime hours labels. Impeccable and UI/UX Pro Max. Verify that each row exposes separate accessible names, retains labels when populated, and does not change the submitted values or validation. |
+| DUX-02 / P2 | `/materials`, [InventoryPage creation forms][dux-inventory] | Visible fields such as Location name, Item name, Unit cost (USD), and Reorder level rely on placeholder text. Their prompt disappears when a value is entered. | Add persistent shared field labels without changing the submission. Impeccable. Verify labels with filled fields, keyboard navigation, and mobile reflow. |
+| DUX-03 / P2 | `/dashboard` and other portal routes, [FeedbackButton][dux-feedback] | At 390 px the accessible Send feedback control's button box measured 38 × 40 CSS px. Its neighboring header targets use 44 px sizing. | Use the established shared header minimum size. Emil's `mobile-native`. Verify a target of at least 44 × 44 CSS px, independent targets, visible focus, and no overflow at 320 px. |
+| DUX-04 / P2 | `/materials`, [MaterialRequestForm][dux-material-request] and [InventoryPage movement form][dux-movement] | At 390 px, Add line measured 58 × 24 CSS px and Record movement measured 154 × 36 CSS px. Repeated entry has small targets on touch screens. | Use existing mobile action sizing on both forms. Emil's `mobile-native`. Verify at least 44 px of usable touch height without changing row validation or movement confirmation. These measurements are against the project touch target guidance. |
+| DUX-05 / P3 | `/dashboard`, [DashboardPage action groups][dux-dashboard] | The Director view renders Open approvals under both My work and Quick actions, and mobile navigation already includes Approvals. The repeated link takes space before the metrics. | Keep one inline entry in the most relevant group when both would render. Impeccable. Check the Director and a scoped role for a visible authorized entry and unchanged destination. |
+
+[dux-manpower]: https://github.com/nirzaf/garrison-investments/blob/def53822960181d19ca6fa8f51e2a41b996e9abb/frontend/src/pages/reports/DailyReportPage.tsx#L1230
+[dux-inventory]: https://github.com/nirzaf/garrison-investments/blob/def53822960181d19ca6fa8f51e2a41b996e9abb/frontend/src/pages/inventory/InventoryPage.tsx#L294
+[dux-feedback]: https://github.com/nirzaf/garrison-investments/blob/def53822960181d19ca6fa8f51e2a41b996e9abb/frontend/src/components/shared/FeedbackButton.tsx#L18
+[dux-material-request]: https://github.com/nirzaf/garrison-investments/blob/def53822960181d19ca6fa8f51e2a41b996e9abb/frontend/src/pages/inventory/MaterialRequestControls.tsx#L370
+[dux-movement]: https://github.com/nirzaf/garrison-investments/blob/def53822960181d19ca6fa8f51e2a41b996e9abb/frontend/src/pages/inventory/InventoryPage.tsx#L675
+[dux-dashboard]: https://github.com/nirzaf/garrison-investments/blob/def53822960181d19ca6fa8f51e2a41b996e9abb/frontend/src/pages/dashboard/DashboardPage.tsx#L84
+
+The existing reliability/accessibility and project-setup browser suites passed
+18 cases, including the light and dark viewport and keyboard dialog scenario.
+High-volume data, native assistive technology, physical mobile devices, and
+technical portal screens were outside this probe. The findings above describe
+sampled defects and follow-up acceptance checks, with no application changes
+made in this setup.
+
 ## Business PDF actions
 
 Preview and Download appear beside the currently authorized source document.
