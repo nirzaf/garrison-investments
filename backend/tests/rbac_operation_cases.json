@@ -7049,7 +7049,7 @@
       "operations": [
         "GET /api/v1/reports/{report_id}/evidence.pdf"
       ],
-      "test": "tests/test_pdf_documents.py::test_daily_report_original_is_canonical_when_file_disappears",
+      "test": "tests/test_pdf_documents.py::test_daily_report_original_is_canonical_when_file_is_unavailable",
       "actor": "Assigned approver, author and unrelated reader",
       "scope": "Exact authorized approved report",
       "state": "Draft, approved, concurrently generated canonical report and missing retained object",
