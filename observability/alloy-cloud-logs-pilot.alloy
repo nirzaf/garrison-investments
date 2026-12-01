@@ -1,0 +1,127 @@
+declare "pilot" {
+	loki.process "cloud_logs" {
+		stage.static_labels {
+			values = {
+				project    = "garrison-investments",
+				pilot_host = sys.env("GRAFANA_CLOUD_LOGS_HOST"),
+				pilot_user = sys.env("GRAFANA_CLOUD_LOGS_USER"),
+			}
+		}
+
+		stage.match {
+			selector            = `{project="garrison-investments",environment!="production"}`
+			action              = "drop"
+			drop_counter_reason = "cloud_logs_environment"
+		}
+
+		stage.match {
+			selector            = `{project="garrison-investments",service!~"backend|celery_worker"}`
+			action              = "drop"
+			drop_counter_reason = "cloud_logs_service"
+		}
+
+		stage.match {
+			selector            = `{project="garrison-investments",pilot_host!~"logs-prod[a-z0-9-]*([.][a-z0-9-]+)*[.]grafana[.]net"}`
+			action              = "drop"
+			drop_counter_reason = "cloud_logs_host"
+		}
+
+		stage.match {
+			selector            = `{project="garrison-investments",pilot_user!~"[0-9]+"}`
+			action              = "drop"
+			drop_counter_reason = "cloud_logs_user"
+		}
+
+		stage.drop {
+			older_than          = "5m"
+			drop_counter_reason = "cloud_logs_stale"
+		}
+
+		stage.drop {
+			longer_than         = "64KiB"
+			drop_counter_reason = "cloud_logs_oversize"
+		}
+
+		// Keep Docker-derived identity only. In particular, don't reuse the local severity label.
+		stage.label_keep {
+			values = ["project", "environment", "service"]
+		}
+
+		// Both Uvicorn and the Celery worker use the application's JSON formatter.
+		stage.json {
+			drop_malformed = true
+			expressions    = {
+				cloud_severity = "contains(['WARN', 'WARNING', 'warn', 'warning'], severity) && 'warning' || contains(['ERROR', 'error'], severity) && 'error' || ''",
+				cloud_probe    = "message == 'garrison_cloud_pilot_warning' && 'probe' || ''",
+			}
+		}
+
+		stage.labels {
+			values = {severity = "cloud_severity"}
+		}
+
+		stage.match {
+			selector            = `{project="garrison-investments",severity!~"warning|error"}`
+			action              = "drop"
+			drop_counter_reason = "cloud_logs_severity"
+		}
+
+		// No original message or extracted value is interpolated into the outgoing line.
+		stage.template {
+			source   = "cloud_message"
+			template = `{{ if eq .cloud_severity "error" }}garrison_application_error{{ else if eq .cloud_probe "probe" }}garrison_cloud_pilot_warning{{ else }}garrison_application_warning{{ end }}`
+		}
+
+		stage.output {
+			source = "cloud_message"
+		}
+
+		// The output stage can pass through a line when its source is missing.
+		stage.match {
+			selector            = `{project="garrison-investments"} !~ "^garrison_(application_(warning|error)|cloud_pilot_warning)$"`
+			action              = "drop"
+			drop_counter_reason = "cloud_logs_output"
+		}
+
+		stage.limit {
+			rate  = 5
+			burst = 20
+			drop  = true
+		}
+
+		forward_to = [loki.write.cloud.receiver]
+	}
+
+	loki.write "cloud" {
+		max_streams = 4
+
+		endpoint {
+			name                = "garrison_cloud_logs"
+			url                 = "https://" + sys.env("GRAFANA_CLOUD_LOGS_HOST") + "/loki/api/v1/push"
+			follow_redirects    = false
+			batch_wait          = "1s"
+			batch_size          = "16KiB"
+			remote_timeout      = "3s"
+			max_backoff_retries = 1
+			min_backoff_period  = "500ms"
+			max_backoff_period  = "1s"
+			retry_on_http_429   = false
+
+			basic_auth {
+				username      = sys.env("GRAFANA_CLOUD_LOGS_USER")
+				password_file = "/run/secrets/grafana_cloud_logs_write_token"
+			}
+
+			queue_config {
+				capacity          = "64KiB"
+				min_shards        = 1
+				block_on_overflow = false
+				drain_timeout     = "3s"
+			}
+		}
+	}
+
+	export "receivers" {
+		value = [loki.process.cloud_logs.receiver]
+	}
+}

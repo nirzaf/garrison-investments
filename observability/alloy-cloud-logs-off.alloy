@@ -1,0 +1,6 @@
+// The default module adds no receivers, credentials, or remote writers.
+declare "pilot" {
+  export "receivers" {
+    value = []
+  }
+}

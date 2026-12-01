@@ -135,6 +135,67 @@ GRAFANA_CONTACT_POINT_FILE=./observability/grafana/contact-points/usesend.yml
 
 Recreate Grafana after the environment change. Verify firing and resolved notifications in the approved recipients' mailboxes before turning off the backend's exception emails through `EXCEPTION_EMAIL_ENABLED`.
 
+### Grafana Cloud Logs pilot
+
+Production and staging mount the [disabled Alloy module](../observability/alloy-cloud-logs-off.alloy) by default. It adds no remote receiver. The [opt-in Compose fragment](../observability/grafana-cloud.compose.yml) replaces that mount in the existing production Alloy service. The Docker discovery labels, `alloydata` positions, redacted local output at `http://loki:3100/loki/api/v1/push`, and the local Grafana configuration use the same paths in both modes.
+
+The [2026-11-30 production deployment](https://github.com/nirzaf/garrison-investments/actions/runs/46476323820) recorded healthy `garrison-portal-alloy-1` and `garrison-portal-loki-1` containers. The [2026-12-01 release](https://github.com/nirzaf/garrison-investments/actions/runs/46633832771) at `f3987c5` contains the same collector and Loki configuration. The released Compose binds `observability/alloy-config.alloy` at `/etc/alloy/config.alloy`, uses `/var/lib/alloy` for positions, and binds `observability/loki-config.yml` at `/etc/loki/config.yml`. Confirm the effective mounts and image digests through an authorized host session before activation.
+
+#### Export policy
+
+The [pilot module](../observability/alloy-cloud-logs-pilot.alloy) reads only Docker-discovered production `backend` and `celery_worker` streams. Both applications use the shared structured JSON formatter. The pilot accepts the `severity` values `WARN`, `WARNING`, and `ERROR` and their lowercase forms. Plain text, malformed JSON, unrecognized severity, entries older than five minutes, and incoming lines over 64 KiB are dropped by the Cloud branch.
+
+Alloy sends the Docker timestamp, four labels (`project="garrison-investments"`, `environment="production"`, `service`, `severity`), and one of these fixed event messages.
+
+- `garrison_application_warning`
+- `garrison_application_error`
+- `garrison_cloud_pilot_warning` for the exact synthetic warning message
+
+The module discards the original line after classification. It adds no structured metadata and exports no application identifiers, stack traces, request data, financial or HR fields, credentials, or original message text. Loki may derive `service_name` and log level during ingestion. The Cloud path limits forwarding to five events per second after a burst of 20. Its independent 64 KiB batch queue drops on overflow and has bounded timeouts and retries. The pinned Alloy release requires `--stability.level=experimental` for the queue configuration, which the opt-in fragment adds. Cloud delivery is best effort. The existing Docker tailer can revisit the last saved second during a restart, so recent events can be replayed. Local Alloy errors from a failed Cloud push can still appear in the existing pipeline error alert. [Loki label discovery](https://grafana.com/docs/loki/latest/get-started/labels/#default-labels-for-all-users)
+
+#### Approved rollout and rollback
+
+1. Complete the disposable checks below. Set up a separate Grafana Cloud MCP OAuth connection for Codex on the approved stack. Give its identity Viewer or equivalent scoped query permissions for the intended Logs datasource and grant only **Read access** in OAuth consent. Clear **Write access** and **Query any data source**. Verify the consent and datasource binding before querying. [Grafana Cloud MCP access options](https://grafana.com/docs/grafana-cloud/ai-tools/mcp-servers/cloud-mcp/#configure-read-and-write-access)
+2. With release authorization, release the default-off config through the usual [beta release path](OPERATIONS_AND_DEPLOYMENT.md#fast-beta-release-path). Before enabling the pilot, verify the active Compose project, selected mount paths, original local Loki queries, and the `alloydata` volume in an authorized read-only host check. Inspect only selected Docker fields such as the Compose project/service labels and mount destinations and sources. Avoid outputting container environments or full rendered Compose.
+3. In the approved Grafana Cloud stack, copy the Loki HTTPS push host and numeric Logs instance ID from the Logs connection details. Use the exact Grafana-managed hostname beginning with `logs-prod` and ending in `.grafana.net`. Alloy constructs `https://<host>/loki/api/v1/push` from that hostname. Create a stack-restricted access policy with only `logs:write`. Supply its expiring token through the approved host secret handoff to a regular file under `/opt/garrison-portal` outside the repository and release trees. Keep the file root-owned and group-readable only by Alloy's runtime group (`root:473`, mode `0440` on the current rootful host). Keep the parent directory private. Check that Compose mounts it read-only at `/run/secrets/grafana_cloud_logs_write_token` and Alloy's UID/GID `473:473` can read it. Store only the file path in configuration. [Grafana Cloud URL formats](https://grafana.com/docs/grafana-cloud/platform/security-and-account-management/account-management/region-url-formats/) · [Grafana Cloud access policies](https://grafana.com/docs/grafana-cloud/platform/security-and-account-management/security-and-access/authentication-and-permissions/access-policies/)
+4. In the existing root-controlled `compose.vps.yml`, merge only the fragment's `alloy` settings. Set the non-secret `GRAFANA_CLOUD_LOGS_HOST` and `GRAFANA_CLOUD_LOGS_USER` values in that service's environment and resolve the token source to its private absolute file path in the bind mount. The [active Compose helper](OPERATIONS_AND_DEPLOYMENT.md#host-bootstrap-and-runner-maintenance) and release launcher already read that host override. Preserve the other override settings and the active release's environment snapshot. Validate under the deployment lock, then recreate only Alloy with explicit activation approval.
+
+   ```bash
+   prod config --no-env-resolution --quiet
+   prod run --rm --no-deps -T alloy validate --stability.level=experimental /etc/alloy/config.alloy
+   prod up -d --no-deps --force-recreate alloy
+   ```
+
+5. On rollback, remove the pilot's Alloy command, environment, and two mount overrides from `compose.vps.yml`. Validate the restored Compose and recreate only Alloy with `prod up -d --no-deps --force-recreate alloy`. Confirm collection from the same positions volume and new local ingestion with no new Cloud pushes. The local Loki container and data stay in place. Revoke the write token if ending the pilot.
+
+#### Acceptance and usage
+
+In the authorized disposable exercise, emit one backend JSON warning with `message="garrison_cloud_pilot_warning"` and synthetic sensitive fields. Emit an eligible worker error, warnings from excluded service labels, and malformed or missing-severity lines. Confirm local collection and use a narrow read-only Cloud range query to verify exactly one sentinel with the four approved labels and zero raw markers or excluded services. Treat delivery after a lost acknowledgement separately from this single-event check.
+
+```logql
+{project="garrison-investments",environment="production",service="backend",severity="warning"} |= "garrison_cloud_pilot_warning"
+sum(count_over_time({project="garrison-investments",environment="production",service="backend",severity="warning"} |= "garrison_cloud_pilot_warning" [5m]))
+```
+
+In the approved test stack, have the alert operator use the second query with a condition greater than zero. Observe **Firing** on that rule, then observe resolution after the test window. Use an isolated notification route. Confirm the Codex connection can query the same synthetic event. In the disposable setup, stall the Cloud endpoint through multiple write timeouts. Confirm Cloud writer failures in `loki_write_dropped_entries_total` and verify local logs and application HTTP responses continue. Exercise rollback and compare the Loki container identity and Alloy positions mount before and after.
+
+Record shared Cloud Logs month-to-date written volume before the pilot. During the pilot, check **Cost Management and Billing → Usage → Logs** daily and compare month-end projected total written bytes with the shared 50 GB monthly allowance. Compare the Garrisons stream's byte trend using `sum(bytes_over_time({project="garrison-investments",environment="production"} [1d]))` and watch Alloy's Cloud drop and failure counters. The LogQL result estimates stream volume. Use the billing usage total for the allowance and disable the pilot if the shared projection would exceed it. [Monitor Grafana Cloud usage](https://grafana.com/docs/grafana-cloud/platform/cost-management-and-billing/understand-usage-cost/) · [Logs pricing and allowances](https://grafana.com/docs/grafana-cloud/platform/pricing-and-usage/logs/)
+
+#### Local verification on 2026-12-01
+
+Tested the local patch based on `f3987c5` with digest-pinned Alloy v1.18.0, Loki 3.7.4, and Grafana 13.1.1. The disposable Docker project used an internal network with a TLS gateway for the Cloud write path. The fixture Loki disabled derived labels to check the Alloy payload.
+
+| Check | Observed result |
+| --- | --- |
+| Compose and Alloy | Production, staging, and the merged production pilot passed `docker compose config --no-env-resolution --quiet`. Both modules passed pinned `alloy validate`. The enabled overlay changed only Alloy and retained its positions volume. |
+| Default and enabled delivery | Default forwarded one test warning to local Loki and zero to the TLS receiver. Enabled forwarded one backend warning and one worker error. No excluded service, unclassified line, or sensitive marker appeared at the receiver. Both records had exactly four labels and no structured metadata. |
+| Test alert | Isolated Grafana reported `Alerting` for the synthetic rule. The LogQL count was exactly one. |
+| Stalled TLS endpoint | Local Loki received 144 of 144 synthetic errors and the fixture backend returned HTTP 200 on 24 of 24 requests. The receiver got zero additional events. The Cloud writer recorded 126 ingester-error drops and zero queue-overflow drops at the check. |
+| Rollback | A new error reached only local Loki. The Loki container and Alloy positions path matched their pre-pilot values. |
+| Repository checks | 310 tests passed across observability, structured logging, release configuration, release contract, and rollback. Ruff lint and `git diff --check` passed. |
+
+Live Cloud ingestion, Cloud alert state, and read-only OAuth query acceptance are pending. The available MCP identity reported an organization Admin role and its OAuth grant was unverified. No production deployment or Cloud write was performed.
+
 ### Incident fallback
 
 Use rotated Docker logs while the collection pipeline is being restored. On production, define the [active Compose helper](OPERATIONS_AND_DEPLOYMENT.md#host-bootstrap-and-runner-maintenance), then run:

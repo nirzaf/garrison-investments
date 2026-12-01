@@ -82,6 +82,66 @@ def test_alloy_checks_socket_access_as_the_collector_user() -> None:
     ]
 
 
+def test_grafana_cloud_logging_defaults_to_no_receiver() -> None:
+    off = (ROOT / "observability/alloy-cloud-logs-off.alloy").read_text()
+    assert re.search(r"\bvalue\s*=\s*\[\]", off)
+    assert "loki.write" not in off
+
+    for name in ("docker-compose.prod.yml", "docker-compose.staging.yml"):
+        alloy = _compose(name)["services"]["alloy"]
+        assert (
+            "./observability/alloy-cloud-logs-off.alloy:/etc/alloy/cloud-logs.alloy:ro"
+            in alloy["volumes"]
+        )
+        assert not any(key.startswith("GRAFANA_CLOUD_LOGS_") for key in alloy["environment"])
+        assert "--stability.level=experimental" not in alloy["command"]
+        assert "alloydata:/var/lib/alloy" in alloy["volumes"]
+
+
+def test_grafana_cloud_pilot_adds_only_a_nonblocking_alloy_writer() -> None:
+    overlay = _compose("observability/grafana-cloud.compose.yml")
+    assert set(overlay) == {"services"}
+    assert set(overlay["services"]) == {"alloy"}
+    alloy = overlay["services"]["alloy"]
+    assert set(alloy) == {"environment", "command", "volumes"}
+    base = _compose("docker-compose.prod.yml")["services"]["alloy"]
+    assert [arg for arg in alloy["command"] if arg != "--stability.level=experimental"] == base[
+        "command"
+    ]
+    assert set(alloy["environment"]) == {"GRAFANA_CLOUD_LOGS_HOST", "GRAFANA_CLOUD_LOGS_USER"}
+    assert alloy["volumes"] == [
+        "./observability/alloy-cloud-logs-pilot.alloy:/etc/alloy/cloud-logs.alloy:ro",
+        {
+            "type": "bind",
+            "source": "${GRAFANA_CLOUD_LOGS_TOKEN_HOST_FILE:?Set the host token file path}",
+            "target": "/run/secrets/grafana_cloud_logs_write_token",
+            "read_only": True,
+            "bind": {"create_host_path": False},
+        },
+    ]
+    pilot = (ROOT / "observability/alloy-cloud-logs-pilot.alloy").read_text()
+    allowed_host = re.search(r'pilot_host!~"([^"]+)"', pilot)
+    assert allowed_host is not None
+    for host in (
+        "logs-prod3.grafana.net",
+        "logs-prod-012-prod-us-east-4.aws-us-east-4-1.grafana.net",
+    ):
+        assert re.fullmatch(allowed_host[1], host)
+    for host in (
+        "logs-prod3.grafana.net.example.com",
+        "logs-prod3.grafana.net@other.example.com",
+        "logs-prod3.grafana.net:80",
+        "logs-prod3.grafana.net/logs",
+    ):
+        assert not re.fullmatch(allowed_host[1], host)
+    assert re.search(r"\bblock_on_overflow\s*=\s*false", pilot)
+    assert re.search(r'\burl\s*=\s*"https://" \+ sys.env\("GRAFANA_CLOUD_LOGS_HOST"\)', pilot)
+    assert re.search(r"\bfollow_redirects\s*=\s*false", pilot)
+    assert "insecure_skip_verify" not in pilot
+    assert re.search(r'\bpassword_file\s*=\s*"/run/secrets/grafana_cloud_logs_write_token"', pilot)
+    assert re.search(r"\bmax_backoff_retries\s*=\s*[1-9]\d*", pilot)
+
+
 def test_grafana_contact_point_transports_preserve_the_operations_route() -> None:
     grafana = ROOT / "observability/grafana"
     alerting = grafana / "provisioning/alerting"

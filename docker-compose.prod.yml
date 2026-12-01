@@ -244,6 +244,7 @@ services:
       - /etc/alloy/config.alloy
     volumes:
       - ./observability/alloy-config.alloy:/etc/alloy/config.alloy:ro
+      - ./observability/alloy-cloud-logs-off.alloy:/etc/alloy/cloud-logs.alloy:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - alloydata:/var/lib/alloy
     depends_on:
