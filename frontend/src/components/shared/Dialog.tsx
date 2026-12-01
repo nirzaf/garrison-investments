@@ -12,6 +12,7 @@ type Props = {
   children: ReactNode;
   busy?: boolean;
   initialFocus?: RefObject<HTMLElement | null>;
+  returnFocus?: RefObject<HTMLElement | null>;
   placement?: 'center' | 'left' | 'right';
 };
 
@@ -31,6 +32,7 @@ export function Dialog({
   children,
   busy,
   initialFocus,
+  returnFocus,
   placement = 'center'
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -43,7 +45,7 @@ export function Dialog({
   useLayoutEffect(() => {
     const dialog = ref.current;
     if (!open || !dialog) return;
-    const opener = document.activeElement;
+    const opener = returnFocus?.current ?? document.activeElement;
     if (!dialog.open) dialog.showModal();
     initialFocusRef.current?.current?.focus();
     return () => {
@@ -54,7 +56,7 @@ export function Dialog({
         document.querySelector<HTMLElement>('[data-portal-focus]')?.focus();
       }
     };
-  }, [open]);
+  }, [open, returnFocus]);
 
   return (
     <dialog

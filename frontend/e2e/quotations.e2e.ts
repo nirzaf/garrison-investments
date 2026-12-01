@@ -82,10 +82,13 @@ test('itemized quotations require a preview and save one authenticated PDF versi
   await composer.getByRole('button', { name: 'Preview itemized quotation PDF' }).click();
   await expect(composer.getByRole('alert')).toContainText('must match the saved quotation amount');
   await composer.getByLabel('Tax amount').fill('0');
-  await composer.getByRole('button', { name: 'Preview itemized quotation PDF' }).click();
+  const previewTrigger = composer.getByRole('button', { name: 'Preview itemized quotation PDF' });
+  await previewTrigger.focus();
+  await previewTrigger.press('Enter');
   await expect(page.getByRole('dialog', { name: 'Preview itemized quotation PDF' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(previewTrigger).toBeFocused();
   await expect(composer.getByRole('button', { name: 'Generate and save PDF' })).toBeDisabled();
   await composer.getByRole('checkbox', { name: /I reviewed the preview/ }).check();
   await composer.getByRole('button', { name: 'Generate and save PDF' }).click();

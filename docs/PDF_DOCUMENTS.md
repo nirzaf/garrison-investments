@@ -99,20 +99,29 @@ report export, and verify hashes when restoring them. [Release and recovery runb
   test exercises two concurrent authorized PDF reads, one ready row, identical
   bytes, and a recovery error after removing only the synthetic object.
 - Startup measurement after the evidence controls were deferred to explicit
-  expansion measured 179,302 B → 181,974 B gzip for the business startup
-  closure, an increase of 2,672 B. The support closure measured 88,343 B →
-  88,374 B gzip. The business/support entry split remains in place.
-- The first alternating render benchmark used the same synthetic 55-material-row
-  report in five baseline and five candidate processes. Baseline render times
-  were 6.179, 5.952, 5.518, 5.720 and 5.488 ms. The pre-pagination-adjustment
-  candidate measured 22.814, 24.313, 22.415, 23.278 and 21.603 ms. The first
-  candidate measurement after allowing tables to split under their own
-  headings was 20.647 ms. The repeating print layout takes more render time
-  than the legacy template. This comparison excludes API and storage time.
+  expansion measured 179,302 B → 182,017 B gzip for the business startup
+  closure, an increase of 2,715 B. The support closure measured 88,343 B →
+  88,382 B gzip. The business/support entry split remains in place. Five
+  alternating Chrome trials showed equal median startup API request counts.
+- Five alternating render trials used the same synthetic inputs in fresh
+  processes. The table reports medians and ranges in milliseconds. The
+  wrapping and repeated headers increase render time. These samples exclude
+  API and storage time.
+
+  | Document and workload | Baseline median (range) | Candidate median (range) |
+  | --- | ---: | ---: |
+  | Daily report with 55 material rows | 5.858 (5.534–5.870) | 20.884 (20.583–21.219) |
+  | Management summary with 24 projects and 55 materials | 3.574 (3.347–3.812) | 17.240 (16.903–17.797) |
+  | HR summary with 15 metrics | 0.998 (0.886–1.208) | 2.752 (2.661–2.906) |
+
 - A separate renderer probe completed a 1,000-row document in 196.71 ms
   and eight concurrent 1,000-row requests in 1.70 seconds at the last
   completion. A 100-row document with 20 small synthetic photos took
   34.09 ms. These are local measurements of synthetic inputs.
+- Five isolated authorized quotation summary API batches at 1, 4, and 8
+  concurrent requests took median wall times of 17.58, 43.35, and 87.42 ms.
+  Each batch issued 11 PostgreSQL statements per request. All requests
+  returned HTTP 200 from the restored disposable fixture.
 - The new provenance migration ran on a fresh database and on a populated
   predecessor. The old upload kept its quotation ID, version, SHA-256,
   record revision and idempotency receipt. Running the previous binary
@@ -122,16 +131,20 @@ report export, and verify hashes when restoring them. [Release and recovery runb
   2,135-byte PDF content with a verified response hash.
 - The focused PDF, quotation, HR, finance, project, attendance, inventory,
   registration, reporting, browser selection, operation inventory and backup
-  checks passed 65 tests. The current frontend passed all 164 Vitest tests.
-  Chrome passed the focused quotation, finance and analytics suite with nine
-  tests. The generated-quotation test exercises the action on 320, 375, 390,
-  768, 1024 and 1440 CSS pixels.
+  checks passed 487 tests. The frontend passed all 164 Vitest tests. The
+  generated-quotation Chrome test exercises the action on 320, 375, 390, 768,
+  1024 and 1440 CSS pixels. At 390 pixels, touch and keyboard checks in light
+  and dark verified 44-pixel controls and return of focus to the preview button.
 
-The sample review extracted and inspected 13 pages from eight synthetic
-documents. The sample set is limited to the inspected invoice, payment,
-project and report layouts. The local image tests cover the renderer's
-bounded decode path and supervisor evidence. Complete per-document print
-acceptance and a production backup restore are separate verification steps.
+The sample review extracted and inspected 36 pages from 26 synthetic
+documents, including all implemented templates and multi-page report,
+analytics and supervisor evidence examples. The disposable capture and
+restore verified seven object checksums. The older upload, generated
+quotation version and ready report kept their original hashes. The restored
+quotation downloads returned the original bytes to the owner and HTTP 404 to
+an unrelated account. The exercise used the legacy checksum-only backup
+format. Production recovery and business print sign-off still require the
+approved acceptance procedure.
 
 Check the current candidate's CI, exact deployment receipt, and public
 readiness separately from these synthetic checks.

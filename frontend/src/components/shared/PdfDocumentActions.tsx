@@ -53,6 +53,7 @@ function DocumentControls({
   const [error, setError] = useState<NormalizedApiError>();
   const request = useRef<AbortController | null>(null);
   const objectUrl = useRef<string | null>(null);
+  const previewTrigger = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => () => {
     request.current?.abort();
@@ -136,7 +137,10 @@ function DocumentControls({
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         {preview && (
-          <Button disabled={busy} aria-label={`Preview ${label}`} onClick={() => void start('inline')}>
+          <Button disabled={busy} aria-label={`Preview ${label}`} onClick={(event) => {
+            previewTrigger.current = event.currentTarget;
+            void start('inline');
+          }}>
             Preview {label}
           </Button>
         )}
@@ -152,7 +156,7 @@ function DocumentControls({
       </div>
       {error && <ApiErrorNotice error={error} />}
       {file && (
-        <Dialog open onClose={close} title={`Preview ${label}`}>
+        <Dialog open onClose={close} returnFocus={previewTrigger} title={`Preview ${label}`}>
           <p className="break-words text-sm">{file.filename}</p>
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <a className="button-secondary" href={file.url} target="_blank" rel="noopener noreferrer">
