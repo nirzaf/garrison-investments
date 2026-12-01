@@ -80,7 +80,40 @@ precedence over same-name user copies for this repository. Use
 content hash. Restore missing pins with Skill Installer using the locked
 `--repo`, `--ref`, and skill folder `--path`, targeting `.agents/skills`.
 Use the declared skill name for the destination if it differs from the
-upstream folder name.
+upstream folder name. For a pin with a `localPolicy`, follow the reviewed
+restoration procedure in the owning guide before making the skill discoverable.
+
+## UI/UX engineering
+
+Use the [portal design guide](docs/UI_UX_REFINEMENT.md#portal-design-system-and-skill-workflow)
+for existing tokens, shared components, verification, and restoration of the
+reviewed design skills. Load only the skills relevant to the change.
+
+For applicable guidance, use this precedence in order.
+
+1. Functional requirements, security, and accessibility.
+2. Existing architecture and the approved Garrisons design system.
+3. Usability and workflow efficiency.
+4. UI/UX Pro Max for system design, layout, and information hierarchy.
+5. Impeccable for critique, consistency, and refinement.
+6. Emil's skills for interactions, mobile resilience, and motion performance.
+7. Taste for public-facing composition, branding, and visual differentiation.
+
+For UI changes, understand the user and affected workflow, then inspect the
+source and rendered baseline. Audit the existing interface with the reviewed
+Impeccable instructions and consult UI/UX Pro Max for design decisions. Use
+Taste only where visual differentiation serves the brief. Implement the
+smallest sufficient change with the existing components. Consult the relevant
+Emil skill when interaction, mobile usability, or motion changes. Verify the
+rendered workflow in the browser using approved local fixtures, then review
+accessibility and regressions.
+
+Target WCAG 2.2 AA, visible keyboard focus, responsive desktop, tablet, and
+mobile layouts, and clear loading, empty, error, success, and disabled states.
+Test long content, large values, and reduced motion where relevant. Preserve
+role and project scope, workflow and navigation behavior, data contracts, and
+existing validation and audit semantics. Keep the portal's established
+information density and use motion only when it communicates a state change.
 
 ## graphify
 
