@@ -10518,6 +10518,12 @@ export interface components {
             size_bytes: number;
             /** Status */
             status: string;
+            /**
+             * Storage Availability
+             * @default live
+             * @enum {string}
+             */
+            storage_availability: "live" | "archived" | "recovery_pending";
             /** Storage Path */
             storage_path: string;
             /** Uploaded By */

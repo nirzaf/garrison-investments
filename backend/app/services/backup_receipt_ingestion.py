@@ -16,8 +16,10 @@ from app.utils.security import utc_now
 from scripts.backup_set_contract import (
     LOOPBACK,
     BackupSetError,
+    DestinationIdentity,
     RecoveryPolicy,
     RestoreDrillReceipt,
+    SharePointRecoveryDestinationIdentity,
     read_policy,
     verify_publication_receipt,
     verify_restore_drill,
@@ -35,7 +37,9 @@ async def _lock_receipts(session: AsyncSession) -> None:
     )
 
 
-def _validate_policy_scope(policy_path: Path, expected_policy_sha256: str) -> tuple[object, str]:
+def _validate_policy_scope(
+    policy_path: Path, expected_policy_sha256: str
+) -> tuple[RecoveryPolicy, str]:
     try:
         policy, policy_sha = read_policy(policy_path)
     except BackupSetError as exc:
@@ -44,9 +48,10 @@ def _validate_policy_scope(policy_path: Path, expected_policy_sha256: str) -> tu
         raise BackupReceiptError("Recovery policy SHA-256 does not match the approved digest.")
     if policy.failure_domains.source == policy.failure_domains.destination:
         raise BackupReceiptError("Independent backup receipts require distinct failure domains.")
-    endpoint_host = policy.destination_identity.endpoint.split(":", 1)[0].strip("[]").lower()
-    if policy.source_environment != "test" and endpoint_host in LOOPBACK:
-        raise BackupReceiptError("Non-test recovery policy cannot target loopback storage.")
+    if isinstance(policy.destination_identity, DestinationIdentity):
+        endpoint_host = policy.destination_identity.endpoint.split(":", 1)[0].strip("[]").lower()
+        if policy.source_environment != "test" and endpoint_host in LOOPBACK:
+            raise BackupReceiptError("Non-test recovery policy cannot target loopback storage.")
     return policy, policy_sha
 
 
@@ -66,10 +71,10 @@ async def ingest_publication_receipt(
     except BackupSetError as exc:
         raise BackupReceiptError(str(exc)) from None
     if (
-        receipt.source_environment != policy.source_environment  # type: ignore[attr-defined]
-        or receipt.policy_revision != policy.revision  # type: ignore[attr-defined]
+        receipt.source_environment != policy.source_environment
+        or receipt.policy_revision != policy.revision
         or receipt.policy_sha256 != policy_sha
-        or receipt.destination_identity != policy.destination_identity  # type: ignore[attr-defined]
+        or receipt.destination_identity != policy.destination_identity
     ):
         raise BackupReceiptError("Publication receipt does not match the approved policy scope.")
 
@@ -98,10 +103,10 @@ async def ingest_publication_receipt(
         backup_set_id=receipt.backup_set_id,
         manifest_sha256=receipt.manifest_sha256,
         target_domain="independent_offhost",
-        covers_database="application_database" in policy.required_artifact_categories,  # type: ignore[attr-defined]
-        covers_objects="objects" in policy.required_artifact_categories,  # type: ignore[attr-defined]
+        covers_database="application_database" in policy.required_artifact_categories,
+        covers_objects="objects" in policy.required_artifact_categories,
         outcome="pass",
-        rpo_minutes=policy.rpo_minutes,  # type: ignore[attr-defined]
+        rpo_minutes=policy.rpo_minutes,
         rto_minutes=None,
         captured_at=receipt.snapshot_at_utc,
         verified_at=receipt.remote_verified_at_utc,
@@ -125,13 +130,15 @@ async def ingest_scheduled_attempt_receipt(
     recorded_by: str = "backup_receipt_ingestion",
 ) -> tuple[SupportBackupReceipt, bool]:
     policy, policy_sha = _validate_policy_scope(policy_path, expected_policy_sha256)
+    if isinstance(policy.destination_identity, SharePointRecoveryDestinationIdentity):
+        raise BackupReceiptError("SharePoint recovery does not use scheduled attempt receipts.")
     try:
         attempt = verify_scheduled_attempt(raw_bytes, key_file=key_file, key_id=key_id)
     except BackupSetError as exc:
         raise BackupReceiptError(str(exc)) from None
     if (
-        attempt.source_environment != policy.source_environment  # type: ignore[attr-defined]
-        or attempt.policy_revision != policy.revision  # type: ignore[attr-defined]
+        attempt.source_environment != policy.source_environment
+        or attempt.policy_revision != policy.revision
         or attempt.policy_sha256 != policy_sha
     ):
         raise BackupReceiptError("Scheduled attempt receipt does not match the approved policy.")
@@ -160,7 +167,7 @@ async def ingest_scheduled_attempt_receipt(
         covers_database=True,
         covers_objects=False,
         outcome=attempt.outcome,
-        rpo_minutes=policy.rpo_minutes,  # type: ignore[attr-defined]
+        rpo_minutes=policy.rpo_minutes,
         rto_minutes=None,
         captured_at=attempt.completed_at_utc,
         verified_at=attempt.completed_at_utc if attempt.outcome == "pass" else None,
@@ -196,15 +203,21 @@ async def ingest_restore_drill_receipt(
     except BackupSetError as exc:
         raise BackupReceiptError(str(exc)) from None
     if (
-        drill.source_environment != policy.source_environment  # type: ignore[attr-defined]
-        or drill.policy_revision != policy.revision  # type: ignore[attr-defined]
+        drill.source_environment != policy.source_environment
+        or drill.policy_revision != policy.revision
         or drill.policy_sha256 != policy_sha
+        or drill.destination_identity
+        != (
+            policy.destination_identity
+            if isinstance(policy.destination_identity, SharePointRecoveryDestinationIdentity)
+            else None
+        )
     ):
         raise BackupReceiptError("Restore drill receipt does not match the approved policy.")
     if (
         require_full_policy_coverage
         and drill.outcome == "pass"
-        and not restore_drill_satisfies_policy(drill, policy)  # type: ignore[arg-type]
+        and not restore_drill_satisfies_policy(drill, policy)
     ):
         raise BackupReceiptError(
             "Restore drill receipt does not cover all artifact categories "

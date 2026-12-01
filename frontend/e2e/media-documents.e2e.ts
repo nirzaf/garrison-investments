@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { env } from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -226,7 +226,7 @@ test('document type filtering and replacement preserve the active version', asyn
     json: { detail: 'Document version not found' }
   }), { times: 1 });
   await refresh.click();
-  await expect(dialog.getByRole('alert')).toHaveText('This page or record is unavailable.');
+  await expect(dialog.getByRole('alert').getByText('This page or record is unavailable.', { exact: true })).toBeVisible();
   await expect(preview).toHaveCount(0);
 
   const refreshed = waitForLink();
@@ -249,6 +249,47 @@ test('document type filtering and replacement preserve the active version', asyn
   const oldFile = await request.get(oldLink.url, { headers });
   expect(oldFile.ok()).toBe(true);
   expect(await oldFile.body()).toEqual(pdfFile('v1.pdf').buffer);
+
+  const seedAvailability = (state: 'reclaim_pending' | 'archived_only') => {
+    const digest = createHash('sha256').update(pdfFile('v1.pdf').buffer).digest('hex');
+    execFileSync(env.BROWSER_TEST_PYTHON ?? 'python', [
+      '-m', 'tests.browser_fixtures', 'seed-document-archive', '--version-id', oldVersion.id,
+      '--digest', digest, '--archive-state', state
+    ], { cwd: backendDirectory });
+  };
+  const historicDownload = card.getByRole('button', { name: 'Download v1', exact: true });
+  await expect(historicDownload).toBeVisible();
+  seedAvailability('reclaim_pending');
+  await historicDownload.click();
+  await expect(page.getByRole('alert').getByText('Recovery in progress — contact an administrator.')).toBeVisible();
+  await expect(card.getByText('Recovery in progress — contact an administrator', { exact: true })).toBeVisible();
+  await expect(historicDownload).toHaveCount(0);
+  seedAvailability('archived_only');
+  await page.reload();
+  const archiveBadge = card.getByText('Archived — contact an administrator', { exact: true });
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((value) => window.document.documentElement.setAttribute('data-theme', value), theme);
+    for (const width of [320, 375, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(archiveBadge).toBeVisible();
+      const badgeBounds = await archiveBadge.boundingBox();
+      expect(badgeBounds).not.toBeNull();
+      expect(badgeBounds!.x).toBeGreaterThanOrEqual(0);
+      expect(badgeBounds!.x + badgeBounds!.width).toBeLessThanOrEqual(width);
+    }
+  }
+  await expect(historicDownload).toHaveCount(0);
+  const activePreview = card.getByRole('button', { name: 'View', exact: true });
+  await activePreview.focus();
+  await expect(activePreview).toBeFocused();
+  await activePreview.press('Enter');
+  await expect(preview).toHaveAttribute('src', /^blob:/);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(card.getByRole('button', { name: 'Download v2', exact: true })).toBeVisible();
+  const archivedFile = await request.get(oldLink.url, { headers });
+  expect(archivedFile.status()).toBe(409);
+  expect(await archivedFile.json()).toMatchObject({ error_code: 'DOCUMENT_VERSION_ARCHIVED' });
 
   const other = await browser.newPage();
   const { headers: unrelated } = await signIn(other, 'seed', '--role', 'group_project_manager');

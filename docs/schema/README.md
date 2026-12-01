@@ -50,6 +50,7 @@ A dash in the default column means the database has no server default. Applicati
 | --- | --- |
 | [`documents`](documents.md) | Document metadata, optional project association, evidence classification, expiry, and active version number. |
 | [`document_versions`](document_versions.md) | Version-specific object-storage keys, file metadata, and approval status. |
+| [`document_archive` and `document_archive_events`](document_archive.md) | Version-specific archive availability and immutable verification evidence. |
 | [`photos`](photos.md) | Classified original media and generated renditions for reports, updates, and other supported entities. |
 
 ### Upload idempotency, verification, and error keys

@@ -3,6 +3,7 @@ import { fetchProtectedDocument, type ContentProgress } from './fileUrls';
 import type { components } from './schema';
 
 export type DocumentVersionRecord = components['schemas']['DocumentVersionResponse'];
+export type DocumentStorageAvailability = NonNullable<DocumentVersionRecord['storage_availability']>;
 
 export type DocumentRecord = components['schemas']['DocumentResponse'];
 export type DocumentUploadResult =

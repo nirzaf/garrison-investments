@@ -310,6 +310,8 @@ denial. Generic invoice decisions remain disabled.
 
 ### Record actions in reports, registrations, documents and suppliers
 
+Document history shows storage availability only for authorized versions. [Archive retrieval](SHAREPOINT_ARCHIVE.md#copy-only-file-archive) uses a separately approved operator workflow.
+
 These responses include typed `allowed_actions` derived from the current
 record and actor. The portal uses the response to show eligible controls.
 The action endpoint still checks authorization, record state and revision

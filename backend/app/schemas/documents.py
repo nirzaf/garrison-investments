@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 DocumentVersionAction = Literal["approve", "reject"]
 DocumentAction = Literal["upload_version", "review_classification"]
+DocumentStorageAvailability = Literal["live", "archived", "recovery_pending"]
 
 
 class DocumentVersionResponse(BaseModel):
@@ -18,6 +19,7 @@ class DocumentVersionResponse(BaseModel):
     original_name: str
     mime_type: str
     size_bytes: int
+    storage_availability: DocumentStorageAvailability = "live"
     uploaded_by: UUID | None
     approved_by: UUID | None
     approved_at: datetime | None

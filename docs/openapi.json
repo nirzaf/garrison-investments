@@ -7226,6 +7226,16 @@
             "title": "Status",
             "type": "string"
           },
+          "storage_availability": {
+            "default": "live",
+            "enum": [
+              "live",
+              "archived",
+              "recovery_pending"
+            ],
+            "title": "Storage Availability",
+            "type": "string"
+          },
           "storage_path": {
             "title": "Storage Path",
             "type": "string"

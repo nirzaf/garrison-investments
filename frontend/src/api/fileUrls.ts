@@ -36,7 +36,9 @@ export async function fetchProtectedDocument(
       link.requires_auth !== true || link.expires_in_seconds !== 0) {
     throw new Error('Invalid file reference.');
   }
-  return fetchAuthenticatedContent(link.url.slice('/api/v1'.length), 60 * 1024 * 1024, signal, onProgress);
+  return fetchAuthenticatedContent(
+    link.url.slice('/api/v1'.length), 60 * 1024 * 1024, signal, onProgress
+  );
 }
 
 export function fetchKnownProtectedContent(
@@ -149,7 +151,7 @@ async function fetchAuthenticatedContent(
   } catch (error) {
     if (signal?.aborted || !sameScope(getBrowserSession()?.scope, session.scope)) throw new CanceledError();
     if (failure) throw new ProtectedContentError(failure);
-    if (pdf && isAxiosError(error) && error.response?.data instanceof Blob) {
+    if (isAxiosError(error) && error.response?.data instanceof Blob) {
       const body = error.response.data;
       let envelope: unknown;
       if (body.size <= 16_384 && body.type.startsWith('application/json')) {
@@ -159,6 +161,7 @@ async function fetchAuthenticatedContent(
           // Keep the status and let the normalizer use its generic error.
         }
       }
+      if (signal?.aborted || !sameScope(getBrowserSession()?.scope, session.scope)) throw new CanceledError();
       error.response.data = envelope;
     }
     throw error;

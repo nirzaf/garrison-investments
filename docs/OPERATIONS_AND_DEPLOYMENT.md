@@ -952,6 +952,8 @@ D-29 independent recovery evidence.
 
 ### Independent database and file recovery drill
 
+The [SharePoint recovery pilot](SHAREPOINT_ARCHIVE.md#independent-recovery-sets) extends the authenticated backup-set runner with a separate approved destination for manual publication. The installed release and scheduling paths retain their existing configuration.
+
 Agree on the backup destination, key custodian, retained evidence, recovery point and recovery time targets before accepting a release. Use a destination that remains accessible if the portal host and its object storage are unavailable. Keep the manifest private because it includes object identifiers. Store deployment configuration and keys through the approved recovery procedure.
 
 [The backup-set tool](../backend/scripts/backup_set.py) captures the application database and required files. It reads database references from the same PostgreSQL snapshot as the dump. It includes retained document versions, HR document versions when their table is present, ready report PDFs, current invoice and supplier attachments, and photo originals and variants for active records or records within the soft-delete window. The backup includes that media even though the portal's recovery endpoint is disabled. If policy retains replaced attachment objects, supply their keys from the approved inventory with `--extra-objects`. Supply `BACKUP_GRAFANA_DATABASE_URL` in the private environment to include the Grafana database. Capture during a recorded write pause that also covers the object store and any Grafana database included in the set.

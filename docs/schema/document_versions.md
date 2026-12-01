@@ -30,6 +30,7 @@ Version-specific classification, object-storage keys, file metadata, and approva
 | Constraint | Rule |
 | --- | --- |
 | `pk_document_versions` | `PRIMARY KEY (id)` |
+| `uq_document_versions_id_document_id` | Composite identity referenced by the [archive catalogue](document_archive.md). |
 | `ck_document_versions_ck_document_versions_status_valid` | `CHECK ((status IN ('pending_approval', 'active', 'superseded', 'rejected')))` |
 | `ck_document_versions_classification` | `CHECK (classification IN ('unclassified', 'operational', 'financial'))` |
 

@@ -6,11 +6,12 @@ import hashlib
 import os
 import re
 from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from time import monotonic
-from typing import BinaryIO
+from typing import TYPE_CHECKING, BinaryIO
 
 import urllib3
 from minio import Minio
@@ -23,10 +24,14 @@ from scripts.backup_set_contract import (
     PublicationReceipt,
     RecoveryPolicy,
     ScheduledAttemptReceipt,
+    SharePointRecoveryDestinationIdentity,
     read_policy,
     verify_publication_receipt,
     verify_scheduled_attempt,
 )
+
+if TYPE_CHECKING:
+    from scripts.sharepoint_recovery_store import SharePointRecoveryStore
 
 COMPLETE = "complete.json"
 IDENTITY = "manifest.sha256"
@@ -189,8 +194,36 @@ class RecoveryStore:
         return True
 
 
+@contextmanager
+def open_recovery_store(
+    policy: RecoveryPolicy, policy_sha256: str, *, timeout: float | None = None
+) -> Iterator[RecoveryStore | SharePointRecoveryStore]:
+    destination = policy.destination_identity
+    if isinstance(destination, SharePointRecoveryDestinationIdentity):
+        from scripts.sharepoint_recovery_store import (
+            SharePointRecoveryStore,
+            configured_recovery_client,
+        )
+
+        with configured_recovery_client(
+            destination, policy_sha256, timeout=timeout if timeout is not None else 900
+        ) as graph:
+            graph.check_destination()
+            yield SharePointRecoveryStore(destination, graph)
+    else:
+        yield RecoveryStore(destination, timeout=timeout if timeout is not None else 60)
+
+
+def require_s3_destination(policy: RecoveryPolicy) -> DestinationIdentity:
+    if not isinstance(policy.destination_identity, DestinationIdentity):
+        raise BackupSetError(
+            "SharePoint recovery does not support scheduling or retention changes."
+        )
+    return policy.destination_identity
+
+
 def complete_receipt(
-    store: RecoveryStore,
+    store: RecoveryStore | SharePointRecoveryStore,
     key: str,
     policy: RecoveryPolicy,
     policy_sha256: str,
@@ -248,17 +281,17 @@ def read_latest_publication(
     policy, policy_sha256 = read_policy(policy_path)
     if expected_policy_sha256 is not None and policy_sha256 != expected_policy_sha256:
         raise BackupSetError("Independent backup policy differs from its approved digest.")
-    store = RecoveryStore(policy.destination_identity, timeout=timeout)
     deadline = monotonic() + timeout
     latest: PublicationReceipt | None = None
-    for key in store.complete_keys():
-        if monotonic() >= deadline:
-            raise BackupSetError("Independent backup freshness check exceeded its time limit.")
-        receipt = complete_receipt(
-            store, key, policy, policy_sha256, key_file=key_file, key_id=key_id
-        )
-        if latest is None or receipt.snapshot_at_utc > latest.snapshot_at_utc:
-            latest = receipt
+    with open_recovery_store(policy, policy_sha256, timeout=timeout) as store:
+        for key in store.complete_keys():
+            if monotonic() >= deadline:
+                raise BackupSetError("Independent backup freshness check exceeded its time limit.")
+            receipt = complete_receipt(
+                store, key, policy, policy_sha256, key_file=key_file, key_id=key_id
+            )
+            if latest is None or receipt.snapshot_at_utc > latest.snapshot_at_utc:
+                latest = receipt
     if monotonic() >= deadline:
         raise BackupSetError("Independent backup freshness check exceeded its time limit.")
     if latest is None:
@@ -278,7 +311,7 @@ def read_latest_scheduled_attempt(
     policy, policy_sha256 = read_policy(policy_path)
     if expected_policy_sha256 is not None and policy_sha256 != expected_policy_sha256:
         raise BackupSetError("Independent backup policy differs from its approved digest.")
-    store = RecoveryStore(policy.destination_identity, timeout=timeout)
+    store = RecoveryStore(require_s3_destination(policy), timeout=timeout)
     deadline = monotonic() + timeout
     raw = store.read(store.scheduled_attempt_key, MAX_SCHEDULED_ATTEMPT_BYTES)
     if monotonic() >= deadline:

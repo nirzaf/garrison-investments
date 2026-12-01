@@ -18,7 +18,8 @@ import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory, mkstemp
-from typing import Literal, Self
+from time import monotonic
+from typing import TYPE_CHECKING, Literal, Self
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -39,8 +40,18 @@ from app.models.quotation import QuotationAttachment
 from app.models.report_export import ReportExport
 from app.models.supplier import Supplier
 from app.services.photo_service import PHOTO_RECOVERY_DAYS
-from app.services.storage_service import minio_client
+from app.services.storage_service import minio_client, minio_upload_client
 from scripts.backup import create_dump, encrypt_file
+from scripts.backup_set_archive import (
+    INVENTORY,
+    MAX_INVENTORY_BYTES,
+    ColdVersion,
+    checked_stage,
+    cold_versions,
+    stage_cold_versions,
+    verify_staged,
+    write_stage_marker,
+)
 from scripts.backup_set_contract import (
     AUTH_ALGORITHM,
     HEX_SHA256,
@@ -50,6 +61,7 @@ from scripts.backup_set_contract import (
     BackupSetError,
     CaptureEvidence,
     CaptureInventoryIdentity,
+    DestinationIdentity,
     PublicationReceipt,
     RecoveryPolicy,
     RestoreDrillReceipt,
@@ -58,6 +70,7 @@ from scripts.backup_set_contract import (
     RetentionPlan,
     ScheduledAttempt,
     ScheduledAttemptReceipt,
+    SharePointRecoveryDestinationIdentity,
     authentication_key,
     canonical_bytes,
     read_policy,
@@ -74,12 +87,18 @@ from scripts.backup_set_storage import (
     MAX_SCHEDULED_ATTEMPT_BYTES,
     RecoveryStore,
     complete_receipt,
+    open_recovery_store,
+    require_s3_destination,
     retention_candidates,
 )
 from scripts.restore_dry_run import inspect_backup, restore_backup, sha256_file
 
+if TYPE_CHECKING:
+    from scripts.sharepoint_recovery_store import SharePointRecoveryStore
+
 MANIFEST = "manifest.json"
 SIGNATURE = "manifest.signature.json"
+ARCHIVE_INVENTORY = "archive-inventory.json"
 
 
 class Artifact(BaseModel):
@@ -141,6 +160,9 @@ class AuthenticatedManifest(ManifestBody):
     grafana_dump_plaintext: Artifact | None = None
     configuration_artifacts: list[ConfigurationArtifact] = Field(min_length=1)
     capture_receipt: ConfigurationArtifact
+    archive_inventory: ConfigurationArtifact | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def validate_inventory(self) -> Self:
@@ -158,7 +180,16 @@ class AuthenticatedManifest(ManifestBody):
         paths = [item.path for item in self.configuration_artifacts]
         if len(set(paths)) != len(paths) or self.capture_receipt.path in paths:
             raise ValueError("Authenticated recovery manifest has duplicate configuration paths.")
-        for item in [*self.configuration_artifacts, self.capture_receipt]:
+        artifacts = [*self.configuration_artifacts, self.capture_receipt]
+        if self.archive_inventory:
+            if (
+                self.archive_inventory.path != ARCHIVE_INVENTORY
+                or ARCHIVE_INVENTORY in {self.capture_receipt.path, *paths}
+                or self.archive_inventory.plaintext.size_bytes > MAX_INVENTORY_BYTES
+            ):
+                raise ValueError("Recovery archive inventory artifact identity is invalid.")
+            artifacts.append(self.archive_inventory)
+        for item in artifacts:
             require_relative_path(item.path)
             if (
                 item.plaintext.file != configuration_filename(item.path)
@@ -246,7 +277,18 @@ async def schema_heads(connection: AsyncConnection) -> list[str]:
     return sorted(await connection.scalars(text("SELECT version_num FROM alembic_version")))
 
 
-async def dump_application(database_url: str, dump: Path) -> tuple[list[str], set[str], datetime]:
+async def inspect_cold_versions(database_url: str) -> list[ColdVersion]:
+    engine = create_async_engine(async_database_url(database_url))
+    try:
+        async with engine.connect() as connection:
+            return await cold_versions(connection)
+    finally:
+        await engine.dispose()
+
+
+async def dump_application(
+    database_url: str, dump: Path, archive_inventory: list[ColdVersion] | None = None
+) -> tuple[list[str], set[str], datetime]:
     engine = create_async_engine(async_database_url(database_url))
     try:
         async with engine.connect() as connection:
@@ -262,6 +304,13 @@ async def dump_application(database_url: str, dump: Path) -> tuple[list[str], se
             snapshot_at: datetime = row[1].astimezone(UTC)
             heads = await schema_heads(connection)
             keys = await references(connection, snapshot_at)
+            frozen_archive = await cold_versions(connection)
+            if frozen_archive != (archive_inventory or []) or any(
+                item.source_key not in keys for item in frozen_archive
+            ):
+                raise BackupSetError(
+                    "Cold document inventory changed or was not staged for capture."
+                )
             await asyncio.to_thread(
                 create_dump, database_url, dump, snapshot=snapshot, include_acl=False
             )
@@ -321,6 +370,27 @@ def capture_object(
         size_bytes=size,
         encrypted=write_encrypted(path, destination, password),
     )
+
+
+def capture_cold_object(
+    item: ColdVersion, path: Path, temporary: Path, destination: Path, password: str
+) -> StoredObject:
+    if path.stat().st_size != item.source_size:
+        raise BackupSetError("A staged cold document differs from its expected size.")
+    ensure_spool(temporary, item.source_size)
+    archive_capture = temporary / f"object-{hashlib.sha256(item.source_key.encode()).hexdigest()}"
+    shutil.copyfile(path, archive_capture)
+    try:
+        verify_staged(archive_capture, item)
+        return StoredObject(
+            key=item.source_key,
+            content_type=item.source_mime,
+            sha256=item.source_sha256,
+            size_bytes=item.source_size,
+            encrypted=write_encrypted(archive_capture, destination, password),
+        )
+    finally:
+        archive_capture.unlink(missing_ok=True)
 
 
 def configuration_filename(path: str) -> str:
@@ -394,6 +464,32 @@ def ensure_spool(path: Path, minimum_free: int) -> None:
         raise BackupSetError("Recovery spool capacity is below the required minimum.")
 
 
+async def stage_archive_for_capture(
+    destination: Path, policy_data: tuple[RecoveryPolicy, str]
+) -> None:
+    policy, policy_sha256 = policy_data
+    if not destination.is_absolute() or destination.resolve() != destination:
+        raise BackupSetError("Choose a new absolute private cold document staging directory.")
+    settings = get_settings()
+    inventory = await inspect_cold_versions(settings.database_url)
+    destination.mkdir(mode=0o700)
+    try:
+        await asyncio.to_thread(
+            stage_cold_versions,
+            inventory,
+            source=minio_upload_client(settings),
+            source_bucket=settings.minio_bucket,
+            spool=destination,
+            policy=policy,
+            policy_sha256=policy_sha256,
+        )
+        write_stage_marker(destination, inventory, policy_sha256)
+    except BaseException:
+        shutil.rmtree(destination)
+        raise
+    print(f"Prepared {len(inventory)} cold versions for a later authenticated capture.")
+
+
 async def capture(args: argparse.Namespace, password: str) -> None:
     if not re.fullmatch(r"[a-f0-9]{40}", args.source_sha) or not args.consistency_note.strip():
         raise BackupSetError(
@@ -402,6 +498,7 @@ async def capture(args: argparse.Namespace, password: str) -> None:
     settings = get_settings()
     destination: Path = args.destination.expanduser()
     policy_path: Path | None = args.policy
+    archive_stage: Path | None = getattr(args, "archive_stage", None)
     receipt_path: Path | None = args.capture_receipt
     if bool(policy_path) != bool(receipt_path):
         raise BackupSetError("Provide both the approved recovery policy and capture evidence.")
@@ -423,9 +520,10 @@ async def capture(args: argparse.Namespace, password: str) -> None:
             raise BackupSetError("Backup authentication and encryption require distinct keys.")
         if "grafana_database" in policy.required_artifact_categories and not grafana_url:
             raise BackupSetError("The approved recovery policy requires the Grafana database.")
-        if (
-            policy.destination_identity.endpoint == settings.minio_endpoint
-            or policy.destination_identity.bucket == settings.minio_bucket
+        recovery_destination = policy.destination_identity
+        if isinstance(recovery_destination, DestinationIdentity) and (
+            recovery_destination.endpoint == settings.minio_endpoint
+            or recovery_destination.bucket == settings.minio_bucket
         ):
             raise BackupSetError("The independent destination must differ from primary storage.")
         if (
@@ -443,7 +541,19 @@ async def capture(args: argparse.Namespace, password: str) -> None:
             if policy:
                 ensure_spool(temporary, policy.minimum_spool_free_bytes)
             app_dump = temporary / "application.sql.gz"
-            heads, keys, snapshot_at = await dump_application(settings.database_url, app_dump)
+            inventory = await inspect_cold_versions(settings.database_url)
+            source = minio_client(settings)
+            staged: dict[str, Path] = {}
+            archive_artifact = None
+            if archive_stage:
+                if policy is None:
+                    raise BackupSetError("Cold documents require an authenticated format-2 backup.")
+                staged = checked_stage(archive_stage, inventory, policy_sha256)
+            elif inventory:
+                raise BackupSetError("Stage cold documents before the approved capture pause.")
+            heads, keys, snapshot_at = await dump_application(
+                settings.database_url, app_dump, inventory
+            )
             app_plain = checksum(app_dump)
             encrypted_app = write_encrypted(app_dump, destination, password)
             encrypted_grafana = None
@@ -459,13 +569,28 @@ async def capture(args: argparse.Namespace, password: str) -> None:
                     for key in args.extra_objects.read_text(encoding="utf-8").splitlines()
                     if key
                 )
-            source = minio_client(settings)
+            cold_by_key = {item.source_key: item for item in inventory}
             objects = [
-                capture_object(
+                capture_cold_object(
+                    cold_by_key[object_key], staged[object_key], temporary, destination, password
+                )
+                if object_key in staged
+                else capture_object(
                     source, settings.minio_bucket, object_key, temporary, destination, password
                 )
                 for object_key in sorted(keys)
             ]
+            if inventory:
+                raw_inventory = INVENTORY.dump_json(inventory)
+                if len(raw_inventory) > MAX_INVENTORY_BYTES:
+                    raise BackupSetError(
+                        "Cold document inventory exceeds the encrypted artifact limit."
+                    )
+                inventory_path = temporary / ARCHIVE_INVENTORY
+                inventory_path.write_bytes(raw_inventory)
+                archive_artifact = capture_configuration(
+                    inventory_path, ARCHIVE_INVENTORY, temporary, destination, password
+                )
             if policy and evidence and receipt_path:
                 directory = (args.configuration_root or receipt_path.parent).resolve()
                 configs = []
@@ -518,6 +643,7 @@ async def capture(args: argparse.Namespace, password: str) -> None:
                 grafana_dump_plaintext=grafana_plain,
                 configuration_artifacts=configs,
                 capture_receipt=capture_receipt,
+                archive_inventory=archive_artifact,
             )
             write_authenticated_manifest(destination, manifest, key, key_id)
             assurance = "authenticated format 2"
@@ -540,6 +666,8 @@ def encrypted_artifacts(manifest: ManifestBody) -> list[Artifact]:
     if isinstance(manifest, AuthenticatedManifest):
         artifacts.extend(item.encrypted for item in manifest.configuration_artifacts)
         artifacts.append(manifest.capture_receipt.encrypted)
+        if manifest.archive_inventory:
+            artifacts.append(manifest.archive_inventory.encrypted)
     return artifacts
 
 
@@ -570,7 +698,19 @@ def decode_manifest(
         if type(version) is not int or version not in {1, 2}:
             raise BackupSetError("Unsupported recovery manifest format.")
         if version == 1:
-            if require_authenticated or signature is not None or (policy and policy[0].local_only):
+            if (
+                require_authenticated
+                or signature is not None
+                or (
+                    policy
+                    and (
+                        policy[0].local_only
+                        or isinstance(
+                            policy[0].destination_identity, SharePointRecoveryDestinationIdentity
+                        )
+                    )
+                )
+            ):
                 raise BackupSetError("An authenticated format-2 backup manifest is required.")
             legacy = Manifest.model_validate_json(raw)
             validate_inventory(legacy)
@@ -598,7 +738,10 @@ def decode_manifest(
                 "grafana_database" in approved.required_artifact_categories
                 and manifest.grafana_dump is None
             )
-            or manifest.source_bucket == approved.destination_identity.bucket
+            or (
+                isinstance(approved.destination_identity, DestinationIdentity)
+                and manifest.source_bucket == approved.destination_identity.bucket
+            )
             or not approved.required_configuration_paths
             <= {item.path for item in manifest.configuration_artifacts}
         ):
@@ -678,7 +821,18 @@ def publish(source: Path, policy_data: tuple[RecoveryPolicy, str], receipt_path:
     policy, policy_sha256 = policy_data
     manifest = load_verified_manifest(source, policy=policy_data, require_authenticated=True)
     assert isinstance(manifest, AuthenticatedManifest)
-    store = RecoveryStore(policy.destination_identity)
+    with open_recovery_store(policy, policy_sha256) as store:
+        publish_to_store(store, source, manifest, policy_data, receipt_path)
+
+
+def publish_to_store(
+    store: RecoveryStore | SharePointRecoveryStore,
+    source: Path,
+    manifest: AuthenticatedManifest,
+    policy_data: tuple[RecoveryPolicy, str],
+    receipt_path: Path,
+) -> None:
+    policy, policy_sha256 = policy_data
     key_file, key_id = key_settings()
     secret = authentication_key(key_file, key_id)
     raw_manifest = canonical_bytes(manifest)
@@ -708,6 +862,16 @@ def publish(source: Path, policy_data: tuple[RecoveryPolicy, str], receipt_path:
             ):
                 raise BackupSetError("Completed backup artifact is missing.")
     else:
+        if isinstance(policy.destination_identity, SharePointRecoveryDestinationIdentity):
+            age = (datetime.now(UTC) - manifest.snapshot_at_utc).total_seconds()
+            remaining = policy.maximum_publication_delay_minutes * 60 - age
+            if age < 0 or remaining <= 0:
+                raise BackupSetError("Independent backup exceeded its approved publication delay.")
+            from scripts.sharepoint_recovery_store import SharePointRecoveryStore
+
+            if not isinstance(store, SharePointRecoveryStore):
+                raise BackupSetError("SharePoint publication requires the approved recovery store.")
+            store.publication_expires_at = monotonic() + remaining
         identity = store.read(identity_key, CHUNK)
         if identity is None:
             store.put_once(identity_key, expected_identity, len(expected_identity))
@@ -763,6 +927,7 @@ def publish_attempt(
     source: Path, policy_data: tuple[RecoveryPolicy, str], inventory_path: Path
 ) -> None:
     policy, policy_sha256 = policy_data
+    destination = require_s3_destination(policy)
     try:
         attempt = ScheduledAttempt.model_validate_json(
             metadata_bytes(source, MAX_SCHEDULED_ATTEMPT_BYTES)
@@ -786,13 +951,23 @@ def publish_attempt(
         raise BackupSetError("Scheduled backup attempt or inventory is invalid.") from None
     key_file, key_id = key_settings()
     raw = sign_scheduled_attempt(receipt, key=authentication_key(key_file, key_id), key_id=key_id)
-    RecoveryStore(policy.destination_identity).put_scheduled_attempt(raw)
+    RecoveryStore(destination).put_scheduled_attempt(raw)
     print("Published and independently verified scheduled backup attempt status.")
 
 
 def fetch(set_id: str, policy_data: tuple[RecoveryPolicy, str], destination: Path) -> None:
     policy, policy_sha256 = policy_data
-    store = RecoveryStore(policy.destination_identity)
+    with open_recovery_store(policy, policy_sha256) as store:
+        fetch_from_store(store, set_id, policy_data, destination)
+
+
+def fetch_from_store(
+    store: RecoveryStore | SharePointRecoveryStore,
+    set_id: str,
+    policy_data: tuple[RecoveryPolicy, str],
+    destination: Path,
+) -> None:
+    policy, policy_sha256 = policy_data
     key_file, key_id = key_settings()
     marker = store.key(set_id, COMPLETE)
     receipt = complete_receipt(
@@ -857,10 +1032,11 @@ def read_retention_candidates(
 def retention_preview(policy_data: tuple[RecoveryPolicy, str], output: Path) -> None:
     policy, digest = policy_data
     at = datetime.now(UTC)
-    store = RecoveryStore(policy.destination_identity)
+    destination = require_s3_destination(policy)
+    store = RecoveryStore(destination)
     plan = RetentionPlan(
         policy_sha256=digest,
-        destination_identity=policy.destination_identity,
+        destination_identity=destination,
         planned_at_utc=at,
         candidates=read_retention_candidates(store, policy_data, at),
     )
@@ -874,6 +1050,7 @@ def retention_apply(
     policy_data: tuple[RecoveryPolicy, str], plan_file: Path, approval_file: Path, output: Path
 ) -> None:
     policy, digest = policy_data
+    destination = require_s3_destination(policy)
     at = datetime.now(UTC)
     if output.resolve() in {plan_file.resolve(), approval_file.resolve()}:
         raise BackupSetError("Retention output must preserve its plan and authorization inputs.")
@@ -887,7 +1064,7 @@ def retention_apply(
     if (
         plan_sha256 != approval.plan_sha256
         or plan.policy_sha256 != digest
-        or plan.destination_identity != policy.destination_identity
+        or plan.destination_identity != destination
         or not plan.planned_at_utc
         <= approval.authorized_from_utc
         <= at
@@ -898,7 +1075,7 @@ def retention_apply(
             "Retention authorization is outside its approved plan, scope or window."
         )
 
-    store = RecoveryStore(policy.destination_identity)
+    store = RecoveryStore(destination)
     key_file, key_id = key_settings()
     eligible = {
         item.backup_set_id: item for item in read_retention_candidates(store, policy_data, at)
@@ -1040,7 +1217,9 @@ async def check_empty_database(url: str) -> None:
         await engine.dispose()
 
 
-async def verify_database(url: str, manifest: BackupManifest) -> None:
+async def verify_database(
+    url: str, manifest: BackupManifest, archive_inventory: list[ColdVersion] | None = None
+) -> None:
     engine = create_async_engine(async_database_url(url))
     try:
         async with engine.connect() as connection:
@@ -1056,6 +1235,10 @@ async def verify_database(url: str, manifest: BackupManifest) -> None:
             }:
                 raise BackupSetError(
                     "The restored database references objects outside the backup set."
+                )
+            if await cold_versions(connection) != (archive_inventory or []):
+                raise BackupSetError(
+                    "The restored cold document catalogue differs from its inventory."
                 )
     finally:
         await engine.dispose()
@@ -1160,6 +1343,7 @@ async def restore(
             grafana_dump = decrypt(source, manifest.grafana_dump, temporary, password)
             inspect_backup(grafana_dump)
         configuration_files = []
+        archive_inventory = []
         if isinstance(manifest, AuthenticatedManifest):
             verify_plaintext(app_dump, manifest.application_dump_plaintext)
             app_size, heads = dump_size_and_heads(app_dump)
@@ -1174,6 +1358,38 @@ async def restore(
                 path = decrypt(source, config.encrypted, temporary, password)
                 verify_plaintext(path, config.plaintext)
                 configuration_files.append((config, path))
+            if inventory := manifest.archive_inventory:
+                path = decrypt(source, inventory.encrypted, temporary, password)
+                verify_plaintext(path, inventory.plaintext)
+                try:
+                    archive_inventory = INVENTORY.validate_json(
+                        metadata_bytes(path, MAX_INVENTORY_BYTES)
+                    )
+                except ValueError:
+                    raise BackupSetError(
+                        "Authenticated cold document inventory is invalid."
+                    ) from None
+                objects = {item.key: item for item in manifest.objects}
+                if (
+                    not archive_inventory
+                    or len({item.document_version_id for item in archive_inventory})
+                    != len(archive_inventory)
+                    or len({item.source_key for item in archive_inventory})
+                    != len(archive_inventory)
+                ):
+                    raise BackupSetError("Authenticated cold document inventory is invalid.")
+                for cold_version in archive_inventory:
+                    stored = objects.get(cold_version.source_key)
+                    if (
+                        stored is None
+                        or cold_version.source_bucket != manifest.source_bucket
+                        or stored.sha256 != cold_version.source_sha256
+                        or stored.size_bytes != cold_version.source_size
+                        or stored.content_type != cold_version.source_mime
+                    ):
+                        raise BackupSetError(
+                            "Cold document inventory differs from the encrypted set."
+                        )
         else:
             app_size = expanded_dump_size(app_dump)
         grafana_size = expanded_dump_size(grafana_dump) if grafana_dump else 0
@@ -1193,7 +1409,7 @@ async def restore(
         restore_backup(app_dump, database_url, quiet=True)
         if grafana_url and grafana_dump:
             restore_backup(grafana_dump, grafana_url, quiet=True)
-        await verify_database(database_url, manifest)
+        await verify_database(database_url, manifest, archive_inventory)
         database_restored = datetime.now(UTC)
         target.make_bucket(bucket)
         verification_file = temporary / "verify-object"
@@ -1264,6 +1480,10 @@ def main() -> None:
     capture_args.add_argument("--policy", type=Path)
     capture_args.add_argument("--capture-receipt", type=Path)
     capture_args.add_argument("--configuration-root", type=Path)
+    capture_args.add_argument("--archive-stage", type=Path)
+    stage_args = subcommands.add_parser("stage-archive")
+    stage_args.add_argument("--destination", type=Path, required=True)
+    stage_args.add_argument("--policy", type=Path, required=True)
     policy_args = subcommands.add_parser("policy-check")
     policy_args.add_argument("--policy", type=Path, required=True)
     schedule_args = subcommands.add_parser("schedule")
@@ -1318,6 +1538,9 @@ def main() -> None:
             print(
                 policy[0].maximum_capture_pause_seconds, policy[0].maximum_publication_delay_minutes
             )
+            return
+        if args.command == "stage-archive" and policy:
+            asyncio.run(stage_archive_for_capture(args.destination, policy))
             return
         if args.command == "schedule" and policy:
             write_receipt(args.output, render_timer(policy[0]).encode())
@@ -1397,6 +1620,18 @@ def main() -> None:
                     source_environment=manifest.source_environment,
                     policy_revision=policy[0].revision,
                     policy_sha256=policy[1],
+                    destination_identity=(
+                        policy[0].destination_identity
+                        if isinstance(
+                            policy[0].destination_identity, SharePointRecoveryDestinationIdentity
+                        )
+                        else None
+                    ),
+                    archive_inventory_sha256=(
+                        manifest.archive_inventory.plaintext.sha256
+                        if manifest.archive_inventory
+                        else None
+                    ),
                     covers_database=True,
                     covers_objects="objects" in policy[0].required_artifact_categories,
                     outcome="pass",
@@ -1414,6 +1649,7 @@ def main() -> None:
 
 
 def render_timer(policy: RecoveryPolicy) -> str:
+    require_s3_destination(policy)
     interval = policy.backup_interval_minutes
     if interval > 1440:
         raise BackupSetError("Use an approved external scheduler for intervals beyond one day.")

@@ -12,6 +12,7 @@ from app.models.daily_report import (
     ReportMaterialConsumption,
 )
 from app.models.document import Document, DocumentVersion
+from app.models.document_archive import DocumentArchive, DocumentArchiveEvent
 from app.models.finance import Invoice, Payment
 from app.models.idempotency_record import IdempotencyRecord
 from app.models.import_batch import ImportBatch
@@ -103,6 +104,8 @@ __all__ = [
     "DailyReport",
     "DailyReportApprovalHistory",
     "Document",
+    "DocumentArchive",
+    "DocumentArchiveEvent",
     "DocumentVersion",
     "IdempotencyRecord",
     "InventoryAsset",

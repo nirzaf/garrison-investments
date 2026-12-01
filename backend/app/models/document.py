@@ -2,7 +2,17 @@ from datetime import date, datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import BigInteger, Date, DateTime, ForeignKey, Integer, String, Text, text
+from sqlalchemy import (
+    BigInteger,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PostgresUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -44,6 +54,9 @@ class Document(TimestampMixin, SoftDeleteMixin, Base):
 
 class DocumentVersion(TimestampMixin, SoftDeleteMixin, Base):
     __tablename__ = "document_versions"
+    __table_args__ = (
+        UniqueConstraint("id", "document_id", name="uq_document_versions_id_document_id"),
+    )
 
     id: Mapped[UUID] = mapped_column(
         PostgresUUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")

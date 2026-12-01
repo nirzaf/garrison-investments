@@ -17,7 +17,8 @@ import {
   uploadDocument,
   uploadDocumentVersion,
   type DocumentListResponse,
-  type DocumentRecord
+  type DocumentRecord,
+  type DocumentStorageAvailability
 } from '../../api/documents';
 import { formatApiError, normalizeApiError, type NormalizedApiError } from '../../api/errors';
 import { PDF_IMAGE_ACCEPT, validateDocumentFile } from '../../api/fileValidation';
@@ -40,6 +41,19 @@ const documentTypes = [
   ['contract', 'Contract'],
   ['invoice', 'Invoice']
 ] as const;
+
+const unavailableVersionLabels = {
+  archived: 'Archived — contact an administrator',
+  recovery_pending: 'Recovery in progress — contact an administrator'
+} satisfies Record<Exclude<DocumentStorageAvailability, 'live'>, string>;
+
+function versionAvailabilityLabel(availability: DocumentStorageAvailability = 'live') {
+  return availability === 'live' ? undefined : unavailableVersionLabels[availability];
+}
+
+function isArchiveUnavailable(error: NormalizedApiError) {
+  return error.code === 'DOCUMENT_VERSION_ARCHIVED' || error.code === 'DOCUMENT_VERSION_RECOVERY_PENDING';
+}
 
 export function DocumentsPage() {
   const { user } = useAuth();
@@ -91,7 +105,7 @@ export function DocumentsPage() {
     url: string;
   } | null>(null);
   const [previewPending, setPreviewPending] = useState(false);
-  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<NormalizedApiError | null>(null);
   const previewRequest = useRef<AbortController>(null);
   const downloadRequest = useRef<AbortController>(null);
   const [downloadProgress, setDownloadProgress] = useState<ContentProgress>();
@@ -365,8 +379,12 @@ export function DocumentsPage() {
       }
       downloadProtectedBlob(response.blob, response.filename);
     } catch (reason) {
-      if (!controller.signal.aborted) setDownloadError(normalizeApiError(reason,
-        reason instanceof ProtectedContentError ? reason.message : 'Unable to create download link.'));
+      if (!controller.signal.aborted) {
+        const error = normalizeApiError(reason,
+          reason instanceof ProtectedContentError ? reason.message : 'Unable to download the document.');
+        setDownloadError(error);
+        if (isArchiveUnavailable(error)) void queryClient.invalidateQueries({ queryKey: ['documents'] });
+      }
     } finally {
       if (downloadRequest.current === controller) {
         downloadRequest.current = null;
@@ -393,7 +411,12 @@ export function DocumentsPage() {
       if (response.superseded_warning) setNotice('This is a superseded document version.');
     } catch (reason) {
       if (request.signal.aborted) return;
-      setPreviewError(formatApiError(reason, 'Unable to load document preview.'));
+      const error = normalizeApiError(reason, 'Unable to load document preview.');
+      setPreviewError(error);
+      if (isArchiveUnavailable(error)) {
+        activePreview.current = null;
+        void queryClient.invalidateQueries({ queryKey: ['documents'] });
+      }
     } finally {
       if (!request.signal.aborted) setPreviewPending(false);
     }
@@ -687,7 +710,7 @@ export function DocumentsPage() {
                         Upload replacement
                       </button>
                     ) : null}
-                    {active ? (
+                    {active && !versionAvailabilityLabel(active.storage_availability) ? (
                       <>
                         <button
                           className="inline-flex min-h-11 items-center gap-2 rounded-md border border-theme-border-control px-3 py-2 text-sm font-semibold text-theme-text-secondary md:min-h-10"
@@ -749,44 +772,51 @@ export function DocumentsPage() {
                   </form>
                 ) : null}
                 <div className="mt-4 grid gap-2 text-sm text-theme-text-secondary">
-                  {document.versions.map((version) => (
-                    <div
-                      className={`flex items-center justify-between gap-3 rounded-md px-2 py-1 ${
-                        version.id === focusedVersionId ? 'bg-theme-main' : ''
-                      }`}
-                      key={version.id}
-                    >
-                      <span>
-                        v{version.version} - {version.original_name}
-                      </span>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span>{version.status.replace('_', ' ')}</span>
-                        <button
-                          className="form-field"
-                          onClick={() => void download(document, version.id)}
-                          type="button"
-                        >
-                          Download v{version.version}
-                        </button>
-                        {version.allowed_actions?.includes('approve') ? (
-                          <button
-                            className="form-field"
-                            disabled={pending}
-                            onClick={() => approve(document, version.id)}
-                            type="button"
-                          >
-                            Approve v{version.version}
-                          </button>
-                        ) : null}
-                        {canApprove && version.status === 'pending_approval' &&
-                        version.uploaded_by === user?.id ? (
-                          <span className="text-sm text-theme-text-muted">
-                            Awaiting approval by another authorized user
-                          </span>
-                        ) : null}
+                  {document.versions.map((version) => {
+                    const availability = versionAvailabilityLabel(version.storage_availability);
+                    return (
+                      <div
+                        className={`flex flex-wrap items-center justify-between gap-2 rounded-md px-2 py-1 ${
+                          version.id === focusedVersionId ? 'bg-theme-main' : ''
+                        }`}
+                        key={version.id}
+                      >
+                        <span className="min-w-0 break-words">
+                          v{version.version} - {version.original_name}
+                        </span>
+                        <div className="min-w-0 flex flex-wrap items-center gap-2">
+                          <span>{version.status.replace('_', ' ')}</span>
+                          {availability ? (
+                            <StatusBadge tone="warning">{availability}</StatusBadge>
+                          ) : (
+                            <button
+                              className="form-field"
+                              onClick={() => void download(document, version.id)}
+                              type="button"
+                            >
+                              Download v{version.version}
+                            </button>
+                          )}
+                          {version.allowed_actions?.includes('approve') ? (
+                            <button
+                              className="form-field"
+                              disabled={pending}
+                              onClick={() => approve(document, version.id)}
+                              type="button"
+                            >
+                              Approve v{version.version}
+                            </button>
+                          ) : null}
+                          {canApprove && version.status === 'pending_approval' &&
+                          version.uploaded_by === user?.id ? (
+                            <span className="text-sm text-theme-text-muted">
+                              Awaiting approval by another authorized user
+                            </span>
+                          ) : null}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </article>
             );
@@ -826,11 +856,13 @@ export function DocumentsPage() {
           setPreviewPending(false);
           setPreviewError(null);
         }}>
-          <button className="form-button mb-3" disabled={previewPending}
-            onClick={() => void openPreview(preview.documentId, preview.versionId, preview.title)} type="button">
-            {previewPending ? 'Refreshing…' : 'Refresh preview'}
-          </button>
-          {previewError ? <Alert tone="error" message={previewError} /> : preview.url ? (
+          {(!previewError || !isArchiveUnavailable(previewError)) && (
+            <button className="form-button mb-3" disabled={previewPending}
+              onClick={() => void openPreview(preview.documentId, preview.versionId, preview.title)} type="button">
+              {previewPending ? 'Refreshing…' : 'Refresh preview'}
+            </button>
+          )}
+          {previewError ? <ApiErrorNotice error={previewError} /> : preview.url ? (
             <iframe className="h-[75dvh] w-full" src={preview.url} title={preview.title} />
           ) : <p role="status">Loading preview…</p>}
         </Dialog>

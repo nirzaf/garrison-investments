@@ -530,6 +530,56 @@ async def seed_legacy_leave(employee_id: UUID, reviewer_id: UUID) -> None:
         await engine.dispose()
 
 
+async def seed_document_archive(version_id: UUID, digest: str, state: str) -> None:
+    from app.config import get_settings
+    from app.database import AsyncSessionLocal, engine
+    from app.models.document import DocumentVersion
+    from app.models.document_archive import DocumentArchive, archive_source_fingerprint
+
+    try:
+        async with AsyncSessionLocal.begin() as session:
+            version = await session.get_one(DocumentVersion, version_id)
+            fingerprint = archive_source_fingerprint(version)
+            if version.status != "superseded" or fingerprint is None:
+                raise ValueError("This browser fixture requires a superseded version.")
+            archive = await session.get(DocumentArchive, version_id)
+            if archive is not None:
+                archive.state = state
+                return
+            session.add(
+                DocumentArchive(
+                    document_version_id=version.id,
+                    document_id=version.document_id,
+                    source_bucket=get_settings().minio_bucket,
+                    source_key=version.storage_path,
+                    source_size=version.size_bytes,
+                    source_mime=version.mime_type,
+                    source_sha256=digest,
+                    source_timestamp=version.created_at,
+                    source_fingerprint=fingerprint,
+                    tenant_id="fixture-tenant",
+                    site_id="fixture-site",
+                    list_id="fixture-list",
+                    drive_id="fixture-drive",
+                    parent_folder_id="fixture-folder",
+                    remote_name=f"{version_id}.pdf",
+                    remote_item_id=str(version_id),
+                    remote_etag="fixture-etag",
+                    remote_size=version.size_bytes,
+                    remote_sha256=digest,
+                    policy_revision="fixture",
+                    policy_digest="a" * 64,
+                    verified_at=datetime.now(UTC),
+                    last_verification_result="verified",
+                    state=state,
+                    batch_id="b" * 64,
+                    receipt_digest="c" * 64,
+                )
+            )
+    finally:
+        await engine.dispose()
+
+
 if __name__ == "__main__":
     from app.utils.permissions import BUSINESS_ROLES
 
@@ -545,6 +595,7 @@ if __name__ == "__main__":
             "seed-site-worker",
             "seed-employee-payslip",
             "seed-legacy-leave",
+            "seed-document-archive",
             "serve",
             "expire-login",
         ],
@@ -555,6 +606,9 @@ if __name__ == "__main__":
     parser.add_argument("--employee-id", type=UUID)
     parser.add_argument("--maker-id", type=UUID)
     parser.add_argument("--reviewer-id", type=UUID)
+    parser.add_argument("--version-id", type=UUID)
+    parser.add_argument("--digest")
+    parser.add_argument("--archive-state", choices=["reclaim_pending", "archived_only"])
     parser.add_argument("--enable-fixture-payroll", action="store_true")
     parser.add_argument("--enable-fixture-hr-cases", action="store_true")
     args = parser.parse_args()
@@ -613,6 +667,10 @@ if __name__ == "__main__":
         asyncio.run(seed_employee_payslip(args.employee_id, args.maker_id, args.reviewer_id))
     elif args.command == "seed-site-worker":
         asyncio.run(seed_site_worker(args.project_id))
+    elif args.command == "seed-document-archive":
+        if not (args.version_id and args.digest and args.archive_state):
+            parser.error("seed-document-archive needs version ID, digest and archive state")
+        asyncio.run(seed_document_archive(args.version_id, args.digest, args.archive_state))
     elif args.command == "seed-analytics-finance":
         asyncio.run(seed_analytics_finance(args.project_id))
     else:

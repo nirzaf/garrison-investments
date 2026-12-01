@@ -6,6 +6,7 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.document import Document, DocumentVersion
+from app.models.document_archive import DocumentArchive, DocumentArchiveEvent
 
 
 class DocumentRepository:
@@ -54,6 +55,36 @@ class DocumentRepository:
             )
         )
         return result.scalar_one_or_none()
+
+    async def archive_states(self, version_ids: list[UUID]) -> dict[UUID, str]:
+        if not version_ids:
+            return {}
+        result = await self.session.execute(
+            select(DocumentArchive.document_version_id, DocumentArchive.state).where(
+                DocumentArchive.document_version_id.in_(version_ids)
+            )
+        )
+        return {version_id: state for version_id, state in result}
+
+    async def get_archive(self, version_id: UUID) -> DocumentArchive | None:
+        return await self.session.get(DocumentArchive, version_id)
+
+    async def has_archive_verification(self, archive: DocumentArchive) -> bool:
+        evidence = DocumentArchiveEvent.receipt["evidence"]
+        verification = select(DocumentArchiveEvent.id).where(
+            DocumentArchiveEvent.document_version_id == archive.document_version_id,
+            DocumentArchiveEvent.event_type == "documents.archive.verified",
+            DocumentArchiveEvent.receipt_digest == archive.receipt_digest,
+            DocumentArchiveEvent.policy_digest == archive.policy_digest,
+            DocumentArchiveEvent.batch_id == archive.batch_id,
+            evidence["outcome"].astext == "verified",
+            evidence["source_fingerprint"].astext == archive.source_fingerprint,
+            evidence["source_bucket"].astext == archive.source_bucket,
+            evidence["source_key"].astext == archive.source_key,
+            evidence["size"].astext == str(archive.source_size),
+            evidence["sha256"].astext == archive.source_sha256,
+        )
+        return bool(await self.session.scalar(select(verification.exists())))
 
     async def next_version(self, document_id: UUID) -> int:
         value = await self.session.scalar(

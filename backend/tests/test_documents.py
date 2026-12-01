@@ -1,4 +1,5 @@
 import asyncio
+from hashlib import sha256
 from io import BytesIO
 from threading import Event
 from types import SimpleNamespace
@@ -6,16 +7,23 @@ from uuid import UUID
 
 import pytest
 from fastapi import UploadFile
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import AsyncSessionLocal, engine
 from app.models.document import Document, DocumentVersion
+from app.models.document_archive import (
+    DocumentArchive,
+    DocumentArchiveEvent,
+    archive_source_fingerprint,
+)
 from app.models.idempotency_record import IdempotencyRecord
 from app.models.project import Project
 from app.models.user import User
 from app.repositories.document_repository import DocumentRepository
+from app.services import storage_service
 from app.services.document_service import DocumentService
 from app.services.storage_service import minio_client
 from app.utils.exceptions import AppException
@@ -365,6 +373,235 @@ async def test_document_replacements_serialize_and_keep_active_version() -> None
         assert approved.status_code == 200
         assert approved.json()["active_version"] == 3
         assert approved.json()["versions"][0]["status"] == "superseded"
+
+
+async def test_archived_version_projection_download_and_exact_upload_replay(monkeypatch) -> None:
+    await skip_if_database_unavailable()
+    async with create_test_client() as client:
+        team = await setup_project_team(client, confirm_progress=False)
+        approver_email, approver_password = await create_user("managing_director")
+        approver_token = await login_for_token(client, approver_email, approver_password)
+        foreign_email, foreign_password = await create_user("group_project_manager")
+        foreign_token = await login_for_token(client, foreign_email, foreign_password)
+        owner = {"Authorization": f"Bearer {team['op_token']}"}
+        approver = {"Authorization": f"Bearer {approver_token}"}
+        foreign = {"Authorization": f"Bearer {foreign_token}"}
+        created = await client.post(
+            "/api/v1/documents",
+            data={
+                "title": "Archive drawings",
+                "document_type": "drawing",
+                "classification": "operational",
+                "project_id": team["project_id"],
+            },
+            files={"file": ("original.pdf", pdf_bytes("original"), "application/pdf")},
+            headers=owner,
+        )
+        assert created.status_code == 201, created.text
+        document_id = UUID(created.json()["id"])
+        path = f"/api/v1/documents/{document_id}"
+        old_bytes = pdf_bytes("historical file")
+        historic_file = {"file": ("historical.pdf", old_bytes, "application/pdf")}
+        upload_headers = {**owner, "Idempotency-Key": "archive-upload-replay"}
+        historic = await client.post(
+            f"{path}/versions",
+            files=historic_file,
+            headers=upload_headers,
+            data={"classification": "operational"},
+        )
+        assert historic.status_code == 200, historic.text
+        old_id = UUID(historic.json()["versions"][-1]["id"])
+        assert (
+            await client.post(f"{path}/versions/{old_id}/approve", json={}, headers=approver)
+        ).status_code == 200
+        active_bytes = pdf_bytes("current file")
+        current = await client.post(
+            f"{path}/versions",
+            files={"file": ("current.pdf", active_bytes, "application/pdf")},
+            headers=owner,
+            data={"classification": "operational"},
+        )
+        assert current.status_code == 200, current.text
+        current_id = current.json()["versions"][-1]["id"]
+        assert (
+            await client.post(f"{path}/versions/{current_id}/approve", json={}, headers=approver)
+        ).status_code == 200
+
+        locator = await client.get(
+            f"{path}/download", params={"version_id": str(old_id)}, headers=owner
+        )
+        assert locator.status_code == 200, locator.text
+        historic_content = locator.json()["url"]
+        digest = sha256(old_bytes).hexdigest()
+        async with AsyncSessionLocal.begin() as session:
+            version = await session.get_one(DocumentVersion, old_id)
+            assert version.status == "superseded"
+            fingerprint = archive_source_fingerprint(version)
+            assert fingerprint is not None
+            session.add(
+                DocumentArchive(
+                    document_version_id=old_id,
+                    document_id=document_id,
+                    source_bucket=get_settings().minio_bucket,
+                    source_key=version.storage_path,
+                    source_size=version.size_bytes,
+                    source_mime=version.mime_type,
+                    source_sha256=digest,
+                    source_timestamp=version.created_at,
+                    source_fingerprint=fingerprint,
+                    tenant_id="synthetic-tenant",
+                    site_id="synthetic-site",
+                    list_id="synthetic-list",
+                    drive_id="synthetic-drive",
+                    parent_folder_id="synthetic-folder",
+                    remote_name=f"{old_id}.pdf",
+                    remote_item_id=str(old_id),
+                    remote_etag="synthetic-etag",
+                    remote_size=version.size_bytes,
+                    remote_sha256=digest,
+                    policy_revision="test",
+                    policy_digest="a" * 64,
+                    verified_at=utc_now(),
+                    last_verification_result="verified",
+                    state="verified_copy",
+                    batch_id="b" * 64,
+                    receipt_digest="c" * 64,
+                )
+            )
+            await session.flush()
+            session.add(
+                DocumentArchiveEvent(
+                    document_version_id=old_id,
+                    event_type="documents.archive.verified",
+                    operator_id="test-operator",
+                    approval_id="test-approval",
+                    batch_id="b" * 64,
+                    policy_digest="a" * 64,
+                    receipt_digest="c" * 64,
+                    receipt={"evidence": {
+                        "outcome": "verified",
+                        "source_fingerprint": fingerprint,
+                        "source_bucket": get_settings().minio_bucket,
+                        "source_key": version.storage_path,
+                        "size": version.size_bytes,
+                        "sha256": digest,
+                    }},
+                )
+            )
+
+        verified_live = await client.get(historic_content, headers=owner)
+        assert verified_live.status_code == 200 and verified_live.content == old_bytes
+        original_stat = storage_service.stat_verified_object
+
+        async def stat_and_begin_reclaim(*args, **kwargs):
+            metadata = await original_stat(*args, **kwargs)
+            async with AsyncSessionLocal.begin() as session:
+                (await session.get_one(DocumentArchive, old_id)).state = "reclaim_pending"
+            return metadata
+
+        with monkeypatch.context() as patch:
+            patch.setattr(storage_service, "stat_verified_object", stat_and_begin_reclaim)
+            blocked = await client.get(historic_content, headers=owner)
+        assert blocked.status_code == 409
+        assert blocked.json()["error_code"] == "DOCUMENT_VERSION_RECOVERY_PENDING"
+
+        params = {"version_id": str(old_id)}
+        for state, availability, code in (
+            ("reclaim_pending", "recovery_pending", "DOCUMENT_VERSION_RECOVERY_PENDING"),
+            ("archived_only", "archived", "DOCUMENT_VERSION_ARCHIVED"),
+        ):
+            async with AsyncSessionLocal.begin() as session:
+                (await session.get_one(DocumentArchive, old_id)).state = state
+            versions = (await client.get(f"{path}/versions", headers=owner)).json()
+            assert [(entry["status"], entry["storage_availability"]) for entry in versions] == [
+                ("pending_approval", "live"),
+                ("superseded", availability),
+                ("active", "live"),
+            ]
+            assert "synthetic-" not in str(versions)
+            detail = await client.get(path, headers=owner)
+            assert detail.json()["versions"] == versions
+            listing = await client.get(
+                "/api/v1/documents", params={"search": "Archive drawings"}, headers=owner
+            )
+            listed = next(
+                item for item in listing.json()["items"] if item["id"] == str(document_id)
+            )
+            assert listed["versions"] == versions
+            for url in (f"{path}/download", historic_content.split("?")[0]):
+                blocked = await client.get(url, params=params, headers=owner)
+                assert blocked.status_code == 409 and blocked.json()["error_code"] == code
+                for denied_headers, expected in (({}, 401), (foreign, 404)):
+                    denied = await client.get(url, params=params, headers=denied_headers)
+                    assert denied.status_code == expected, denied.text
+                    assert code not in denied.text
+
+        live = await client.get(f"{path}/download/content", headers=owner)
+        assert live.status_code == 200 and live.content == active_bytes
+        replay = await client.post(
+            f"{path}/versions",
+            files=historic_file,
+            headers=upload_headers,
+            data={"classification": "operational"},
+        )
+        assert replay.status_code == 200 and len(replay.json()["versions"]) == 3
+
+        async with AsyncSessionLocal.begin() as session:
+            receipt = (
+                await session.scalars(
+                    select(IdempotencyRecord).where(
+                        IdempotencyRecord.resource_id == old_id,
+                        IdempotencyRecord.key == "archive-upload-replay",
+                    )
+                )
+            ).one()
+            receipt.request_fingerprint = None
+
+        async def no_storage(*_args):
+            pytest.fail("Archived legacy replay must not read object storage.")
+
+        monkeypatch.setattr("app.services.document_service.original_digest", no_storage)
+        for filename, content, expected in (
+            ("historical.pdf", old_bytes, 200),
+            ("historical.pdf", old_bytes.replace(b"historical", b"substitute"), 409),
+            ("renamed.pdf", old_bytes, 409),
+        ):
+            response = await client.post(
+                f"{path}/versions",
+                files={"file": (filename, content, "application/pdf")},
+                headers=upload_headers,
+                data={"classification": "operational"},
+            )
+            assert response.status_code == expected, response.text
+            if expected == 200:
+                assert len(response.json()["versions"]) == 3
+            else:
+                assert response.json()["error_code"] == "DOCUMENT_VERSION_KEY_CONFLICT"
+
+        with pytest.raises(DBAPIError, match="events are append-only"):
+            async with AsyncSessionLocal.begin() as session:
+                await session.execute(
+                    update(DocumentArchiveEvent)
+                    .where(DocumentArchiveEvent.document_version_id == old_id)
+                    .values(approval_id="different")
+                )
+        with pytest.raises(DBAPIError, match="source identity is immutable"):
+            async with AsyncSessionLocal.begin() as session:
+                (await session.get_one(DocumentArchive, old_id)).source_key = "different"
+
+        async with AsyncSessionLocal.begin() as session:
+            (await session.get_one(DocumentArchive, old_id)).receipt_digest = "d" * 64
+        mismatched_receipt = await client.post(
+            f"{path}/versions", files=historic_file, headers=upload_headers,
+            data={"classification": "operational"},
+        )
+        assert mismatched_receipt.status_code == 409
+        assert mismatched_receipt.json()["error_code"] == "DOCUMENT_VERSION_KEY_CONFLICT"
+
+        async with AsyncSessionLocal.begin() as session:
+            (await session.get_one(DocumentVersion, old_id)).deleted_at = utc_now()
+        deleted = await client.get(historic_content, headers=owner)
+        assert deleted.status_code == 404 and "DOCUMENT_VERSION_ARCHIVED" not in deleted.text
 
 
 async def test_replacement_failure_discards_only_the_new_object(monkeypatch) -> None:

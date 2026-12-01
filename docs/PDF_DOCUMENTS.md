@@ -65,6 +65,8 @@ All paths are under `/api/v1`.
 
 ## Access and recovery
 
+Generated report and quotation PDFs remain part of the existing storage and backup inventory. The [SharePoint file archive pilot](SHAREPOINT_ARCHIVE.md) is limited to eligible superseded Document Library PDFs.
+
 New generated documents are delivered with private, no-store headers and
 SHA-256 identification. The service rechecks the current account and source
 before delivery and on each chunk. The portal aborts pending requests and

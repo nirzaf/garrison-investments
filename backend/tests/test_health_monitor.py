@@ -459,6 +459,9 @@ def backup_probe(
         backup_set_storage, "read_latest_scheduled_attempt", lambda *_a, **_k: attempt
     )
     approved_policy = SimpleNamespace(
+        destination_identity=backup_set_contract.DestinationIdentity(
+            endpoint="backup.example.invalid", bucket="fixture-backups", prefix="test", secure=True
+        ),
         source_environment="staging",
         revision="1",
         rpo_minutes=20,

@@ -1,7 +1,8 @@
-import { CanceledError, type AxiosRequestConfig } from 'axios';
+import { AxiosError, CanceledError, type AxiosRequestConfig } from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { fetchDocumentPdf, fetchKnownProtectedContent, fetchProtectedDocument } from './fileUrls';
+import { normalizeApiError } from './errors';
 
 const get = vi.hoisted(() => vi.fn());
 const scope = vi.hoisted(() => ({ namespace: 'test', ownerUserId: 'user', generation: 1 }));
@@ -68,6 +69,20 @@ describe('protected content locators', () => {
       adapter: 'fetch', responseType: 'blob', fetchOptions: { redirect: 'error' },
       timeout: 0, 'axios-retry': { retries: 0 }
     }));
+  });
+
+  it('shows safe guidance when an available locator becomes archived before the content request', async () => {
+    const payload = { error_code: 'DOCUMENT_VERSION_ARCHIVED', detail: 'private-provider-marker' };
+    const failure = Object.assign(new AxiosError(), {
+      response: { status: 409, data: new Blob([JSON.stringify(payload)], { type: 'application/json' }) }
+    });
+    get.mockRejectedValueOnce(failure);
+
+    await expect(fetchProtectedDocument(locator, documentId, versionId)).rejects.toBe(failure);
+    expect(normalizeApiError(failure, 'Download failed')).toMatchObject({
+      message: 'Archived — contact an administrator.', retryable: false, status: 409
+    });
+    expect(normalizeApiError(failure, 'Download failed').message).not.toContain('private-provider-marker');
   });
 
   it('allows a progressing transfer past the default client timeout and releases both timers', async () => {

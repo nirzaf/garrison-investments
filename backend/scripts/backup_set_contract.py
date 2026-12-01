@@ -71,6 +71,21 @@ class DestinationIdentity(BaseModel):
         return self
 
 
+class SharePointRecoveryDestinationIdentity(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    transport: Literal["sharepoint"]
+    tenant_id: str = Field(pattern=r"^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$")
+    site_id: str = Field(pattern=r"^[a-zA-Z0-9.,-]{1,255}$")
+    list_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,128}$")
+    drive_id: str = Field(pattern=r"^[a-zA-Z0-9_!.-]{1,255}$")
+    root_item_id: str = Field(pattern=r"^[a-zA-Z0-9_!.-]{1,255}$")
+    prefix: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
+
+
+RecoveryDestination = DestinationIdentity | SharePointRecoveryDestinationIdentity
+
+
 class FailureDomains(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -106,7 +121,7 @@ class RecoveryPolicy(BaseModel):
     maximum_publication_delay_minutes: int = Field(gt=0, strict=True)
     minimum_spool_free_bytes: int = Field(gt=0, strict=True)
     retention_rules: RetentionRules
-    destination_identity: DestinationIdentity
+    destination_identity: RecoveryDestination
     failure_domains: FailureDomains
     key_custodians: list[str] = Field(min_length=2)
     operator: str = Field(min_length=1)
@@ -141,11 +156,15 @@ class RecoveryPolicy(BaseModel):
             raise ValueError(
                 "Recovery policy objectives, coverage, or separation are inconsistent."
             )
-        endpoint = self.destination_identity.endpoint
         for path in self.required_configuration_paths:
             require_relative_path(path)
-        if not self.destination_identity.secure and (
-            self.source_environment != "test" or urlsplit(f"//{endpoint}").hostname not in LOOPBACK
+        destination = self.destination_identity
+        if isinstance(destination, SharePointRecoveryDestinationIdentity):
+            if self.local_only:
+                raise ValueError("SharePoint recovery requires an independent D-29 policy.")
+        elif not destination.secure and (
+            self.source_environment != "test"
+            or urlsplit(f"//{destination.endpoint}").hostname not in LOOPBACK
         ):
             raise ValueError("Verified TLS is required outside an isolated loopback test.")
         return self
@@ -199,12 +218,16 @@ class PublicationReceipt(BaseModel):
     policy_revision: str = Field(min_length=1)
     policy_sha256: str = Field(pattern=HEX_SHA256)
     configuration_sha256: str = Field(pattern=HEX_SHA256)
-    destination_identity: DestinationIdentity
+    destination_identity: RecoveryDestination
     object_count: int = Field(ge=0, strict=True)
     outcome: Literal["pass"] = "pass"
 
     @model_validator(mode="after")
     def validate_timestamps(self) -> Self:
+        if self.backup_scope is not None and isinstance(
+            self.destination_identity, SharePointRecoveryDestinationIdentity
+        ):
+            raise ValueError("SharePoint publication requires an independent policy.")
         if (
             self.snapshot_at_utc.utcoffset() != timedelta(0)
             or self.remote_verified_at_utc.utcoffset() != timedelta(0)
@@ -286,6 +309,12 @@ class RestoreDrillReceipt(BaseModel):
     source_environment: str = Field(min_length=1, max_length=100)
     policy_revision: str = Field(min_length=1, max_length=100)
     policy_sha256: str = Field(pattern=HEX_SHA256)
+    destination_identity: SharePointRecoveryDestinationIdentity | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    archive_inventory_sha256: str | None = Field(
+        default=None, pattern=HEX_SHA256, exclude_if=lambda value: value is None
+    )
     covers_database: bool
     covers_objects: bool
     outcome: Literal["pass", "fail"]

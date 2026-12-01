@@ -17,6 +17,16 @@ export function isAccessDenied(error: unknown): boolean {
 }
 
 const guidance: Record<string, ErrorGuidance> = {
+  DOCUMENT_VERSION_ARCHIVED: {
+    message: 'Archived — contact an administrator.',
+    reason: 'This version is held in the archive.',
+    resolution: 'Contact an administrator if you need a copy of this version.'
+  },
+  DOCUMENT_VERSION_RECOVERY_PENDING: {
+    message: 'Recovery in progress — contact an administrator.',
+    reason: 'This version is currently unavailable for download.',
+    resolution: 'Contact an administrator for an update.'
+  },
   PDF_RENDER_FAILED: {
     message: 'The PDF could not be generated.',
     reason: 'The document renderer encountered an error.',

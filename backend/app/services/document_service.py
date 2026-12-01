@@ -16,6 +16,7 @@ from starlette.responses import Response
 from app.config import get_settings
 from app.database import AsyncSessionLocal
 from app.models.document import Document, DocumentVersion
+from app.models.document_archive import archive_source_fingerprint
 from app.models.project import Project
 from app.models.project_member import ProjectMember
 from app.models.user import User
@@ -23,6 +24,7 @@ from app.repositories.document_repository import DocumentRepository
 from app.schemas.documents import (
     DocumentAction,
     DocumentResponse,
+    DocumentStorageAvailability,
     DocumentVersionAction,
     DocumentVersionResponse,
 )
@@ -77,6 +79,16 @@ ALLOWED_DOCUMENT_MAGIC = {
 BLOCKED_EXTENSIONS = {".exe", ".sh", ".bat", ".cmd", ".js", ".ps1", ".php", ".py"}
 FINANCIAL_DOCUMENT_TYPES = {"contract", "invoice"}
 logger = structlog.get_logger(__name__)
+DOCUMENT_VERSION_ARCHIVED = "Archived — contact an administrator."
+DOCUMENT_VERSION_RECOVERY_PENDING = "Recovery in progress — contact an administrator."
+
+
+def _storage_availability(state: str | None) -> DocumentStorageAvailability:
+    if state == "archived_only":
+        return "archived"
+    if state in {"reclaim_pending", "rehydrating"}:
+        return "recovery_pending"
+    return "live"
 
 
 class DocumentService:
@@ -90,7 +102,7 @@ class DocumentService:
     async def describe_documents(
         self, documents: list[Document], actor: User
     ) -> list[DocumentResponse]:
-        """Project actor-specific document and version actions in one batched scope query."""
+        """Project actor-specific actions and per-version availability in batches."""
         if not documents:
             return []
         if sa_inspect(actor).expired:
@@ -125,6 +137,12 @@ class DocumentService:
         company_wide = actor.role in COMPANY_RESOURCE_ROLES
         can_manage = has_permission(actor, PERMISSION_DOCUMENTS_MANAGE)
         has_financial = has_permission(actor, PERMISSION_FINANCIAL_VIEW)
+        archive_states = await self.documents.archive_states(
+            [
+                version.id for doc in documents for version in doc.versions
+                if version.deleted_at is None
+            ]
+        )
         responses: list[DocumentResponse] = []
         for doc in documents:
             has_access = (doc.project_id is None and company_wide) or (
@@ -150,6 +168,7 @@ class DocumentService:
 
             version_responses: list[DocumentVersionResponse] = []
             for version in doc.versions:
+                availability = _storage_availability(archive_states.get(version.id))
                 ver_actions: list[DocumentVersionAction] = []
                 if (
                     can_modify
@@ -159,7 +178,10 @@ class DocumentService:
                     ver_actions.append("approve")
                 version_responses.append(
                     DocumentVersionResponse.model_validate(version).model_copy(
-                        update={"allowed_actions": ver_actions}
+                        update={
+                            "allowed_actions": ver_actions,
+                            "storage_availability": availability,
+                        }
                     )
                 )
 
@@ -424,10 +446,7 @@ class DocumentService:
                         original_name, mime_type, len(data)
                     ):
                         raise conflict
-                    if await original_digest(
-                        self._client(), self.settings.minio_bucket, existing.storage_path,
-                        existing.size_bytes, MAX_DOCUMENT_SIZE,
-                    ) != digest:
+                    if digest is None or await self._original_version_digest(existing) != digest:
                         raise conflict
                 return await self._get_required(document_id)
         object_key = None
@@ -671,23 +690,74 @@ class DocumentService:
     async def resolve_download_version(
         self, document_id: UUID, version_id: UUID | None, actor: User
     ) -> DocumentVersion:
+        version, _ = await self._resolve_live_download_version(document_id, version_id, actor)
+        return version
+
+    async def _resolve_live_download_version(
+        self, document_id: UUID, version_id: UUID | None, actor: User
+    ) -> tuple[DocumentVersion, str | None]:
         document = await self._get_required(document_id)
         await ensure_document_access(self.session, document, actor)
         self._ensure_evidence_classification_access(document, actor)
-        return self._select_version(document, version_id)
+        version = self._select_version(document, version_id)
+        state = (await self.documents.archive_states([version.id])).get(version.id)
+        availability = _storage_availability(state)
+        if availability == "archived":
+            raise AppException(
+                DOCUMENT_VERSION_ARCHIVED, status_code=409, error_code="DOCUMENT_VERSION_ARCHIVED"
+            )
+        if availability == "recovery_pending":
+            raise AppException(
+                DOCUMENT_VERSION_RECOVERY_PENDING,
+                status_code=409,
+                error_code="DOCUMENT_VERSION_RECOVERY_PENDING",
+            )
+        return version, state
+
+    async def _original_version_digest(self, version: DocumentVersion) -> str | None:
+        archive = await self.documents.get_archive(version.id)
+        if archive is not None:
+            if archive.state == "archived_only":
+                if (
+                    archive.document_id == version.document_id
+                    and archive.source_bucket == self.settings.minio_bucket
+                    and archive.source_key == version.storage_path
+                    and archive.source_size == version.size_bytes == archive.remote_size
+                    and archive.source_mime == version.mime_type
+                    and archive.source_fingerprint == archive_source_fingerprint(version)
+                    and archive.source_sha256 is not None
+                    and archive.source_sha256 == archive.remote_sha256
+                    and archive.verified_at is not None
+                    and archive.receipt_digest is not None
+                    and await self.documents.has_archive_verification(archive)
+                ):
+                    return archive.source_sha256
+                return None
+            if _storage_availability(archive.state) == "recovery_pending":
+                return None
+        return await original_digest(
+            self._client(), self.settings.minio_bucket, version.storage_path,
+            version.size_bytes, MAX_DOCUMENT_SIZE,
+        )
 
     async def download_content(
         self, document_id: UUID, version_id: UUID | None, actor: User,
         range_header: str | None,
     ) -> Response:
         async def authorize(session: AsyncSession, current: User) -> ProtectedContent:
-            version = await DocumentService(session).resolve_download_version(
+            version, archive_state = await DocumentService(session)._resolve_live_download_version(
                 document_id, version_id, current,
             )
             return ProtectedContent(
                 key=version.storage_path, size=version.size_bytes, mime=version.mime_type,
                 filename=version.original_name, disposition="attachment",
-                identity=(version.id, version.updated_at, version.status, version.classification),
+                identity=(
+                    version.id,
+                    version.updated_at,
+                    version.status,
+                    version.classification,
+                    archive_state,
+                ),
             )
 
         async def audit_download(session: AsyncSession, current: User) -> None:
@@ -805,11 +875,11 @@ class DocumentService:
     def _select_version(self, document: Document, version_id: UUID | None) -> DocumentVersion:
         if version_id:
             for version in document.versions:
-                if version.id == version_id:
+                if version.id == version_id and version.deleted_at is None:
                     return version
             raise NotFoundException("Document version")
         for version in document.versions:
-            if version.version == document.active_version:
+            if version.version == document.active_version and version.deleted_at is None:
                 return version
         raise NotFoundException("Document version")
 
