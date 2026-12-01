@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { env } from 'node:process';
 import { fileURLToPath } from 'node:url';
 
@@ -45,6 +46,88 @@ async function fillQuotation(page: Page, quotationNumber: string) {
   await page.getByLabel('Quotation date', { exact: true }).fill('2026-01-01');
   await page.getByLabel(/Quotation amount/).fill('123.45');
 }
+
+test('itemized quotations require a preview and save one authenticated PDF version', async ({
+  browser, page, request
+}) => {
+  const owner = await signIn(page, 'group_project_manager');
+  await page.goto('/quotations');
+  const number = `Print fixture ${randomUUID().slice(0, 8)}`;
+  const calls: string[] = [];
+  page.on('request', (entry) => {
+    const url = new URL(entry.url());
+    if (url.pathname.startsWith(endpoint) && /\/pdf\/|\/attachments/.test(url.pathname)) {
+      calls.push(`${entry.method()} ${url.pathname}`);
+    }
+  });
+  await fillQuotation(page, number);
+  const created = page.waitForResponse((entry) =>
+    entry.url().endsWith(endpoint) && entry.request().method() === 'POST'
+  );
+  await page.getByRole('button', { name: 'Save quotation', exact: true }).click();
+  const record = await (await created).json();
+  const row = page.getByRole('row').filter({ hasText: number });
+  await expect(row).toBeVisible();
+  expect(calls).toEqual([]);
+  await row.getByRole('button', { name: /Compose PDF for/ }).click();
+  const composer = page.getByRole('region', { name: /Compose PDF for/ });
+  await expect(composer.getByRole('button', { name: 'Generate and save PDF' })).toBeDisabled();
+  const item = composer.getByRole('group', { name: 'Item 1' });
+  await item.getByLabel('Description', { exact: true }).fill('Synthetic filter valve');
+  await item.getByLabel('Unit', { exact: true }).fill('Nos');
+  await item.getByLabel('Quantity', { exact: true }).fill('1');
+  await item.getByLabel('Unit rate', { exact: true }).fill('123.45');
+  await item.getByLabel('Discount', { exact: true }).fill('0');
+  await composer.getByLabel('Tax amount').fill('1');
+  await composer.getByRole('button', { name: 'Preview itemized quotation PDF' }).click();
+  await expect(composer.getByRole('alert')).toContainText('must match the saved quotation amount');
+  await composer.getByLabel('Tax amount').fill('0');
+  const previewTrigger = composer.getByRole('button', { name: 'Preview itemized quotation PDF' });
+  await previewTrigger.focus();
+  await previewTrigger.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Preview itemized quotation PDF' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(previewTrigger).toBeFocused();
+  await expect(composer.getByRole('button', { name: 'Generate and save PDF' })).toBeDisabled();
+  await composer.getByRole('checkbox', { name: /I reviewed the preview/ }).check();
+  await composer.getByRole('button', { name: 'Generate and save PDF' }).click();
+  await expect(page.getByText('Saved quotation PDF version 1.')).toBeVisible();
+  await row.getByRole('button', { name: /PDF history for/ }).click();
+  const history = page.getByRole('region', { name: 'Quotation PDF history' });
+  await expect(history.getByText(/Version 1 · Generated/)).toBeVisible();
+  const download = page.waitForEvent('download');
+  await history.getByRole('button', { name: 'Download version 1 PDF' }).click();
+  const artifact = await download;
+  const path = await artifact.path();
+  expect(path).toBeTruthy();
+  expect((await readFile(path!)).subarray(0, 5).toString()).toBe('%PDF-');
+  expect(calls.filter((entry) => entry.endsWith('/pdf/generate'))).toHaveLength(1);
+
+  const versions = await request.get(`${endpoint}/${record.id}/attachments`, { headers: owner });
+  expect((await versions.json()).total).toBe(1);
+  const desktop = page.viewportSize()!;
+  for (const width of [320, 375, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(history.getByRole('button', { name: 'Download version 1 PDF' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+      .toBeLessThanOrEqual(1);
+    expect((await history.getByRole('button', { name: 'Download version 1 PDF' }).boundingBox())?.height)
+      .toBeGreaterThanOrEqual(44);
+  }
+  await page.setViewportSize(desktop);
+  const director = await browser.newPage();
+  try {
+    await signIn(director, 'operations_director');
+    await director.goto('/quotations');
+    const visible = director.getByRole('row').filter({ hasText: number });
+    await expect(visible).toBeVisible();
+    await expect(visible.getByRole('button', { name: /Compose PDF for/ })).toHaveCount(0);
+    await expect(visible.getByRole('button', { name: /PDF history for/ })).toBeVisible();
+  } finally {
+    await director.close();
+  }
+});
 
 test('owners record, search, edit and replace quotation PDFs, and directors can download', async ({
   browser,

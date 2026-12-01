@@ -1,3 +1,5 @@
+from functools import partial
+from hashlib import sha256
 from typing import Annotated
 from uuid import UUID
 
@@ -16,11 +18,14 @@ from app.schemas.daily_reports import (
 from app.schemas.projects import ProjectOption, ProjectOptionListResponse
 from app.schemas.supervisor_updates import SupervisorUpdateResponse
 from app.services.idempotency import validate_key
+from app.services.pdf_delivery import PDF_RESPONSES, PdfDisposition, render_authorized_pdf
 from app.services.project_service import ProjectService
 from app.services.report_export_service import PDF_CONTENT_TYPE, ReportExportService
+from app.services.report_pdf_evidence import SelectedPdfPhotos, report_evidence_document
 from app.services.report_service import ReportService
 from app.services.reporting_service import ReportingService
 from app.utils.exceptions import AppException
+from app.utils.time import utc_now
 
 router = APIRouter(prefix="/reports", tags=["Daily Reports"])
 
@@ -117,7 +122,9 @@ async def get_report(
     return await service.describe_report(report, current_user)
 
 
-@router.get("/{report_id}/pdf")
+@router.get("/{report_id}/pdf",
+    response_class=Response, responses=PDF_RESPONSES,
+)
 async def download_report_pdf(
     report_id: UUID,
     current_user: CurrentUser,
@@ -133,7 +140,26 @@ async def download_report_pdf(
         headers={
             "Content-Disposition": f'attachment; filename="{export.file_name}"',
             "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-Document-SHA256": sha256(pdf_bytes).hexdigest(),
         },
+    )
+
+
+@router.get("/{report_id}/evidence.pdf",
+    response_class=Response, responses=PDF_RESPONSES,
+)
+async def daily_report_evidence_pdf(
+    report_id: UUID, actor: CurrentUser, session: DbSession,
+    photo_id: Annotated[list[UUID] | None, Query(max_length=20)] = None,
+    disposition: PdfDisposition = "attachment",
+) -> Response:
+    photo_selection = SelectedPdfPhotos(photo_id)
+    return await render_authorized_pdf(
+        session, actor, entity_type="daily_report_evidence", entity_id=report_id,
+        disposition=disposition, load=partial(
+            report_evidence_document, report_id=report_id, photos=photo_selection, as_of=utc_now(),
+        ),
     )
 
 

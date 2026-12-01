@@ -2,6 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Header, Query, Response, UploadFile, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import CurrentUser, DbSession, require_permission
 from app.business_policy import BusinessPolicyResponse
@@ -21,6 +22,8 @@ from app.schemas.finance import (
 )
 from app.services.finance_service import FinanceService
 from app.services.idempotency import validate_key
+from app.services.pdf_delivery import PDF_RESPONSES, PdfDisposition, render_authorized_pdf
+from app.services.pdf_rendering import PdfDocumentSpec
 from app.utils.permissions import PERMISSION_FINANCIAL_VIEW
 
 router = APIRouter(prefix="/finance", tags=["Finance"])
@@ -99,6 +102,42 @@ async def get_invoice(
     service = FinanceService(session)
     invoice = await service.get_invoice(invoice_id, current_user)
     return (await service.invoice_responses([invoice], current_user))[0]
+
+
+@router.get("/invoices/{invoice_id}/record.pdf", response_model=None,
+    response_class=Response, responses=PDF_RESPONSES,
+)
+async def invoice_record_pdf(
+    invoice_id: UUID, current_user: CanViewFinance, session: DbSession,
+    disposition: PdfDisposition = "attachment",
+) -> Response:
+    async def load(fresh: AsyncSession, actor: User) -> PdfDocumentSpec:
+        return await FinanceService(fresh).record_pdf_document(invoice_id, actor)
+
+    return await render_authorized_pdf(
+        session, current_user, load=load, entity_type="invoices",
+        entity_id=invoice_id, disposition=disposition,
+    )
+
+
+@router.get(
+    "/invoices/{invoice_id}/payments/{payment_id}/record.pdf",
+    response_model=None,
+    response_class=Response, responses=PDF_RESPONSES,
+)
+async def payment_record_pdf(
+    invoice_id: UUID, payment_id: UUID, current_user: CanViewFinance, session: DbSession,
+    disposition: PdfDisposition = "attachment",
+) -> Response:
+    async def load(fresh: AsyncSession, actor: User) -> PdfDocumentSpec:
+        return await FinanceService(fresh).record_pdf_document(
+            invoice_id, actor, payment_id=payment_id,
+        )
+
+    return await render_authorized_pdf(
+        session, current_user, load=load, entity_type="payments",
+        entity_id=payment_id, disposition=disposition,
+    )
 
 
 @router.patch("/invoices/{invoice_id}", response_model=InvoiceResponse)

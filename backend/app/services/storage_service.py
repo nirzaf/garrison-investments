@@ -343,6 +343,7 @@ async def reload_verified_actor(
     if (
         user is None
         or not user.is_active
+        or user.deleted_at is not None
         or user.role != expected_role
         or user.role not in BUSINESS_ROLES
         or user.access_revision != expected_access_revision

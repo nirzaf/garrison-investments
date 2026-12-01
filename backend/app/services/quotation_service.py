@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from hashlib import sha256
-from typing import BinaryIO, Literal
+from typing import BinaryIO, Literal, cast
 from uuid import UUID, uuid4
 
 import structlog
@@ -19,13 +19,19 @@ from starlette.datastructures import UploadFile
 from starlette.responses import Response
 
 from app.config import get_settings
+from app.database import AsyncSessionLocal
+from app.models.idempotency_record import IdempotencyRecord
 from app.models.quotation import QUOTATION_NUMBER_INDEX, Quotation, QuotationAttachment
 from app.models.user import User
 from app.schemas.quotations import (
+    QuotationAttachmentListResponse,
     QuotationAttachmentResponse,
     QuotationCreateRequest,
     QuotationDownloadResponse,
     QuotationListResponse,
+    QuotationPdfGenerateRequest,
+    QuotationPdfGenerateResponse,
+    QuotationPdfPreviewRequest,
     QuotationResponse,
     QuotationStatus,
     QuotationStatusCounts,
@@ -38,11 +44,20 @@ from app.services.document_service import (
     MAX_DOCUMENT_SIZE,
 )
 from app.services.idempotency import bind, resolve_or_reserve, validate_key
+from app.services.pdf_delivery import render_pdf_with_limits
+from app.services.pdf_rendering import MAX_PDF_BYTES
+from app.services.quotation_pdf import QuotationPrintSource, quotation_print_source
 from app.services.storage_service import (
     ProtectedContent,
+    actor_auth_session,
     discard_new_uploads,
     minio_client,
     minio_upload_client,
+    original_digest,
+    release_read_preflight,
+    reload_verified_actor,
+    run_storage_operation,
+    stat_verified_object,
     stream_protected_content,
 )
 from app.utils.exceptions import (
@@ -60,12 +75,14 @@ from app.utils.permissions import (
     ROLE_OPERATIONS_DIRECTOR,
     ensure_permission,
 )
+from app.utils.time import utc_now
 
 logger = structlog.get_logger(__name__)
 WRITERS = {ROLE_GROUP_PROJECT_MANAGER, ROLE_MEP_PROJECT_MANAGER}
 DIRECTORS = {ROLE_MANAGING_DIRECTOR, ROLE_OPERATIONS_DIRECTOR}
 CREATE_ROUTE = "quotations.create"
 ATTACH_ROUTE = "quotations.attachment"
+PDF_GENERATE_ROUTE = "quotations.pdf.generate"
 PDF = "application/pdf"
 
 
@@ -430,11 +447,252 @@ class QuotationService:
         _check_replay(replay is not None and replay.upload_request_digest == digest)
         return self._response(actor, quotation, await self._current(quotation.id))
 
+    async def preview_source(
+        self,
+        actor: User,
+        quotation_id: UUID,
+        payload: QuotationPdfPreviewRequest,
+    ) -> QuotationPrintSource:
+        quotation = await self._get(actor, quotation_id, write=True)
+        self._check_revision(quotation, payload.expected_revision)
+        return quotation_print_source(quotation, payload.composition)
+
+    async def generate_pdf(
+        self,
+        actor: User,
+        quotation_id: UUID,
+        payload: QuotationPdfGenerateRequest,
+        header: str | None,
+    ) -> QuotationPdfGenerateResponse:
+        quotation = await self._get(actor, quotation_id, write=True)
+        key = _required_key(header)
+        fingerprint = _fingerprint(
+            {
+                "quotation_id": str(quotation_id),
+                "payload": payload.model_dump(mode="json"),
+            }
+        )
+        previous = await self.session.scalar(
+            select(IdempotencyRecord.resource_id).where(
+                IdempotencyRecord.user_id == actor.id,
+                IdempotencyRecord.key == key,
+                IdempotencyRecord.route == PDF_GENERATE_ROUTE,
+            )
+        )
+        actor_id, role, revision = actor.id, actor.role, actor.access_revision
+        auth_session_id = actor_auth_session(actor)
+        if previous is not None:
+            actor = await reload_verified_actor(
+                self.session, actor_id=actor_id, expected_role=role,
+                expected_access_revision=revision, auth_session_id=auth_session_id,
+            )
+            quotation = await self._get(actor, quotation_id, write=True)
+            return await self._generated_result(actor, quotation, previous, fingerprint)
+
+        source = self._confirm_pdf_preview(quotation, payload)
+        await release_read_preflight(self.session)
+        rendered = await render_pdf_with_limits(source.document)
+        object_key = f"quotations/{quotation_id}/generated/{uuid4().hex}.pdf"
+        try:
+            async with self._transaction() as uploaded:
+                uploaded.append(object_key)
+                pdf = QuotationPdf(
+                    rendered.filename,
+                    cast(BinaryIO, rendered.stream),
+                    rendered.size,
+                    rendered.sha256,
+                )
+                await self._stage_generated_pdf(object_key, pdf)
+                existing = await resolve_or_reserve(
+                    self.session,
+                    key=key,
+                    user_id=actor_id,
+                    route=PDF_GENERATE_ROUTE,
+                )
+                actor = await reload_verified_actor(
+                    self.session,
+                    actor_id=actor_id,
+                    expected_role=role,
+                    expected_access_revision=revision,
+                    auth_session_id=auth_session_id,
+                )
+                quotation = await self._get(actor, quotation_id, write=True, lock=True)
+                actor = await reload_verified_actor(
+                    self.session,
+                    actor_id=actor_id,
+                    expected_role=role,
+                    expected_access_revision=revision,
+                    auth_session_id=auth_session_id,
+                )
+                if existing is not None:
+                    result = await self._generated_result(
+                        actor,
+                        quotation,
+                        existing,
+                        fingerprint,
+                    )
+                else:
+                    self._confirm_pdf_preview(quotation, payload)
+                    current = await self._current(quotation_id)
+                    attachment = QuotationAttachment(
+                        id=uuid4(),
+                        quotation_id=quotation_id,
+                        version=current.version + 1 if current else 1,
+                        storage_path=object_key,
+                        original_name=pdf.name,
+                        mime_type=PDF,
+                        size_bytes=pdf.size_bytes,
+                        sha256=pdf.digest,
+                        uploaded_by_id=actor_id,
+                        upload_request_digest=fingerprint,
+                        source_kind="generated",
+                        generated_from_revision=payload.expected_revision,
+                        generation_digest=source.digest,
+                        template_version=rendered.template_version,
+                        generation_snapshot=source.snapshot,
+                        generated_at=utc_now(),
+                    )
+                    self.session.add(attachment)
+                    winner = await bind(
+                        self.session,
+                        key=key,
+                        user_id=actor_id,
+                        route=PDF_GENERATE_ROUTE,
+                        resource_type="quotation_attachments",
+                        resource_id=attachment.id,
+                        request_fingerprint=fingerprint,
+                    )
+                    _check_replay(winner == attachment.id)
+                    quotation.record_revision += 1
+                    quotation.updated_by_id = actor_id
+                    await self._audit(
+                        actor,
+                        quotation,
+                        "pdf_generated",
+                        attachment_id=str(attachment.id),
+                        attachment_version=attachment.version,
+                        source_digest=source.digest,
+                        sha256=pdf.digest,
+                        template_version=rendered.template_version,
+                        as_of=attachment.generated_at.isoformat()
+                        if attachment.generated_at
+                        else None,
+                    )
+                    record = await self._commit_response(actor, quotation, attachment)
+                    return QuotationPdfGenerateResponse(
+                        record=record,
+                        generated_attachment=QuotationAttachmentResponse.model_validate(attachment),
+                    )
+            await release_read_preflight(self.session)
+            await _settle(self._discard_staged([object_key]))
+            return result
+        finally:
+            rendered.stream.close()
+
+    def _confirm_pdf_preview(
+        self,
+        quotation: Quotation,
+        payload: QuotationPdfGenerateRequest,
+    ) -> QuotationPrintSource:
+        self._check_revision(quotation, payload.expected_revision)
+        source = quotation_print_source(quotation, payload.composition)
+        if source.digest != payload.preview_digest:
+            raise BusinessRuleException(
+                "The quotation inputs changed. Preview them again before saving.",
+                error_code="QUOTATION_PDF_PREVIEW_CHANGED",
+            )
+        return source
+
+    async def _generated_result(
+        self,
+        actor: User,
+        quotation: Quotation,
+        attachment_id: UUID,
+        fingerprint: str,
+    ) -> QuotationPdfGenerateResponse:
+        attachment = await self.session.scalar(
+            select(QuotationAttachment).where(
+                QuotationAttachment.id == attachment_id,
+                QuotationAttachment.quotation_id == quotation.id,
+                QuotationAttachment.source_kind == "generated",
+            )
+        )
+        if attachment is None or attachment.upload_request_digest != fingerprint:
+            _check_replay(False)
+            raise AssertionError("Incompatible quotation replay")
+        record = self._response(actor, quotation, await self._current(quotation.id))
+        return QuotationPdfGenerateResponse(
+            record=record,
+            generated_attachment=QuotationAttachmentResponse.model_validate(attachment),
+        )
+
+    async def _stage_generated_pdf(self, key: str, pdf: QuotationPdf) -> None:
+        try:
+            await run_storage_operation(lambda: self._put_pdf(key, pdf))
+            client = minio_upload_client(self.settings)
+            bucket = self.settings.minio_bucket
+            await stat_verified_object(
+                client,
+                bucket,
+                key,
+                expected_size=pdf.size_bytes,
+                expected_mime=PDF,
+            )
+            if (
+                await original_digest(client, bucket, key, pdf.size_bytes, MAX_PDF_BYTES)
+                != pdf.digest
+            ):
+                raise ValueError("PDF verification failed")
+        except Exception:
+            raise AppException(
+                "Quotation file storage is temporarily unavailable.",
+                status_code=503,
+                error_code="QUOTATION_STORAGE_UNAVAILABLE",
+            ) from None
+
+    async def list_attachments(
+        self,
+        actor: User,
+        quotation_id: UUID,
+        limit: int,
+        offset: int,
+    ) -> QuotationAttachmentListResponse:
+        await self._get(actor, quotation_id)
+        criteria = QuotationAttachment.quotation_id == quotation_id
+        total = await self.session.scalar(
+            select(func.count()).select_from(QuotationAttachment).where(criteria)
+        )
+        rows = await self.session.scalars(
+            select(QuotationAttachment)
+            .where(criteria)
+            .order_by(QuotationAttachment.version.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+        return QuotationAttachmentListResponse(
+            total=total or 0,
+            items=[QuotationAttachmentResponse.model_validate(row) for row in rows],
+        )
+
     async def _download_attachment(
-        self, actor: User, quotation_id: UUID
+        self,
+        actor: User,
+        quotation_id: UUID,
+        attachment_id: UUID | None = None,
     ) -> tuple[Quotation, QuotationAttachment]:
         quotation = await self._get(actor, quotation_id)
-        attachment = await self._current(quotation_id)
+        attachment = (
+            await self._current(quotation_id)
+            if attachment_id is None
+            else (
+                await self.session.scalar(
+                    select(QuotationAttachment).where(
+                        QuotationAttachment.quotation_id == quotation_id,
+                        QuotationAttachment.id == attachment_id,
+                    )
+                )
+            )
+        )
         if attachment is None:
             raise AppException(
                 "Quotation attachment not found.",
@@ -454,37 +712,66 @@ class QuotationService:
         )
 
     async def attachment_content(
-        self, actor: User, quotation_id: UUID, variant: Literal["download", "preview"],
+        self,
+        actor: User,
+        quotation_id: UUID,
+        variant: Literal["download", "preview"],
         range_header: str | None,
+        *,
+        attachment_id: UUID | None = None,
     ) -> Response:
+        checksum: str | None = None
+
         async def authorize(session: AsyncSession, current: User) -> ProtectedContent:
+            nonlocal checksum
             _, attachment = await QuotationService(session)._download_attachment(
-                current, quotation_id
+                current,
+                quotation_id,
+                attachment_id,
             )
+            if checksum is None:
+                checksum = attachment.sha256
             return ProtectedContent(
-                attachment.storage_path, attachment.size_bytes, PDF, attachment.original_name,
+                attachment.storage_path,
+                attachment.size_bytes,
+                PDF,
+                attachment.original_name,
                 "inline" if variant == "preview" else "attachment",
                 (quotation_id, attachment.id, attachment.version),
             )
 
         async def audit(session: AsyncSession, current: User) -> None:
             service = QuotationService(session)
-            quotation, attachment = await service._download_attachment(current, quotation_id)
+            quotation, attachment = await service._download_attachment(
+                current,
+                quotation_id,
+                attachment_id,
+            )
             await service._audit(
-                current, quotation, "preview_url_issued" if variant == "preview"
-                else "download_url_issued", attachment_id=str(attachment.id),
+                current,
+                quotation,
+                "preview_url_issued" if variant == "preview" else "download_url_issued",
+                attachment_id=str(attachment.id),
                 attachment_version=attachment.version,
             )
 
-        return await stream_protected_content(
-            self.session, actor, client=minio_upload_client(self.settings),
+        response = await stream_protected_content(
+            self.session,
+            actor,
+            client=minio_upload_client(self.settings),
             bucket=self.settings.minio_bucket,
-            limit=MAX_DOCUMENT_SIZE, range_header=range_header, authorize=authorize,
+            limit=MAX_DOCUMENT_SIZE,
+            range_header=range_header,
+            authorize=authorize,
             audit_download=audit,
             object_error_codes=(
-                "QUOTATION_ATTACHMENT_OBJECT_MISSING", "QUOTATION_ATTACHMENT_OBJECT_INVALID",
+                "QUOTATION_ATTACHMENT_OBJECT_MISSING",
+                "QUOTATION_ATTACHMENT_OBJECT_INVALID",
             ),
         )
+        if response.status_code == 200 and checksum and attachment_id is not None:
+            response.headers["X-Document-SHA256"] = checksum
+        return response
 
     @staticmethod
     def _check_revision(quotation: Quotation, expected: int) -> None:
@@ -582,6 +869,17 @@ class QuotationService:
             context_payload={"revision": quotation.record_revision, **metadata},
         )
 
+    async def _discard_staged(self, keys: list[str]) -> None:
+        for key in keys:
+            async with AsyncSessionLocal() as check:
+                referenced = await check.scalar(
+                    select(QuotationAttachment.id).where(QuotationAttachment.storage_path == key)
+                )
+            if referenced is None:
+                await discard_new_uploads(
+                    minio_upload_client(self.settings), self.settings.minio_bucket, [key]
+                )
+
     @asynccontextmanager
     async def _transaction(self) -> AsyncIterator[list[str]]:
         uploaded: list[str] = []
@@ -590,16 +888,8 @@ class QuotationService:
         except BaseException as error:
             try:
                 await self.session.rollback()
-                for key in uploaded:
-                    referenced = await self.session.scalar(
-                        select(QuotationAttachment.id).where(
-                            QuotationAttachment.storage_path == key
-                        )
-                    )
-                    if referenced is None:
-                        await discard_new_uploads(
-                            minio_client(self.settings), self.settings.minio_bucket, [key]
-                        )
+                if uploaded:
+                    await _settle(self._discard_staged(uploaded))
             except Exception as cleanup_error:
                 logger.warning(
                     "quotation_cleanup_unverified", error_type=type(cleanup_error).__name__

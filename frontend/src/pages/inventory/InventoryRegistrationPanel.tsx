@@ -28,6 +28,7 @@ import {
   type EvidenceClassification
 } from '../../components/evidence/EvidenceClassificationField';
 import { useAuth } from '../../context/useAuth';
+import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
 
 const pageSize = 25;
@@ -93,6 +94,7 @@ export function InventoryRegistrationPanel({ items, locations, refreshStock }: I
         <RegistrationDetails
           key={record.id}
           record={record}
+          authorized={query.isSuccess}
           onCorrection={() => { setCorrection(record); setFormOpen(true); }}
           refresh={refresh}
         />
@@ -309,8 +311,9 @@ function RegistrationForm({ items, locations, previous, onClose, onSuccess }: In
   );
 }
 
-function RegistrationDetails({ record, onCorrection, refresh }: {
+function RegistrationDetails({ record, authorized, onCorrection, refresh }: {
   record: InventoryRegistration;
+  authorized: boolean;
   onCorrection: () => void;
   refresh: () => void;
 }) {
@@ -396,6 +399,12 @@ function RegistrationDetails({ record, onCorrection, refresh }: {
         {record.requirements.name} · {record.requirements.quantity} {record.requirements.unit} · {record.status.replace(/_/g, ' ')}
       </summary>
       <div className="mt-3 space-y-2">
+        <PdfRecordActions
+          label="registration PDF" preview={false} authorized={open && authorized}
+          path={`/inventory/registrations/${record.id}/pdf`}
+          sourceIdentity={`${record.id}:${record.submission_revision}:${record.status}`}
+          onDenied={refresh}
+        />
         <p>{record.requirements.description}</p>
         <p>{record.requirements.category} · {record.requirements.condition} · Received {record.requirements.received_date}</p>
         <p>{[record.requirements.brand, record.requirements.model_number, record.requirements.serial_number,

@@ -1,19 +1,27 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 
-import { formatApiError } from '../../api/errors';
+import { formatApiError, isAccessDenied } from '../../api/errors';
 import { usePhotoDownload, listPhotos } from '../../api/photos';
 import {
   listReportSupervisorUpdates,
   listSupervisorSubmissionHistory,
   type SupervisorUpdateRecord
 } from '../../api/supervisorUpdates';
+const PdfEvidenceActions = lazy(() => import('./PdfEvidenceActions')
+  .then(({ PdfEvidenceActions }) => ({ default: PdfEvidenceActions })));
 
-function EvidenceFiles({ updateId }: { updateId: string }) {
+export function EvidenceFiles({ update }: { update: SupervisorUpdateRecord }) {
+  const updateId = update.id;
   const download = usePhotoDownload();
   const files = useQuery({
     queryKey: ['supervisor-evidence-files', updateId],
     queryFn: () => listPhotos({ entityType: 'supervisor_update', entityId: updateId })
+  });
+  const revisions = useQuery({
+    queryKey: ['site-progress-submissions', updateId],
+    queryFn: () => listSupervisorSubmissionHistory(updateId),
+    enabled: update.submission_revision != null
   });
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -32,10 +40,23 @@ function EvidenceFiles({ updateId }: { updateId: string }) {
 
   if (files.isPending) return <p role="status">Loading attachments…</p>;
   if (files.isError) return <p role="alert">Unable to load attachments.</p>;
-  if (!files.data.items.length) return <p>No attachments.</p>;
+  const frozen = new Set(revisions.data?.find(
+    (row) => row.submission_revision === update.submission_revision
+  )?.evidence_ids ?? []);
   return (
     <div className="space-y-1">
       {error && <p role="alert">{error}</p>}
+      {!files.data.items.length && <p>No attachments.</p>}
+      {!isAccessDenied(revisions.error) && (
+        <Suspense fallback={<p role="status">Opening PDF controls…</p>}>
+          <PdfEvidenceActions label="site progress PDF"
+            path={`/supervisor-updates/${updateId}/pdf`} projectId={update.project_id}
+            source={`${update.id}:${update.revision}`}
+            photos={update.submission_revision == null ? files.data.items :
+              files.data.items.filter((file) => frozen.has(file.id))}
+          />
+        </Suspense>
+      )}
       {files.data.items.map((file) => (
         <button
           className="block text-brand-600 underline"
@@ -118,7 +139,7 @@ export function SupervisorUpdateDetails({ update, children }: {
           </p>
         )}
         {update.verified_report_id && <p>Linked report {update.verified_report_id}</p>}
-        {expanded && <EvidenceFiles updateId={update.id} />}
+        {expanded && <EvidenceFiles key={update.revision} update={update} />}
         {expanded && update.submission_revision != null && (
           <SupervisorSubmissionHistory updateId={update.id} />
         )}

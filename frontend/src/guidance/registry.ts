@@ -28,6 +28,10 @@ export const helpTopics = {
     'Local and server drafts',
     'A local draft stays on this device until the portal confirms a server save.'
   ),
+  pdfEvidenceCopy: tooltip(
+    'PDF evidence copy',
+    'Choose the available photos to include in this copy. It leaves the retained official report unchanged.'
+  ),
   supervisorDraft: tooltip(
     'Site update drafts',
     'Check the save status before opening a draft on another device.'
@@ -60,6 +64,14 @@ export const helpTopics = {
     'Quotation status',
     'The status records the client’s response. It is independent of the PDF.'
   ),
+  quotationPdfPreview: tooltip(
+    'Quotation PDF preview',
+    'The preview compares itemized amounts with the saved quotation. Confirm it separately to keep a new PDF version.'
+  ),
+  quotationPdfHistory: tooltip(
+    'Quotation PDF history',
+    'PDF history distinguishes retained uploads from generated versions. Use a version’s actions to retrieve those exact bytes.'
+  ),
   offlineNavigation: tooltip('Offline access', 'Open report drafts can stay available offline.')
 } as const;
 
@@ -68,6 +80,7 @@ export const helpSources = {
   milestone: 'schemas/projects.py:BoqItemResponse.milestone_id',
   projectAccess: 'services/project_service.py:revoke_member',
   reportDraft: 'DailyReportDraftStatus.tsx',
+  pdfEvidenceCopy: 'services/report_pdf_evidence.py:report_evidence_document',
   supervisorDraft: 'SupervisorUpdatePage.tsx:saveDraft',
   materialStages: 'schemas/inventory.py:MaterialRequestLineResponse',
   approvalRevision: 'schemas/approvals.py:ApprovalResponse.submission_revision',
@@ -76,6 +89,8 @@ export const helpSources = {
   myLeaveBalance: 'schemas/hr.py:LeaveBalanceItem',
   payrollSnapshot: 'HRPayroll.tsx:readPayrollSnapshot',
   quotationStatus: 'schemas/quotations.py:QuotationStatus',
+  quotationPdfPreview: 'services/quotation_service.py:preview_source,generate_pdf',
+  quotationPdfHistory: 'schemas/quotations.py:QuotationAttachmentResponse',
   offlineNavigation: 'api/browserSession.ts; public/sw.js'
 } as const satisfies Record<HelpId, string>;
 
@@ -221,7 +236,9 @@ export const guideContent = {
       pdf: 'Use Preview PDF or Download PDF on a quotation with an attachment.',
       create: 'Use Add quotation to record an issued quotation and its current status.',
       edit: 'Use Edit on an editable record to update the client response.',
-      replace: 'Use Replace PDF on an editable record to attach its updated copy.'
+      replace: 'Use Replace PDF on an editable record to attach its updated copy.',
+      compose: 'Use Compose PDF to preview explicit items and save a new version.',
+      history: 'Use PDF history to view the record summary and retained versions.'
     }
   }
 } as const satisfies Record<string, GuideEntry>;

@@ -231,6 +231,15 @@
           "get_db"
         ]
       },
+      "GET /api/v1/export/project-progress.pdf": {
+        "handler": "app.api.v1.analytics.export_project_progress_pdf",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db"
+        ]
+      },
       "GET /api/v1/finance/invoices": {
         "handler": "app.api.v1.finance.list_invoices",
         "dependencies": [
@@ -263,6 +272,26 @@
       },
       "GET /api/v1/finance/invoices/{invoice_id}/attachment/content": {
         "handler": "app.api.v1.finance.get_invoice_attachment_content",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "GET /api/v1/finance/invoices/{invoice_id}/payments/{payment_id}/record.pdf": {
+        "handler": "app.api.v1.finance.payment_record_pdf",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "GET /api/v1/finance/invoices/{invoice_id}/record.pdf": {
+        "handler": "app.api.v1.finance.invoice_record_pdf",
         "dependencies": [
           "HTTPBearer",
           "get_bearer_token",
@@ -679,6 +708,16 @@
           "permission_dependency"
         ]
       },
+      "GET /api/v1/hr/employees/{employee_id}/letters/{letter_id}/pdf": {
+        "handler": "app.api.v1.hr.employee_issued_letter_pdf",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
       "GET /api/v1/hr/employees/{employee_id}/private": {
         "handler": "app.api.v1.hr.get_employee_private",
         "dependencies": [
@@ -977,6 +1016,15 @@
           "get_db"
         ]
       },
+      "GET /api/v1/hr/me/letters/{letter_id}/pdf": {
+        "handler": "app.api.v1.hr.my_issued_letter_pdf",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db"
+        ]
+      },
       "GET /api/v1/hr/me/manager-reviews": {
         "handler": "app.api.v1.hr.get_my_manager_reviews",
         "dependencies": [
@@ -1007,6 +1055,15 @@
       },
       "GET /api/v1/hr/me/payslips/{run_id}": {
         "handler": "app.api.v1.hr.get_my_payslip",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db"
+        ]
+      },
+      "GET /api/v1/hr/me/payslips/{run_id}/pdf": {
+        "handler": "app.api.v1.hr.my_payslip_pdf",
         "dependencies": [
           "HTTPBearer",
           "get_bearer_token",
@@ -1366,6 +1423,16 @@
           "permission_dependency"
         ]
       },
+      "GET /api/v1/hr/payroll/runs/{run_id}/summary.pdf": {
+        "handler": "app.api.v1.hr.approved_payroll_summary_pdf",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
       "GET /api/v1/hr/performance/reviews": {
         "handler": "app.api.v1.hr.list_participant_reviews",
         "dependencies": [
@@ -1621,6 +1688,15 @@
           "get_db"
         ]
       },
+      "GET /api/v1/hr/site-attendance/report.pdf": {
+        "handler": "app.api.v1.hr.site_attendance_pdf",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db"
+        ]
+      },
       "GET /api/v1/hr/site-attendance/workers": {
         "handler": "app.api.v1.hr.list_site_attendance_workers",
         "dependencies": [
@@ -1809,6 +1885,16 @@
           "permission_dependency"
         ]
       },
+      "GET /api/v1/inventory/movements/{movement_id}/pdf": {
+        "handler": "app.api.v1.inventory.inventory_movement_pdf",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
       "GET /api/v1/inventory/registrations": {
         "handler": "app.api.v1.inventory.list_inventory_registrations",
         "dependencies": [
@@ -1839,6 +1925,16 @@
           "permission_dependency"
         ]
       },
+      "GET /api/v1/inventory/registrations/{registration_id}/pdf": {
+        "handler": "app.api.v1.inventory.inventory_registration_pdf",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
       "GET /api/v1/inventory/request-projects": {
         "handler": "app.api.v1.inventory.list_material_request_projects",
         "dependencies": [
@@ -1859,8 +1955,28 @@
           "permission_dependency"
         ]
       },
+      "GET /api/v1/inventory/requests/{request_id}/pdf": {
+        "handler": "app.api.v1.inventory.material_request_pdf",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
       "GET /api/v1/inventory/requests/{request_id}/submissions": {
         "handler": "app.api.v1.inventory.material_submission_history",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "GET /api/v1/inventory/stock.pdf": {
+        "handler": "app.api.v1.inventory.stock_page_pdf",
         "dependencies": [
           "HTTPBearer",
           "get_bearer_token",
@@ -1978,6 +2094,16 @@
           "permission_dependency"
         ]
       },
+      "GET /api/v1/projects/{project_id}/boq.pdf": {
+        "handler": "app.api.v1.projects.project_boq_pdf",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
       "GET /api/v1/projects/{project_id}/hr-assignment-requests": {
         "handler": "app.api.v1.projects.project_assignment_requests",
         "dependencies": [
@@ -1990,6 +2116,16 @@
       },
       "GET /api/v1/projects/{project_id}/members": {
         "handler": "app.api.v1.projects.list_project_members",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "GET /api/v1/projects/{project_id}/status.pdf": {
+        "handler": "app.api.v1.projects.project_status_pdf",
         "dependencies": [
           "HTTPBearer",
           "get_bearer_token",
@@ -2020,6 +2156,26 @@
       },
       "GET /api/v1/quotations/{quotation_id}": {
         "handler": "app.api.v1.quotations.get_quotation",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "GET /api/v1/quotations/{quotation_id}/attachments": {
+        "handler": "app.api.v1.quotations.list_quotation_attachments",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "GET /api/v1/quotations/{quotation_id}/attachments/{attachment_id}/content": {
+        "handler": "app.api.v1.quotations.quotation_attachment_version_content",
         "dependencies": [
           "HTTPBearer",
           "get_bearer_token",
@@ -2068,6 +2224,16 @@
           "permission_dependency"
         ]
       },
+      "GET /api/v1/quotations/{quotation_id}/record-summary.pdf": {
+        "handler": "app.api.v1.quotations.quotation_record_summary_pdf",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
       "GET /api/v1/reports": {
         "handler": "app.api.v1.reports.list_reports",
         "dependencies": [
@@ -2104,6 +2270,15 @@
           "get_db"
         ]
       },
+      "GET /api/v1/reports/{report_id}/evidence.pdf": {
+        "handler": "app.api.v1.reports.daily_report_evidence_pdf",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db"
+        ]
+      },
       "GET /api/v1/reports/{report_id}/pdf": {
         "handler": "app.api.v1.reports.download_report_pdf",
         "dependencies": [
@@ -2133,6 +2308,15 @@
       },
       "GET /api/v1/supervisor-updates": {
         "handler": "app.api.v1.supervisor_updates.list_supervisor_updates",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db"
+        ]
+      },
+      "GET /api/v1/supervisor-updates/{update_id}/pdf": {
+        "handler": "app.api.v1.supervisor_updates.supervisor_progress_pdf",
         "dependencies": [
           "HTTPBearer",
           "get_bearer_token",
@@ -3773,6 +3957,16 @@
           "permission_dependency"
         ]
       },
+      "POST /api/v1/hr/offers/{offer_id}/pdf/preview": {
+        "handler": "app.api.v1.hr.preview_draft_offer_pdf",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
       "POST /api/v1/hr/offers/{offer_id}/reissue": {
         "handler": "app.api.v1.hr.reissue_offer",
         "dependencies": [
@@ -4527,6 +4721,26 @@
           "permission_dependency"
         ]
       },
+      "POST /api/v1/quotations/{quotation_id}/pdf/generate": {
+        "handler": "app.api.v1.quotations.generate_quotation_pdf",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "POST /api/v1/quotations/{quotation_id}/pdf/preview": {
+        "handler": "app.api.v1.quotations.preview_composed_quotation_pdf",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
       "POST /api/v1/reports": {
         "handler": "app.api.v1.reports.create_report",
         "dependencies": [
@@ -5092,10 +5306,13 @@
       "GET /api/v1/export/management-summary",
       "GET /api/v1/export/material-usage",
       "GET /api/v1/export/project-progress",
+      "GET /api/v1/export/project-progress.pdf",
       "GET /api/v1/finance/invoices",
       "GET /api/v1/finance/invoices/{invoice_id}",
       "GET /api/v1/finance/invoices/{invoice_id}/attachment",
       "GET /api/v1/finance/invoices/{invoice_id}/attachment/content",
+      "GET /api/v1/finance/invoices/{invoice_id}/payments/{payment_id}/record.pdf",
+      "GET /api/v1/finance/invoices/{invoice_id}/record.pdf",
       "GET /api/v1/finance/policy",
       "GET /api/v1/finance/policy/reconciliation",
       "GET /api/v1/finance/projects/{project_id}/budget-summary",
@@ -5137,6 +5354,7 @@
       "GET /api/v1/hr/employees/{employee_id}/history",
       "GET /api/v1/hr/employees/{employee_id}/letters",
       "GET /api/v1/hr/employees/{employee_id}/letters/{letter_id}",
+      "GET /api/v1/hr/employees/{employee_id}/letters/{letter_id}/pdf",
       "GET /api/v1/hr/employees/{employee_id}/private",
       "GET /api/v1/hr/employment-changes/due",
       "GET /api/v1/hr/employment-periods/missing-start",
@@ -5168,10 +5386,12 @@
       "GET /api/v1/hr/me/leave-units",
       "GET /api/v1/hr/me/letters",
       "GET /api/v1/hr/me/letters/{letter_id}",
+      "GET /api/v1/hr/me/letters/{letter_id}/pdf",
       "GET /api/v1/hr/me/manager-reviews",
       "GET /api/v1/hr/me/overtime",
       "GET /api/v1/hr/me/payslips",
       "GET /api/v1/hr/me/payslips/{run_id}",
+      "GET /api/v1/hr/me/payslips/{run_id}/pdf",
       "GET /api/v1/hr/me/policies",
       "GET /api/v1/hr/me/policies/{policy_id}/download",
       "GET /api/v1/hr/me/policies/{policy_id}/download/content",
@@ -5208,6 +5428,7 @@
       "GET /api/v1/hr/payroll/runs/{run_id}/settlements/events/{event_id}",
       "GET /api/v1/hr/payroll/runs/{run_id}/snapshot",
       "GET /api/v1/hr/payroll/runs/{run_id}/snapshot/sources/{source}",
+      "GET /api/v1/hr/payroll/runs/{run_id}/summary.pdf",
       "GET /api/v1/hr/performance/reviews",
       "GET /api/v1/hr/performance/reviews/{review_id}",
       "GET /api/v1/hr/policies",
@@ -5234,6 +5455,7 @@
       "GET /api/v1/hr/site-attendance",
       "GET /api/v1/hr/site-attendance/completeness",
       "GET /api/v1/hr/site-attendance/project-options",
+      "GET /api/v1/hr/site-attendance/report.pdf",
       "GET /api/v1/hr/site-attendance/workers",
       "GET /api/v1/hr/site-attendance/{entry_id}/history",
       "GET /api/v1/hr/timesheets",
@@ -5253,12 +5475,16 @@
       "GET /api/v1/inventory/locations",
       "GET /api/v1/inventory/low-stock",
       "GET /api/v1/inventory/movements",
+      "GET /api/v1/inventory/movements/{movement_id}/pdf",
       "GET /api/v1/inventory/registrations",
       "GET /api/v1/inventory/registrations/{registration_id}/correction-assets",
       "GET /api/v1/inventory/registrations/{registration_id}/history",
+      "GET /api/v1/inventory/registrations/{registration_id}/pdf",
       "GET /api/v1/inventory/request-projects",
       "GET /api/v1/inventory/requests",
+      "GET /api/v1/inventory/requests/{request_id}/pdf",
       "GET /api/v1/inventory/requests/{request_id}/submissions",
+      "GET /api/v1/inventory/stock.pdf",
       "GET /api/v1/log-events",
       "GET /api/v1/log-events/stream",
       "GET /api/v1/notifications",
@@ -5271,23 +5497,30 @@
       "GET /api/v1/photos/{photo_id}/thumbnail/content",
       "GET /api/v1/projects",
       "GET /api/v1/projects/{project_id}",
+      "GET /api/v1/projects/{project_id}/boq.pdf",
       "GET /api/v1/projects/{project_id}/hr-assignment-requests",
       "GET /api/v1/projects/{project_id}/members",
+      "GET /api/v1/projects/{project_id}/status.pdf",
       "GET /api/v1/projects/{project_id}/timeline",
       "GET /api/v1/quotations",
       "GET /api/v1/quotations/{quotation_id}",
+      "GET /api/v1/quotations/{quotation_id}/attachments",
+      "GET /api/v1/quotations/{quotation_id}/attachments/{attachment_id}/content",
       "GET /api/v1/quotations/{quotation_id}/download",
       "GET /api/v1/quotations/{quotation_id}/download/content",
       "GET /api/v1/quotations/{quotation_id}/preview",
       "GET /api/v1/quotations/{quotation_id}/preview/content",
+      "GET /api/v1/quotations/{quotation_id}/record-summary.pdf",
       "GET /api/v1/reports",
       "GET /api/v1/reports/project-options",
       "GET /api/v1/reports/project-options/{project_id}",
       "GET /api/v1/reports/{report_id}",
+      "GET /api/v1/reports/{report_id}/evidence.pdf",
       "GET /api/v1/reports/{report_id}/pdf",
       "GET /api/v1/reports/{report_id}/supervisor-updates",
       "GET /api/v1/super-admin/overview",
       "GET /api/v1/supervisor-updates",
+      "GET /api/v1/supervisor-updates/{update_id}/pdf",
       "GET /api/v1/supervisor-updates/{update_id}/submissions",
       "GET /api/v1/suppliers",
       "GET /api/v1/suppliers/{supplier_id}/tds-document",
@@ -5466,6 +5699,7 @@
       "POST /api/v1/hr/offers",
       "POST /api/v1/hr/offers/{offer_id}/convert",
       "POST /api/v1/hr/offers/{offer_id}/decision",
+      "POST /api/v1/hr/offers/{offer_id}/pdf/preview",
       "POST /api/v1/hr/offers/{offer_id}/reissue",
       "POST /api/v1/hr/onboarding",
       "POST /api/v1/hr/onboarding/{case_id}/probation-review",
@@ -5542,6 +5776,8 @@
       "POST /api/v1/projects/{project_id}/tasks",
       "POST /api/v1/quotations",
       "POST /api/v1/quotations/{quotation_id}/attachment",
+      "POST /api/v1/quotations/{quotation_id}/pdf/generate",
+      "POST /api/v1/quotations/{quotation_id}/pdf/preview",
       "POST /api/v1/reports",
       "POST /api/v1/reports/{report_id}/approve",
       "POST /api/v1/reports/{report_id}/override",
@@ -6699,6 +6935,138 @@
       "expected": "Login issues a challenge; a bad challenge is rejected; overview and logout require a session (401)",
       "test": "tests/test_rbac_domain_parity.py::test_support_and_super_admin_parity",
       "layer": "HTTP"
+    },
+    {
+      "id": "PDF-PROJECT-FINANCE",
+      "operations": [
+        "GET /api/v1/finance/invoices/{invoice_id}/payments/{payment_id}/record.pdf",
+        "GET /api/v1/finance/invoices/{invoice_id}/record.pdf",
+        "GET /api/v1/projects/{project_id}/boq.pdf",
+        "GET /api/v1/projects/{project_id}/status.pdf",
+        "GET /api/v1/export/project-progress.pdf"
+      ],
+      "test": "tests/test_pdf_documents.py::test_finance_and_project_documents_use_current_scope_and_redaction",
+      "actor": "MD, assigned GPM/MEP, foreign MEP",
+      "scope": "Exact project, invoice and nested payment",
+      "state": "Retained invoice/payment and current project",
+      "policy": "Current project membership and financial read",
+      "expected": "Authorized projections print exact values; foreign and cross-invoice requests are denied"
+    },
+    {
+      "id": "PDF-QUOTATION",
+      "operations": [
+        "GET /api/v1/quotations/{quotation_id}/attachments",
+        "GET /api/v1/quotations/{quotation_id}/attachments/{attachment_id}/content",
+        "GET /api/v1/quotations/{quotation_id}/record-summary.pdf",
+        "POST /api/v1/quotations/{quotation_id}/pdf/generate",
+        "POST /api/v1/quotations/{quotation_id}/pdf/preview"
+      ],
+      "test": "tests/test_quotations.py::test_generated_quote_preview_replay_and_historical_access",
+      "actor": "Own GPM, director and foreign MEP",
+      "scope": "Own quotation, director read scope, exact attachment",
+      "state": "Saved revision with verified itemization and previously uploaded version",
+      "policy": "Owner writer only; immutable published versions and actor-bound idempotency",
+      "expected": "Exact replay returns one version; changed source, foreign reads and director writes are denied"
+    },
+    {
+      "id": "PDF-HR-OFFER",
+      "operations": [
+        "POST /api/v1/hr/offers/{offer_id}/pdf/preview"
+      ],
+      "test": "tests/test_hr.py::test_hr_e_recruitment_offer_and_onboarding",
+      "actor": "HRM",
+      "scope": "Exact saved draft and authorized application",
+      "state": "Current draft versus stale version",
+      "policy": "Recruitment plus sensitive employee and document permissions",
+      "expected": "Current draft preview succeeds; stale input is rejected and the draft is unchanged"
+    },
+    {
+      "id": "PDF-HR-LETTERS",
+      "operations": [
+        "GET /api/v1/hr/employees/{employee_id}/letters/{letter_id}/pdf",
+        "GET /api/v1/hr/me/letters/{letter_id}/pdf"
+      ],
+      "test": "tests/test_hr.py::test_hr_i_policies_letters_requests_and_offboarding",
+      "actor": "Linked employee, HRM and foreign employee",
+      "scope": "Issued letter belongs to the requested employee",
+      "state": "Draft and independently issued record",
+      "policy": "Current issued-only representation with existing staff or linked self gate",
+      "expected": "Issued original prints; draft, unlinked view and staff-route bypass are denied"
+    },
+    {
+      "id": "PDF-PAYROLL",
+      "operations": [
+        "GET /api/v1/hr/me/payslips/{run_id}/pdf",
+        "GET /api/v1/hr/payroll/runs/{run_id}/summary.pdf"
+      ],
+      "test": "tests/test_hr.py::test_hr_payroll_snapshot_freezes_inputs_and_locks_one_approval",
+      "actor": "Linked employee, restricted payroll reviewer using synthetic grants, other actor",
+      "scope": "Own published payslip and existing approved run access",
+      "state": "Unpublished and published, calculated and approved",
+      "policy": "Require exact publication/snapshot and appropriate access",
+      "expected": "Owner PDF and restricted totals match the stored amounts; foreign/unpublished/unapproved reads are denied"
+    },
+    {
+      "id": "PDF-INVENTORY",
+      "operations": [
+        "GET /api/v1/inventory/movements/{movement_id}/pdf",
+        "GET /api/v1/inventory/requests/{request_id}/pdf",
+        "GET /api/v1/inventory/stock.pdf"
+      ],
+      "test": "tests/test_inventory.py::test_inventory_stock_request_reserve_issue_and_negative_stock_block",
+      "actor": "OD and scoped SS",
+      "scope": "Exact movement, own draft and authorized location page",
+      "state": "Committed receipt, current balances and draft request",
+      "policy": "Use existing scope and owner-only draft rules",
+      "expected": "Receipt/stock and owned draft print; unmatched location/movement and foreign draft are denied"
+    },
+    {
+      "id": "PDF-REGISTRATION",
+      "operations": [
+        "GET /api/v1/inventory/registrations/{registration_id}/pdf"
+      ],
+      "test": "tests/test_inventory.py::test_registration_requires_evidence_and_confirms_one_receipt",
+      "actor": "Assigned reviewer and out-of-scope reader",
+      "scope": "Exact eligible project registration",
+      "state": "Submitted registration",
+      "policy": "Current registration read scope",
+      "expected": "Assigned reviewer reads the record; foreign project remains concealed"
+    },
+    {
+      "id": "PDF-ATTENDANCE",
+      "operations": [
+        "GET /api/v1/hr/site-attendance/report.pdf"
+      ],
+      "test": "tests/test_site_attendance.py::test_site_attendance_requires_independent_engineer_and_hr_checks",
+      "actor": "Assigned reviewer and unassigned counterpart",
+      "scope": "Exact authorized project/work date",
+      "state": "Current submitted revision",
+      "policy": "Existing attendance and completeness policy",
+      "expected": "Authorized current page prints roster/recorded data; foreign project remains denied"
+    },
+    {
+      "id": "PDF-REPORT-EVIDENCE",
+      "operations": [
+        "GET /api/v1/reports/{report_id}/evidence.pdf"
+      ],
+      "test": "tests/test_pdf_documents.py::test_daily_report_original_is_canonical_when_file_disappears",
+      "actor": "Assigned approver, author and unrelated reader",
+      "scope": "Exact authorized approved report",
+      "state": "Draft, approved, concurrently generated canonical report and missing retained object",
+      "policy": "Existing export scope and private ephemeral snapshot",
+      "expected": "Approved copy succeeds; draft and foreign reads are denied; original reference is unchanged"
+    },
+    {
+      "id": "PDF-SUPERVISOR",
+      "operations": [
+        "GET /api/v1/supervisor-updates/{update_id}/pdf"
+      ],
+      "test": "tests/test_supervisor_updates.py::test_supervisor_requires_photo_and_separate_site_confirmations",
+      "actor": "Submitting supervisor and unrelated reader",
+      "scope": "Current update and selected linked photo",
+      "state": "Verified revision",
+      "policy": "Existing update read scope, current linked evidence and classification",
+      "expected": "Owner exports exact current evidence; unrelated reader receives no document"
     }
   ],
   "non_http_cases": [

@@ -255,6 +255,28 @@ async def test_inventory_stock_request_reserve_issue_and_negative_stock_block(
         )
         assert stock_response.status_code == 200
         assert stock_response.json()[0]["available_qty"] == "10.000"
+        from tests.test_blocking_io_offload import pdf_text
+
+        stock_url = "/api/v1/inventory/stock.pdf"
+        stock_filters = {"location_id": location["id"], "search": item["item_code"], "limit": 20}
+        stock_pdf = await client.get(
+            stock_url, params=stock_filters, headers={"Authorization": f"Bearer {store_token}"},
+        )
+        assert stock_pdf.status_code == 200, stock_pdf.text
+        assert "10.000" in pdf_text(stock_pdf.content)
+        assert "CURRENT CATALOGUE PAGE" in pdf_text(stock_pdf.content)
+        assert (await client.get(
+            stock_url, params=stock_filters, headers={"Authorization": f"Bearer {requester_token}"},
+        )).status_code == 404
+        movement_pdf_url = f"/api/v1/inventory/movements/{receive_response.json()['id']}/pdf"
+        goods_receipt = await client.get(
+            movement_pdf_url, headers={"Authorization": f"Bearer {store_token}"},
+        )
+        assert goods_receipt.status_code == 200, goods_receipt.text
+        assert "GOODS RECEIPT" in pdf_text(goods_receipt.content)
+        assert (await client.get(
+            movement_pdf_url, headers={"Authorization": f"Bearer {requester_token}"},
+        )).status_code == 404
 
         async with AsyncSessionLocal() as session:
             unavailable_destinations = [
@@ -338,6 +360,11 @@ async def test_inventory_stock_request_reserve_issue_and_negative_stock_block(
         assert foreign.status_code == 404, foreign.text
         saved = await client.put(save_url, json=update_payload, headers=owner_headers)
         assert saved.status_code == 200, saved.text
+        draft_pdf_path = f"/api/v1/inventory/requests/{draft['id']}/pdf"
+        rendered_draft = await client.get(draft_pdf_path, headers=owner_headers)
+        assert rendered_draft.status_code == 200, rendered_draft.text
+        assert "NOT APPROVED" in pdf_text(rendered_draft.content)
+        assert (await client.get(draft_pdf_path, headers=store_headers)).status_code == 404
         stale = await client.put(save_url, json=update_payload, headers=owner_headers)
         assert stale.status_code == 409, stale.text
         reloaded = await client.get(
@@ -1146,6 +1173,12 @@ async def test_registration_requires_evidence_and_confirms_one_receipt(reviewer_
         assert scoped.status_code == 200, scoped.text
         assert [row["id"] for row in scoped.json()["items"]] == [created.json()["id"]]
         assert (await client.get(path, headers=denied, params=filters)).json()["items"] == []
+        from tests.test_blocking_io_offload import pdf_text
+
+        registration_pdf = await client.get(f"{first}/pdf", headers=reviewer)
+        assert registration_pdf.status_code == 200, registration_pdf.text
+        assert "INVENTORY REGISTRATION" in pdf_text(registration_pdf.content)
+        assert (await client.get(f"{first}/pdf", headers=denied)).status_code == 404
         for headers, expected in ((owner, 403), (denied, 404), (operations, 403), (qs, 403)):
             forbidden = await client.post(
                 f"{first}/decision", json={**stage1, "decision": "approved"}, headers=headers

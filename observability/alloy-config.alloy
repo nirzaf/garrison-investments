@@ -3,6 +3,12 @@ logging {
   format = "json"
 }
 
+import.file "cloud_logs" {
+  filename = "/etc/alloy/cloud-logs.alloy"
+}
+
+cloud_logs.pilot "logs" {}
+
 discovery.docker "containers" {
   host             = "unix:///var/run/docker.sock"
   refresh_interval = "5s"
@@ -43,7 +49,7 @@ loki.source.docker "containers" {
   host       = "unix:///var/run/docker.sock"
   targets    = discovery.relabel.containers.output
   labels     = {platform = "docker"}
-  forward_to = [loki.process.container_logs.receiver]
+  forward_to = array.concat([loki.process.container_logs.receiver], cloud_logs.pilot.logs.receivers)
 }
 
 loki.process "container_logs" {

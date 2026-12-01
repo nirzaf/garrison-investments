@@ -17,6 +17,46 @@ export function isAccessDenied(error: unknown): boolean {
 }
 
 const guidance: Record<string, ErrorGuidance> = {
+  PDF_RENDER_FAILED: {
+    message: 'The PDF could not be generated.',
+    reason: 'The document renderer encountered an error.',
+    resolution: 'Try again or contact support if the error continues.'
+  },
+  PDF_GENERATION_BUSY: {
+    message: 'PDF generation is busy.',
+    reason: 'The active document requests reached the generation limit.',
+    resolution: 'Wait a few seconds and try again.'
+  },
+  PDF_LIMIT_EXCEEDED: {
+    message: 'This PDF exceeds the document limit.',
+    reason: 'The selected content is too large for one PDF.',
+    resolution: 'Narrow the filters, shorten the content, or select fewer photos.'
+  },
+  PDF_UNSUPPORTED_TEXT: {
+    message: 'The document contains characters the available fonts cannot print.',
+    reason: 'The PDF could not reproduce the source text accurately.',
+    resolution: 'Review the source text or contact support.'
+  },
+  PDF_SOURCE_CHANGED: {
+    message: 'The document source changed.',
+    reason: 'The record or its authorized contents changed while preparing the PDF.',
+    resolution: 'Refresh the record and prepare the PDF again.'
+  },
+  PDF_SOURCE_NOT_FINAL: {
+    message: 'The source has not been finalized.',
+    reason: 'This document requires an approved source.',
+    resolution: 'Return to the record and check its status.'
+  },
+  QUOTATION_PDF_TOTAL_MISMATCH: {
+    message: 'The itemized total must match the saved quotation amount.',
+    reason: 'The entered quantities, discounts and tax produce a different total.',
+    resolution: 'Review the items or use Edit to update the saved quotation amount.'
+  },
+  QUOTATION_PDF_PREVIEW_CHANGED: {
+    message: 'The quotation PDF preview changed.',
+    reason: 'The saved request and its preview describe different document inputs.',
+    resolution: 'Preview the current inputs before saving a PDF.'
+  },
   PROJECT_CREATE_KEY_CONFLICT: {
     message: 'This save key already belongs to another project request.',
     reason: 'The earlier saved request used different project details.',

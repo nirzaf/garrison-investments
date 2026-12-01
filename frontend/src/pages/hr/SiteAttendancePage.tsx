@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 
 import { formatApiError, normalizeApiError } from '../../api/errors';
 import { ApiErrorNotice } from '../../components/shared/ApiErrorNotice';
+import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 import { listHrAssignmentProjects } from '../../api/hr';
 import { listReportProjectOptions } from '../../api/projects';
 import {
@@ -101,6 +102,16 @@ export function SiteAttendancePage() {
   return (
     <section className="space-y-4">
       <h2 className="text-2xl font-semibold">Site attendance</h2>
+      {project && (
+        <PdfRecordActions
+          label="site attendance PDF" preview={false}
+          authorized={!focusedEntry && entries.isSuccess && completeness.isSuccess}
+          path="/hr/site-attendance/report.pdf"
+          params={{ project_id: project.id, work_date: workDate, offset, limit: pageSize }}
+          sourceIdentity={`${project.id}:${workDate}:${offset}:${entries.dataUpdatedAt}`}
+          onDenied={refresh}
+        />
+      )}
       {focusedEntry ? (
         <Link to="/hr/site-attendance" className="text-brand-600 underline">All site attendance</Link>
       ) : (

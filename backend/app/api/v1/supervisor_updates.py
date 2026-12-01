@@ -1,7 +1,8 @@
+from functools import partial
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Response, status
 
 from app.api.dependencies import CurrentUser, DbSession
 from app.schemas.supervisor_updates import (
@@ -14,10 +15,31 @@ from app.schemas.supervisor_updates import (
     SupervisorUpdateSubmitRequest,
 )
 from app.services.evidence_classification import readable_photo_ids
+from app.services.pdf_delivery import PDF_RESPONSES, PdfDisposition, render_authorized_pdf
+from app.services.report_pdf_evidence import SelectedPdfPhotos, supervisor_update_document
 from app.services.reporting_service import ReportingService
 from app.utils.permissions import PERMISSION_FINANCIAL_VIEW, has_permission
+from app.utils.time import utc_now
 
 router = APIRouter(prefix="/supervisor-updates", tags=["Supervisor Updates"])
+
+
+@router.get("/{update_id}/pdf",
+    response_class=Response, responses=PDF_RESPONSES,
+)
+async def supervisor_progress_pdf(
+    update_id: UUID, actor: CurrentUser, session: DbSession,
+    photo_id: Annotated[list[UUID] | None, Query(max_length=20)] = None,
+    project_id: UUID | None = None, disposition: PdfDisposition = "attachment",
+) -> Response:
+    photo_selection = SelectedPdfPhotos(photo_id)
+    return await render_authorized_pdf(
+        session, actor, entity_type="supervisor_updates", entity_id=update_id,
+        disposition=disposition, load=partial(
+            supervisor_update_document, update_id=update_id, project_id=project_id,
+            photos=photo_selection, as_of=utc_now(),
+        ),
+    )
 
 
 @router.get("", response_model=SupervisorUpdateListResponse)

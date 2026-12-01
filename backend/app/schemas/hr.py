@@ -1066,6 +1066,12 @@ class OfferDecisionRequest(BaseModel):
     notes: str | None = None
 
 
+class OfferPdfPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version_number: int = Field(strict=True, ge=1, le=2147483647)
+
+
 class OfferConvertRequest(BaseModel):
     employee_code: str = Field(min_length=1, max_length=40)
     work_email: EmailStr | None = None

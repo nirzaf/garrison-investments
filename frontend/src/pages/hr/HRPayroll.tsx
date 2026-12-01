@@ -20,6 +20,7 @@ import { HRPayrollCorrections } from './HRPayrollCorrections';
 import { HRPayrollFinance } from './HRPayrollFinance';
 import { HelpTooltip } from '../../components/help/HelpTooltip';
 import { PageGuide } from '../../components/help/PageGuide';
+import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 import { FrozenPayrollInputs, HRPayrollInputs } from './HRPayrollInputs';
 import { HRPayrollPolicy } from './HRPayrollPolicy';
 
@@ -269,6 +270,11 @@ export function HRPayroll({ actorId, canPrepare, canRead, canApprove }: Props) {
                 <dt>Net</dt><dd>{reviewed.currency} {reviewed.net}</dd>
               </dl>
               <p className="break-all text-sm">Snapshot digest <code>{reviewed.digest}</code></p>
+              <PdfRecordActions
+                label="approved payroll summary PDF" authorized={snapshot.isSuccess && reviewed.status === 'approved'}
+                path={`/hr/payroll/runs/${reviewed.run_id}/summary.pdf`}
+                sourceIdentity={reviewed.digest} onDenied={() => void snapshot.refetch()}
+              />
               {reviewed.controlled_policy_record && (
                 <dl aria-label="Controlled payroll policy" className="grid grid-cols-2 gap-1">
                   <dt>Document reference</dt><dd>{reviewed.controlled_policy_record.document_reference}</dd>

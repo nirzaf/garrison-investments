@@ -626,7 +626,7 @@ def _line_amounts(line: HrPayrollLine) -> dict[str, Decimal]:
 
 
 async def read_payroll_snapshot(
-    session: AsyncSession, run_id: UUID, actor: User
+    session: AsyncSession, run_id: UUID, actor: User, *, record_access: bool = True,
 ) -> PayrollRunSnapshotResponse:
     ensure_permission(actor, PERMISSION_HR_PAYROLL_SENSITIVE)
     run = await get_payroll_run(session, run_id)
@@ -644,13 +644,14 @@ async def read_payroll_snapshot(
         )
         for line in lines
     ]
-    await AuditService(session).record(
-        action="hr.payroll_run.snapshot_viewed",
-        user_id=actor.id,
-        entity_type="hr_payroll_runs",
-        entity_id=run.id,
-    )
-    await session.commit()
+    if record_access:
+        await AuditService(session).record(
+            action="hr.payroll_run.snapshot_viewed",
+            user_id=actor.id,
+            entity_type="hr_payroll_runs",
+            entity_id=run.id,
+        )
+        await session.commit()
     return PayrollRunSnapshotResponse(
         run_id=run.id,
         status=run.status,
@@ -873,7 +874,8 @@ async def list_employee_payslips(
 
 
 async def read_employee_payslip(
-    session: AsyncSession, run_id: UUID, employee_id: UUID, actor: User
+    session: AsyncSession, run_id: UUID, employee_id: UUID, actor: User,
+    *, record_access: bool = True,
 ) -> PayslipDetail:
     result = (
         await session.execute(
@@ -909,11 +911,12 @@ async def read_employee_payslip(
         currency=data["currency"],
         **_line_amounts(own),
     )
-    await AuditService(session).record(
-        action="hr.payslip.viewed",
-        user_id=actor.id,
-        entity_type="hr_payroll_runs",
-        entity_id=run.id,
-    )
-    await session.commit()
+    if record_access:
+        await AuditService(session).record(
+            action="hr.payslip.viewed",
+            user_id=actor.id,
+            entity_type="hr_payroll_runs",
+            entity_id=run.id,
+        )
+        await session.commit()
     return detail

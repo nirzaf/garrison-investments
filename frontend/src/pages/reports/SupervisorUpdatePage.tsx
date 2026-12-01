@@ -44,7 +44,7 @@ import {
 import { useAuth } from '../../context/useAuth';
 import { HelpTooltip } from '../../components/help/HelpTooltip';
 import { PageGuide } from '../../components/help/PageGuide';
-import { SupervisorSubmissionHistory } from './SupervisorEvidence';
+import { EvidenceFiles, SupervisorSubmissionHistory } from './SupervisorEvidence';
 
 type DayType = 'weekday' | 'friday' | 'public_holiday';
 
@@ -930,6 +930,7 @@ export function SupervisorUpdatePage() {
                 {update.submission_revision != null && (
                   <UpdateHistory updateId={update.id} />
                 )}
+                {scope && !error && <OwnedProgressPdf key={update.revision} update={update} />}
                 {update.verified_at && (
                   <p className="mt-2 text-xs text-theme-text-muted">
                     Verified {new Date(update.verified_at).toLocaleString()}
@@ -1014,6 +1015,16 @@ function UpdateHistory({ updateId }: { updateId: string }) {
     <details className="mt-2 text-sm" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="cursor-pointer">Submission and decision history</summary>
       {open && <SupervisorSubmissionHistory updateId={updateId} />}
+    </details>
+  );
+}
+
+function OwnedProgressPdf({ update }: { update: SupervisorUpdateRecord }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="mt-2 text-sm" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="min-h-11 cursor-pointer py-2">Site progress PDF</summary>
+      {open && <EvidenceFiles update={update} />}
     </details>
   );
 }

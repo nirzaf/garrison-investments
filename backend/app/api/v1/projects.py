@@ -1,7 +1,8 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Query, status
+from fastapi import APIRouter, Depends, Header, Query, Response, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import DbSession, require_permission
 from app.models.project_member import ProjectMember
@@ -30,8 +31,11 @@ from app.schemas.projects import (
     ProjectTimelineResponse,
     ProjectUpdateRequest,
 )
+from app.services.analytics_service import AnalyticsService
 from app.services.hr_project_assignment import HrProjectAssignmentService
 from app.services.idempotency import validate_key
+from app.services.pdf_delivery import PDF_RESPONSES, PdfDisposition, render_authorized_pdf
+from app.services.pdf_rendering import PdfDocumentSpec, PdfMetadata, PdfTable, PdfTextBlock
 from app.services.project_service import ProjectService
 from app.utils.permissions import (
     PERMISSION_FINANCIAL_VIEW,
@@ -39,6 +43,7 @@ from app.utils.permissions import (
     PERMISSION_PROJECTS_READ,
     has_permission,
 )
+from app.utils.time import utc_now
 
 router = APIRouter(prefix="/projects", tags=["Projects"])
 
@@ -258,6 +263,117 @@ async def get_project_timeline(
         owner_names=await UserRepository(session).display_names(
             {task.owner_id for task in tasks if task.owner_id is not None}
         ),
+    )
+
+
+@router.get("/{project_id}/boq.pdf",
+    response_class=Response, responses=PDF_RESPONSES,
+)
+async def project_boq_pdf(
+    project_id: UUID, actor: CanReadProjects, session: DbSession,
+    disposition: PdfDisposition = "attachment",
+) -> Response:
+    as_of = utc_now()
+
+    async def load(fresh: AsyncSession, current: User) -> PdfDocumentSpec:
+        detail = await get_project(project_id, current, fresh)
+        priced = has_permission(current, PERMISSION_FINANCIAL_VIEW)
+        columns: tuple[str, ...] = (
+            "Item", "Description", "Unit", "Planned quantity", "Approved quantity",
+        )
+        if priced:
+            columns += ("Recorded rate", "Recorded amount")
+        rows = tuple(
+            (
+                item.item_code, item.description, item.unit, item.planned_quantity,
+                item.approved_quantity,
+            ) + ((item.unit_rate, item.planned_amount) if priced else ())
+            for item in detail.boq_items
+        )
+        blocks: list[PdfTextBlock | PdfTable] = [
+            PdfTextBlock(detail.name, "Project"),
+            PdfTable(columns, rows) if rows else PdfTextBlock("No bill of quantities items."),
+        ]
+        if priced and rows:
+            blocks.append(PdfTextBlock("The bill of quantities does not store a currency code."))
+        return PdfDocumentSpec(
+            PdfMetadata(
+                "BILL OF QUANTITIES", "project-boq.pdf", reference=detail.code,
+                status=detail.status, revision=detail.revision, as_of=as_of,
+                document_label="PROJECT RECORD SUMMARY",
+            ),
+            tuple(blocks), wide=priced,
+        )
+
+    return await render_authorized_pdf(
+        session, actor, load=load, entity_type="project_boq", entity_id=project_id,
+        disposition=disposition,
+    )
+
+
+@router.get("/{project_id}/status.pdf",
+    response_class=Response, responses=PDF_RESPONSES,
+)
+async def project_status_pdf(
+    project_id: UUID, actor: CanReadProjects, session: DbSession,
+    disposition: PdfDisposition = "attachment",
+) -> Response:
+    as_of = utc_now()
+
+    async def load(fresh: AsyncSession, current: User) -> PdfDocumentSpec:
+        timeline = await get_project_timeline(project_id, current, fresh)
+        project = timeline.project
+        tasks = {task.id: task.name for task in timeline.tasks}
+        milestones = {milestone.id: milestone.name for milestone in timeline.milestones}
+        blocks: list[PdfTextBlock | PdfTable] = [
+            PdfTextBlock(project.name, "Project"),
+            PdfTable(("Start", "Target end", "Actual end", "Progress (%)"), ((
+                project.start_date, project.target_end_date, project.actual_end_date,
+                project.progress_percentage,
+            ),)),
+            PdfTable(
+                ("Milestone", "Status", "Planned start", "Planned end", "Actual start",
+                 "Actual end", "Progress (%)"),
+                tuple((
+                    item.name, item.status, item.planned_start_date, item.planned_end_date,
+                    item.actual_start_date, item.actual_end_date, item.progress_percentage,
+                ) for item in timeline.milestones),
+                "Milestones",
+            ),
+            PdfTable(
+                ("Task", "Milestone", "Depends on", "Status", "Baseline start", "Baseline end",
+                 "Planned start", "Planned end", "Actual start", "Actual end", "Progress (%)"),
+                tuple((
+                    item.name, milestones.get(item.milestone_id) if item.milestone_id else None,
+                    tasks.get(item.dependency_task_id) if item.dependency_task_id else None,
+                    item.status, item.baseline_start_date, item.baseline_end_date,
+                    item.planned_start_date, item.planned_end_date, item.actual_start_date,
+                    item.actual_end_date, item.progress_percentage,
+                ) for item in timeline.tasks),
+                "Tasks",
+            ),
+        ]
+        if has_permission(current, PERMISSION_FINANCIAL_VIEW):
+            summary = await AnalyticsService(fresh).summary(current, project_id=project_id)
+            if summary.projects:
+                row = summary.projects[0]
+                blocks.append(PdfTable(
+                    ("Recorded budget", "Recorded invoiced", "Recorded paid"),
+                    ((project.budget_amount, row.invoice_total, row.paid_total),),
+                    "Financial summary (recorded currency unavailable)",
+                ))
+        return PdfDocumentSpec(
+            PdfMetadata(
+                "PROJECT STATUS AND TIMELINE", "project-status.pdf", reference=project.code,
+                status=project.status, revision=project.revision, as_of=as_of,
+                document_label="PROJECT RECORD SUMMARY",
+            ),
+            tuple(blocks), wide=True,
+        )
+
+    return await render_authorized_pdf(
+        session, actor, load=load, entity_type="project_timeline", entity_id=project_id,
+        disposition=disposition,
     )
 
 

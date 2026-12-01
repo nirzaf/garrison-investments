@@ -1,13 +1,11 @@
-from datetime import date
+import asyncio
+from datetime import date, datetime
 from decimal import Decimal
 from io import BytesIO
 from uuid import UUID, uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from minio import Minio
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
 from sqlalchemy import Numeric, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +18,14 @@ from app.models.user import User
 from app.schemas.analytics import AnalyticsSummaryResponse, MaterialUsageRow, ProjectAnalyticsRow
 from app.services.authorization import accessible_project_ids, ensure_project_access
 from app.services.finance_service import NON_BILLABLE_INVOICE_STATUSES
+from app.services.pdf_rendering import (
+    PdfCell,
+    PdfDocumentSpec,
+    PdfMetadata,
+    PdfTable,
+    PdfTextBlock,
+    render_pdf_bytes,
+)
 from app.utils.exceptions import AppException
 from app.utils.permissions import (
     PERMISSION_DASHBOARD_COMPANY,
@@ -160,6 +166,64 @@ class AnalyticsService:
             ),
         )
 
+    async def management_pdf_document(
+        self,
+        actor: User,
+        *,
+        project_id: UUID | None = None,
+        date_from: date | None = None,
+        date_to: date | None = None,
+        location: str | None = None,
+        department: str | None = None,
+        as_of: datetime | None = None,
+        progress_only: bool = False,
+    ) -> PdfDocumentSpec:
+        summary = await self.summary(
+            actor, project_id=project_id, date_from=date_from, date_to=date_to,
+            location=location, department=department,
+        )
+        include_financial = has_permission(actor, PERMISSION_FINANCIAL_VIEW)
+        currency = self.settings.business_currency
+        context = self._filter_context(project_id, date_from, date_to, location, department)
+        project_headings = ["Project", "Progress", "Reports"]
+        if include_financial:
+            project_headings.extend([f"Invoiced ({currency})", f"Paid ({currency})"])
+        else:
+            context += " | Financial totals withheld for this role."
+        project_rows: list[tuple[PdfCell, ...]] = []
+        for row in summary.projects:
+            values: list[PdfCell] = [
+                row.project_name, f"{row.progress_percentage}%", row.report_count,
+            ]
+            if include_financial:
+                values.extend([row.invoice_total, row.paid_total])
+            project_rows.append(tuple(values))
+        blocks: list[PdfTextBlock | PdfTable] = [
+            PdfTextBlock(context),
+            PdfTable(
+                tuple(project_headings), tuple(project_rows), "Project Progress",
+                (5, 2, 2, 2, 2) if include_financial else (5, 2, 2),
+            ),
+        ]
+        if not progress_only and has_permission(actor, PERMISSION_INVENTORY_VIEW):
+            blocks.append(PdfTable(
+                ("Item", "Issued", "Consumed"),
+                tuple(
+                    (row.item_name, row.issued_quantity, row.consumed_quantity)
+                    for row in summary.material_usage
+                ),
+                "Material Usage",
+                (4, 1, 1),
+            ))
+        return PdfDocumentSpec(
+            PdfMetadata(
+                "Project Progress" if progress_only else "Management Summary",
+                "project-progress.pdf" if progress_only else "management-summary.pdf",
+                as_of=as_of, document_label="RECORD SUMMARY",
+            ),
+            tuple(blocks),
+        )
+
     async def management_pdf_summary(
         self,
         actor: User,
@@ -170,59 +234,11 @@ class AnalyticsService:
         location: str | None = None,
         department: str | None = None,
     ) -> bytes:
-        summary = await self.summary(
-            actor,
-            project_id=project_id,
-            date_from=date_from,
-            date_to=date_to,
-            location=location,
-            department=department,
+        document = await self.management_pdf_document(
+            actor, project_id=project_id, date_from=date_from, date_to=date_to,
+            location=location, department=department,
         )
-        include_financial = has_permission(actor, PERMISSION_FINANCIAL_VIEW)
-        currency = self.settings.business_currency
-        buffer = BytesIO()
-        doc = SimpleDocTemplate(buffer, pagesize=A4)
-        styles = getSampleStyleSheet()
-        project_headings = ["Project", "Progress", "Reports"]
-        if include_financial:
-            project_headings.extend([f"Invoiced ({currency})", f"Paid ({currency})"])
-        project_rows = []
-        for row in summary.projects:
-            values = [row.project_name, f"{row.progress_percentage}%", str(row.report_count)]
-            if include_financial:
-                values.extend([str(row.invoice_total or 0), str(row.paid_total or 0)])
-            project_rows.append(values)
-        story = [
-            Paragraph("Garrisons Investments - Management Summary", styles["Title"]),
-            Spacer(1, 12),
-            Paragraph(
-                escape_xml(
-                    self._filter_context(project_id, date_from, date_to, location, department)
-                    if include_financial
-                    else self._filter_context(project_id, date_from, date_to, location, department)
-                    + " | Financial totals withheld for this role."
-                ),
-                styles["BodyText"],
-            ),
-            Paragraph("Project Progress", styles["Heading2"]),
-            Table([project_headings] + project_rows),
-        ]
-        if has_permission(actor, PERMISSION_INVENTORY_VIEW):
-            story.extend(
-                [
-                    Spacer(1, 12),
-                    Paragraph("Material Usage", styles["Heading2"]),
-                    Table(
-                        [["Item", "Issued", "Consumed"]]
-                        + [
-                            [row.item_name, str(row.issued_quantity), str(row.consumed_quantity)]
-                            for row in summary.material_usage
-                        ]
-                    ),
-                ]
-            )
-        doc.build(story)
-        return buffer.getvalue()
+        return await asyncio.to_thread(render_pdf_bytes, document)
 
     def upload_export(self, export_type: str, data: bytes, content_type: str) -> str:
         object_key = f"exports/{export_type}/{uuid4().hex}"

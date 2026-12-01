@@ -16,6 +16,7 @@ import { listProjects } from '../../api/projects';
 import { EmptyState } from '../../components/shared/EmptyState';
 import { ErrorBoundary } from '../../components/shared/ErrorBoundary';
 import { useAuth } from '../../context/useAuth';
+import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
 
 const ProjectProgressChart = lazy(() =>
@@ -178,6 +179,12 @@ function AnalyticsContent({ identity }: { identity: string }) {
               {pending.includes(path) ? 'Downloading…' : label}
             </button>
           ))}
+          <PdfRecordActions
+            label="Project PDF" preview={false}
+            authorized={summary.isSuccess && !accessDenied}
+            path="/export/project-progress.pdf" params={filters}
+            sourceIdentity={`${identity}:${JSON.stringify(filters)}`}
+          />
         </div>
       </div>
 

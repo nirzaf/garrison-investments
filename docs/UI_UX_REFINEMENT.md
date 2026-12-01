@@ -89,6 +89,19 @@ technical portal screens were outside this probe. The findings above describe
 sampled defects and follow-up acceptance checks, with no application changes
 made in this setup.
 
+## Business PDF actions
+
+Preview and Download appear beside the currently authorized source document.
+The controls make a request only after user activation and show progress,
+cancel, and safe recovery feedback. A prepared preview uses a temporary
+browser URL. Closing it or losing access releases that URL.
+
+The quotation composer keeps item inputs in memory. It requires a matching
+preview and explicit confirmation before saving a new version. A register
+filter refresh keeps the selected source and composition intact while the
+composer checks the record through the existing detail route.
+[Business PDFs](PDF_DOCUMENTS.md)
+
 ## Unified errors and guided workflows
 
 Project setup and editing use normalized API errors with field-level feedback and a

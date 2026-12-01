@@ -20,6 +20,7 @@ import {
 } from './ProjectFields';
 import { ProjectUserPicker } from './ProjectUserPicker';
 import { buildSchedule, dateRange, scheduleTypes } from './projectSchedule';
+import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 
 const scheduleLabels = { baseline: 'Baseline', planned: 'Planned', actual: 'Actual' };
 const colors = { baseline: 'bg-slate-500', planned: 'bg-brand-600', actual: 'bg-emerald-600' };
@@ -27,11 +28,13 @@ const colors = { baseline: 'bg-slate-500', planned: 'bg-brand-600', actual: 'bg-
 export function ProjectTimeline({
   project,
   canEdit,
-  active
+  active,
+  canExport
 }: {
   project: ProjectDetail;
   canEdit: boolean;
   active: boolean;
+  canExport?: boolean;
 }) {
   const queryClient = useQueryClient();
   const timeline = useQuery({
@@ -45,6 +48,12 @@ export function ProjectTimeline({
     <div className="space-y-4" hidden={!active}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="font-semibold">Project timeline</h4>
+        <PdfRecordActions
+          label="project status PDF" authorized={active && canExport === true && timeline.isSuccess}
+          path={`/projects/${project.id}/status.pdf`}
+          sourceIdentity={`${project.id}:${project.revision}:${timeline.dataUpdatedAt}`}
+          onDenied={() => void timeline.refetch()}
+        />
         {canEdit && timeline.data && !editor && (
           <button className={projectActionClass} type="button" onClick={() => setEditor('new')}>
             New task

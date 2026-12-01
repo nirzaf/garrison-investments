@@ -103,7 +103,10 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Total-Count", "X-Report-Revision", "X-HR-Case-Review", "X-Request-ID"],
+        expose_headers=[
+            "X-Total-Count", "X-Report-Revision", "X-HR-Case-Review", "X-Request-ID",
+            "X-Document-SHA256", "X-Document-Digest", "Content-Disposition", "Retry-After",
+        ],
     )
 
     async def request_context_middleware(request: Request, call_next):
@@ -257,6 +260,7 @@ def create_app() -> FastAPI:
             )
         return JSONResponse(
             status_code=exc.status_code,
+            headers=exc.headers,
             content={
                 "detail": exc.message,
                 "error_code": exc.error_code,

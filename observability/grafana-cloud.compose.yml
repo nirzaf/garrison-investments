@@ -1,0 +1,21 @@
+# Explicit production opt-in. The host release launcher uses its reviewed
+# compose.vps.yml override. See the runbook before enabling this fragment.
+services:
+  alloy:
+    environment:
+      GRAFANA_CLOUD_LOGS_HOST: ${GRAFANA_CLOUD_LOGS_HOST:?Set the stack Loki hostname}
+      GRAFANA_CLOUD_LOGS_USER: ${GRAFANA_CLOUD_LOGS_USER:?Set the stack Loki instance ID}
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy
+      - --stability.level=experimental
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./observability/alloy-cloud-logs-pilot.alloy:/etc/alloy/cloud-logs.alloy:ro
+      - type: bind
+        source: ${GRAFANA_CLOUD_LOGS_TOKEN_HOST_FILE:?Set the host token file path}
+        target: /run/secrets/grafana_cloud_logs_write_token
+        read_only: true
+        bind:
+          create_host_path: false

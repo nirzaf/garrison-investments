@@ -1,29 +1,47 @@
 import asyncio
-from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
+from hashlib import sha256
 from io import BytesIO
-from uuid import UUID
+from uuid import UUID, uuid4
 
+import structlog
 from minio import Minio, S3Error
-from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.database import AsyncSessionLocal
 from app.models.daily_report import DailyReport
+from app.models.project import Project
 from app.models.report_export import ReportExport
 from app.models.user import User
 from app.repositories.report_export_repository import ReportExportRepository
 from app.services.audit_service import AuditService
+from app.services.pdf_rendering import (
+    MAX_PDF_BYTES,
+    PDF_CONTENT_TYPE,
+    TEMPLATE_VERSION,
+    PdfDocumentSpec,
+    PdfMetadata,
+    PdfTable,
+    PdfTextBlock,
+    render_pdf_bytes,
+)
 from app.services.report_service import ReportService
-from app.services.storage_service import minio_client
-from app.utils.exceptions import AppException
+from app.services.storage_service import (
+    actor_auth_session,
+    discard_new_uploads,
+    minio_client,
+    release_read_preflight,
+    reload_verified_actor,
+    run_storage_operation,
+    settle_storage_operation,
+)
+from app.utils.exceptions import AppException, PermissionDeniedException
 from app.utils.security import utc_now
 
-PDF_CONTENT_TYPE = "application/pdf"
-
+_logger = structlog.get_logger(__name__)
 
 @dataclass(frozen=True)
 class ReportPdfData:
@@ -55,6 +73,8 @@ class ReportPdfData:
     manpower: tuple[tuple[str, str, str], ...]
     equipment: tuple[tuple[str, str, str, str], ...]
     materials: tuple[tuple[str, str, str, str], ...]
+    project_name: str | None = None
+    project_code: str | None = None
 
 
 def report_pdf_data(report: DailyReport) -> ReportPdfData:
@@ -99,6 +119,41 @@ def report_pdf_data(report: DailyReport) -> ReportPdfData:
     )
 
 
+def report_document_spec(data: ReportPdfData, template: str) -> PdfDocumentSpec:
+    return PdfDocumentSpec(
+        PdfMetadata(
+            "Daily Site Report", f"{data.report_number}.pdf",
+            reference=data.report_number, status=data.status, source_date=data.report_date,
+        ),
+        (
+            PdfTextBlock(f"Template: {template}"),
+            PdfTable(("Record field", "Value"), (
+                ("Project", data.project_name), ("Project Code", data.project_code),
+                ("Report Number", data.report_number), ("Status", data.status),
+                ("Report Date", data.report_date), ("Day Type", data.day_type),
+                ("Work Location", data.work_location), ("Weather", data.weather),
+                ("Progress", data.progress), ("Submitted At", data.submitted_at),
+                ("Approved At", data.approved_at),
+            ), column_weights=(1, 3)),
+            PdfTextBlock(data.work_completed, "Work Completed"),
+            PdfTextBlock(data.next_day_plan, "Next-Day Plan"),
+            PdfTable(("Coordination", "Value"), (
+                ("Site Visitors", data.site_visitors), ("Subcontractors", data.subcontractors),
+            ), "Site Coordination", (1, 3)),
+            PdfTable(("Safety and inspection field", "Value"), (
+                ("Safety Incidents", data.safety_incidents), ("Safety Notes", data.safety_notes),
+                ("WIR Number", data.wir_number), ("WIR Status", data.wir_status),
+                ("Inspection Status", data.inspection_status), ("Delay Notes", data.delay_notes),
+            ), "Safety And Inspections", (1, 3)),
+            PdfTable(("Trade", "Count", "Overtime"), data.manpower, "Manpower", (3, 1, 1)),
+            PdfTable(("Equipment", "Qty", "Hours", "Remarks"), data.equipment, "Equipment"),
+            PdfTable(
+                ("Material", "Unit", "Qty", "Remarks"), data.materials, "Material Consumption",
+            ),
+        ),
+    )
+
+
 class ReportExportService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -109,159 +164,154 @@ class ReportExportService:
     async def generate_pdf_export(
         self, report_id: UUID, actor: User | None = None, *, reuse_existing: bool = False
     ) -> ReportExport:
-        report = await ReportService(self.session).get_report_for_export(report_id, for_update=True)
+        # The worker's historical reuse_existing argument remains accepted. An official
+        # approved report always keeps its first ready artifact.
+        actor_id = actor.id if actor is not None else None
+        report = await self._approved_report(report_id, actor)
+        existing = await self.exports.latest_for_report(report_id)
+        if existing is not None:
+            return existing
+        data = await self._snapshot(report)
+        file_name = f"{report.report_number or report.id}.pdf"
+        object_key = f"reports/{report.project_id}/{report_id}/{uuid4().hex}/{file_name}"
+        await release_read_preflight(self.session)
+        pdf_bytes = await asyncio.to_thread(self.build_pdf, data)
+        try:
+            await run_storage_operation(partial(self._upload_pdf, object_key, pdf_bytes))
+            report = await self._approved_report(report_id, actor, lock=True)
+            existing = await self.exports.latest_for_report(report_id)
+            if existing is not None:
+                await release_read_preflight(self.session)
+                await settle_storage_operation(self._discard_unreferenced(object_key, report_id))
+                return existing
+            if await self._snapshot(report) != data:
+                raise AppException(
+                    "The approved report changed. Refresh before exporting.",
+                    status_code=409, error_code="PDF_SOURCE_CHANGED",
+                )
+            export = await self.exports.add(ReportExport(
+                report_id=report_id, generated_by=actor_id,
+                file_name=file_name, object_key=object_key,
+                content_type=PDF_CONTENT_TYPE, status="ready", generated_at=utc_now(),
+            ))
+            await self.audit.record(
+                action="report_exports.generated",
+                user_id=actor_id,
+                entity_type="daily_reports",
+                entity_id=report_id,
+                new_values={
+                    "template": self.settings.report_pdf_template_name,
+                    "template_version": TEMPLATE_VERSION,
+                    "sha256": sha256(pdf_bytes).hexdigest(),
+                },
+            )
+            await self.session.commit()
+            return export
+        except BaseException:
+            await self.session.rollback()
+            await settle_storage_operation(self._discard_unreferenced(object_key, report_id))
+            raise
+
+    async def _snapshot(self, report: DailyReport) -> ReportPdfData:
+        project = (
+            await self.session.execute(
+                select(Project.name, Project.code).where(
+                    Project.id == report.project_id, Project.deleted_at.is_(None)
+                )
+            )
+        ).one_or_none()
+        return replace(
+            report_pdf_data(report),
+            project_name=project.name if project else None,
+            project_code=project.code if project else None,
+        )
+
+    async def _approved_report(
+        self, report_id: UUID, actor: User | None, *, lock: bool = False,
+    ) -> DailyReport:
+        service = ReportService(self.session)
+        if actor is not None:
+            actor = await reload_verified_actor(
+                self.session, actor_id=actor.id, expected_role=actor.role,
+                expected_access_revision=actor.access_revision,
+                auth_session_id=actor_auth_session(actor),
+            )
+            report = await service.get_report(report_id, actor)
+            if lock:
+                report = await service.get_report_for_export(report_id, for_update=True)
+                await service.get_report(report_id, actor)
+        else:
+            report = await service.get_report_for_export(report_id, for_update=lock)
         if report.status != "approved":
             raise AppException(
                 "Only approved reports can be exported.",
-                status_code=409,
-                error_code="REPORT_EXPORT_REQUIRES_APPROVAL",
+                status_code=409, error_code="REPORT_EXPORT_REQUIRES_APPROVAL",
             )
-        if reuse_existing:
-            existing = await self.exports.latest_for_report(report.id)
-            if existing is not None:
-                return existing
-        pdf_bytes = await asyncio.to_thread(self.build_pdf, report_pdf_data(report))
-        file_name = f"{report.report_number or report.id}.pdf"
-        object_key = f"reports/{report.project_id}/{report.id}/{file_name}"
-        await asyncio.to_thread(self._upload_pdf, object_key, pdf_bytes)
-        export = await self.exports.add(
-            ReportExport(
-                report_id=report.id,
-                generated_by=actor.id if actor else None,
-                file_name=file_name,
-                object_key=object_key,
-                content_type=PDF_CONTENT_TYPE,
-                status="ready",
-                generated_at=utc_now(),
+        if actor is not None and not service._can_export_pdf(report, actor, has_access=True):
+            raise PermissionDeniedException("download an approved report PDF")
+        return report
+
+    async def _discard_unreferenced(self, key: str, report_id: UUID) -> None:
+        try:
+            async with AsyncSessionLocal() as check:
+                referenced = await check.scalar(
+                    select(ReportExport.id).where(ReportExport.object_key == key)
+                )
+            if referenced is None:
+                failed = await discard_new_uploads(
+                    self._client(), self.settings.minio_bucket, [key],
+                )
+                if failed:
+                    _logger.warning("report_export_cleanup_pending", report_id=str(report_id))
+        except Exception as error:
+            _logger.warning(
+                "report_export_cleanup_pending",
+                report_id=str(report_id), error_type=type(error).__name__,
             )
-        )
-        await self.audit.record(
-            action="report_exports.generated",
-            user_id=actor.id if actor else None,
-            entity_type="daily_reports",
-            entity_id=report.id,
-            new_values={
-                "object_key": object_key,
-                "template": self.settings.report_pdf_template_name,
-            },
-        )
-        await self.session.commit()
-        return export
 
     async def get_or_create_pdf(self, report_id: UUID, actor: User) -> tuple[ReportExport, bytes]:
-        report = await ReportService(self.session).get_report(report_id, actor)
-        if report.status != "approved":
-            raise AppException(
-                "Only approved reports can be downloaded as PDF.",
-                status_code=409,
-                error_code="REPORT_EXPORT_REQUIRES_APPROVAL",
-            )
-        export = await self.exports.latest_for_report(report.id)
+        await self._approved_report(report_id, actor)
+        export = await self.exports.latest_for_report(report_id)
         if not export:
-            export = await self.generate_pdf_export(report.id, actor, reuse_existing=True)
+            export = await self.generate_pdf_export(report_id, actor, reuse_existing=True)
+        await release_read_preflight(self.session)
+        try:
+            pdf = await run_storage_operation(partial(self._download_pdf, export.object_key))
+        except S3Error as exc:
+            if exc.code not in {"NoSuchKey", "NoSuchBucket"}:
+                raise
+            raise AppException(
+                "The original report PDF is missing. Ask support to restore the retained file.",
+                status_code=404,
+                error_code="FILE_OBJECT_MISSING",
+            ) from None
+        await self._approved_report(report_id, actor)
+        current_export = await self.exports.get_by_id(export.id)
+        if (
+            current_export is None or current_export.status != "ready"
+            or current_export.report_id != report_id
+            or current_export.object_key != export.object_key
+        ):
+            raise AppException(
+                "The original report PDF is unavailable.",
+                status_code=404, error_code="FILE_OBJECT_MISSING",
+            )
         await self.audit.record(
             action="report_exports.downloaded",
             user_id=actor.id,
             entity_type="daily_reports",
-            entity_id=report.id,
+            entity_id=report_id,
             new_values={
                 "export_id": str(export.id),
                 "file_name": export.file_name,
-                "object_key": export.object_key,
+                "sha256": sha256(pdf).hexdigest(),
             },
         )
         await self.session.commit()
-        try:
-            return export, await asyncio.to_thread(self._download_pdf, export.object_key)
-        except S3Error as exc:
-            if exc.code not in {"NoSuchKey", "NoSuchBucket"}:
-                raise
-            export = await self.generate_pdf_export(report.id, actor)
-            return export, await asyncio.to_thread(self._download_pdf, export.object_key)
+        return export, pdf
 
     def build_pdf(self, data: ReportPdfData) -> bytes:
-        buffer = BytesIO()
-        doc = SimpleDocTemplate(
-            buffer,
-            pagesize=A4,
-            rightMargin=36,
-            leftMargin=36,
-            topMargin=36,
-            bottomMargin=36,
-        )
-        styles = getSampleStyleSheet()
-        story = [
-            Paragraph("Garrisons Investments - Daily Site Report", styles["Title"]),
-            Paragraph(f"Template: {self.settings.report_pdf_template_name}", styles["Normal"]),
-            Spacer(1, 12),
-            self._table(
-                [
-                    ["Report Number", data.report_number],
-                    ["Status", data.status],
-                    ["Report Date", data.report_date],
-                    ["Day Type", data.day_type],
-                    ["Work Location", data.work_location],
-                    ["Weather", data.weather],
-                    ["Progress", data.progress],
-                    ["Submitted At", data.submitted_at],
-                    ["Approved At", data.approved_at],
-                ]
-            ),
-            Spacer(1, 12),
-            Paragraph("Work Completed", styles["Heading2"]),
-            Paragraph(data.work_completed, styles["BodyText"]),
-            Spacer(1, 8),
-            Paragraph("Next-Day Plan", styles["Heading2"]),
-            Paragraph(data.next_day_plan, styles["BodyText"]),
-            Spacer(1, 8),
-            Paragraph("Site Coordination", styles["Heading2"]),
-            self._table(
-                [
-                    ["Site Visitors", data.site_visitors],
-                    ["Subcontractors", data.subcontractors],
-                ]
-            ),
-            Spacer(1, 8),
-            Paragraph("Safety And Inspections", styles["Heading2"]),
-            self._table(
-                [
-                    ["Safety Incidents", data.safety_incidents],
-                    ["Safety Notes", data.safety_notes],
-                    ["WIR Number", data.wir_number],
-                    ["WIR Status", data.wir_status],
-                    ["Inspection Status", data.inspection_status],
-                    ["Delay Notes", data.delay_notes],
-                ]
-            ),
-            Spacer(1, 8),
-            Paragraph("Manpower", styles["Heading2"]),
-            self._table([["Trade", "Count", "Overtime"], *data.manpower]),
-            Spacer(1, 8),
-            Paragraph("Equipment", styles["Heading2"]),
-            self._table([["Equipment", "Qty", "Hours", "Remarks"], *data.equipment]),
-            Spacer(1, 8),
-            Paragraph("Material Consumption", styles["Heading2"]),
-            self._table([["Material", "Unit", "Qty", "Remarks"], *data.materials]),
-        ]
-        doc.build(story)
-        return buffer.getvalue()
-
-    def _table(self, rows: Sequence[Sequence[str]]) -> Table:
-        table = Table(rows, hAlign="LEFT")
-        table.setStyle(
-            TableStyle(
-                [
-                    ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.whitesmoke),
-                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                    ("FONTSIZE", (0, 0), (-1, -1), 8),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 5),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-                ]
-            )
-        )
-        return table
+        return render_pdf_bytes(report_document_spec(data, self.settings.report_pdf_template_name))
 
     def _client(self) -> Minio:
         return minio_client(self.settings)
@@ -281,7 +331,13 @@ class ReportExportService:
     def _download_pdf(self, object_key: str) -> bytes:
         response = self._client().get_object(self.settings.minio_bucket, object_key)
         try:
-            return response.read()
+            content = response.read(MAX_PDF_BYTES + 1)
+            if len(content) > MAX_PDF_BYTES or not content.startswith(b"%PDF-"):
+                raise AppException(
+                    "The original report PDF could not be read.",
+                    status_code=503, error_code="FILE_OBJECT_INVALID",
+                )
+            return content
         finally:
             response.close()
             response.release_conn()

@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { formatApiError } from '../../api/errors';
+import { formatApiError, isAccessDenied } from '../../api/errors';
 import { decideHrLetter, getHrLetter, listHrLetters } from '../../api/hr';
+import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 
 const pageSize = 20;
 
@@ -81,10 +82,16 @@ export function HRLetterRecords({ employeeId }: { employeeId?: string }) {
           <button onClick={() => void detail.refetch()} type="button">Retry</button>
         </p>
       )}
-      {detail.data && (
+      {detail.data && !isAccessDenied(detail.error) && (
         <article className="space-y-2 rounded border border-theme-border p-3">
           <h5 className="font-semibold">{detail.data.subject}</h5>
           <p className="whitespace-pre-wrap break-words">{detail.data.body}</p>
+          <PdfRecordActions
+            label="issued letter PDF" authorized={detail.isSuccess && detail.data.status === 'issued'}
+            path={`/hr/${employeeId ? `employees/${employeeId}` : 'me'}/letters/${selected}/pdf`}
+            sourceIdentity={`${scope}:${selected}:${detail.data.decided_at}`}
+            onDenied={() => setSelected('')}
+          />
           {detail.data.decided_at && (
             <p role="status">
               {detail.data.status === 'issued' ? 'Issued' : 'Rejected'}{' '}

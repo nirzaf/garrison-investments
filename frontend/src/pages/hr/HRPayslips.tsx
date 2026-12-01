@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { formatApiError } from '../../api/errors';
 import { getMyPayslip, listMyPayslips } from '../../api/hr';
+import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 
 const pageSize = 20;
 
@@ -77,6 +78,12 @@ export function HRPayslips() {
             <dt>Deductions</dt><dd>{detail.data.currency} {detail.data.deductions}</dd>
             <dt>Net</dt><dd>{detail.data.currency} {detail.data.net}</dd>
           </dl>
+          <PdfRecordActions
+            label="payslip PDF" authorized={open && detail.isSuccess}
+            path={`/hr/me/payslips/${selected}/pdf`}
+            sourceIdentity={`${selected}:${detail.data.published_at}`}
+            onDenied={() => setSelected('')}
+          />
           <button type="button" onClick={() => setSelected('')}>Close payslip</button>
         </article>
       )}

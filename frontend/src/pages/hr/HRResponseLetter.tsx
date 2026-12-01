@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { formatApiError } from '../../api/errors';
 import { getHrLetter, listHrLetters } from '../../api/hr';
+import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 
 export function HRResponseLetter({
   letterId,
@@ -44,6 +45,12 @@ export function HRResponseLetter({
             <>
               <h4 className="font-semibold">{detail.data.subject}</h4>
               <p className="whitespace-pre-wrap break-words">{detail.data.body}</p>
+              <PdfRecordActions
+                label="response letter PDF" authorized={detail.data.status === 'issued'}
+                path={`/hr/${employeeId ? `employees/${employeeId}` : 'me'}/letters/${letterId}/pdf`}
+                sourceIdentity={`${employeeId ?? 'me'}:${letterId}:${detail.data.decided_at}`}
+                onDenied={() => setOpen(false)}
+              />
             </>
           )}
         </article>

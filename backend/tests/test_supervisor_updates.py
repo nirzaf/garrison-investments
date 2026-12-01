@@ -248,6 +248,22 @@ async def test_supervisor_requires_photo_and_separate_site_confirmations(
             assert approved.status_code == 200, approved.text
         history = await client.get(f"{path}/submissions", headers=owner)
         assert [row["engineer_decision"] for row in history.json()] == ["approved", "returned"]
+        from tests.test_blocking_io_offload import pdf_text
+
+        eligible = history.json()[0]["evidence_ids"]
+        assert eligible
+        printed = await client.get(
+            f"{path}/pdf", params={"photo_id": eligible[0], "project_id": project_id},
+            headers=owner,
+        )
+        assert printed.status_code == 200, printed.text
+        assert "VERIFIED SITE UPDATE" in pdf_text(printed.content)
+        assert "Selected photo 1" in pdf_text(printed.content)
+        denied = await client.get(
+            f"{path}/pdf", params={"photo_id": eligible[0], "project_id": project_id},
+            headers={"Authorization": f"Bearer {team['non_submitter_token']}"},
+        )
+        assert denied.status_code in (403, 404)
 
         final = await client.post(f"/api/v1/reports/{report.json()['id']}/submit", headers=qs)
         assert final.status_code == 200, final.text

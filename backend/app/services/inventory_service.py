@@ -102,8 +102,12 @@ class InventoryService:
         await self.session.commit()
         return location
 
-    async def list_locations(self, actor: User) -> list[StorageLocation]:
+    async def list_locations(
+        self, actor: User, *, location_ids: set[UUID] | None = None,
+    ) -> list[StorageLocation]:
         query = select(StorageLocation).where(StorageLocation.deleted_at.is_(None))
+        if location_ids is not None:
+            query = query.where(StorageLocation.id.in_(location_ids))
         project_ids = await self._inventory_project_scope(actor)
         if project_ids is not None:
             if not project_ids:
@@ -172,15 +176,24 @@ class InventoryService:
         return item
 
     async def list_stock(self, item_id: UUID, actor: User) -> list[InventoryLocationStock]:
+        return await self.list_stock_for_items([item_id], actor)
+
+    async def list_stock_for_items(
+        self, item_ids: list[UUID], actor: User, *, location_id: UUID | None = None,
+    ) -> list[InventoryLocationStock]:
+        if not item_ids:
+            return []
         query = (
             select(InventoryLocationStock)
             .join(StorageLocation, StorageLocation.id == InventoryLocationStock.location_id)
             .where(
-                InventoryLocationStock.item_id == item_id,
+                InventoryLocationStock.item_id.in_(item_ids),
                 InventoryLocationStock.deleted_at.is_(None),
                 StorageLocation.deleted_at.is_(None),
             )
         )
+        if location_id is not None:
+            query = query.where(StorageLocation.id == location_id)
         project_ids = await self._inventory_project_scope(actor)
         if project_ids is not None:
             if not project_ids:
@@ -510,12 +523,15 @@ class InventoryService:
         item_id: UUID | None = None,
         location_id: UUID | None = None,
         project_id: UUID | None = None,
+        movement_id: UUID | None = None,
         limit: int | None = None,
         offset: int = 0,
     ) -> tuple[list[InventoryMovement], int]:
         query: Select[InventoryMovement] = select(InventoryMovement).where(
             InventoryMovement.deleted_at.is_(None)
         )
+        if movement_id is not None:
+            query = query.where(InventoryMovement.id == movement_id)
         if item_id:
             query = query.where(InventoryMovement.item_id == item_id)
         if project_id:

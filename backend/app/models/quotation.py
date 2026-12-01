@@ -15,12 +15,25 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.business_policy import MAX_MONEY, SUPPORTED_BUSINESS_CURRENCIES, BusinessCurrency
 from app.models.base import Base, TimestampMixin
 
 QUOTATION_NUMBER_INDEX = "uq_quotations_normalized_number"
+QUOTATION_PDF_PROVENANCE = """(
+    source_kind = 'uploaded'
+    AND generated_from_revision IS NULL AND generation_digest IS NULL
+    AND template_version IS NULL AND generation_snapshot IS NULL AND generated_at IS NULL
+) OR (
+    source_kind = 'generated'
+    AND generated_from_revision IS NOT NULL AND generated_from_revision >= 1
+    AND generation_digest IS NOT NULL AND generation_digest ~ '^[0-9a-f]{64}$'
+    AND template_version IS NOT NULL AND length(template_version) > 0
+    AND generation_snapshot IS NOT NULL AND jsonb_typeof(generation_snapshot) = 'object'
+    AND octet_length(generation_snapshot::text) <= 1048576 AND generated_at IS NOT NULL
+)"""
 
 
 class Quotation(TimestampMixin, Base):
@@ -61,6 +74,7 @@ class QuotationAttachment(Base):
         CheckConstraint("version >= 1", name="version_positive"),
         CheckConstraint("mime_type = 'application/pdf'", name="pdf_only"),
         CheckConstraint("size_bytes BETWEEN 1 AND 62914560", name="size_range"),
+        CheckConstraint(QUOTATION_PDF_PROVENANCE, name="pdf_provenance"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -76,3 +90,9 @@ class QuotationAttachment(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     upload_request_digest: Mapped[str] = mapped_column(String(64))
+    source_kind: Mapped[str] = mapped_column(String(16), server_default="uploaded")
+    generated_from_revision: Mapped[int | None]
+    generation_digest: Mapped[str | None] = mapped_column(String(64))
+    template_version: Mapped[str | None] = mapped_column(String(40))
+    generation_snapshot: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
+    generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
