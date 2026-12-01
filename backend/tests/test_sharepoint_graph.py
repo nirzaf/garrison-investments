@@ -212,7 +212,6 @@ class GraphFixture:
                 "item": {
                     "@microsoft.graph.conflictBehavior": "fail",
                     "name": self.expected_name,
-                    "fileSize": len(self.contents),
                 },
             }
             if self.upload_status is not None:

@@ -704,10 +704,10 @@ class GraphArchiveClient:
         self,
         parent_id: str,
         name: str,
-        size: int,
         deadline: float,
     ) -> _UploadSession | None:
         path = f"{self._drive_items}/{parent_id}:/{name}:/createUploadSession"
+        # Graph accepts item.fileSize only for personal OneDrive accounts.
         with self._graph(
             "POST",
             path,
@@ -716,7 +716,6 @@ class GraphArchiveClient:
                 "item": {
                     "@microsoft.graph.conflictBehavior": "fail",
                     "name": name,
-                    "fileSize": size,
                 }
             },
         ) as response:
@@ -877,7 +876,7 @@ class GraphArchiveClient:
             existing = self._lookup_item(parent, name, set_id, deadline)
             if existing is not None:
                 return existing
-            session = self._create_upload_session(parent, name, size, deadline)
+            session = self._create_upload_session(parent, name, deadline)
             if session is not None:
                 return session
             existing = self._lookup_item(parent, name, set_id, deadline)
