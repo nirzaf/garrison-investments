@@ -313,6 +313,25 @@ asyncio.run(main())
   ).toHaveCount(1);
 });
 
+test('document upload controls stay inside the viewport at narrow and desktop widths', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 820 });
+  await signIn(page, seedDirector());
+  await page.getByRole('link', { name: 'Documents', exact: true }).click();
+  const uploadFile = page.getByLabel('Document file', { exact: true });
+  const upload = page.getByRole('button', { name: 'Upload', exact: true });
+  await expect(uploadFile).toBeVisible();
+  for (const width of [1024, 320, 375, 768, 1440]) {
+    await page.setViewportSize({ width, height: 820 });
+    for (const control of [uploadFile, upload]) {
+      const bounds = await control.boundingBox();
+      expect(bounds).not.toBeNull();
+      expect(bounds!.x).toBeGreaterThanOrEqual(0);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+});
+
 test('responsive viewports, themes, reduced motion, modal keyboard flow, and startup medians', async ({ page, browser }) => {
   const account = seedDirector();
   await signIn(page, account);

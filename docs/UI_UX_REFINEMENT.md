@@ -345,6 +345,11 @@ a connected database before it triggers queue recovery.
 The targeted Chrome nodes are in [reports](../frontend/e2e/daily-report.e2e.ts),
 [materials](../frontend/e2e/materials-analytics.e2e.ts) and
 [dashboard readiness](../frontend/e2e/dashboard-readiness.e2e.ts).
+The release viewport sweep reproduced the Documents upload form extending
+to 1,094 CSS pixels in a 1,024-pixel viewport. A responsive one-, two- or
+three-column form now keeps the file picker and Upload button in view.
+The [accessibility regression](../frontend/e2e/reliability-accessibility.e2e.ts)
+checks five viewport widths against the signed-in document register.
 See the [candidate verification](role-parity-audit.md#engineering-completion-verification)
 for the combined run. Revert the report page and its resource section together,
 or the inventory page and its creation forms together. The stored draft format

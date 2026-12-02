@@ -544,7 +544,7 @@ export function DocumentsPage() {
 
       {canManageDocuments ? (
         <form
-          className="grid gap-3 rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs lg:grid-cols-[1fr_160px_180px_180px_1fr_auto]"
+          className="grid grid-cols-1 gap-3 rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs sm:grid-cols-2 lg:grid-cols-3"
           onSubmit={submitUpload}
         >
           <input
