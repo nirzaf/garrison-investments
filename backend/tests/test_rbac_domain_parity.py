@@ -1688,7 +1688,7 @@ async def test_hr_operations_role_and_self_service_parity(monkeypatch) -> None:
 
 
 async def test_support_and_super_admin_parity(monkeypatch) -> None:
-    """Verify all 91 /api/v1/support/* and 4 /api/v1/super-admin/* boundaries."""
+    """Verify all 92 /api/v1/support/* and 4 /api/v1/super-admin/* boundaries."""
     await skip_if_database_unavailable()
     support_settings = Settings(app_env="test", support_portal_enabled=True)
     monkeypatch.setattr("app.api.v1.support.get_settings", lambda: support_settings)
@@ -1712,7 +1712,8 @@ async def test_support_and_super_admin_parity(monkeypatch) -> None:
         for op in sorted(manifest["inventory"]["http"])
         if op.split(" ", 1)[1].startswith("/api/v1/support")
     ]
-    assert len(support_ops) == 91
+    recovery_status = "GET /api/v1/support/recovery/sets"
+    assert len(support_ops) == 92 and recovery_status in support_ops
 
     public_support = {
         "GET /api/v1/support/auth/mode",
@@ -1992,6 +1993,11 @@ async def test_support_and_super_admin_parity(monkeypatch) -> None:
             allowed = await admin_client.request(
                 method, path, params=params, json=body, headers=extra_hdr
             )
+            if op == recovery_status:
+                for response in (denied, allowed):
+                    assert response.status_code == 403
+                    assert response.json()["error_code"] == "SUPPORT_RECOVERY_OPERATOR_REQUIRED"
+                continue
             if allowed.status_code in (401, 500):
                 support_failures.append(f"Granted {op}: got {allowed.status_code}")
         assert support_failures == [], "\n".join(support_failures)
@@ -2034,7 +2040,7 @@ async def test_support_and_super_admin_parity(monkeypatch) -> None:
 
 
 async def test_non_http_rbac_surfaces_parity() -> None:
-    """Verify UI route guards, support sections/tools, all 298 CLI commands, and 22 worker tasks."""
+    """Verify UI route guards, support sections/tools, CLI commands, and worker tasks."""
     manifest = json.loads(MANIFEST.read_text())
     inv = manifest["inventory"]
 
@@ -2054,7 +2060,7 @@ async def test_non_http_rbac_surfaces_parity() -> None:
     for tool in inv["technical_tools"]:
         assert f'id="tool-{tool}"' in support_shell, f"Missing technical tool target: {tool}"
 
-    # 3) All 298 CLI commands parse cleanly and match local/remote classification
+    # 3) All inventoried CLI commands parse cleanly
     parser = garrisonctl.build_parser()
     for cmd_name in inv["cli"]:
         with pytest.raises(SystemExit) as exc:
