@@ -649,7 +649,7 @@ export function DocumentsPage() {
             );
             return (
               <article
-                className={`rounded-lg border bg-theme-card p-4 shadow-xs ${
+                className={`min-w-0 rounded-lg border bg-theme-card p-4 shadow-xs [overflow-wrap:anywhere] ${
                   document.id === focusedDocumentId
                     ? 'border-brand-600 ring-2 ring-brand-600/20'
                     : 'border-theme-border'

@@ -1231,10 +1231,19 @@ exact bytes, the new tab, Escape and focus restoration to **View**.
 See [document preview](../frontend/src/pages/documents/DocumentsPage.tsx)
 and [Chrome coverage](../frontend/e2e/media-documents.e2e.ts).
 
+The first full local run of `220fc26` had 140 passes, one failure and one
+custody skip. The new JPEG fixture needed independent version approval
+before View could appear. A repeated run also found that a long title in
+the results grid placed the archive badge's right edge at 356 px in a
+320 px viewport. The fixture now approves the operational JPEG under the
+second director's session. The document card wraps long text within the
+grid. The existing viewport and archive checks now exercise a long title.
+
 | Local release check | Result |
 | --- | --- |
 | Original document replacement browser test | Exit 1. Reproduced the Escape failure in one test. |
 | `bun run test:browser --workers=2` with media, business-role and quotation specs | Exit 0. 51 passed in 4.2 min, including policy replacement and prepared PDF preview. |
+| `bun run test:browser --workers=1 --repeat-each=2 e2e/media-documents.e2e.ts` after fixture and layout corrections | Exit 0. Eight passed in 35.0 s. |
 | Focused release, document, media, recruitment, parity and browser selector pytest | Exit 0. 324 passed in 71.76 s. |
 | Updated registry and projection, membership, delivery, CLI and worker pytest | Exit 0. 23 passed in 26.86 s on a fresh fixture. The first iteration's verification GET omitted the QS review filter and returned 422. |
 | Ruff, mypy, OpenAPI and frontend API types | Exit 0 each. |
@@ -1242,10 +1251,10 @@ and [Chrome coverage](../frontend/e2e/media-documents.e2e.ts).
 | Browser collection | Exit 0. 142 tests across 22 specs. |
 | Compose config, release script syntax and navigation mirrors | Exit 0 each. |
 
-The same startup script and toolchain measured 182,149 gzip bytes for the
-business startup closure and 88,370 for support, compared with 182,160 and
+The same startup script and toolchain measured 182,166 gzip bytes for the
+business startup closure and 88,368 for support, compared with 182,160 and
 88,372 on the original base. Raw closures remain 575,635 and 288,654 bytes.
-The distribution totals 2,661,077 bytes. The new preview is in the lazy
+The distribution totals 2,661,110 bytes. The new preview is in the lazy
 Documents route. Full hosted CI and a matching deployment receipt are
 required for release verification. The preview UI and test can be reverted
 independently of the scope fixes and offer contract.

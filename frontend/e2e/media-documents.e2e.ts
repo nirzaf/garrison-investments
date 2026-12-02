@@ -65,7 +65,7 @@ test('document type filtering and replacement preserve the active version', asyn
   await uploadType.selectOption('drawing');
   // Repeated browser runs share the disposable database; keep each document
   // title unique so the card locator cannot match an earlier run's document.
-  const title = `Versioned plan ${randomUUID()}`;
+  const title = `Versioned plan StormwaterRoutingInspectionDrawing-${randomUUID()}`;
   await page.getByLabel('Document title').fill(title);
   await page.getByLabel('Upload document project').selectOption(account.projectId);
   await page.getByLabel('Evidence classification').selectOption('operational');
@@ -336,14 +336,24 @@ test('a document reader combines filters, navigates pages and clears the result 
   ];
   for (let offset = 0; offset < fixtures.length; offset += 5) {
     await Promise.all(fixtures.slice(offset, offset + 5).map(async (row) => {
-      const file = row.document_type === 'wir'
+      const inspection = row.document_type === 'wir';
+      const file = inspection
         ? { name: 'inspection.jpg', mimeType: 'image/jpeg', buffer: jpeg }
         : pdfFile('library-fixture.pdf');
       const response = await page.request.post('/api/v1/documents', {
         headers,
-        multipart: { ...row, file }
+        multipart: inspection ? { ...row, file, classification: 'operational' } : { ...row, file }
       });
       expect(response.status()).toBe(201);
+      if (inspection) {
+        const { id, versions } = await response.json();
+        const approved = await secondAdmin.request.post(
+          `/api/v1/documents/${id}/versions/${versions[0].id}/approve`,
+          { headers: second.headers, data: { comments: 'Synthetic inspection image verified' } }
+        );
+        expect(approved.status()).toBe(200);
+        expect(await approved.json()).toMatchObject({ active_version: 1 });
+      }
     }));
   }
   await page.goto('/documents');
