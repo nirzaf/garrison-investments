@@ -9,15 +9,15 @@ two-role proposal is superseded by the single HR Manager decision.
 
 ## Baseline
 
-### Current 60-finding implementation candidate (2026-11-26)
+### 60-finding implementation preflight (2026-11-26)
 
 - Preflight started from local `main` at
   `7203f00f0bf504d563d63b6090c848b8da51a5e0`; `origin/main` matched this SHA at
   preflight and still matched at final review. The initial single Alembic head
   was `202605310114`.
 - The pre-existing local changes were the user's `docker-compose.yml` edit and
-  Celery schedule `-shm`/`-wal` sidecar files. They were preserved. The feature
-  candidate is also uncommitted; its additive schema change is revision
+  Celery schedule `-shm`/`-wal` sidecar files. They were preserved. At that
+  review, the feature candidate was uncommitted and added schema revision
   `202605310115`. No production account, data or host was accessed from this
   implementation task.
 - The Slice 102 paragraphs below are historical evidence for their stated
@@ -2148,16 +2148,37 @@ candidate.
 
 ## 60-finding implementation closure register · local candidate
 
-This register records the implementation contract against the actual local
-worktree based on `7203f00f0bf504d563d63b6090c848b8da51a5e0` (`main`), with
-`origin/main` matching that baseline when fetched. The candidate is uncommitted;
-its Alembic head is `202605310115`. The current working tree also contains
-pre-existing user changes in `docker-compose.yml` and two Celery beat sidecar
-files. They are excluded from the implementation fingerprint and were not
-edited. `COMPLETED` means the scoped code and focused evidence passed locally;
-it does not imply business activation, hosted checks, production readback or
-UAT. `BLOCKED_POLICY` and `BLOCKED_AUTHORIZATION` identify external gates, not
-reasons to weaken the existing role or policy controls.
+### Exact main candidate qualification (2026-12-01)
+
+The December 1 local qualification used a frozen export of
+`9a16ed3dcbfa8c18f91f0bc6d66545063421111c`. On disposable PostgreSQL 19,
+the backend shards passed 1,114 and 2,019 tests, respectively. The six skipped
+cases were five opt-in forward-097 Docker rehearsals and one maintenance
+ingress case. Frontend lint, type contracts, build and 164 unit tests passed.
+Both Chrome shards and the isolated single-owner run passed 139 distinct
+scenarios. The single-owner scenario ran in its dedicated mode and counts
+once. Five fresh databases upgraded through `202605310119`. Ruff, Mypy,
+OpenAPI, production Compose rendering, release script syntax and source diff
+checks passed. [Qualified source](https://github.com/nirzaf/garrison-investments/commit/9a16ed3dcbfa8c18f91f0bc6d66545063421111c)
+
+The same commit passed all five selected GitHub push CI jobs. The Chrome
+totals above come from the separate local qualification.
+[Exact-main CI](https://github.com/nirzaf/garrison-investments/actions/runs/46676604819)
+
+The dispositions below reflect the qualified local scope for NT-02, LM-10,
+LM-11, LM-12, CE-01 and CE-02. The [HR-09 receipt](#garr-81-hr-09-cli-parity-local-verification-2026-11-29)
+also verifies existing CLI parity. Company-source decisions, live acceptance,
+policy activation and independent recovery retain their own evidence gates.
+
+The original November 26 register started from
+`7203f00f0bf504d563d63b6090c848b8da51a5e0` on `main`, with `origin/main`
+matching at preflight. The candidate was uncommitted at that review and its
+Alembic head was `202605310115`. The implementation fingerprint excluded an
+existing user edit to `docker-compose.yml` and two Celery beat sidecar files.
+The register includes the subsequent dated findings and receipts.
+`COMPLETED` denotes local verification of the scoped implementation.
+`BLOCKED_POLICY` and `BLOCKED_AUTHORIZATION` identify the decision or
+authorization needed for the recorded scope.
 
 | Finding | Status | Local implementation / verification evidence | Remaining dependency |
 | --- | --- | --- | --- |
@@ -2170,15 +2191,15 @@ reasons to weaken the existing role or policy controls.
 | LM-07 | COMPLETED | Open-ended shift and ambiguous schedule handling; `test_site_attendance.py` / `test_hr.py`; backend suite | No local dependency; real calendar coverage still requires approved data. |
 | LM-08 | PARTIAL | Existing `HrLeaveDateEvidence` review is retained. Focused disposable-PostgreSQL regressions verify the existing date-evidence flow and unmet-block denial; `test_annual_block_reassesses_after_reviewed_legacy_date_evidence` confirms an approved historical date repair changes `unverified` to `taken` while preserving the approved request and original debit, after which the existing zero-carry rollover preview is allowed. | No closure exception was added. Zero-carry expiry despite a genuinely unmet block remains disabled until an owner-approved source policy expressly permits it and names an independent decision authority; CFG-04 records that both are absent. |
 | LM-09 | BLOCKED_POLICY | Existing inactive, policy-required leave type behavior retained; HR tests pass | Approved sick, maternity and unpaid rules, source references and effective policies are missing. |
-| LM-10 | PARTIAL | Self-service requestable leave type filtering and empty/stale selection handling; HR UI/API changes and suite | Add direct inactive-ID and historical-label acceptance coverage. |
-| LM-11 | PARTIAL | Explicit accrual outcome labels in `HRLeaveAccrual.tsx`; frontend tests/build pass | Add all mixed catch-up/stale digest visual cases. |
-| LM-12 | PARTIAL | Server-derived leave action/route projections and scoped UI; API contracts regenerated; HR suite passes | Complete actor-name/time projection and former-reviewer/stale-route acceptance matrix. |
+| LM-10 | COMPLETED | The [HR dropdown browser tests](../frontend/e2e/hr-dropdowns.e2e.ts) verify requestable types for the selected dates, rejection of inactive IDs and preservation of historical labels. | Verify the approved live leave-type configuration with authorized accounts. |
+| LM-11 | COMPLETED | [Accrual UI tests](../frontend/src/pages/hr/HRLeaveAccrual.test.tsx) cover due dates, mixed catch-up outcomes, missing digests and already posted credits. [Backend tests](../backend/tests/test_hr_leave_accrual.py) verify stale-digest denial before writing. | Approved policies and production execution remain tracked under CFG-09. |
+| LM-12 | COMPLETED | [Leave action tests](../backend/tests/test_hr_leave_actions.py) verify scoped decision actor/time, stale routing and former-reviewer denials. [Browser tests](../frontend/e2e/hr-dropdowns.e2e.ts) verify the read-only HR projection, employee readback and refresh without replay. | Verify live reviewer assignments and decision readback with authorized records. |
 | NT-01 | ALREADY_SATISFIED | Existing submit/resubmit event path and revision-key uniqueness retained; `test_hr.py`, `test_notifications.py`, full backend suite | Production email delivery is not established. |
-| NT-02 | PARTIAL | `tasks/email.py` revalidates leave route/revision/recipient; notifications and HR tests pass | Real transport, retry race and every terminal-recipient case remain unverified. |
+| NT-02 | COMPLETED | The worker revalidates the leave route, revision and recipient. [Notification tests](../backend/tests/test_notifications.py) cover stale and unauthorized routes, expired claims, repeat sends, generic terminal messages and ambiguous delivery. | Live provider delivery and recipient readback remain unverified. |
 | NT-03 | COMPLETED | Additive notification supersession migration 115, unread projection and neutral UI state; notification tests, full backend and browser shards pass | None for local implementation; old signed-in users still need deployed rollout. |
 | NT-04 | PARTIAL | Stale routes report `refresh_required`; a current unconfigured fallback keeps the request submitted, records one sanitized setup audit per revision, and authorized refresh creates one queued revision-keyed event when eligible recipients return. Synthetic tests cover replay, transaction rollback, broker retry, and queued/failed/skipped/sent/unknown status. | Approved account or live queue/worker/provider readback remains unverified; uncertain transport outcomes stay `unknown` for reconciliation. |
-| CE-01 | PARTIAL | Minimal birthday/anniversary eligibility and stable service-date logic in `dashboard_service.py`; dashboard tests pass | Complete termination/rehire boundary matrix and authorized directory data-quality follow-up. |
-| CE-02 | PARTIAL | Synthetic date/window/pagination service tests; full frontend and both Chrome shards pass | Mobile/identity-switch cache and full leap-year browser scenarios remain. |
+| CE-01 | ALREADY_SATISFIED | [Dashboard tests](../backend/tests/test_dashboard.py) verify existing minimal birthday and anniversary eligibility, employment and termination boundaries and the current rehire period. | Authorized directory data-quality review remains a separate business activity. |
+| CE-02 | COMPLETED | [Dashboard tests](../backend/tests/test_dashboard.py) cover calendar boundaries, windows and pagination. [Browser tests](../frontend/e2e/hr-dropdowns.e2e.ts) cover desktop and mobile results, loading and error recovery, account switching and offline data isolation. | Signed-in production acceptance remains separate from synthetic coverage. |
 | CE-03 | PARTIAL | Existing HR-only review and private correction reused; confirmed history/count/DOB-editor gaps closed with synthetic PostgreSQL and desktop/mobile verification. See [local execution](#garr-50-ce-03-local-execution-2026-11-27). | Live access authorization, HR-owned source roster and owner-reviewed dispositions remain explicit gates; no production audit or correction performed. |
 | CFG-01 | BLOCKED_POLICY | Existing exact bracket validator retained; stored-rule review validation and visible source/bracket review verified with synthetic regressions. See [GARR-51](#garr-51-cfg-01-local-execution-2026-11-27). | HR-approved complete 366-date 4–14 day table, source revision, effective window and independent policy decision remain absent from authorized repository sources. No actual policy activated or credit posted. |
 | CFG-02 | BLOCKED_POLICY | Calendar-join-year behavior preserved; 37 read-only synthetic year-basis cases verify January/December hires, year transitions, anniversary boundaries, month clamping and historical receipt preservation. See [GARR-52](#garr-52-cfg-02-local-execution-2026-11-27). | A versioned HR-approved choice of calendar versus anniversary year, effective window, reviewer and matching annual/casual boundary examples are absent from authorized repository sources. No policy activated or ledger entry posted. |
