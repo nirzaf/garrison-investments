@@ -8,6 +8,7 @@ import unicodedata
 from dataclasses import asdict, dataclass, is_dataclass
 from datetime import date, datetime
 from decimal import Decimal
+from functools import lru_cache
 from hashlib import sha256
 from html import escape
 from io import BytesIO
@@ -145,8 +146,12 @@ def _safe_text(value: PdfCell) -> str:
     return raw
 
 
+def _paragraph_markup(value: PdfCell) -> str:
+    return escape(_safe_text(value)).replace("\n", "<br/>")
+
+
 def _paragraph(value: PdfCell, style: ParagraphStyle) -> Paragraph:
-    return Paragraph(escape(_safe_text(value)).replace("\n", "<br/>"), style)
+    return Paragraph(_paragraph_markup(value), style)
 
 
 def _filename(filename: str) -> str:
@@ -231,10 +236,13 @@ def _table_layout(table: PdfTable, width: float) -> LongTable:
         splitLongWords=True,
     )
     weights = table.column_weights or (1,) * len(table.headers)
+    # Status, units and withheld values often repeat across a table. Keep
+    # formatted strings local to this table and give each cell its own layout.
+    markup = lru_cache(maxsize=128)(_paragraph_markup)
     layout = LongTable(
         [
-            [_paragraph(value, header) for value in table.headers],
-            *[[_paragraph(value, cell) for value in row] for row in table.rows],
+            [Paragraph(markup(value), header) for value in table.headers],
+            *[[Paragraph(markup(_text(value)), cell) for value in row] for row in table.rows],
         ],
         colWidths=[width * weight / sum(weights) for weight in weights],
         repeatRows=1,

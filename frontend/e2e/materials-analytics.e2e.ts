@@ -34,6 +34,120 @@ async function signIn(page: Page, account: Account) {
   return { Authorization: `Bearer ${access_token}` };
 }
 
+test('inventory creation retains rejected and unconfirmed data and keeps touch targets reachable', async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const headers = await signIn(page, seed('managing_director'));
+  await page.goto('/materials');
+  const form = page.getByRole('form', { name: 'Storage location', exact: true });
+  const submit = form.getByRole('button', { name: 'Add location', exact: true });
+  const name = form.getByLabel('Location name');
+  const code = form.getByLabel('Location code');
+  const marker = `LOCATION-${randomUUID().slice(0, 8)}`;
+  await name.fill('A');
+  await code.fill(marker);
+  const locationPath = '/api/v1/inventory/locations';
+  const createResponse = () => page.waitForResponse((response) => new URL(response.url()).pathname === locationPath && response.request().method() === 'POST');
+  const invalid = createResponse();
+  await submit.click();
+  expect((await invalid).status()).toBe(422);
+  await expect(form.getByRole('alert')).toBeVisible();
+  await expect(name).toHaveValue('A');
+  await expect(code).toHaveValue(marker);
+
+  await name.fill('Synthetic site store');
+  await form.getByLabel('Location type').selectOption('site_store');
+  const success = createResponse();
+  await submit.click();
+  const created = await success;
+  expect(created.ok()).toBe(true);
+  expect(created.request().postDataJSON()).toEqual({ name: 'Synthetic site store', code: marker, location_type: 'site_store', address: '' });
+  await expect(name).toHaveValue('');
+
+  await page.route('**/api/v1/inventory/locations', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    expect((await route.fetch()).ok()).toBe(true);
+    await route.abort();
+  });
+  const interrupted = `${marker}-interrupted`;
+  await name.fill('Synthetic warehouse');
+  await code.fill(interrupted);
+  await submit.click();
+  await expect(form.getByRole('alert')).toContainText('The result could not be confirmed');
+  await expect(name).toHaveValue('Synthetic warehouse');
+  await expect(code).toHaveValue(interrupted);
+  await expect(submit).toBeDisabled();
+  const locations = await request.get(locationPath, { headers });
+  expect(locations.ok()).toBe(true);
+  const rows: { code: string }[] = await locations.json();
+  expect(rows.filter((row) => row.code === interrupted)).toHaveLength(1);
+
+  const addLine = page.getByRole('button', { name: 'Add line', exact: true });
+  await addLine.click();
+  for (const control of [
+    addLine, page.getByRole('button', { name: 'Remove line 2', exact: true }),
+    page.getByRole('button', { name: 'Record movement', exact: true })
+  ]) {
+    const box = await control.boundingBox();
+    expect(box?.height).toBeGreaterThanOrEqual(44);
+    expect(box?.width).toBeGreaterThanOrEqual(44);
+  }
+});
+
+test('selecting new stock items cancels both obsolete stock reads', async ({ page, request }) => {
+  const headers = await signIn(page, seed('managing_director'));
+  const marker = `STOCK-${randomUUID().slice(0, 8)}`;
+  const supplier = await request.post('/api/v1/suppliers', {
+    headers, data: {
+      name: `Supplier ${marker}`, category: 'Civil', rating: 'A', payment_terms: '30 days',
+      contact_person: 'Test contact', phone: '1234567', email: `${marker}@example.com`,
+      address: 'Test warehouse', tax_registration_number: `TAX-${marker}`,
+      compliance_status: 'compliant'
+    }
+  });
+  expect(supplier.status()).toBe(201);
+  const supplierId: string = (await supplier.json()).id;
+  const entries: { name: string; id: string }[] = [];
+  for (const suffix of ['A', 'B', 'C']) {
+    const name = `${marker} ${suffix}`;
+    const created = await request.post('/api/v1/inventory/items', { headers, data: {
+      name, category: 'Synthetic', item_type: 'consumable', unit: 'Nos', supplier_id: supplierId
+    } });
+    expect(created.status()).toBe(201);
+    entries.push({ name, id: (await created.json()).id });
+  }
+  await page.goto('/materials');
+  await page.getByRole('textbox', { name: 'Search inventory' }).fill(marker);
+  const [final, first, second] = entries;
+  const obsolete = new Set([first.id, second.id].map((id) => `/api/v1/inventory/items/${id}/stock`));
+  const cancelled = new Set<string>();
+  page.on('requestfailed', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (obsolete.has(path)) cancelled.add(path);
+  });
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/v1/inventory/items/*/stock', async (route) => {
+    if (!obsolete.has(new URL(route.request().url()).pathname)) return route.continue();
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    await held;
+    await route.fulfill({ response });
+  });
+  try {
+    for (const entry of [first, second]) {
+      const read = page.waitForRequest((request) => new URL(request.url()).pathname === `/api/v1/inventory/items/${entry.id}/stock`);
+      await page.getByRole('button', { name: new RegExp(entry.name) }).click();
+      await read;
+    }
+    await page.getByRole('button', { name: new RegExp(final.name) }).click();
+    await expect(page.getByRole('heading', { name: `Stock matrix · ${final.name} (Nos)` })).toBeVisible();
+    await expect.poll(() => [...cancelled].sort()).toEqual([...obsolete].sort());
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('heading', { name: `Stock matrix · ${final.name} (Nos)` })).toBeVisible();
+});
+
 test('site supervisors can read price-safe stock but cannot run inventory commands', async ({
   page,
   request
@@ -144,7 +258,7 @@ test('a Managing Director transfers a tagged asset and preserves reserved stock'
   const selected = form.getByRole('combobox', { name: 'Movement item' });
   const from = form.getByRole('combobox', { name: 'From', exact: true });
   const to = form.getByRole('combobox', { name: 'To', exact: true });
-  const quantity = form.getByPlaceholder('Quantity');
+  const quantity = form.getByRole('textbox', { name: 'Quantity', exact: true });
   const record = form.getByRole('button', { name: 'Record movement', exact: true });
   const submit = async (status: number) => {
     const result = page.waitForResponse((response) =>

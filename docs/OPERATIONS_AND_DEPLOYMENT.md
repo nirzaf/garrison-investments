@@ -338,7 +338,43 @@ request that includes a PDF. [Quotation Register](QUOTATIONS.md)
 
 Compare the exact candidate's Actions run with recent runs that cover the same tests. Record queue time, elapsed CI time, the slowest job and steps, cache hits, and total runner time. Pytest reports its ten longest tests and the browser jobs log individual test durations. Look for independent work to run in parallel, repeated setup, and avoidable rebuilds. Record a measured result after each change and confirm the same required checks and test coverage ran.
 
-Three recent successful seven-job main runs establish the current comparison:
+On 2 December 2026, the documentation and skill release `5884320` passed all
+five push CI jobs. The first job started after 3 seconds, CI finished in
+1,123 seconds and the jobs used 2,914 runner seconds in total. Backend shard 2
+was the slowest job at 1,119 seconds, with 1,062 seconds in pytest. Logs showed
+Bun package and Python cache hits. Its browser selector ran the same 22 specs
+as the preceding `057a773` release because the skill's `agents/openai.yaml`
+was an unmapped path. The preceding CI took 1,591 seconds with the same
+workflow and test selection. Hostinger completed deployment in 28 seconds,
+and independent public probes verified readiness, database connectivity, the
+login asset and the service worker. [Candidate CI](https://github.com/nirzaf/garrison-investments/actions/runs/46915950047) · [Comparable CI](https://github.com/nirzaf/garrison-investments/actions/runs/46909003492) · [Deployment](https://github.com/nirzaf/garrison-investments/actions/runs/46919775197).
+
+The browser selector now treats `.agents/skills/garrisons-*/agents/openai.yaml`
+as documentation metadata. Replaying `057a773..5884320` locally selects zero
+browser specs. Mixed changes retain the selection of their other
+paths. The selector change itself selects the full suite. Hosted timing for a
+metadata-only candidate is pending. [Selector regressions](../backend/tests/test_browser_test_selection.py).
+
+The local engineering candidate reweighted the existing two backend shards
+using the 12 longest measured module totals across both JUnit reports from
+CI `46915950047`. Their original pytest case-time sums were 694.438 and
+1,045.442 seconds. Replaying the candidate partition against those same
+recorded cases gives 868.010 and 871.870 seconds, a modeled 16.6% decrease
+in the longer sum. The theoretical equal split of those cases is 869.940
+seconds, so this rebalancing alone cannot deliver the 20% target on that
+workload. These totals exclude runner startup and are distinct from hosted
+job wall time. [Source weights](../backend/tests/conftest.py)
+
+On the same local toolchain and disposable-service setup, intake pytest
+shards took 360.19 and 566.52 seconds. Candidate shards took 315.08 and
+548.93 seconds with one added test and the same 13 ordinary skips. The
+longer local shard decreased 3.1% in this pair of runs. Five matched timing
+trials and clean/warm image build comparisons remain unverified. Required
+job names, triggers, check dependencies, caches, tool pins and uploads
+were preserved. Rollback reverts the test module weights only.
+[Candidate verification](role-parity-audit.md#engineering-completion-verification)
+
+Three earlier successful seven-job main runs establish the historical comparison:
 
 | CI run | First-job queue | Workflow wall time | Slowest job |
 | --- | ---: | ---: | --- |

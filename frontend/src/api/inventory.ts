@@ -107,8 +107,8 @@ export async function createInventoryItem(payload: InventoryItemCreatePayload) {
   return data;
 }
 
-export async function listItemStock(itemId: string) {
-  const { data } = await apiClient.get<StockRecord[]>(`/inventory/items/${itemId}/stock`);
+export async function listItemStock(itemId: string, signal?: AbortSignal) {
+  const { data } = await apiClient.get<StockRecord[]>(`/inventory/items/${itemId}/stock`, { signal });
   return data;
 }
 

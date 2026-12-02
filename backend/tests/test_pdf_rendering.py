@@ -126,10 +126,14 @@ async def test_abandoned_renders_hold_capacity_and_close_their_output(
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         monkeypatch.setattr(pdf_delivery, "_QUEUE_SECONDS", 0.01)
-        with pytest.raises(AppException) as busy:
-            await pdf_delivery.render_pdf_with_limits(spec)
-        assert busy.value.error_code == "PDF_GENERATION_BUSY"
-        assert busy.value.headers == {"Retry-After": "5"}
+        waiting = await asyncio.gather(
+            *(pdf_delivery.render_pdf_with_limits(spec) for _ in range(6)),
+            return_exceptions=True,
+        )
+        for busy in waiting:
+            assert isinstance(busy, AppException)
+            assert busy.error_code == "PDF_GENERATION_BUSY"
+            assert busy.headers == {"Retry-After": "5"}
     finally:
         release.set()
     async with asyncio.timeout(3):

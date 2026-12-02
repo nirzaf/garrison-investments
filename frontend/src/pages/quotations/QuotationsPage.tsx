@@ -376,7 +376,7 @@ function QuotationRegister({
 
   const filtered = Boolean(search.trim() || debouncedSearch || status || dates.from || dates.to);
   const emptyRegister = online && register.isSuccess && register.data.total === 0 && !filtered && offset === 0;
-  const currentRows = online && register.isSuccess ? register.data.items : [];
+  const currentRows = online && register.isSuccess && !register.isFetching ? register.data.items : [];
   const documentRecord = online && documentDetail.isSuccess ? documentDetail.data : undefined;
   const accessDenied = isAccessDenied(documentDetail.error);
   const composeUnavailable = documents?.mode === 'compose' && documentRecord?.can_edit === false;
@@ -396,6 +396,7 @@ function QuotationRegister({
         <PageGuide view="quotations" freshAt={register.dataUpdatedAt} steps={['find',
           canManage && !editor && currentRows.some((row) => row.can_edit) && 'compose',
           canManage && !editor && currentRows.some((row) => row.can_edit && row.attachment) && 'replace',
+          canManage && !editor && currentRows.some((row) => row.can_edit && !row.attachment) && 'attach',
           currentRows.some((row) => Boolean(row.attachment)) && 'pdf',
           currentRows.length > 0 && 'history',
           canManage && !editor && currentRows.some((row) => row.can_edit) && 'edit',

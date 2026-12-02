@@ -6,10 +6,10 @@ import { expect, test, type Page } from '@playwright/test';
 
 test.use({ serviceWorkers: 'block' });
 
-async function signIn(page: Page) {
+async function signIn(page: Page, role = 'managing_director') {
   const account = JSON.parse(execFileSync(
     env.BROWSER_TEST_PYTHON ?? 'python',
-    ['-m', 'tests.browser_fixtures', 'seed', '--role', 'managing_director'],
+    ['-m', 'tests.browser_fixtures', 'seed', '--role', role],
     { cwd: fileURLToPath(new URL('../../backend/', import.meta.url)), encoding: 'utf8' }
   )) as { email: string; password: string };
   await page.goto('/login');
@@ -21,6 +21,20 @@ async function signIn(page: Page) {
   await page.getByLabel('Verification code').fill(code);
   await page.getByRole('button', { name: 'Verify and sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
+}
+
+for (const role of ['managing_director', 'group_project_manager']) {
+  test(`dashboard shows one inline approvals link for ${role}`, async ({ page }) => {
+    await signIn(page, role);
+    await expect(page.getByRole('main').locator('a[href="/approvals"]')).toHaveCount(1);
+    await expect(page.getByRole('navigation', { name: 'Portal navigation' }).getByRole('link', { name: 'Approvals', exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole('main').locator('a[href="/approvals"]')).toHaveCount(1);
+    const feedback = await page.getByRole('button', { name: 'Send feedback', exact: true }).boundingBox();
+    expect(feedback?.height).toBeGreaterThanOrEqual(44);
+    expect(feedback?.width).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  });
 }
 
 test('dashboard distinguishes missing summary and confirmed empty activity', async ({ page }) => {

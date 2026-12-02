@@ -648,7 +648,7 @@ export function SupervisorUpdatePage() {
           <PageGuide view="supervisorUpdate" steps={[
             !selectedProjectId && draftHydrated && projects.length > 0 && 'choose',
             eligibleProject && 'draft', eligibleProject && !isSaving &&
-              (!savedDraft || savedDraft.allowed_actions?.includes('edit')) && 'submit',
+              (!savedDraft || savedDraft.allowed_actions?.includes('submit')) && 'submit',
             currentUpdates.some((update) => update.allowed_actions?.includes('edit')) && 'edit',
             currentUpdates.some((update) => update.allowed_actions?.includes('correct')) && 'correct',
             'history'

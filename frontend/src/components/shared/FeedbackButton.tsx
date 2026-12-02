@@ -19,7 +19,7 @@ export function FeedbackButton({ screen }: { screen: string }) {
         ref={trigger}
         type="button"
         aria-label="Send feedback"
-        className="inline-flex min-h-10 items-center gap-2 rounded-md border border-theme-border px-2.5 text-sm text-theme-text-secondary hover:bg-theme-card-elevated focus-visible:outline-2 focus-visible:outline-brand-600"
+        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-md border border-theme-border px-2.5 text-sm text-theme-text-secondary hover:bg-theme-card-elevated focus-visible:outline-2 focus-visible:outline-brand-600"
         onClick={() => setState('open')}
       >
         <MessageSquare className="size-4" aria-hidden="true" />

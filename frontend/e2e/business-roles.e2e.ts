@@ -530,11 +530,23 @@ test('site registration posts stock only after assigned engineer review and mate
     await directorPage.reload();
     await fulfillment.getByText('Request lines', { exact: true }).click();
     await expect(fulfillment.getByRole('button', { name: 'Issue selected' })).toHaveCount(0);
+    await expect(fulfillment.getByRole('button', { name: 'Reserve selected' })).toBeVisible();
+    const inventoryGuide = directorPage.getByRole('button', { name: 'Guide: Inventory and stores', exact: true });
+    const steps = directorPage.getByRole('region', { name: 'What to do next' });
+    await inventoryGuide.click();
+    await expect(steps).toContainText('Reserve selected');
+    await expect(steps).not.toContainText('Issue selected');
+    await steps.getByRole('button', { name: 'Close guide' }).click();
     const quantity = fulfillment.getByLabel(`Quantity for Browser receipt ${director.projectCode}`);
     await quantity.fill('2');
     await fulfillment.getByRole('button', { name: 'Reserve selected' }).click();
     await expect(fulfillment).toContainText('2.000 reserved');
     await expect(fulfillment.getByRole('button', { name: 'Reserve selected' })).toHaveCount(0);
+    await expect(fulfillment.getByRole('button', { name: 'Issue selected' })).toBeVisible();
+    await inventoryGuide.click();
+    await expect(steps).toContainText('Issue selected');
+    await expect(steps).not.toContainText('Reserve selected');
+    await steps.getByRole('button', { name: 'Close guide' }).click();
     await quantity.fill('2');
     await fulfillment.getByRole('button', { name: 'Issue selected' }).click();
     await expect(fulfillment).toContainText('2.000 issued');
@@ -621,7 +633,7 @@ test('quantity_surveyor submits daily reports via report-options without reports
     await qsPage.getByLabel('Site visitors').fill('None');
     await qsPage.getByLabel('Subcontractors').fill('MEP subcontractor');
     await qsPage.getByLabel('WIR number').fill('GAR-WIR-2026-011');
-    await qsPage.getByPlaceholder('Trade', { exact: true }).fill('Masons');
+    await qsPage.getByRole('textbox', { name: 'Trade for Manpower row 1', exact: true }).fill('Masons');
 
     await qsPage.getByRole('button', { name: 'Save draft' }).click();
     await expect(qsPage.getByText('Daily report draft saved.', { exact: true })).toBeVisible();
@@ -2160,6 +2172,7 @@ test('revoking the HR role clears the open HR workspace and prevents access afte
   expect(employee.status()).toBe(201);
   await page.getByRole('link', { name: 'HR & Workforce', exact: true }).click();
   await page.getByRole('button', { name: 'Directory & Org' }).click();
+  await page.getByLabel('Search employees').fill(marker);
   const employeeRow = page.getByRole('row').filter({ hasText: marker });
   await expect(employeeRow).toBeVisible();
 
@@ -5081,7 +5094,36 @@ test('payroll operators lock a reviewed snapshot and publish its employee paysli
     await persisted.getByRole('combobox', { name: 'Employee for correction' }).selectOption(paymentId);
     await expect(persisted.getByText('PAYROLL-CORRECTION-001 · approved')).toBeVisible();
 
+    const snapshotPath = `/api/v1/hr/payroll/runs/${runId}/snapshot`;
+    const summaryPath = `/api/v1/hr/payroll/runs/${runId}/summary.pdf`;
+    const employeeHeaders = { Authorization: `Bearer ${employeeSession.accessToken}` };
+    const snapshotDenial = await request.get(snapshotPath, { headers: employeeHeaders });
+    const summaryDenial = await request.get(summaryPath, { headers: employeeHeaders });
+    expect(snapshotDenial.status()).toBe(403);
+    expect(summaryDenial.status()).toBe(403);
+    const selectedSnapshot = history.getByRole('article', { name: 'Reviewed payroll snapshot' });
+    await expect(selectedSnapshot.getByText('LKR 90.04', { exact: true })).toBeVisible();
+    const payrollGuide = history.getByRole('button', { name: 'Guide: Payroll', exact: true });
+    await payrollGuide.click();
+    await expect(history.getByText('Use the approved summary PDF for the locked snapshot.')).toBeVisible();
+    await expect(history.getByText('Published payslips are available in each employee’s My HR view.')).toBeVisible();
 
+    // Replay the actual denied responses in the open reviewer view to model access loss mid-review.
+    await checkerPage.route(`**${summaryPath}*`, (route) => route.fulfill({ response: summaryDenial }));
+    await checkerPage.route(`**${snapshotPath}`, (route) => route.fulfill({ response: snapshotDenial }));
+    await selectedSnapshot.getByRole('button', { name: 'Preview approved payroll summary PDF' }).click();
+    const retrySnapshot = history.getByRole('button', { name: 'Retry snapshot' });
+    await expect(retrySnapshot).toBeVisible();
+    await expect(selectedSnapshot).toHaveCount(0);
+    await expect(history.getByText('LKR 90.04', { exact: true })).toHaveCount(0);
+    await payrollGuide.click();
+    await expect(history.getByText('Use a payroll run ID to open a snapshot you are authorized to review.')).toBeVisible();
+    await expect(history.getByText('Use the approved summary PDF for the locked snapshot.')).toHaveCount(0);
+    await expect(history.getByText('Published payslips are available in each employee’s My HR view.')).toHaveCount(0);
+    await checkerPage.unroute(`**${summaryPath}*`);
+    await checkerPage.unroute(`**${snapshotPath}`);
+    await retrySnapshot.click();
+    await expect(selectedSnapshot.getByText('LKR 90.04', { exact: true })).toBeVisible();
 
     await employeePage.getByRole('link', { name: 'My HR', exact: true }).click();
     await employeePage.getByRole('navigation', { name: 'HR self-service sections' })

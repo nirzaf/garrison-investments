@@ -14,6 +14,9 @@ ZERO_SHA_RE = re.compile(r"^0+$")
 
 DOC_PATH_PREFIXES = ("docs/", ".agents/")
 DOC_EXTENSIONS = {".md", ".png", ".jpg", ".jpeg", ".webp", ".svg"}
+PROJECT_SKILL_METADATA_RE = re.compile(
+    r"\.agents/skills/garrisons-[a-z0-9]+(?:-[a-z0-9]+)*/agents/openai\.yaml"
+)
 
 FULL_SUITE_PATH_PARTS = (
     ".github/workflows/",
@@ -227,6 +230,8 @@ def parse_git_diff_nul(payload: bytes) -> list[str]:
 def is_doc_only_path(path: str) -> bool:
     if path == "docs/openapi.json":
         return False
+    if PROJECT_SKILL_METADATA_RE.fullmatch(path):
+        return True
     ext = Path(path).suffix.lower()
     if path.startswith(DOC_PATH_PREFIXES) and ext in DOC_EXTENSIONS:
         return True

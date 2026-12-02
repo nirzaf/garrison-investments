@@ -63,9 +63,12 @@ function DashboardContent() {
   const denied = accessDenied(summary.error);
   const data = denied ? undefined : summary.data;
   const visible = visibleNavigation(user?.permissions ?? [], user?.role ?? '');
-  const quickActions = preferredNavigation(user?.role ?? '', visible).slice(0, 4);
   const destination = (id: string) => visible.find((item) => item.id === id)?.to;
+  const approvalDestination = destination('approvals');
   const reportDestination = destination('reports');
+  const quickActions = preferredNavigation(user?.role ?? '', visible)
+    .filter((item) => item.to !== approvalDestination)
+    .slice(0, 4);
   const metrics = data && (
     <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
       <MetricCard label="Active projects" value={data.active_projects} to={destination('projects')} />
@@ -83,7 +86,7 @@ function DashboardContent() {
         <section className="rounded-lg border border-theme-border bg-theme-card p-4">
           <h2 className="mb-3 font-semibold">My work</h2>
           <div className="flex flex-wrap gap-2">
-            {destination('approvals') && <Link className="button-secondary" to="/approvals">Open approvals</Link>}
+            {approvalDestination && <Link className="button-secondary" to={approvalDestination}>Open approvals</Link>}
             {reportDestination && <Link className="button-secondary" to={reportDestination}>Open reports</Link>}
             <Link className="button-secondary" to="/notifications">Open notifications</Link>
           </div>

@@ -7951,7 +7951,19 @@ class HrWorkforceService:
         if employee_id:
             stmt = stmt.where(HrOffboardingCase.employee_id == employee_id)
         rows = list(await self.session.scalars(stmt.order_by(HrOffboardingCase.created_at.desc())))
-        return [await self._serialize_offboarding_case(r) for r in rows], len(rows)
+        if not rows:
+            return [], 0
+        steps = await self.session.scalars(
+            select(HrClearanceStep)
+            .where(HrClearanceStep.offboarding_case_id.in_(stmt.with_only_columns(HrOffboardingCase.id)))
+            .order_by(HrClearanceStep.department_area)
+        )
+        steps_by_case: dict[UUID, list[HrClearanceStep]] = {}
+        for step in steps:
+            steps_by_case.setdefault(step.offboarding_case_id, []).append(step)
+        return [
+            self._offboarding_case_response(row, steps_by_case.get(row.id, [])) for row in rows
+        ], len(rows)
 
     async def _serialize_offboarding_case(self, case: HrOffboardingCase) -> OffboardingCaseResponse:
         steps = list(
@@ -7961,6 +7973,12 @@ class HrWorkforceService:
                 .order_by(HrClearanceStep.department_area)
             )
         )
+        return self._offboarding_case_response(case, steps)
+
+    @staticmethod
+    def _offboarding_case_response(
+        case: HrOffboardingCase, steps: list[HrClearanceStep]
+    ) -> OffboardingCaseResponse:
         return OffboardingCaseResponse(
             id=case.id,
             employee_id=case.employee_id,

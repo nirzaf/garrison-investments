@@ -367,6 +367,7 @@ export function MaterialRequestForm({
             />
           </label>
           <button
+            className="button-secondary"
             type="button"
             aria-label={`Remove line ${index + 1}`}
             disabled={lines.length === 1 || create.isPending}
@@ -377,7 +378,7 @@ export function MaterialRequestForm({
         </div>
       ))}
       <button
-        className="text-brand-600 underline"
+        className="button-secondary"
         type="button"
         disabled={lines.length >= 100 || create.isPending}
         onClick={() => setLines((current) => [...current, newLine()])}
@@ -618,7 +619,7 @@ export function MaterialRequestReview({
 function RequestLineAvailability({ itemId, locationId }: { itemId: string; locationId: string }) {
   const stock = useQuery({
     queryKey: ['inventory-stock', itemId],
-    queryFn: () => listItemStock(itemId)
+    queryFn: ({ signal }) => listItemStock(itemId, signal)
   });
   const balance = stock.data?.find((row) => row.location_id === locationId);
   if (stock.isPending) return <span>Loading availability…</span>;

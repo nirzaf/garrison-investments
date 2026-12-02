@@ -1498,3 +1498,180 @@ regenerated OpenAPI and TypeScript. The worker guard, evidence tracing and
 manifest updates are separately scoped. No schema or data rollback is needed.
 Offer lineage, protected files, archive state and backup receipts remain in
 their existing stores.
+
+## HR leave refresh follow-up, 2 December 2026
+
+Local and remote `main` started at `588432049b7e99e3d4033eadcea74bc43fc6e4c7`.
+The release skill and operations notes already had local edits. The checkpoint
+preserved those edits before this slice. The binary diff of the two HR components,
+two browser specs, browser selector and selector test has SHA-256
+`3fcfb32d1ea9d35b38e8f49c3fb19070a6dedbfb4f1e7da6099eae43544c0cf5`.
+
+The existing Chrome restoration case failed against the baseline build when a
+reconnect held the fresh leave queue response. The submit button remained enabled
+during that read. Review and routing controls now require a settled successful
+queue read. The restoration dialog belongs to the advertised action and its
+revision. An unchanged revision retains the reason during refresh. A newer
+revision closes the old confirmation even if the action remains available.
+The writer still validates the actor and exact revision under its lock.
+[Leave panel](../frontend/src/pages/hr/HRLeavePanel.tsx) · [Chrome regression](../frontend/e2e/hr-dropdowns.e2e.ts) · [Server checks](../backend/tests/test_hr.py).
+
+In the first broader Chrome run, the role-revocation test stopped at its setup
+assertion. Its employee was outside the first page of an 81-record register.
+The test now uses the directory search to find the fixture before changing the
+role. It still checks that the open record disappears and the denied route makes
+zero protected HR requests. [Role-revocation case](../frontend/e2e/business-roles.e2e.ts).
+
+The backend tests used Python 3.14.7 and disposable PostgreSQL 19 at revision
+`202605310122`, Redis 8.10.1 and Moto 5.2.2. These commands ran from `backend/`.
+The three groups exited 0 with 687, 167 and one pass respectively, with zero
+failures or skips. Pytest took 50.12, 14.53 and 1.33 seconds respectively. The
+later groups emitted existing Celery deprecation warnings.
+
+```sh
+.venv/bin/python -m pytest -q -rs tests/test_browser_test_selection.py \
+  tests/test_release_rollback.py tests/test_release_contract.py \
+  tests/test_hr_leave_actions.py tests/test_hr_leave_accrual.py \
+  tests/test_hr_restricted_permissions.py tests/test_hr_payroll_correction_boundaries.py \
+  tests/test_cfg15_case_boundaries.py tests/test_permissions.py \
+  tests/test_authorization_matrix.py tests/test_role_scope_guards.py
+.venv/bin/python -m pytest -q -rs tests/test_hr_annual_block_basis.py \
+  tests/test_hr_additional_leave_gates.py tests/test_hr_payroll_policy_validation.py \
+  tests/test_hr_payroll_policy_versions.py tests/test_hr_case_scope.py \
+  tests/test_hr_case_retained_boundaries.py
+.venv/bin/python -m pytest -q -rs \
+  tests/test_hr.py::test_leave_route_refresh_persists_current_routes_and_audit_notifications
+```
+
+From `frontend/`, Node 24.19.0 and Bun 1.4.5 passed the frozen install, lint,
+API types check, build and all 165 Vitest tests. Playwright collected 144 tests
+in 22 specs. The following selection ran on a freshly prepared separate browser
+database and passed all 88 cases in 4.6 minutes, with zero failures or skips.
+The restore test checks focus return, a preserved reason during the same-revision
+read and exactly one browser write after explicit confirmation.
+
+```sh
+BROWSER_TEST_PREBUILT=true bun run test:browser --workers=2 \
+  e2e/business-roles.e2e.ts e2e/hr-data-quality.e2e.ts e2e/hr-dropdowns.e2e.ts \
+  e2e/hr-leave-policy.e2e.ts e2e/role-navigation.e2e.ts \
+  e2e/reliability-accessibility.e2e.ts e2e/contextual-guidance.e2e.ts
+```
+
+This slice addresses the leave confirmation refresh case within RBAC-02-04.
+The remaining operation mappings and policy decisions retain their own scope.
+For an application rollback, revert the two HR components together.
+[Policy disposition](HR_COMPLETION_LEDGER.md#implementation-disposition).
+
+## Engineering completion verification
+
+Local and read-only remote `main` both resolved to
+`588432049b7e99e3d4033eadcea74bc43fc6e4c7` on 2 December 2026. The private
+intake checkpoint preserved the ten unstaged edits and the empty index.
+The SHA-256 digests of sorted application, test, generated contract and
+deployment path/content pairs are
+`45aefc8ad2b7a4078b4c461b8f0a06e3ebc4c97c2937951394078b10a1802fa6` (intake)
+and `ed4e77af89fa94436db816b5678cb9f1ecd778e5d03706365e8bda994e1c6592`
+(earlier local candidate). Final formatting in the extracted report section
+produced 128 byte-identical production build files. The tested build
+content digest is
+`a631d53f6003a67f0547bc1292c580ae0aa5cedb28fda9824cde36401b070520`.
+The comparison verified byte equality across 188
+protected paths, including role grants, the independent role fixture,
+technical capabilities, navigation mirrors, locks, migrations, generated
+contracts, CI workflows and release runners. The navigation mirrors also
+matched each other.
+
+The runtime and generated inventories matched the
+[manifest](../backend/tests/rbac_operation_cases.json). It contains 576 HTTP
+operations, 564 OpenAPI operations, 32 business routes, eight technical
+sections, nine technical portal tools, 325 CLI leaves and 22 worker tasks.
+The separate MCP realm counts are seven business and two technical tools.
+The shared session name appears in both realms.
+
+| Scope | Intake | Candidate |
+| --- | ---: | ---: |
+| HTTP case mappings | 75 | 76 |
+| Non-HTTP case mappings | 38 | 38 |
+| Distinct operations with entry evidence | 541 | 541 |
+| Distinct operations with real-record or delivery evidence | 130 | 131 |
+| Distinct operations with explicit status mapping | 101 | 102 |
+| CLI leaves with execution mapping | 22 | 22 |
+| Worker registrations with execution mapping | 22 | 22 |
+
+The sets overlap. The added
+`test_offboarding_register_projects_clearance_in_fixed_queries` case
+checks current HR Manager reads, a filtered existing employee, the
+soft-deleted employee name mask, and HTTP 403 `PERMISSION_DENIED` for a
+real site-supervisor session on the same existing employee. The fixture
+checks ordered clearance at one and 100 cases, fixed SQL totals and absence
+of the denied name. Every one of the 114 manifest case mappings resolved to
+a passed node or passed parameterized nodes in the two backend shard reports.
+This accounts for executed mappings, with the full per-operation
+equivalence-class matrix still partial. Unclosed areas include exact
+record and revision pairs on entry-only routes, remaining valid-record CLI
+leaves, per-tool MCP stale/foreign cases and per-worker retry, input and
+side-effect variations. Finance writes, restricted payroll and case
+permissions, and archive reclamation retain their existing denials.
+
+### Local gates
+
+Disposable PostgreSQL 19.0 was migrated from empty to `202605310122` in
+each database. Each run used an isolated Redis instance, S3-compatible Moto
+store and discarded local SMTP. The backend ran with `LOG_LEVEL=INFO` and
+`LOG_PURGE_ENABLED=false`. The frontend used Node 24.19.0, Bun 1.4.5 and
+Chrome 158.0.8127.108.
+
+| Gate | Execution receipt |
+| --- | --- |
+| Intake focused backend and Chrome | 197 passed in 73.05 s. Chrome 34 passed in about 1.1 min. |
+| Backend `.venv/bin/python -m pytest --collect-only -q` and shard collections | 3,286 nodes. Shards contain 1,879 and 1,407. The union is exact and the intersection empty after normalizing the clock-generated UTC case ID in the comparison only. |
+| Backend `.venv/bin/pytest -q -rs --garrison-shard 1` and `--garrison-shard 2` | Exit 0 each. First shard 1,866 passed, 13 skipped, 315.08 s. Second shard 1,407 passed, zero skipped, 548.93 s. Total 3,273 unique ordinary passes and zero failures. |
+| Focused RBAC, inventory, delivery, HR, archive, recovery and release selection | Exit 0. 681 passed in 260.35 s. These nodes overlap the complete backend execution. |
+| Isolated MCP environment, `python -m pytest -q -rs tests/test_garrisonctl_mcp.py` | Exit 0. Eight passed in 4.46 s, including the stdio subprocess. Seven were skipped in the ordinary environment because the optional MCP SDK is separately pinned. |
+| `RUN_SYNTHETIC_MAINTENANCE_NGINX=1 RUN_FORWARD097_STACK=1 .venv/bin/python -m pytest -q -rs tests/test_maintenance_ingress.py tests/test_forward097_stack.py` | Initial exit 1 with 14 passes and the synthetic Nginx first request failing. The single existing intake case passed on its own. The complete candidate opt-in rerun exited 0 with 15 passes in 194.78 s. Six opt-in nodes were skipped in ordinary pytest. |
+| Backend Ruff, mypy and `scripts/export_openapi.py --check` | Exit 0. Mypy checked 531 source files. OpenAPI matched. |
+| Frontend `bun install --frozen-lockfile`, lint, API type check, unit and production build | Exit 0 each. Vitest 165 passed across 23 files. |
+| Frontend `bun run test:browser --list` and focused changed paths | 150 across 22 specs. Six focused checks passed in 8.9 s before the full run. |
+| `BROWSER_TEST_PREBUILT=true bun run test:browser --workers=2` | Exit 0. 148 ordinary Chrome cases passed and two dedicated custody/recovery cases skipped in 5.8 min. Includes delayed HR policy publishing, PDF and image preview/focus, revised browser action guidance and offline ownership/replay. |
+| Same Playwright command with the ten contract-selected spec paths | Exit 0. 101 passed and one dedicated recovery case skipped in 4.8 min. These cases overlap ordinary Chrome. |
+| Dedicated `SUPPORT_CUSTODY_MODE=single_owner` Playwright invocations with `--workers=1` | Exit 0 in two separate databases. The proposing-session account action passed in 6.8 s. The sole operator backup and isolated restore flow passed in 21.1 s and exercised exact confirmation, cancellation, double click and failure status via the synthetic runner. All 150 unique collected Chrome nodes passed across ordinary and dedicated modes. |
+| Production Compose config, release and recovery shell syntax, navigation comparison and diff whitespace | Exit 0 locally. |
+
+The suite exercised authenticated local backup/restore round trips, corrupt
+manifest rejection, SharePoint publish/fetch retries through a synthetic
+Graph transport, and exact archive-only staging in separate cases. The
+runner wrapper tests cover writer recovery, the same-set retry and an
+owner-triggered backup outside the scheduled window. No single live
+SharePoint or off-host recovery operation is represented by those checks.
+
+Changed-path Prettier comparison found 15 warnings on the same files in
+intake and candidate. The new report section warning was fixed without
+reformatting those files. ESLint, Vitest and the generated-type check were
+rerun after formatting and passed.
+
+The matched timing and behavior evidence is in
+[UI performance](UI_PERFORMANCE_BENCHMARK.md#local-engineering-completion-measurements),
+[UI and accessibility](UI_UX_REFINEMENT.md#local-engineering-completion-candidate),
+[PDF verification](PDF_DOCUMENTS.md#local-engineering-completion-candidate) and
+[pipeline timing](OPERATIONS_AND_DEPLOYMENT.md#review-pipeline-time-on-every-release).
+The local scope remains partial where the matrix exceeds the executed
+scenarios. The checks used synthetic fixtures and did not activate a
+business policy or perform live release, backup or restore operations.
+
+### Release qualification follow-up
+
+The payroll review browser regression reproduced a stale snapshot after
+the PDF and snapshot requests were denied. The test replays real HTTP 403
+responses from the employee fixture in the open reviewer tab. It now
+checks that an unsuccessful refresh clears private amounts, controls and
+record-specific guidance. The authorized retry reopens the same review.
+The focused scenario passed in 25.1 seconds after the fix. The pre-fix
+build failed on the visible snapshot assertion.
+
+The existing MCP test now checks both quotation metadata tools against an
+unrelated account. It also verifies that logout invalidates the session
+lookup and both quotation tools for a previously authorized account.
+All eight tests in the pinned MCP environment passed in 5.58 seconds.
+These additions leave the existing authorization and HTTP contracts in place.
+The measured production build closures were 182,198 gzip bytes for business
+and 88,487 for technical, compared with 182,143 and 88,514 at intake.

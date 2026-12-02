@@ -673,6 +673,15 @@ async function syncQueuedPhoto(
     }
     return 'pending';
   }
+  const markConflict = async (reason: string): Promise<'conflict' | 'pending'> => {
+    // A blocked file cannot be claimed again. Only the current claim may
+    // block it and mark the owning draft for review.
+    if (!(await patchClaim(scope, claim, { status: 'blocked', reason }))) return 'pending';
+    await editReportDraft(scope, claim.localDraftId, (latest) =>
+      latest ? { ...latest, syncState: 'conflict' } : undefined
+    );
+    return 'conflict';
+  };
   let kind: QueuedPhoto['kind'];
   try {
     kind = await rules.classifyQueuedReportFile(claim.file, claim.kind);
@@ -715,13 +724,7 @@ async function syncQueuedPhoto(
       ownerUserId: scope.ownerUserId,
       getReport: (id) => getDailyReport(id, scope)
     }))) {
-      await patchClaim(scope, claim, {
-        status: 'blocked', reason: 'The report changed or is no longer editable.'
-      });
-      await editReportDraft(scope, claim.localDraftId, (latest) =>
-        latest ? { ...latest, syncState: 'conflict' } : undefined
-      );
-      return 'conflict';
+      return markConflict('The report changed or is no longer editable.');
     }
     if (!(await patchClaim(scope, claim, { intent })) || !(await canSync(scope))) return 'pending';
     const uploaded = await uploadEntityFilesWithRevision({
@@ -769,13 +772,8 @@ async function syncQueuedPhoto(
       return 'pending';
     }
     if (failure.state === 'blocked') {
+      if (failure.conflict) return markConflict(failure.reason);
       await patchClaim(scope, claim, { status: 'blocked', reason: failure.reason });
-      if (failure.conflict) {
-        await editReportDraft(scope, claim.localDraftId, (latest) =>
-          latest ? { ...latest, syncState: 'conflict' } : undefined
-        );
-        return 'conflict';
-      }
       return 'blocked';
     }
   }

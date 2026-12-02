@@ -113,6 +113,8 @@ async def test_mcp_authenticated_business_discovery_scope_and_input_validation(
 ):
     memory = pytest.importorskip("mcp.shared.memory")
     owner = await auth(client, "group_project_manager")
+    owner_refresh = client.cookies.get("refresh_token")
+    assert owner_refresh
     outsider = await auth(client, "mep_project_manager")
     response = await create(client, owner, payload(), pdf=pdf("business-mcp.pdf"))
     assert response.status_code == 201
@@ -167,10 +169,27 @@ async def test_mcp_authenticated_business_discovery_scope_and_input_validation(
         assert "untrusted-tool-argument" not in str(invalid)
 
         token.write_text(outsider["Authorization"].split(" ")[1])
-        denied = await mcp.call_tool("garrisons_quotation_status", {"quotation_id": quote_id})
-        assert denied.isError
-        assert denied.structuredContent["errors"][0]["details"]["http_status"] == 404
-        assert denied.structuredContent["data"] is None
+        quotation_tools = ("garrisons_quotation_status", "garrisons_quotation_versions")
+        for name in quotation_tools:
+            denied = await mcp.call_tool(name, {"quotation_id": quote_id})
+            assert denied.isError
+            assert denied.structuredContent["errors"][0]["details"]["http_status"] == 404
+            assert denied.structuredContent["data"] is None
+
+        token.write_text(owner["Authorization"].split(" ")[1])
+        signed_out = await client.post(
+            "/api/v1/auth/logout", headers={"Cookie": f"refresh_token={owner_refresh}"}
+        )
+        assert signed_out.status_code == 200
+        for name, arguments in (
+            ("garrisons_session", {}),
+            *((tool, {"quotation_id": quote_id}) for tool in quotation_tools),
+        ):
+            revoked = await mcp.call_tool(name, arguments)
+            assert revoked.isError and revoked.structuredContent["data"] is None
+            details = revoked.structuredContent["errors"][0]["details"]
+            assert details["http_status"] == 401
+            assert details["error_code"] == "INVALID_TOKEN"
 
 
 @pytest.mark.asyncio

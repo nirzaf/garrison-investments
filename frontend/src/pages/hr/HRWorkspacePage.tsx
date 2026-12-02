@@ -37,7 +37,6 @@ import {
   type OrgChartNode,
   type EmploymentHistoryRecord,
   type EmployeeDetailRecord,
-  type LeaveRequestRecord,
   type EmployeeSensitiveRecord,
   type HrServiceRequestType,
   type HrSchemas,
@@ -52,7 +51,6 @@ import { HRAccessForms, hrInputClass } from './HRAccessForms';
 import { HREmployeePicker } from './HREmployeePicker';
 import { HRSummaryPanel } from './HRSummaryPanel';
 import { HRDirectoryPanel } from './HRDirectoryPanel';
-import { Dialog } from '../../components/shared/Dialog';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
 import { useAuth } from '../../context/useAuth';
 
@@ -202,10 +200,6 @@ export function HRWorkspacePage() {
   const [leaveNeedsAttention, setLeaveNeedsAttention] = useState(false);
   const [leaveOffset, setLeaveOffset] = useState(0);
   const [employeeDataQualityOffset, setEmployeeDataQualityOffset] = useState(0);
-  const [restoreSupervisorRequest, setRestoreSupervisorRequest] =
-    useState<LeaveRequestRecord | null>(null);
-  const [restoreSupervisorReason, setRestoreSupervisorReason] = useState('');
-  const restorationReasonInput = useRef<HTMLTextAreaElement>(null);
   const leaveQueue = useQuery({
     queryKey: [...LEAVE_REQUESTS_KEY, user?.id, leaveStatus, leaveNeedsAttention, leaveOffset],
     queryFn: ({ signal }) => listLeaveRequests({
@@ -1826,11 +1820,7 @@ export function HRWorkspacePage() {
             leaveNeedsAttention={leaveNeedsAttention} pending={pending} leaveDecisionNotes={leaveDecisionNotes}
             setLeaveOffset={setLeaveOffset} setLeaveStatus={setLeaveStatus} setLeaveNeedsAttention={setLeaveNeedsAttention}
             setLeaveDecisionNotes={setLeaveDecisionNotes} setError={setError}
-            onDecision={runLeaveDecision} onFallback={runLeaveFallback} onRefreshRoute={runLeaveRouteRefresh}
-            onRestoreSupervisor={(request) => {
-              setRestoreSupervisorReason('');
-              setRestoreSupervisorRequest(request);
-            }} />
+            onDecision={runLeaveDecision} onFallback={runLeaveFallback} onRefreshRoute={runLeaveRouteRefresh} />
         </div>
       )}
 
@@ -2047,71 +2037,6 @@ export function HRWorkspacePage() {
             )}
           </div>
         </div>
-      )}
-      {restoreSupervisorRequest && (
-        <Dialog
-          open
-          busy={pending}
-          title="Restore the current supervisor"
-          description="Record why this temporary fallback should return to the currently assigned supervisor."
-          initialFocus={restorationReasonInput}
-          onClose={() => {
-            setRestoreSupervisorRequest(null);
-            setRestoreSupervisorReason('');
-          }}
-        >
-            <form
-              className="mt-4 space-y-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const reason = restoreSupervisorReason.trim();
-                if (!reason || pending) return;
-                void runLeaveRouteRefresh(restoreSupervisorRequest.id, {
-                  expected_revision: restoreSupervisorRequest.record_revision,
-                  restoration_reason: reason
-                }).then((succeeded) => {
-                  if (succeeded) {
-                    setRestoreSupervisorRequest(null);
-                    setRestoreSupervisorReason('');
-                  }
-                });
-              }}
-            >
-              <label className="block text-sm">
-                Restoration reason
-                <textarea
-                  ref={restorationReasonInput}
-                  className="mt-1 block w-full rounded border border-theme-border bg-theme-input p-2"
-                  disabled={pending}
-                  maxLength={500}
-                  onChange={(event) => setRestoreSupervisorReason(event.target.value)}
-                  required
-                  rows={3}
-                  value={restoreSupervisorReason}
-                />
-              </label>
-              <div className="flex justify-end gap-2">
-                <button
-                  className="rounded border border-theme-border px-3 py-1.5"
-                  disabled={pending}
-                  onClick={() => {
-                    setRestoreSupervisorRequest(null);
-                    setRestoreSupervisorReason('');
-                  }}
-                  type="button"
-                >
-                  Cancel
-                </button>
-                <button
-                  className="rounded bg-brand-600 px-3 py-1.5 text-white"
-                  disabled={pending || !restoreSupervisorReason.trim()}
-                  type="submit"
-                >
-                  Restore supervisor
-                </button>
-              </div>
-            </form>
-        </Dialog>
       )}
       </Suspense>
     </div>

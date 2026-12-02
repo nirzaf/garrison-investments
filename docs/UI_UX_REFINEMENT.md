@@ -330,3 +330,22 @@ independently, and denied requests suppress cached values. The notification
 badge marks cached counts as stale when a refresh fails. The connectivity
 indicator requires a successful readiness response with both ready status and
 a connected database before it triggers queue recovery.
+
+## Local engineering completion candidate
+
+| Finding | Change and observed browser behavior |
+| --- | --- |
+| DUX-01 | [Report resource rows](../frontend/src/pages/reports/DailyReportFormSections.tsx) give manpower, equipment and material fields persistent labels. Rows retain their identity when another row is removed. The regression checks field-error focus, distinct remove controls, the submitted decimal strings and the saved report. |
+| DUX-02 | [Inventory creation forms](../frontend/src/pages/inventory/InventoryCreateForms.tsx) retain values through a definitive HTTP 422. A lost response after a committed location write refreshes the register, retains the entered values and withholds a second submit. The browser verifies one saved location. The displayed cost unit uses the configured business currency when available. |
+| DUX-03/04 | At 390 CSS pixels the intake measured feedback at 38 × 40, Add line at about 58 × 24 and Record movement at about 154 × 36. Candidate browser assertions require feedback to be at least 44 × 44, and the material and movement actions to be at least 44 high. |
+| DUX-05 | The [dashboard](../frontend/src/pages/dashboard/DashboardPage.tsx) excludes the existing My work approvals destination before selecting quick links. Synthetic directors and assigned GPMs see one inline approvals link and retain the navigation link. |
+| UX-06 | The general reliability suite checks dashboard overflow at 320, 375, 768, 1024 and 1440 CSS pixels in light and dark, drawer keyboard focus and reduced motion. Guidance and document suites exercise dialog Escape, tooltip bounds, separate-tab PDF and inline image preview. The full cross-route contrast, landscape and assistive-technology matrix remains open. |
+| MOD-01 | [DailyReportPage](../frontend/src/pages/reports/DailyReportPage.tsx) owns the form, draft, submission and evidence state. ReportResourceRows renders and edits the three resource collections through one callback. [InventoryPage](../frontend/src/pages/inventory/InventoryPage.tsx) owns scoped reads, movement attempts and refresh; each creation form owns its pending submission and input. HR's existing workspace data hooks and technical and document preview owners were retained. The remaining extraction review across those surfaces is partial. |
+
+The targeted Chrome nodes are in [reports](../frontend/e2e/daily-report.e2e.ts),
+[materials](../frontend/e2e/materials-analytics.e2e.ts) and
+[dashboard readiness](../frontend/e2e/dashboard-readiness.e2e.ts).
+See the [candidate verification](role-parity-audit.md#engineering-completion-verification)
+for the combined run. Revert the report page and its resource section together,
+or the inventory page and its creation forms together. The stored draft format
+and retained document versions need no changes during rollback.

@@ -1,14 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import { ArrowRightLeft, MapPinned, PackagePlus, Warehouse } from 'lucide-react';
+import { ArrowRightLeft } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import {
   cancelMaterialRequest,
-  createAsset,
-  createInventoryItem,
-  createLocation,
   createMovement,
   listAssets,
   listInventoryItemPage,
@@ -20,6 +17,7 @@ import {
   listMovements,
   listSuppliers,
   type InventoryItemRecord,
+  type MaterialRequestRecord,
   type MovementCreatePayload
 } from '../../api/inventory';
 import { getBrowserSession } from '../../api/browserSession';
@@ -27,18 +25,31 @@ import { formatApiError, isAccessDenied } from '../../api/errors';
 import { listProjects } from '../../api/projects';
 import { EmptyState } from '../../components/shared/EmptyState';
 import { Button } from '../../components/shared/Button';
+import { FormField } from '../../components/shared/FormField';
 import { HelpTooltip } from '../../components/help/HelpTooltip';
 import { PageGuide } from '../../components/help/PageGuide';
+import type { GuideStep } from '../../guidance/registry';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 import { useAuth } from '../../context/useAuth';
 import { useBusinessPolicy } from '../../api/businessPolicy';
 import { businessDate } from '../../businessDate';
+import { InventoryAssetForm, InventoryItemForm, InventoryLocationForm } from './InventoryCreateForms';
 import { InventoryRegistrationPanel } from './InventoryRegistrationPanel';
 import { MaterialRequestForm, MaterialRequestReview } from './MaterialRequestControls';
 
 const inventoryPageSize = 20;
 const movementPageSize = 8;
+type MaterialAction = NonNullable<MaterialRequestRecord['allowed_actions']>[number];
+const materialActionSteps = {
+  save_draft: 'draft',
+  submit_correction: 'correct',
+  resubmit: 'resubmit',
+  replace_remainder: 'replaceRemainder',
+  reserve: 'reserve',
+  issue: 'issue',
+  cancel: 'cancel'
+} as const satisfies Record<MaterialAction, GuideStep<'inventory'>>;
 const inventoryViews = [
   ['stock', 'Stock'], ['requests', 'Requests'], ['registrations', 'Registrations'],
   ['assets', 'Assets'], ['movements', 'Movements']
@@ -143,11 +154,12 @@ export function InventoryPage() {
   const selectedItem = pickedItem ?? items.data?.[0];
   const stock = useQuery({
     queryKey: ['inventory-stock', selectedItem?.id],
-    queryFn: () => listItemStock(selectedItem!.id),
+    queryFn: ({ signal }) => listItemStock(selectedItem!.id, signal),
     enabled: Boolean(selectedItem)
   });
+  const visibleBalances = isAccessDenied(stock.error) ? undefined : stock.data;
   const balances =
-    stock.data?.filter((row) => !stockLocation || row.location_id === stockLocation) ?? [];
+    visibleBalances?.filter((row) => !stockLocation || row.location_id === stockLocation) ?? [];
 
   function refreshInventory() {
     for (const key of [
@@ -161,18 +173,6 @@ export function InventoryPage() {
     }
   }
 
-  const createLocationMutation = useMutation({
-    mutationFn: createLocation,
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['inventory-locations'] })
-  });
-  const createItemMutation = useMutation({
-    mutationFn: createInventoryItem,
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['inventory-items'] })
-  });
-  const createAssetMutation = useMutation({
-    mutationFn: createAsset,
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['inventory-assets'] })
-  });
   const createMovementMutation = useMutation({
     mutationFn: ({ payload, key }: MovementAttempt) => createMovement(payload, key),
     onSuccess: () => {
@@ -240,7 +240,7 @@ export function InventoryPage() {
   const requestActions = materialRequests.isSuccess && !materialRequests.isFetching && !focusedRequest.isFetching
     ? new Set(visibleRequests.filter((request) => !focusedRequestId || request.id === focusedRequestId)
         .flatMap((request) => request.allowed_actions ?? []))
-    : new Set<string>();
+    : new Set<MaterialAction>();
 
   return (
     <section className="space-y-6">
@@ -255,10 +255,7 @@ export function InventoryPage() {
               ? 'Stock status unavailable' : `${lowStock.data.length} low stock`}
           </StatusBadge>
           <PageGuide view="inventory" freshAt={materialRequests.dataUpdatedAt} steps={[
-            (requestActions.has('resubmit') || requestActions.has('submit_correction') ||
-              requestActions.has('replace_remainder')) && 'correct',
-            requestActions.has('reserve') && 'reserve',
-            requestActions.has('issue') && 'issue', requestActions.has('cancel') && 'cancel',
+            ...Array.from(requestActions, (action) => materialActionSteps[action]),
             'track', 'stock']} />
         </div>
       </div>
@@ -289,102 +286,13 @@ export function InventoryPage() {
 
       {canManageInventory ? (
         <div className="grid gap-4 lg:grid-cols-2">
-          <form
-            className="rounded-lg border border-theme-border bg-theme-card p-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const form = new FormData(event.currentTarget);
-              createLocationMutation.mutate({
-                name: String(form.get('name')),
-                code: String(form.get('code')),
-                location_type: String(form.get('location_type')),
-                address: String(form.get('address') || '')
-              });
-              event.currentTarget.reset();
-            }}
-          >
-            <h3 className="flex items-center gap-2 text-base font-semibold text-theme-text-primary">
-              <Warehouse className="h-4 w-4" />
-              Storage location
-            </h3>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <input className="form-field" name="name" placeholder="Location name" required />
-              <input className="form-field" name="code" placeholder="Code" required />
-              <select className="form-field" name="location_type">
-                <option value="warehouse">Warehouse</option>
-                <option value="site_store">Site store</option>
-                <option value="project_site">Project site</option>
-              </select>
-              <input className="form-field" name="address" placeholder="Address" />
-            </div>
-            <button className="mt-3 rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
-              Add location
-            </button>
-          </form>
+          <InventoryLocationForm key={requestScope}
+            onRefresh={() => void queryClient.invalidateQueries({ queryKey: ['inventory-locations'] })}
+          />
 
-          <form
-            className="rounded-lg border border-theme-border bg-theme-card p-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const form = new FormData(event.currentTarget);
-              createItemMutation.mutate({
-                name: String(form.get('name')),
-                item_code: String(form.get('item_code') || ''),
-                category: String(form.get('category')),
-                item_type: String(form.get('item_type')),
-                unit: String(form.get('unit')),
-                minimum_stock: String(form.get('minimum_stock') || '0'),
-                reorder_level: String(form.get('reorder_level') || '0'),
-                unit_cost: String(form.get('unit_cost') || '').trim() || null,
-                supplier_id: String(form.get('supplier_id'))
-              });
-              event.currentTarget.reset();
-            }}
-          >
-            <h3 className="flex items-center gap-2 text-base font-semibold text-theme-text-primary">
-              <PackagePlus className="h-4 w-4" />
-              Inventory item
-            </h3>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <input className="form-field" name="name" placeholder="Item name" required />
-              <input className="form-field" name="item_code" placeholder="Code" />
-              <input className="form-field" name="category" placeholder="Category" required />
-              <select className="form-field" name="item_type">
-                <option value="consumable">Consumable</option>
-                <option value="asset">Asset tagged</option>
-              </select>
-              <select className="form-field" name="unit">
-                <option>Nos</option>
-                <option>KG</option>
-                <option>TON</option>
-                <option>SQM</option>
-                <option>bag</option>
-                <option>m</option>
-                <option>m2</option>
-              </select>
-              <input
-                className="form-field"
-                name="unit_cost"
-                placeholder={businessPolicy ? `Unit cost (${businessPolicy.business_currency})` : 'Unit cost'}
-                type="number"
-                min="0"
-                step="0.01"
-              />
-              <input className="form-field" name="minimum_stock" placeholder="Minimum stock" />
-              <input className="form-field" name="reorder_level" placeholder="Reorder level" />
-              <select className="form-field sm:col-span-2" name="supplier_id" required>
-                <option value="">Select supplier</option>
-                {suppliers.data?.map((supplier) => (
-                  <option key={supplier.id} value={supplier.id}>
-                    {supplier.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <button className="mt-3 rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
-              Add item
-            </button>
-          </form>
+          <InventoryItemForm key={requestScope} suppliers={suppliers.data ?? []} currency={businessPolicy?.business_currency}
+            onRefresh={() => void queryClient.invalidateQueries({ queryKey: ['inventory-items'] })}
+          />
         </div>
       ) : null}
 
@@ -451,7 +359,7 @@ export function InventoryPage() {
                   onChange={(event) => setStockLocation(event.target.value)}
                 >
                   <option value="">All locations</option>
-                  {stock.data?.map((row) => (
+                  {visibleBalances?.map((row) => (
                     <option key={row.id} value={row.location_id}>
                       {row.location_name}
                     </option>
@@ -475,7 +383,7 @@ export function InventoryPage() {
               {stock.isPending && <p role="status">Loading stock balances…</p>}
               {stock.isError && (
                 <p role="alert">
-                  {stock.data
+                  {visibleBalances
                     ? 'Unable to refresh stock balances. Showing the last loaded balances.'
                     : 'Unable to load stock balances.'}
                 </p>
@@ -545,8 +453,16 @@ export function InventoryPage() {
                   label="Receipt destination"
                   required
                 />
-                <input className="form-field" name="quantity" placeholder="Quantity" required />
-                <input className="form-field" name="notes" placeholder="Notes" />
+                <FormField label="Quantity" required>
+                  {(control) => (
+                    <input {...control} className="form-field" name="quantity" required />
+                  )}
+                </FormField>
+                <FormField label="Notes">
+                  {(control) => (
+                    <input {...control} className="form-field" name="notes" />
+                  )}
+                </FormField>
               </fieldset>
               {locations.isError && <p role="alert">Unable to load receipt destinations.</p>}
               {movementError?.form === 'receipt' && <p role="alert">{movementError.detail}</p>}
@@ -557,7 +473,8 @@ export function InventoryPage() {
                   movementAttempt?.form === 'movement' ||
                   (!movementAttempt && (locations.isPending || locations.isError))
                 }
-                className="w-full rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+                type="submit"
+                className="form-button w-full"
               >
                 {movementAttempt?.form === 'receipt'
                   ? createMovementMutation.isPending
@@ -572,55 +489,9 @@ export function InventoryPage() {
 
       {canManageInventory ? (
         <div className="grid gap-4 lg:grid-cols-2">
-          <form
-            className="rounded-lg border border-theme-border bg-theme-card p-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const form = new FormData(event.currentTarget);
-              createAssetMutation.mutate({
-                item_id: String(form.get('item_id')),
-                asset_tag: String(form.get('asset_tag')),
-                current_location_id: String(form.get('current_location_id')),
-                condition: String(form.get('condition') || 'good')
-              });
-              event.currentTarget.reset();
-            }}
-          >
-            <h3 className="flex items-center gap-2 text-base font-semibold text-theme-text-primary">
-              <MapPinned className="h-4 w-4" />
-              Asset tracker
-            </h3>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <select className="form-field" name="item_id" required>
-                <option value="">Asset item</option>
-                {items.data
-                  ?.filter((item) => item.item_type === 'asset')
-                  .map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-              </select>
-              <input className="form-field" name="asset_tag" placeholder="Asset tag" required />
-              <select className="form-field" name="current_location_id" required>
-                <option value="">Current location</option>
-                {locations.data?.map((location) => (
-                  <option key={location.id} value={location.id}>
-                    {location.name}
-                  </option>
-                ))}
-              </select>
-              <select className="form-field" name="condition">
-                <option value="good">Good</option>
-                <option value="calibration_due">Calibration due</option>
-                <option value="repair">Repair</option>
-                <option value="damaged">Damaged</option>
-              </select>
-            </div>
-            <button className="mt-3 rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
-              Add asset
-            </button>
-          </form>
+          <InventoryAssetForm key={requestScope} items={items.data ?? []} locations={locations.data ?? []}
+            onRefresh={() => void queryClient.invalidateQueries({ queryKey: ['inventory-assets'] })}
+          />
 
           <form
             aria-label="Record stock movement"
@@ -648,47 +519,71 @@ export function InventoryPage() {
               className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2"
               disabled={movementAttempt !== null}
             >
-              <select aria-label="Movement type" className="form-field" name="movement_type">
-                <option value="transfer">Transfer</option>
-                <option value="issue">Issue</option>
-                <option value="return">Return</option>
-                <option value="consume">Consume</option>
-                <option value="adjustment">Adjustment</option>
-                <option value="wastage">Wastage</option>
-                <option value="damaged">Damaged</option>
-              </select>
-              <select aria-label="Movement item" className="form-field" name="item_id" required>
-                <option value="">Item</option>
-                {items.data?.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-              <select aria-label="Movement asset tag" className="form-field" name="asset_id">
-                <option value="">No asset tag</option>
-                {assets.data?.map((asset) => (
-                  <option key={asset.id} value={asset.id}>
-                    {asset.asset_tag}
-                  </option>
-                ))}
-              </select>
-              <input className="form-field" name="quantity" placeholder="Quantity" required />
+              <FormField label="Movement type">
+                {(control) => (
+                  <select {...control} className="form-field" name="movement_type">
+                    <option value="transfer">Transfer</option>
+                    <option value="issue">Issue</option>
+                    <option value="return">Return</option>
+                    <option value="consume">Consume</option>
+                    <option value="adjustment">Adjustment</option>
+                    <option value="wastage">Wastage</option>
+                    <option value="damaged">Damaged</option>
+                  </select>
+                )}
+              </FormField>
+              <FormField label="Movement item" required>
+                {(control) => (
+                  <select {...control} className="form-field" name="item_id" required>
+                    <option value="">Item</option>
+                    {items.data?.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </FormField>
+              <FormField label="Movement asset tag">
+                {(control) => (
+                  <select {...control} className="form-field" name="asset_id">
+                    <option value="">No asset tag</option>
+                    {assets.data?.map((asset) => (
+                      <option key={asset.id} value={asset.id}>
+                        {asset.asset_tag}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </FormField>
+              <FormField label="Quantity" required>
+                {(control) => (
+                  <input {...control} className="form-field" name="quantity" required />
+                )}
+              </FormField>
               <LocationSelect
                 locations={locations.data ?? []}
                 name="from_location_id"
                 label="From"
               />
               <LocationSelect locations={locations.data ?? []} name="to_location_id" label="To" />
-              <select aria-label="Movement project" className="form-field" name="project_id">
-                <option value="">No project</option>
-                {projects.data?.items.map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.code} - {project.name}
-                  </option>
-                ))}
-              </select>
-              <input className="form-field" name="notes" placeholder="Notes" />
+              <FormField label="Movement project">
+                {(control) => (
+                  <select {...control} className="form-field" name="project_id">
+                    <option value="">No project</option>
+                    {projects.data?.items.map((project) => (
+                      <option key={project.id} value={project.id}>
+                        {project.code} - {project.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </FormField>
+              <FormField label="Notes">
+                {(control) => (
+                  <input {...control} className="form-field" name="notes" />
+                )}
+              </FormField>
             </fieldset>
             {movementError?.form === 'movement' && (
               <p className="mt-3" role="alert">
@@ -696,7 +591,8 @@ export function InventoryPage() {
               </p>
             )}
             <button
-              className="mt-3 rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+              type="submit"
+              className="form-button mt-3"
               disabled={createMovementMutation.isPending || movementAttempt?.form === 'receipt'}
             >
               {movementAttempt?.form === 'movement'
@@ -952,14 +848,16 @@ function LocationSelect({
   required?: boolean;
 }) {
   return (
-    <select aria-label={label} className="form-field" name={name} required={required}>
-      <option value="">{label} location</option>
-      {locations.map((location) => (
-        <option key={location.id} value={location.id}>
-          {location.name}
-        </option>
-      ))}
-    </select>
+    <FormField label={label} required={required}>
+      {(control) => (
+        <select {...control} className="form-field" name={name} required={required}>
+          <option value="">Select location</option>
+          {locations.map((location) => (
+            <option key={location.id} value={location.id}>{location.name}</option>
+          ))}
+        </select>
+      )}
+    </FormField>
   );
 }
 

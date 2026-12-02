@@ -581,3 +581,129 @@ the source-to-copy mapping. Roll back guidance by reverting its scoped
 frontend and documentation changes. Existing dismissal markers are inert
 when the registry no longer references them. They require no storage cleanup
 or changes to records.
+
+## Local engineering completion measurements
+
+The intake includes the ten pre-existing workspace edits on `588432049b7e`.
+These measurements used Mac16,11, Python 3.14.7, PostgreSQL 19.0, Node 24.19.0,
+Bun 1.4.5 and Chrome 158.0.8127.108 with disposable fixtures. Raw samples and
+plans remain in the private verification checkpoint.
+
+### FE-01 and FE-02
+
+Five alternating builds per source produced identical byte counts within each
+variant. The build used [measure-startup](../frontend/scripts/measure-startup.mjs)
+with the production Vite configuration.
+
+| Variant | Business raw / gzip bytes | Technical raw / gzip bytes |
+| --- | ---: | ---: |
+| Intake | 575,635 / 182,143 | 289,266 / 88,514 |
+| Candidate with the four guidance integrations and registry changes reverted | 577,084 / 182,043 | 289,232 / 88,490 |
+| Candidate | 577,609 / 182,210 | 289,232 / 88,488 |
+
+The integrated gzip changes were +0.037% and −0.029%, within the 2% caps.
+Guidance added 167 gzip bytes to the business closure and no raw bytes to
+the technical closure. The technical gzip difference was −2 bytes.
+
+| Report typing workload | Intake scripting | Labeled rows before memoization | Candidate scripting |
+| --- | ---: | ---: | ---: |
+| 1 manpower row | 60.546 ms | 63.345 ms | 56.695 ms |
+| 25 manpower rows | 79.523 ms | 109.140 ms | 42.700 ms |
+| 100 manpower rows | 194.000 ms | 304.000 ms | 43.076 ms |
+
+Each typing sample used 30 interactions after five warmups, 3× Chromium CPU
+throttling and the production build. The 100-row interaction median/p95
+was 16.50/18.00 ms at intake and 16.65/17.40 ms on the candidate. The
+candidate skips rebuilding unchanged resource row markup on edits to other
+fields. The scripting reduction exceeded 20%; the interaction p95 reduction
+was about 3.3%. These CDP timings do not quantify React Profiler commit cost
+or retained heap after garbage collection.
+
+A separate loopback probe used the repository's portal benchmark with
+outbound browser requests disallowed, worker registration blocked for
+the timing comparison and a synthetic WebAuthn authenticator. It alternated
+five fresh contexts per build after one warmup. Routing disables the HTTP
+cache in this probe. The dashboard return is a same-session navigation.
+
+| Probe | Intake median (range), ms | Candidate median (range), ms |
+| --- | ---: | ---: |
+| Cold business login | 56 (52–65) | 52 (51–64) |
+| Verified login to dashboard | 97 (95–98) | 111 (97–215) |
+| Dashboard return | 109 (108–111) | 110 (107–114) |
+| Technical login | 68 (55–71) | 68 (59–71) |
+| Passkey to overview | 116 (114–117) | 115 (114–117) |
+| People & Access first open / return | 50 / 49 | 51 / 49 |
+| Material register before opening history | 633 (629–725) | 632 (627–634) |
+| Material register through history opening | 742 (720–825) | 720 (717–742) |
+
+The login-to-dashboard sample regressed in this probe and included a
+215 ms candidate outlier. API counts stayed at seven during sign-in,
+seven through technical first use and 18 through the collapsed material
+register. Expansion added exactly one history read in each build.
+These short independent samples do not establish a startup latency
+improvement or the requested cross-view p95 target. Ordinary Chrome also
+measured five cold login and five same-session dashboard visits on the
+candidate with medians of 65 and 115 ms.
+
+The document preview probe repeated 30 authorized open and Escape-close
+cycles per build using identical synthetic records. Both builds created and
+revoked exactly 30 Blob URLs during the loops, returned focus to View and
+left zero live preview URLs. This resource counter covers the document
+preview, with heap, timers and other panel lifecycle counts still open.
+
+The stock selection probe resolved valid A and B requests behind a barrier
+and then selected C. Intake left A and B in flight. The candidate canceled
+both and rendered C. The separate unpaged picker and paged item register
+continue to serve different shapes. Initial request count was not reduced
+by the cancellation change.
+
+### DB-01
+
+The offboarding register joins clearance against the same authorized case
+selection in one statement. The fixture used five clearance entries per
+case, compared serialized responses by SHA-256, and counted SQL including
+authentication. Each case size used five warmups and 20 reads per variant.
+
+| Case count | SQL statements, intake → candidate | Median ms | p95 ms | Sample range ms |
+| ---: | --- | --- | --- | --- |
+| 1 | 6 → 6 | 4.386 → 4.872 | 5.562 → 5.248 | 3.935–7.401 → 4.067–5.601 |
+| 25 | 30 → 6 | 8.987 → 5.234 | 28.237 → 5.651 | 8.457–36.113 → 5.061–5.668 |
+| 100 | 105 → 6 | 23.690 → 9.474 | 25.679 → 10.730 | 21.915–102.186 → 8.389–11.403 |
+
+`EXPLAIN (ANALYZE, BUFFERS)` on 100 cases showed the clearance sort
+returning five rows in one loop with eight shared hits per representative
+intake query. The batched sort returned 500 rows in one loop with ten hits.
+Both samples had zero shared reads. Exact responses matched for all three
+sizes. Single-row median rose by 0.486 ms. Retaining the batched statement
+removes the page-size dependent round trips without an index or migration.
+Separate transaction-span and matched workload probes for the other domains
+remain open.
+
+### PWA-01 and contextual help
+
+A foreground upload received the real stale-revision HTTP 409 after its
+IndexedDB claim had been replaced. Intake marked the draft conflicted from
+the departed claim. The candidate preserved the saved draft, the replacement
+claim and the original file, with zero resulting photos. The foreground and
+worker both require a successful current-claim update before marking conflict.
+The current database version, ownership, claim expiry and retry rules remain
+compatible. The claim test uses a deterministic replacement. A separate
+Chrome probe switched the actual intake and candidate production assets on
+one loopback origin. It interrupted the new worker's install with a failed
+shell asset, verified the previous controller and cached shell remained
+active, and activated the candidate with two old tabs open. The queued file
+survived both transitions. With the app tabs closed, standalone sync saved
+exactly one report and one file. That probe passed in 9.3 s. The remaining
+old/new asset combinations and other browser engines remain open.
+
+| Finding | Candidate disposition |
+| --- | --- |
+| HLP-05 | Existing hover, inline guide, fallback, contrast-mode and geometry cases cover representative routes. A complete hydration layout-shift survey remains open. |
+| HLP-06 | Inventory help maps every typed request action from the current projection. Supervisor submission help uses the returned submit action. Browser evidence includes reserve followed by issue. Per-action review, revision and scope-loss variants remain open. |
+| HLP-07 | Quotation help distinguishes a permitted first attachment and withholds record help during refresh. Frozen payroll status copy uses the existing authorized snapshot surface. The complete attachment/payroll/offer/onboarding state matrix remains open. |
+| HLP-11 | All five controlled builds showed no growth in the technical closure when adding guidance. The business addition and integrated closure costs are recorded above. |
+
+Revert affected UI, guide or offline modules as a group with their existing
+worker assets where relevant. Leave IndexedDB, queued payloads and dismissed
+hints in place. Revert the offboarding SELECT and serializer change together;
+no database schema rollback is involved.

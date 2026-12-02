@@ -43,6 +43,65 @@ async function signIn(page: Page, account: TestAccount) {
   return { Authorization: `Bearer ${access_token}` };
 }
 
+test('report resource labels keep row identity, validation focus, and submitted values', async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const account = seed('seed');
+  const headers = await signIn(page, account);
+  await page.goto('/reports/daily');
+  await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption(account.projectId);
+  for (const [label, value] of [
+    ['Work area / location', 'East wing'], ['Work completed', 'Installed formwork.'],
+    ['Next-day plan', 'Inspect formwork.'], ['Weather', 'Sunny'], ['Site visitors', 'None'],
+    ['Subcontractors', 'None'], ['WIR number', 'Not required']
+  ]) {
+    await page.getByLabel(label, { exact: true }).fill(value);
+  }
+
+  await page.getByLabel('Trade for Manpower row 1').fill('Temporary row');
+  await page.getByRole('button', { name: 'Add manpower', exact: true }).click();
+  const secondTrade = page.getByLabel('Trade for Manpower row 2');
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  await expect(secondTrade).toHaveAttribute('aria-invalid', 'true');
+  await expect(secondTrade).toBeFocused();
+  await secondTrade.fill('Carpenter');
+  const retainedInput = await secondTrade.elementHandle();
+  await page.getByLabel('Count for Manpower row 2').fill('3');
+  await page.getByLabel('Overtime hours for Manpower row 2').fill('2.00');
+  await page.getByRole('button', { name: 'Remove Manpower row 1' }).click();
+  await expect(page.getByLabel('Trade for Manpower row 1')).toHaveValue('Carpenter');
+  expect(await retainedInput?.evaluate((input) => input === document.activeElement)).toBe(true);
+
+  await page.getByRole('button', { name: 'Add equipment', exact: true }).click();
+  await page.getByLabel('Equipment for Equipment row 1').fill('Lift');
+  await page.getByLabel('Quantity for Equipment row 1').fill('2');
+  await page.getByLabel('Hours used for Equipment row 1').fill('4.00');
+  await page.getByLabel('Remarks for Equipment row 1').fill('Inspection complete');
+  await page.getByRole('button', { name: 'Add material', exact: true }).click();
+  await page.getByLabel('Material for Material row 1').fill('Cement');
+  await page.getByLabel('Unit for Material row 1').fill('bag');
+  await page.getByLabel('Quantity for Material row 1').fill('6.00');
+  await page.getByLabel('Remarks for Material row 1').fill('East wing');
+  const draftWrite = page.waitForRequest((request) => new URL(request.url()).pathname === '/api/v1/reports' && request.method() === 'POST');
+  const submit = page.waitForResponse((reply) => /\/api\/v1\/reports\/[^/]+\/submit$/.test(reply.url()) && reply.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Submit report', exact: true }).click();
+  expect((await draftWrite).postDataJSON()).toMatchObject({
+    manpower_entries: [{ trade: 'Carpenter', count: 3, overtime_hours: '2.00' }],
+    equipment_entries: [{ equipment_name: 'Lift', quantity: 2, hours_used: '4.00', remarks: 'Inspection complete' }],
+    material_consumption: [{ material_name: 'Cement', unit: 'bag', quantity: '6.00', remarks: 'East wing' }]
+  });
+  expect((await submit).status()).toBe(200);
+  const result = await request.get('/api/v1/reports', { headers, params: { project_id: account.projectId } });
+  expect(result.ok()).toBe(true);
+  const reports: Reports = await result.json();
+  expect(reports.total).toBe(1);
+  expect(reports.items[0]).toMatchObject({
+    status: 'submitted',
+    manpower_entries: [{ trade: 'Carpenter', count: 3, overtime_hours: '2.00' }],
+    equipment_entries: [{ equipment_name: 'Lift', quantity: 2, hours_used: '4.00', remarks: 'Inspection complete' }],
+    material_consumption: [{ material_name: 'Cement', unit: 'bag', quantity: '6.000', remarks: 'East wing' }]
+  });
+});
+
 test('offline report photos and verified supervisor evidence survive rejection and resubmission', async ({
   browser,
   page,
@@ -149,7 +208,7 @@ test('offline report photos and verified supervisor evidence survive rejection a
   await page.getByLabel('Site visitors').fill('None');
   await page.getByLabel('Subcontractors').fill('None');
   await page.getByLabel('WIR number').fill('Not required');
-  await page.getByPlaceholder('Trade', { exact: true }).fill('Carpenter');
+  await page.getByRole('textbox', { name: 'Trade for Manpower row 1', exact: true }).fill('Carpenter');
   await page.getByLabel('Attachment file names').fill('inspection-notes.pdf');
   await page.getByRole('checkbox', { name: /Linked supervisor evidence/ }).check();
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));

@@ -1,9 +1,10 @@
 import type { UseQueryResult } from '@tanstack/react-query';
-import type { Dispatch, SetStateAction } from 'react';
+import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { HrSchemas, LeaveRequestRecord, listLeaveRequests } from '../../api/hr';
 import { isAccessDenied, normalizeApiError } from '../../api/errors';
 import { ApiErrorNotice } from '../../components/shared/ApiErrorNotice';
 import { Button } from '../../components/shared/Button';
+import { Dialog } from '../../components/shared/Dialog';
 import { EmptyState } from '../../components/shared/EmptyState';
 import { HelpTooltip } from '../../components/help/HelpTooltip';
 import { PageGuide } from '../../components/help/PageGuide';
@@ -16,6 +17,95 @@ function leaveDecisionTimestamp(value: string) {
     dateStyle: 'medium',
     timeStyle: 'short'
   }).format(new Date(value));
+}
+
+function RestoreLeaveSupervisor({
+  request,
+  pending,
+  actionsDisabled,
+  onRestore
+}: {
+  request: LeaveRequestRecord;
+  pending: boolean;
+  actionsDisabled: boolean;
+  onRestore: (id: string, payload: HrSchemas['LeaveRouteRefreshRequest']) => Promise<boolean>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const reasonInput = useRef<HTMLTextAreaElement>(null);
+
+  function close() {
+    setOpen(false);
+    setReason('');
+  }
+
+  return (
+    <>
+      <button
+        className="rounded border border-theme-border px-2 py-1"
+        disabled={actionsDisabled}
+        onClick={() => setOpen(true)}
+        type="button"
+      >
+        Restore current supervisor
+      </button>
+      {open && (
+        <Dialog
+          open
+          busy={pending}
+          title="Restore the current supervisor"
+          description="Record why this temporary fallback should return to the currently assigned supervisor."
+          initialFocus={reasonInput}
+          onClose={close}
+        >
+          <form
+            className="mt-4 space-y-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (actionsDisabled || !reason.trim()) return;
+              void onRestore(request.id, {
+                expected_revision: request.record_revision,
+                restoration_reason: reason.trim()
+              }).then((succeeded) => {
+                if (succeeded) close();
+              });
+            }}
+          >
+            <label className="block text-sm">
+              Restoration reason
+              <textarea
+                ref={reasonInput}
+                className="mt-1 block w-full rounded border border-theme-border bg-theme-input p-2"
+                disabled={pending}
+                maxLength={500}
+                onChange={(event) => setReason(event.target.value)}
+                required
+                rows={3}
+                value={reason}
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button
+                className="rounded border border-theme-border px-3 py-1.5"
+                disabled={pending}
+                onClick={close}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="rounded bg-brand-600 px-3 py-1.5 text-white"
+                disabled={actionsDisabled || !reason.trim()}
+                type="submit"
+              >
+                Restore supervisor
+              </button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+    </>
+  );
 }
 
 export function HRLeavePanel({
@@ -32,8 +122,7 @@ export function HRLeavePanel({
   setError,
   onDecision,
   onFallback,
-  onRefreshRoute,
-  onRestoreSupervisor
+  onRefreshRoute
 }: {
   leaveQueue: UseQueryResult<Awaited<ReturnType<typeof listLeaveRequests>>>;
   leaveOffset: number;
@@ -52,11 +141,12 @@ export function HRLeavePanel({
     fallback: string
   ) => void;
   onFallback: (id: string, payload: HrSchemas['LeaveFallbackRequest'], fallback: string) => void;
-  onRefreshRoute: (id: string, payload: HrSchemas['LeaveRouteRefreshRequest']) => void;
-  onRestoreSupervisor: (record: LeaveRequestRecord) => void;
+  onRefreshRoute: (id: string, payload: HrSchemas['LeaveRouteRefreshRequest']) => Promise<boolean>;
 }) {
   const queueData = isAccessDenied(leaveQueue.error) ? undefined : leaveQueue.data;
-  const queueActions = leaveQueue.isSuccess && !leaveQueue.isFetching && !leaveQueue.isPlaceholderData
+  const actionsReady = leaveQueue.isSuccess && leaveQueue.fetchStatus === 'idle' && !leaveQueue.isPlaceholderData;
+  const actionsDisabled = pending || !actionsReady;
+  const queueActions = actionsReady
     ? new Set(leaveQueue.data.items.flatMap((item) => item.allowed_actions ?? []))
     : new Set<string>();
   return (
@@ -172,7 +262,7 @@ export function HRLeavePanel({
                 {lr.allowed_actions?.includes('approve') && (
                   <button
                     className="rounded bg-brand-600 px-2 py-1 text-white"
-                    disabled={pending}
+                    disabled={actionsDisabled}
                     onClick={() =>
                       void onDecision(
                         lr.id,
@@ -188,7 +278,7 @@ export function HRLeavePanel({
                 {lr.allowed_actions?.includes('reject') && (
                   <button
                     className="rounded border border-theme-border px-2 py-1"
-                    disabled={pending || !leaveDecisionNotes[lr.id]?.trim()}
+                    disabled={actionsDisabled || !leaveDecisionNotes[lr.id]?.trim()}
                     onClick={() =>
                       void onDecision(
                         lr.id,
@@ -215,6 +305,7 @@ export function HRLeavePanel({
                   className="mt-2 flex flex-wrap items-end gap-2"
                   onSubmit={(event) => {
                     event.preventDefault();
+                    if (actionsDisabled) return;
                     const fields = new FormData(event.currentTarget);
                     const reasonCode = String(
                       fields.get('reason_code')
@@ -261,7 +352,7 @@ export function HRLeavePanel({
                   </label>
                   <button
                     className="rounded border border-theme-border px-2 py-1"
-                    disabled={pending}
+                    disabled={actionsDisabled}
                     type="submit"
                   >
                     Route to HR
@@ -270,20 +361,19 @@ export function HRLeavePanel({
               </details>
             )}
           {lr.allowed_actions?.includes('restore_supervisor') && (
-            <button
-              className="rounded border border-theme-border px-2 py-1"
-              disabled={pending}
-              onClick={() => onRestoreSupervisor(lr)}
-              type="button"
-            >
-              Restore current supervisor
-            </button>
+            <RestoreLeaveSupervisor
+              key={lr.record_revision}
+              request={lr}
+              pending={pending}
+              actionsDisabled={actionsDisabled}
+              onRestore={onRefreshRoute}
+            />
           )}
           {lr.allowed_actions?.includes('refresh_route') &&
             !lr.allowed_actions?.includes('restore_supervisor') && (
               <button
                 className="rounded border border-theme-border px-2 py-1"
-                disabled={pending}
+                disabled={actionsDisabled}
                 onClick={() =>
                   void onRefreshRoute(lr.id, {
                     expected_revision: lr.record_revision
@@ -301,7 +391,7 @@ export function HRLeavePanel({
                 className="mt-2 flex flex-wrap items-end gap-2"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  if (pending) return;
+                  if (actionsDisabled) return;
                   const reason = String(new FormData(event.currentTarget).get('reason')).trim();
                   void onDecision(
                     lr.id,
@@ -320,7 +410,7 @@ export function HRLeavePanel({
                 </label>
                 <button
                   className="rounded border border-theme-border px-2 py-1"
-                  disabled={pending}
+                  disabled={actionsDisabled}
                   type="submit"
                 >
                   Confirm reversal

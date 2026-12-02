@@ -14,29 +14,21 @@ import pytest
 from starlette.routing import compile_path
 from starlette.types import Receive, Scope, Send
 
-# Module test times from both backend reports in CI run 43902036278, rounded
-# to the nearest 100 ms. Keep measured weights for modules above three seconds.
+# Twelve longest modules in the combined JUnit reports for CI run 46915950047.
+# Durations include fixture setup and teardown, rounded to the nearest 100 ms.
 SLOW_MODULE_MS = {
-    "tests/test_capture_recovery_wrapper.py": 168_500,
-    "tests/test_hr.py": 37_800,
-    "tests/test_release_rollback.py": 25_800,
-    "tests/test_scope_authorization.py": 23_500,
-    "tests/test_authorization_matrix.py": 22_300,
-    "tests/test_daily_reports.py": 15_500,
-    "tests/test_auth.py": 12_200,
-    "tests/test_photos.py": 10_800,
-    "tests/test_session_revocation.py": 10_400,
-    "tests/test_inventory.py": 8_800,
-    "tests/test_idempotency.py": 8_200,
-    "tests/test_projects.py": 7_400,
-    "tests/test_report_payment_concurrency.py": 6_400,
-    "tests/test_garrisonctl.py": 5_000,
-    "tests/test_repair_offline_duplicates.py": 4_900,
-    "tests/test_documents.py": 4_900,
-    "tests/test_release_contract.py": 4_200,
-    "tests/test_inventory_accounting.py": 4_200,
-    "tests/test_delegation_guards.py": 3_900,
-    "tests/test_supervisor_updates.py": 3_300,
+    "tests/test_so05_approval_entrypoint.py": 390_000,
+    "tests/test_support_business_actions.py": 94_000,
+    "tests/test_rbac_operation_parity.py": 68_700,
+    "tests/test_hr.py": 61_100,
+    "tests/test_capture_recovery_wrapper.py": 58_000,
+    "tests/test_inventory.py": 51_600,
+    "tests/test_daily_reports.py": 49_000,
+    "tests/test_hr_scheduled_leave_accrual.py": 43_800,
+    "tests/test_so03_attendance_locks.py": 43_100,
+    "tests/test_garrisonctl.py": 32_400,
+    "tests/test_authorization_matrix.py": 31_400,
+    "tests/test_projects.py": 31_100,
 }
 
 

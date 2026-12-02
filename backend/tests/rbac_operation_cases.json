@@ -6263,6 +6263,37 @@
   },
   "cases": [
     {
+      "id": "RBAC-HR-OFFBOARDING-REGISTER-SCOPE",
+      "operations": [
+        "GET /api/v1/hr/offboarding"
+      ],
+      "actor": "HR Manager and site supervisor with real separate sessions",
+      "scope": "Full HR register and one employee filtered by the existing employee ID",
+      "state": "Completed synthetic cases with clearance history, including a soft-deleted employee",
+      "policy": "Independent role matrix hr:offboarding:manage and existing filtered offboarding register contract",
+      "expected": "HR Manager gets exact ordered cases, clearance steps and masked deleted-employee name. Site supervisor receives PERMISSION_DENIED for the same existing employee.",
+      "test": "tests/test_rbac_action_projections.py::test_offboarding_register_projects_clearance_in_fixed_queries",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "GET /api/v1/hr/offboarding": [
+          200,
+          403
+        ]
+      },
+      "scenario": {
+        "class": "record_denied",
+        "revision": "Read-only operation with no mutation revision",
+        "effects": "Returns clearance history with bounded SQL and no write. Denied result contains no employee name.",
+        "disposition": "executed_pass",
+        "error_codes": {
+          "GET /api/v1/hr/offboarding": {
+            "403": "PERMISSION_DENIED"
+          }
+        }
+      }
+    },
+    {
       "id": "RBAC-SOLE-RECOVERY-OPERATOR-DENIED",
       "operations": [
         "GET /api/v1/support/recovery/sets",

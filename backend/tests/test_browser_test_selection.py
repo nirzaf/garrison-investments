@@ -11,6 +11,7 @@ from scripts.select_browser_tests import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+SKILL_METADATA_PATH = ".agents/skills/garrisons-release-engineer/agents/openai.yaml"
 
 
 def test_parse_git_diff_nul_includes_both_sides_of_rename_and_deletions() -> None:
@@ -37,6 +38,35 @@ def test_documentation_only_change_returns_explicit_not_selected_reason() -> Non
     assert result.mode == "none"
     assert result.specs == []
     assert result.reason == "not selected: documentation-only"
+
+
+def test_project_skill_metadata_is_documentation_only() -> None:
+    result = select_specs(
+        REPO_ROOT,
+        event="push",
+        changed_paths=["docs/OPERATIONS_AND_DEPLOYMENT.md", SKILL_METADATA_PATH],
+    )
+    assert result.mode == "none"
+    assert result.specs == []
+    assert result.reason == "not selected: documentation-only"
+
+
+def test_project_skill_metadata_does_not_override_other_paths() -> None:
+    change = "frontend/e2e/reliability-accessibility.e2e.ts"
+    result = select_specs(REPO_ROOT, event="push", changed_paths=[SKILL_METADATA_PATH, change])
+    assert result.mode == "selected"
+    assert result.specs == ["reliability-accessibility.e2e.ts"]
+
+    for path in [
+        ".agents/skills/garrisons-release-engineer/agents/other.yaml",
+        ".agents/skills/unknown/agents/openai.yaml",
+        ".github/workflows/ci.yml",
+        "docs/openapi.json",
+        "frontend/public/sw.js",
+    ]:
+        result = select_specs(REPO_ROOT, event="push", changed_paths=[SKILL_METADATA_PATH, path])
+        assert result.mode == "full", path
+        assert result.specs == available_e2e_specs(REPO_ROOT)
 
 
 def test_openapi_doc_change_falls_back_to_full_suite() -> None:

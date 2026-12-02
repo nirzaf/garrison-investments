@@ -67,3 +67,11 @@ The authenticated CLI and MCP checks used actual portal routes for the sole reco
 | Backend static checks | `ruff check .` and `mypy .` exited 0. `uv pip check` passed in the optional environment. `garrisonctl --version` reported `1.1.0`. CLI help and the MCP argument parser ran successfully. |
 | Contract checks | `APP_ENV=test .venv/bin/python scripts/export_openapi.py --check` and `bun run api:types:check` exited 0. The navigation mirrors matched. |
 | Scope and release checks | Production Compose validation, shell syntax checks, relative documentation links, `graphify update .` and `git diff --check` passed during local verification. |
+
+### Engineering candidate compatibility check
+
+The local engineering candidate on `588432049b7e` retained CLI 1.1.0,
+325 registered leaves, the generated API contract and both MCP realm
+inventories. The eight separately pinned MCP tests passed, including the
+stdio process. This candidate introduces no CLI or MCP contract update.
+[Current execution receipts and remaining scenarios](role-parity-audit.md#engineering-completion-verification)

@@ -60,7 +60,7 @@ import {
 import { useAuth } from '../../context/useAuth';
 import { createEmptyPayload, emptyPayload, extraValue, formHasDraftContent, parseRefs, reportForm,
   withManpowerTotals, type ReportExtraField } from './dailyReportForm';
-import { DynamicRows, Field, RemoveButton, ReportMetadata, SectionHeader } from './DailyReportFormSections';
+import { Field, ReportMetadata, ReportResourceRows, SectionHeader, type OnResourceRowsChange } from './DailyReportFormSections';
 import { DailyReportDraftStatus, type DraftStatus } from './DailyReportDraftStatus';
 
 const ReportPdfCopyBody = lazy(() => import('./PdfEvidenceActions')
@@ -98,6 +98,8 @@ export function DailyReportPage() {
   const [supervisorUpdates, setSupervisorUpdates] = useState<SupervisorUpdateRecord[]>([]);
   const [form, setForm] = useState(createEmptyPayload);
   const projectInput = useRef<HTMLSelectElement>(null);
+  const reportFormElement = useRef<HTMLFormElement>(null);
+  const focusInvalid = useRef(false);
   const [reportResult, setReportResult] = useState<{ scope: OfflineScope; projectId: string; items: DailyReportRecord[] }>();
   const visibleReportResult = reportResult?.projectId === form.project_id && sameScope(scope, reportResult.scope)
     ? reportResult : undefined;
@@ -135,6 +137,19 @@ export function DailyReportPage() {
   const [uploadPending, setUploadPending] = useState(false);
   const uploadInProgress = useRef(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const changeResourceRows = useCallback<OnResourceRowsChange>((key, rows) => {
+    setForm((current) => {
+      const next = { ...current, [key]: rows };
+      const editingManpower = key === 'manpower_entries' && rows.length <= current.manpower_entries.length;
+      return editingManpower ? withManpowerTotals(next) : next;
+    });
+  }, []);
+  useEffect(() => {
+    if (focusInvalid.current) {
+      focusInvalid.current = false;
+      reportFormElement.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    }
+  }, [errors]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedReportId, setSavedReportId] = useState<string | null>(null);
@@ -529,8 +544,9 @@ export function DailyReportPage() {
     if (form.manpower_entries.some((entry) => !entry.trade.trim())) {
       nextErrors.manpower_entries = 'Every manpower row needs a trade.';
     }
+    focusInvalid.current = Object.keys(nextErrors).length > 0;
     setErrors(nextErrors);
-    return Object.keys(nextErrors).length === 0;
+    return !focusInvalid.current;
   }
 
   function buildPayload(): DailyReportPayload {
@@ -1120,7 +1136,7 @@ export function DailyReportPage() {
           copyDraftText={handleCopyDraftText} saveDraft={handleSaveDraft}
           removeQueuedUpload={handleRemoveQueuedUpload} retryQueuedUploads={handleRetryQueuedUploads}
           checkDraftAccess={handleCheckDraftAccess} />
-        {draftHydrated && <form className="space-y-4" onSubmit={submitReport}>
+        {draftHydrated && <form ref={reportFormElement} className="space-y-4" onSubmit={submitReport}>
           {!form.project_id && <GuideHint view="dailyReports" eligible={canChooseProject}
             focusTarget={() => projectInput.current?.focus({ preventScroll: true })} />}
           <ReportMetadata form={form} projects={projects} errors={errors} projectInputRef={projectInput}
@@ -1276,188 +1292,12 @@ export function DailyReportPage() {
             </div>
           </section>
 
-          <DynamicRows
-            addLabel="Add manpower"
-            error={errors.manpower_entries}
-            render={(entry, index) => (
-              <div className="grid gap-3 md:grid-cols-[1fr_120px_140px_auto]">
-                <input
-                  className="form-field"
-                  onChange={(event) =>
-                    updateRow('manpower_entries', index, { ...entry, trade: event.target.value })
-                  }
-                  placeholder="Trade"
-                  value={entry.trade}
-                />
-                <input
-                  className="form-field"
-                  min="0"
-                  onChange={(event) =>
-                    updateRow('manpower_entries', index, {
-                      ...entry,
-                      count: Number(event.target.value)
-                    })
-                  }
-                  type="number"
-                  value={entry.count}
-                />
-                <input
-                  className="form-field"
-                  min="0"
-                  onChange={(event) =>
-                    updateRow('manpower_entries', index, {
-                      ...entry,
-                      overtime_hours: event.target.value
-                    })
-                  }
-                  type="number"
-                  value={entry.overtime_hours}
-                />
-                <RemoveButton onClick={() => removeRow('manpower_entries', index)} />
-              </div>
-            )}
-            rows={form.manpower_entries}
-            title="Manpower"
-            onAdd={() =>
-              setForm({
-                ...form,
-                manpower_entries: [
-                  ...form.manpower_entries,
-                  { trade: '', count: 0, overtime_hours: '0' }
-                ]
-              })
-            }
-          />
-
-          <DynamicRows
-            addLabel="Add equipment"
-            render={(entry, index) => (
-              <div className="grid gap-3 md:grid-cols-[1fr_100px_120px_1fr_auto]">
-                <input
-                  className="form-field"
-                  onChange={(event) =>
-                    updateRow('equipment_entries', index, {
-                      ...entry,
-                      equipment_name: event.target.value
-                    })
-                  }
-                  placeholder="Equipment"
-                  value={entry.equipment_name}
-                />
-                <input
-                  className="form-field"
-                  min="0"
-                  onChange={(event) =>
-                    updateRow('equipment_entries', index, {
-                      ...entry,
-                      quantity: Number(event.target.value)
-                    })
-                  }
-                  type="number"
-                  value={entry.quantity}
-                />
-                <input
-                  className="form-field"
-                  min="0"
-                  onChange={(event) =>
-                    updateRow('equipment_entries', index, {
-                      ...entry,
-                      hours_used: event.target.value
-                    })
-                  }
-                  type="number"
-                  value={entry.hours_used}
-                />
-                <input
-                  className="form-field"
-                  onChange={(event) =>
-                    updateRow('equipment_entries', index, {
-                      ...entry,
-                      remarks: event.target.value
-                    })
-                  }
-                  placeholder="Remarks"
-                  value={entry.remarks ?? ''}
-                />
-                <RemoveButton onClick={() => removeRow('equipment_entries', index)} />
-              </div>
-            )}
-            rows={form.equipment_entries}
-            title="Equipment"
-            onAdd={() =>
-              setForm({
-                ...form,
-                equipment_entries: [
-                  ...form.equipment_entries,
-                  { equipment_name: '', quantity: 0, hours_used: '0', remarks: '' }
-                ]
-              })
-            }
-          />
-
-          <DynamicRows
-            addLabel="Add material"
-            render={(entry, index) => (
-              <div className="grid gap-3 md:grid-cols-[1fr_90px_120px_1fr_auto]">
-                <input
-                  className="form-field"
-                  onChange={(event) =>
-                    updateRow('material_consumption', index, {
-                      ...entry,
-                      material_name: event.target.value
-                    })
-                  }
-                  placeholder="Material"
-                  value={entry.material_name}
-                />
-                <input
-                  className="form-field"
-                  onChange={(event) =>
-                    updateRow('material_consumption', index, {
-                      ...entry,
-                      unit: event.target.value
-                    })
-                  }
-                  placeholder="Unit"
-                  value={entry.unit}
-                />
-                <input
-                  className="form-field"
-                  min="0"
-                  onChange={(event) =>
-                    updateRow('material_consumption', index, {
-                      ...entry,
-                      quantity: event.target.value
-                    })
-                  }
-                  type="number"
-                  value={entry.quantity}
-                />
-                <input
-                  className="form-field"
-                  onChange={(event) =>
-                    updateRow('material_consumption', index, {
-                      ...entry,
-                      remarks: event.target.value
-                    })
-                  }
-                  placeholder="Remarks"
-                  value={entry.remarks ?? ''}
-                />
-                <RemoveButton onClick={() => removeRow('material_consumption', index)} />
-              </div>
-            )}
-            rows={form.material_consumption}
-            title="Material Consumption"
-            onAdd={() =>
-              setForm({
-                ...form,
-                material_consumption: [
-                  ...form.material_consumption,
-                  { material_name: '', unit: '', quantity: '0', remarks: '' }
-                ]
-              })
-            }
+          <ReportResourceRows
+            manpower={form.manpower_entries}
+            equipment={form.equipment_entries}
+            materials={form.material_consumption}
+            manpowerError={errors.manpower_entries}
+            onRowsChange={changeResourceRows}
           />
 
           <section className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">
@@ -1652,28 +1492,6 @@ export function DailyReportPage() {
     </div>
   );
 
-  function updateRow<
-    K extends keyof Pick<
-      DailyReportPayload,
-      'manpower_entries' | 'equipment_entries' | 'material_consumption'
-    >
-  >(key: K, index: number, value: DailyReportPayload[K][number]) {
-    const rows = [...form[key]];
-    rows[index] = value;
-    const nextForm = { ...form, [key]: rows };
-    setForm(key === 'manpower_entries' ? withManpowerTotals(nextForm) : nextForm);
-  }
-
-  function removeRow<
-    K extends keyof Pick<
-      DailyReportPayload,
-      'manpower_entries' | 'equipment_entries' | 'material_consumption'
-    >
-  >(key: K, index: number) {
-    const rows = form[key].filter((_, rowIndex) => rowIndex !== index);
-    const nextForm = { ...form, [key]: rows };
-    setForm(key === 'manpower_entries' ? withManpowerTotals(nextForm) : nextForm);
-  }
 }
 
 function Alert({ message, tone }: { message: string; tone: 'error' | 'success' }) {

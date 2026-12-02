@@ -65,7 +65,7 @@ async function fillReport(page: Page, projectId: string, text: string) {
   await page.getByLabel('Site visitors').fill('None');
   await page.getByLabel('Subcontractors').fill('None');
   await page.getByLabel('WIR number').fill('Not required');
-  await page.getByPlaceholder('Trade', { exact: true }).fill('Carpenter');
+  await page.getByRole('textbox', { name: 'Trade for Manpower row 1', exact: true }).fill('Carpenter');
 }
 
 async function queueReport(
@@ -621,6 +621,93 @@ test('an invalid legacy queued file stays local with a removable reason', async 
   await issues.getByRole('button', { name: 'Remove queued file invalid.jpg' }).click();
   await expect(issues).toHaveCount(0);
   expect(await ownedRecordCount(page, 'ownedPhotoQueue')).toBe(0);
+});
+
+test('a replaced upload claim cannot mark the draft as conflicted', async ({ page, context, request }) => {
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(window, 'SyncManager');
+    Object.defineProperty(Navigator.prototype, 'locks', { value: undefined });
+  });
+  const account = seed();
+  const token = await signIn(page, account);
+  await queueReport(page, context, account.projectId, 'Original draft', 'claim.jpg');
+
+  let markUpload!: () => void;
+  let releaseUpload!: () => void;
+  const uploadStarted = new Promise<void>((resolve) => { markUpload = resolve; });
+  const held = new Promise<void>((resolve) => { releaseUpload = resolve; });
+  await page.route('**/api/v1/photos/upload', async (route) => {
+    markUpload();
+    await held;
+    const response = await route.fetch();
+    expect(response.status()).toBe(409);
+    expect((await response.json()).error_code).toBe('DAILY_REPORT_REVISION_CONFLICT');
+    await route.fulfill({ response });
+  });
+  await context.setOffline(false);
+  try {
+    await uploadStarted;
+    const [report] = await getReports(request, token, account.projectId);
+    const endpoint = `/api/v1/reports/${report.id}`;
+    const headers = { Authorization: `Bearer ${token}` };
+    const saved = await (await request.get(endpoint, { headers })).json();
+    const updated = await request.put(endpoint, {
+      headers, data: { ...saved, expected_revision: report.revision, work_completed: 'Current server draft' }
+    });
+    expect(updated.ok()).toBe(true);
+
+    const replacementId = await page.evaluate(() => new Promise<string>((resolve, reject) => {
+      const opening = indexedDB.open('garrisons-offline');
+      opening.onerror = () => reject(opening.error);
+      opening.onsuccess = () => {
+        const db = opening.result;
+        const tx = db.transaction('ownedPhotoQueue', 'readwrite');
+        const store = tx.objectStore('ownedPhotoQueue');
+        const rows = store.getAll();
+        const claimId = crypto.randomUUID();
+        rows.onsuccess = () => {
+          const [row] = rows.result;
+          if (row?.status !== 'syncing' || !row.claimId) { tx.abort(); return; }
+          store.put({ ...row, claimId, claimedAt: new Date().toISOString() });
+        };
+        tx.oncomplete = () => { db.close(); resolve(claimId); };
+        tx.onabort = () => { db.close(); reject(tx.error ?? new Error('No active upload claim')); };
+      };
+    }));
+    await page.evaluate(() => {
+      window.addEventListener('photo-queue-sync-complete', () => {
+        document.documentElement.dataset.syncObserved = 'yes';
+      }, { once: true });
+    });
+    releaseUpload();
+    await expect(page.locator('html')).toHaveAttribute('data-sync-observed', 'yes');
+    const state = await page.evaluate(() => new Promise<{
+      claimId: string; fileName: string; state: string;
+    }>((resolve, reject) => {
+      const opening = indexedDB.open('garrisons-offline');
+      opening.onerror = () => reject(opening.error);
+      opening.onsuccess = () => {
+        const db = opening.result;
+        const tx = db.transaction(['ownedPhotoQueue', 'ownedReportDrafts'], 'readonly');
+        const files = tx.objectStore('ownedPhotoQueue').getAll();
+        const drafts = tx.objectStore('ownedReportDrafts').getAll();
+        tx.oncomplete = () => {
+          db.close();
+          resolve({ claimId: files.result[0].claimId, fileName: files.result[0].file.name,
+            state: drafts.result[0].syncState });
+        };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    }));
+    expect(state).toEqual({ claimId: replacementId, fileName: 'claim.jpg', state: 'saved' });
+    const photos = await request.get('/api/v1/photos', {
+      headers, params: { entity_type: 'daily_report', entity_id: report.id }
+    });
+    expect(photos.ok()).toBe(true);
+    expect((await photos.json()).items).toEqual([]);
+  } finally {
+    releaseUpload();
+  }
 });
 
 for (const locking of ['Web Locks', 'IndexedDB claims'] as const) {

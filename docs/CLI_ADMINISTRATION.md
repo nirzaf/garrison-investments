@@ -1391,6 +1391,12 @@ record. After a transient error, call the read again explicitly. These tools
 return metadata. Use the private file commands for bytes and the owning portal
 for reviewed actions. [MCP tool protocol](https://modelcontextprotocol.io/specification/2025-11-25/server/tools).
 
+The local engineering candidate verified the current 325-leaf command
+registry and eight MCP tests, including stdio startup in the pinned
+optional environment. The explicit execution inventory covers 22 CLI
+leaves. The remaining command cases retain their existing verification
+scope. [Candidate verification](role-parity-audit.md#engineering-completion-verification)
+
 ## Restricted material reconciliation (SO-06)
 
 Use the existing database diagnostic from `backend/`, only with separately

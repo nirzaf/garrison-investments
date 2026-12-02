@@ -853,6 +853,13 @@ test('HR restores a temporary leave fallback through the advertised reasoned act
   const seeded = seedDirectReportLeave(supervisorAccount.email, workerAccount.email);
   const hrLogin = await signIn(page, hrAccount);
   const headers = { Authorization: `Bearer ${hrLogin.accessToken}` };
+  const leaveRequestPath = `/api/v1/hr/leave/requests/${seeded.id}`;
+  const restorePath = `${leaveRequestPath}/route-refresh`;
+  const fallbackDetails = {
+    reason_code: 'manager_temporarily_unavailable',
+    reason: 'Synthetic browser fixture temporary absence',
+    until: seeded.leaveDate
+  };
 
   const pending = await request.get('/api/v1/hr/leave/requests', {
     headers,
@@ -866,13 +873,11 @@ test('HR restores a temporary leave fallback through the advertised reasoned act
   const current = pendingItems.find((item) => item.id === seeded.id);
   expect(current).toBeDefined();
 
-  const fallback = await request.post(`/api/v1/hr/leave/requests/${seeded.id}/fallback`, {
+  const fallback = await request.post(`${leaveRequestPath}/fallback`, {
     headers,
     data: {
-      reason_code: 'manager_temporarily_unavailable',
-      reason: 'Synthetic browser fixture temporary absence',
-      expected_revision: current!.record_revision,
-      until: seeded.leaveDate
+      ...fallbackDetails,
+      expected_revision: current!.record_revision
     }
   });
   expect(fallback.status()).toBe(200);
@@ -896,10 +901,39 @@ test('HR restores a temporary leave fallback through the advertised reasoned act
   const dialog = page.getByRole('dialog', { name: 'Restore the current supervisor' });
   const reason = dialog.getByRole('textbox', { name: 'Restoration reason' });
   const restoreButton = dialog.getByRole('button', { name: 'Restore supervisor', exact: true });
+  let browserRestorations = 0;
+  page.on('request', (event) => {
+    if (new URL(event.url()).pathname === restorePath && event.method() === 'POST') {
+      browserRestorations++;
+    }
+  });
   await expect(restoreButton).toBeDisabled();
   await reason.fill('Synthetic reviewed restoration reason');
+
+  await page.context().setOffline(true);
+  await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+  let markRefreshing!: () => void;
+  const refreshing = new Promise<void>((resolve) => { markRefreshing = resolve; });
+  let releaseRefresh!: () => void;
+  const heldRefresh = new Promise<void>((resolve) => { releaseRefresh = resolve; });
+  await page.route(/\/api\/v1\/hr\/leave\/requests\?/, async (route) => {
+    markRefreshing();
+    await heldRefresh;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await page.context().setOffline(false);
+    await refreshing;
+    await expect(restoreButton).toBeDisabled();
+    await expect(reason).toHaveValue('Synthetic reviewed restoration reason');
+    expect(browserRestorations).toBe(0);
+  } finally {
+    releaseRefresh();
+  }
+  await expect(restoreButton).toBeEnabled();
+
   const routeRefresh = page.waitForResponse((response) =>
-    new URL(response.url()).pathname === `/api/v1/hr/leave/requests/${seeded.id}/route-refresh` &&
+    new URL(response.url()).pathname === restorePath &&
     response.request().method() === 'POST'
   );
   await restoreButton.click();
@@ -917,6 +951,45 @@ test('HR restores a temporary leave fallback through the advertised reasoned act
     assigned_supervisor_user_id: seeded.supervisorUserId,
     record_revision: fallbackBody.record_revision + 1
   }));
+
+  const nextFallback = await request.post(`${leaveRequestPath}/fallback`, {
+    headers,
+    data: { ...fallbackDetails, expected_revision: fallbackBody.record_revision + 1 }
+  });
+  expect(nextFallback.status()).toBe(200);
+  const openRevision = (await nextFallback.json()).record_revision as number;
+  await page.reload();
+  const openRestore = requestRow.getByRole('button', { name: 'Restore current supervisor' });
+  await openRestore.click();
+  await reason.fill('Reason reviewed against the previous revision');
+  await page.context().setOffline(true);
+  await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+
+  const restoredElsewhere = await request.post(restorePath, {
+    headers,
+    data: { expected_revision: openRevision, restoration_reason: 'Synthetic independent action' }
+  });
+  expect(restoredElsewhere.status()).toBe(200);
+  const latestFallback = await request.post(`${leaveRequestPath}/fallback`, {
+    headers,
+    data: { ...fallbackDetails, expected_revision: openRevision + 1 }
+  });
+  expect(latestFallback.status()).toBe(200);
+  expect(await latestFallback.json()).toMatchObject({
+    record_revision: openRevision + 2,
+    allowed_actions: expect.arrayContaining(['restore_supervisor'])
+  });
+
+  await page.context().setOffline(false);
+  await expect(dialog).toHaveCount(0);
+  await openRestore.click();
+  await expect(reason).toHaveValue('');
+  await expect(reason).toBeFocused();
+  await expect(restoreButton).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(openRestore).toBeFocused();
+  expect(browserRestorations).toBe(1);
 });
 
 test('HR reviews private employee data-quality findings and opens the existing record', async ({

@@ -64,7 +64,7 @@ export function HRPayroll({ actorId, canPrepare, canRead, canApprove }: Props) {
     retry: false
   });
   const run = setup.data?.runs.find((item) => item.id === selected);
-  const reviewed = canRead ? snapshot.data : undefined;
+  const reviewed = canRead && snapshot.isSuccess ? snapshot.data : undefined;
   const roster = rosterInput.trim().toLowerCase().split(/[\s,]+/).sort();
   const validRoster = roster.every((id) => uuid.test(id)) &&
     roster.length <= 1000 && new Set(roster).size === roster.length;
@@ -246,7 +246,11 @@ export function HRPayroll({ actorId, canPrepare, canRead, canApprove }: Props) {
                 <h3 className="font-semibold">Review a payroll snapshot</h3>
                 <HelpTooltip topic="payrollSnapshot" />
               </div>
-              <PageGuide view="hrPayroll" steps={['read']} />
+              <PageGuide view="hrPayroll" freshAt={snapshot.dataUpdatedAt} steps={['read',
+                snapshot.isSuccess && !snapshot.isFetching && reviewed?.status === 'calculated' && 'pending',
+                snapshot.isSuccess && !snapshot.isFetching && reviewed?.status === 'approved' && 'approved',
+                snapshot.isSuccess && !snapshot.isFetching && Boolean(reviewed?.payslips_published_at) && 'published'
+              ]} />
             </div>
             <label className="block">Payroll run ID<input className={hrInputClass} name="run" pattern={uuidPattern} required /></label>
             <button className={hrButtonClass} type="submit" disabled={pending}>Open snapshot by ID</button>

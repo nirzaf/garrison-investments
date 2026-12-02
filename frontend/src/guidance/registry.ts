@@ -159,7 +159,10 @@ export const guideContent = {
     steps: {
       stock: 'Find stock by location under Inventory items.',
       track: 'Use Request lifecycle to track accessible requests.',
-      correct: 'Find the correction action under Submission and decision history.',
+      draft: 'Save unfinished changes from the request editor.',
+      correct: 'Open the correction editor under Submission and decision history.',
+      resubmit: 'Review the requested changes and give a reason before resubmitting.',
+      replaceRemainder: 'Use Replace unissued remainder to keep the existing issued quantities.',
       reserve: 'Open Request lines and enter the quantities before choosing Reserve selected.',
       issue: 'Enter the issued quantities in Request lines, then choose Issue selected.',
       cancel: 'Use Cancel request only if you want to close that request.'
@@ -216,7 +219,10 @@ export const guideContent = {
   hrPayroll: {
     label: 'Payroll',
     steps: {
-      read: 'Use a payroll run ID to open a snapshot you are authorized to review.'
+      read: 'Use a payroll run ID to open a snapshot you are authorized to review.',
+      pending: 'Review the frozen inputs on the snapshot awaiting independent approval.',
+      approved: 'Use the approved summary PDF for the locked snapshot.',
+      published: 'Published payslips are available in each employee’s My HR view.'
     }
   },
   myHr: {
@@ -236,6 +242,7 @@ export const guideContent = {
       pdf: 'Use Preview PDF or Download PDF on a quotation with an attachment.',
       create: 'Use Add quotation to record an issued quotation and its current status.',
       edit: 'Use Edit on an editable record to update the client response.',
+      attach: 'Use Attach PDF on an editable quotation without an attachment.',
       replace: 'Use Replace PDF on an editable record to attach its updated copy.',
       compose: 'Use Compose PDF to preview explicit items and save a new version.',
       history: 'Use PDF history to view the record summary and retained versions.'

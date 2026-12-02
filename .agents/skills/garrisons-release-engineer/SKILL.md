@@ -15,14 +15,31 @@ Apply the shared [repository instructions](../../../AGENTS.md) first.
 
 For preflight run `bash -n deploy/hostinger-release.sh` and backend pytest `tests/test_release_rollback.py tests/test_release_contract.py`. Report exact-SHA CI, deployment and independent readiness separately.
 
-For changes to routes, capabilities, CLI commands or worker registrations, review
-the runtime inventory and the domain parity tests together. Check explicit route
-counts, recorded scenarios and authorization denials for added entry points. Run
-both suites from `backend/` against the [disposable verification services](../../../README.md#verification).
+Before committing changes to routes, capabilities, CLI commands or worker
+registrations, review the runtime inventory and the domain parity tests together.
+Check explicit route counts, recorded scenarios and authorization denials for
+added entry points. Run both suites from `backend/` against the [disposable verification services](../../../README.md#verification).
 
 ```sh
 .venv/bin/pytest -q -rs tests/test_rbac_operation_parity.py tests/test_rbac_domain_parity.py
 ```
+
+Before pushing, preview browser coverage from the repository root. Set `base`
+to the verified remote tip and `head` to the candidate commit.
+
+```sh
+python3 backend/scripts/select_browser_tests.py --event push --base "$base" --head "$head"
+```
+
+Read `mode` and `reason`, then confirm both in the CI selection artifact.
+Project skill descriptors at `.agents/skills/garrisons-*/agents/openai.yaml`
+follow documentation selection. Changes to shared code, workflows, generated
+contracts or the selector itself still select the full suite.
+
+Rebuild the production frontend before running focused browser tests with
+`BROWSER_TEST_PREBUILT=true` after a source change. If reusing a previous
+build for a formatting-only change, compare all built files by hash and
+rerun the focused test on the same bytes.
 
 Inspect the failed job and its JUnit report or Playwright trace before selecting
 a recovery. Reproduce deterministic failures and verify the focused correction

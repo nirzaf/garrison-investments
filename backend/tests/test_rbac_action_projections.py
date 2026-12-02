@@ -1,13 +1,14 @@
 """Verify RBAC-02 server-authoritative action projections, parity, and bounded query counts."""
 
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import event, select
 
 from app.database import AsyncSessionLocal, engine
+from app.models.hr import HrClearanceStep, HrEmployee, HrOffboardingCase
 from app.models.inventory import InventoryRegistration, StorageLocation
 from app.models.project_member import ProjectMember
 from app.models.supervisor_update import SupervisorUpdate
@@ -60,6 +61,89 @@ async def _user_by_token(client, token: str) -> User:
         user = await session.get(User, UUID(me["id"]))
         assert user is not None
         return user
+
+
+async def test_offboarding_register_projects_clearance_in_fixed_queries() -> None:
+    await skip_if_database_unavailable()
+    path = "/api/v1/hr/offboarding"
+    areas = ("site", "store_inventory", "it_admin", "finance_accounts", "hr")
+    stamp = datetime(2026, 1, 1, tzinfo=UTC)
+    seed = uuid4().hex[:8]
+
+    async with create_test_client() as client:
+        hr_token = await login_for_token(client, *(await create_user("hr_manager")))
+        supervisor_token = await login_for_token(client, *(await create_user("site_supervisor")))
+        headers = {"Authorization": f"Bearer {hr_token}"}
+        initial = await client.get(path, headers=headers)
+        assert initial.status_code == 200
+        earlier_count = initial.json()["total"]
+        expected: dict[str, dict] = {}
+        counts = []
+
+        for start, stop in ((0, 1), (1, 100)):
+            async with AsyncSessionLocal() as session:
+                for index in range(start, stop):
+                    employee_id, case_id = uuid4(), uuid4()
+                    name = f"Synthetic offboarding {seed} {index}"
+                    created_at = stamp + timedelta(minutes=index)
+                    session.add(HrEmployee(
+                        id=employee_id,
+                        employee_code=f"OFF-{seed}-{index}",
+                        first_name="Synthetic",
+                        last_name=f"Offboarding {index}",
+                        full_name=name,
+                        deleted_at=stamp if index == 0 else None,
+                    ))
+                    await session.flush()
+                    session.add(HrOffboardingCase(
+                        id=case_id,
+                        employee_id=employee_id,
+                        last_working_date=stamp.date(),
+                        separation_type="resignation",
+                        status="completed",
+                        created_at=created_at,
+                    ))
+                    await session.flush()
+                    session.add_all(HrClearanceStep(
+                        offboarding_case_id=case_id,
+                        department_area=area,
+                        title=f"Clearance {area}",
+                        status="cleared",
+                    ) for area in areas)
+                    expected[str(case_id)] = {
+                        "employee_id": str(employee_id),
+                        "employee_name": name if index else None,
+                        "status": "completed",
+                    }
+                await session.commit()
+
+            with count_queries() as statements:
+                reply = await client.get(path, headers=headers)
+            counts.append(statements["count"])
+            assert reply.status_code == 200, reply.text
+            payload = reply.json()
+            assert payload["total"] == earlier_count + stop
+            cases = [row for row in payload["items"] if row["id"] in expected]
+            assert [row["id"] for row in cases] == list(reversed(expected))
+            for row in cases:
+                assert {key: row[key] for key in expected[row["id"]]} == expected[row["id"]]
+                assert [step["department_area"] for step in row["steps"]] == sorted(areas)
+                assert all(step["offboarding_case_id"] == row["id"] for step in row["steps"])
+
+        assert counts[0] == counts[1]
+        scoped = await client.get(
+            path, params={"employee_id": cases[0]["employee_id"]}, headers=headers
+        )
+        assert scoped.status_code == 200
+        assert scoped.json() == {"items": [cases[0]], "total": 1}
+        denied = await client.get(
+            path,
+            params={"employee_id": cases[0]["employee_id"]},
+            headers={"Authorization": f"Bearer {supervisor_token}"},
+        )
+        assert denied.status_code == 403
+        assert denied.json()["error_code"] == "PERMISSION_DENIED"
+        assert cases[0]["employee_name"] not in denied.text
 
 
 async def test_inventory_registration_allowed_actions_parity_and_query_bound() -> None:

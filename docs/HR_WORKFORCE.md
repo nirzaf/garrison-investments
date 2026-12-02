@@ -352,6 +352,10 @@ roster and evidence.
   reports that routing issue instead of approving it automatically.
   Leave projections expose actor-specific `allowed_actions` and current route
   status; HR decision, fallback and route-refresh receipts use the same projection.
+  The leave queue pauses decisions and routing changes while it refreshes. A
+  supervisor restoration confirmation stays open with its reason while the
+  request refreshes at the same revision. When the revision or eligibility
+  changes, the confirmation closes so HR can review the current assignment.
   HR sees final actor/time and the current eligible supervisor's display name.
   Self-service shows only the employee's result/time; supervisor queues contain
   scheduling fields, status and revision, without leave type, reason or attachments.
@@ -801,6 +805,10 @@ calculation still apply. If an approved term changes, prepare a new run
 in the same open period. The earlier snapshot stays available for review.
 The approver can publish payslips from the same view. Linked employees
 then see their own statement in **My HR**.
+
+If the portal can no longer read the selected snapshot, it clears the
+amounts, source evidence, and record-specific guidance from the view.
+Select **Retry snapshot** to reopen the review after a successful read.
 
 Before calculation, select **Review time and leave inputs** with the
 intended roster. The portal shows unresolved source records or the

@@ -158,3 +158,34 @@ approved acceptance procedure.
 
 Check the current candidate's CI, exact deployment receipt, and public
 readiness separately from these synthetic checks.
+
+### Local engineering completion candidate
+
+[The renderer](../backend/app/services/pdf_rendering.py) reuses validated
+paragraph markup for repeated text within one table, with a 128-entry bound.
+ReportLab still creates and lays out each cell using the existing style.
+Five alternating pure-render trials per fixture used the same source settings
+and deterministic output. All 20 pairs matched by SHA-256.
+
+| Synthetic input | Pages / bytes | Intake median (range), ms | Candidate median (range), ms | Peak traced Python allocations, intake → candidate |
+| --- | ---: | ---: | ---: | ---: |
+| One row | 1 / 2,301 | 1.681 (1.646–1.849) | 1.704 (1.657–1.733) | 382,782 → 382,278 bytes |
+| 100 rows | 6 / 11,513 | 38.419 (38.135–39.065) | 37.570 (36.981–37.928) | 1,895,397 → 1,882,016 bytes |
+| 1,000 rows | 51 / 94,420 | 468.058 (465.905–480.552) | 458.633 (455.692–498.534) | 18,583,702 → 18,479,046 bytes |
+| Portrait and landscape evidence | 2 / 5,025 | 4.373 (4.154–4.404) | 4.432 (4.302–4.709) | 651,194 → 650,247 bytes |
+
+The allocation samples ran separately with one tracing run per fixture.
+Text checks confirmed repeated headers, exact decimal precision and missing
+values. Raster review covered a page of the 51-page fixture and the evidence
+pages. The 100-row speed difference was small but consistent across these
+samples. Single-row and evidence medians were slightly higher, and the
+1,000-row ranges overlap.
+
+The [renderer tests](../backend/tests/test_pdf_rendering.py) occupy both
+render slots, submit six more requests and assert the existing busy contract.
+The focused run also includes authorized document and photo delivery, report,
+quotation and archive/restore regressions. The complete per-adapter raster,
+end-to-end render latency and revocation matrix remains open. This change
+keeps `garrisons-print-v1`, limits, hashes and already-issued bytes. Reverting
+the formatter and compatible tests requires no regeneration or restoration
+of retained files. [Candidate checks](role-parity-audit.md#engineering-completion-verification)
