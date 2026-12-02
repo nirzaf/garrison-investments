@@ -13,13 +13,14 @@ from app.config import get_settings
 from app.database import AsyncSessionLocal, engine
 from app.models.daily_report import DailyReport
 from app.models.idempotency_record import IdempotencyRecord
+from app.models.inventory import StorageLocation
 from app.models.photo import Photo
 from app.models.project import Project
 from app.models.user import User
 from app.services.auth_service import AuthService
 from app.services.photo_service import PhotoService
 from app.services.report_service import ReportService
-from app.services.storage_service import minio_client
+from app.services.storage_service import minio_client, run_storage_operation
 from app.utils.security import utc_now
 from tests.concurrency_helpers import error_codes, race_sessions, status_counts
 from tests.test_daily_reports import (
@@ -562,6 +563,144 @@ async def test_deleted_supervisor_project_hides_update_and_linked_evidence() -> 
         )
         assert result.status_code == 200
         assert result.json()["total"] == 0
+
+
+@pytest.mark.parametrize("entity_type", ("project", "material_request", "inventory_registration"))
+async def test_deleted_project_hides_other_linked_evidence_and_registration_history(
+    monkeypatch: pytest.MonkeyPatch, entity_type: str
+) -> None:
+    await skip_if_database_unavailable()
+    async with create_test_client() as client:
+        team = await setup_project_team(client)
+        project_id = UUID(team["project_id"])
+        headers = {"Authorization": f"Bearer {team['supervisor_token']}"}
+        evidence = jpeg_bytes()
+        registration_history = None
+
+        if entity_type == "project":
+            # Legacy project evidence remains readable while its parent is available.
+            headers = {"Authorization": f"Bearer {team['op_token']}"}
+            entity_id, photo_id = str(project_id), str(uuid4())
+            key = f"synthetic-legacy/{photo_id}.jpg"
+            settings = get_settings()
+            await run_storage_operation(
+                lambda: minio_client(settings).put_object(
+                    settings.minio_bucket, key, BytesIO(evidence), len(evidence), "image/jpeg"
+                )
+            )
+            async with AsyncSessionLocal.begin() as session:
+                session.add(
+                    Photo(
+                        id=UUID(photo_id),
+                        filename="synthetic.jpg",
+                        original_name="synthetic.jpg",
+                        storage_path=key,
+                        thumbnail_path=key,
+                        mime_type="image/jpeg",
+                        size_bytes=len(evidence),
+                        entity_type=entity_type,
+                        entity_id=project_id,
+                        classification="operational",
+                    )
+                )
+        else:
+            if entity_type == "material_request":
+                created = await client.post(
+                    "/api/v1/inventory/requests/drafts",
+                    headers=headers,
+                    json={"project_id": str(project_id)},
+                )
+            else:
+                async with AsyncSessionLocal.begin() as session:
+                    location = StorageLocation(
+                        id=uuid4(),
+                        code=f"SYN-{uuid4().hex[:10]}",
+                        name="Project stock",
+                        location_type="project_site",
+                        project_id=project_id,
+                    )
+                    session.add(location)
+                created = await client.post(
+                    "/api/v1/inventory/registrations",
+                    headers=headers,
+                    json={
+                        "project_id": str(project_id),
+                        "location_id": str(location.id),
+                        "name": "Synthetic pump",
+                        "description": "Disposable evidence fixture",
+                        "category": "material",
+                        "unit": "Nos",
+                        "quantity": "1",
+                        "condition": "new",
+                        "received_date": business_today().isoformat(),
+                    },
+                )
+            assert created.status_code == 201, created.text
+            entity_id = created.json()["id"]
+            if entity_type == "inventory_registration":
+                registration_history = f"/api/v1/inventory/registrations/{entity_id}/history"
+                history = await client.get(registration_history, headers=headers)
+                assert history.status_code == 200 and history.json()[0]["id"] == entity_id
+            upload = await client.post(
+                "/api/v1/photos/upload",
+                headers=headers,
+                data={
+                    "entity_type": entity_type,
+                    "entity_id": entity_id,
+                    "kind": "photo",
+                    "classification": "operational",
+                },
+                files={"files": ("synthetic.jpg", evidence, "image/jpeg")},
+            )
+            assert upload.status_code == 201, upload.text
+            photo_id = upload.json()[0]["id"]
+
+        metadata = f"/api/v1/photos/{photo_id}"
+        params = {"entity_type": entity_type, "entity_id": entity_id}
+        listing = await client.get("/api/v1/photos", params=params, headers=headers)
+        assert listing.status_code == 200 and listing.json()["total"] == 1
+        assert (await client.get(metadata, headers=headers)).status_code == 200
+        for variant in ("download", "thumbnail"):
+            assert (await client.get(f"{metadata}/{variant}", headers=headers)).status_code == 200
+            response = await client.get(f"{metadata}/{variant}/content", headers=headers)
+            assert response.status_code == 200
+            assert response.headers["cache-control"] == "private, no-store"
+            if variant == "download":
+                assert response.content == evidence
+
+        async with AsyncSessionLocal.begin() as session:
+            project = await session.get_one(Project, project_id)
+            project.deleted_at = utc_now()
+
+        if registration_history:
+            history = await client.get(registration_history, headers=headers)
+            assert history.status_code == 404
+            assert history.json()["error_code"] == "INVENTORY REGISTRATION_NOT_FOUND"
+            registrations = await client.get(
+                "/api/v1/inventory/registrations",
+                headers=headers,
+                params={"registration_id": entity_id},
+            )
+            assert registrations.json() == {"items": [], "total": 0}
+
+        def unexpected_storage(*_args):
+            pytest.fail("Deleted project evidence must be denied before storage access.")
+
+        monkeypatch.setattr(PhotoService, "_client", unexpected_storage)
+        expected_code = {
+            "project": "PROJECT_NOT_FOUND",
+            "material_request": "MATERIAL REQUEST_NOT_FOUND",
+            "inventory_registration": "INVENTORY REGISTRATION_NOT_FOUND",
+        }[entity_type]
+        listing = await client.get("/api/v1/photos", params=params, headers=headers)
+        assert listing.status_code == 404 and "items" not in listing.json()
+        assert listing.json()["error_code"] == expected_code
+        for suffix in ("", "/download", "/download/content", "/thumbnail", "/thumbnail/content"):
+            denied = await client.get(f"{metadata}{suffix}", headers=headers)
+            assert denied.status_code == 404 and "content-disposition" not in denied.headers
+            assert denied.json()["error_code"] == expected_code
+        async with AsyncSessionLocal() as session:
+            assert (await session.get_one(Photo, UUID(photo_id))).deleted_at is None
 
 
 async def test_director_cannot_use_retired_admin_media_override() -> None:

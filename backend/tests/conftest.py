@@ -1,9 +1,16 @@
-"""Keep CI shards isolated without changing ordinary local pytest runs."""
+"""Keep CI shards isolated and check the HTTP evidence cited by the RBAC manifest."""
 
-from collections import Counter
+import json
+from collections import Counter, defaultdict
+from collections.abc import Generator
+from functools import cache
 from pathlib import Path
+from re import Pattern
+from typing import Any
 
+import httpx
 import pytest
+from starlette.routing import compile_path
 
 # Module test times from both backend reports in CI run 43902036278, rounded
 # to the nearest 100 ms. Keep measured weights for modules above three seconds.
@@ -65,3 +72,63 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         raise pytest.UsageError(f"CI shard {shard} did not select any tests")
     config.hook.pytest_deselected(items=deselected)
     items[:] = selected
+
+
+@cache
+def _reviewed_http_cases() -> tuple[
+    dict[str, dict[str, set[int]]], set[str], dict[str, list[tuple[Pattern[str], str]]]
+]:
+    manifest = json.loads(Path(__file__).with_name("rbac_operation_cases.json").read_text())
+    expectations: dict[str, dict[str, set[int]]] = defaultdict(dict)
+    for case in manifest["cases"]:
+        if case.get("trace_http"):
+            for operation in case["operations"]:
+                expectations[case["test"]].setdefault(operation, set()).update(
+                    case.get("status_codes", {}).get(operation, [])
+                )
+    registered = set(manifest["inventory"]["http"])
+    templates: dict[str, list[tuple[Pattern[str], str]]] = defaultdict(list)
+    for operation in sorted(registered, key=lambda entry: (entry.count("{"), -len(entry), entry)):
+        method, path = operation.split(" ", 1)
+        if "{" in path:
+            templates[method].append((compile_path(path)[0], operation))
+    return expectations, registered, templates
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item: pytest.Item) -> Generator[None, Any, Any]:
+    expectations, registered, templates = _reviewed_http_cases()
+    expected = expectations.get(item.nodeid) or expectations.get(item.nodeid.split("[", 1)[0])
+    if expected is None:
+        return (yield)
+
+    observed: dict[str, set[int]] = defaultdict(set)
+    send = httpx.ASGITransport.handle_async_request
+
+    async def observe(transport: httpx.ASGITransport, request: httpx.Request) -> httpx.Response:
+        response = await send(transport, request)
+        path = request.url.path
+        operation = f"{request.method} {path}"
+        if operation not in registered:
+            operation = next(
+                (
+                    entry
+                    for pattern, entry in templates.get(request.method, ())
+                    if pattern.fullmatch(path)
+                ),
+                "",
+            )
+        if operation in expected:
+            observed[operation].add(response.status_code)
+        return response
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(httpx.ASGITransport, "handle_async_request", observe)
+        result = yield
+    missing = {
+        operation: statuses - observed.get(operation, set())
+        for operation, statuses in expected.items()
+        if operation not in observed or not statuses <= observed[operation]
+    }
+    assert not missing, f"RBAC cases missing their declared HTTP evidence: {missing}"
+    return result

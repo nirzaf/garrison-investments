@@ -32,6 +32,7 @@ from app.services.audit_service import AuditService
 from app.services.authorization import (
     document_scope_filter,
     ensure_document_access,
+    ensure_entity_access,
     ensure_project_access,
 )
 from app.services.evidence_classification import (
@@ -218,7 +219,7 @@ class DocumentService:
         actor_revision = actor.access_revision
         auth_session_id = actor_auth_session(actor)
         if project_id is not None:
-            await ensure_project_access(self.session, project_id, actor)
+            await ensure_entity_access(self.session, "project", project_id, actor)
         if not caller_owned_tx:
             await release_read_preflight(self.session)
         data = await file.read(MAX_DOCUMENT_SIZE + 1)
@@ -255,7 +256,7 @@ class DocumentService:
             )
         ensure_permission(actor, PERMISSION_DOCUMENTS_MANAGE)
         if project_id is not None:
-            await ensure_project_access(self.session, project_id, actor)
+            await ensure_entity_access(self.session, "project", project_id, actor)
 
         if idempotency_key and fingerprint is not None:
             receipt = await reserve_upload(

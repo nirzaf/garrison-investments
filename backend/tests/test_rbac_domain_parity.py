@@ -1,4 +1,4 @@
-"""Domain-wide executable RBAC parity tests across all 553 HTTP ops and non-HTTP surfaces.
+"""Exercise role admission and selected record outcomes across the reviewed route groups.
 
 Expectations are derived independently from tests/business_role_matrix.json,
 docs/BUSINESS-ROLE-DECISIONS.md, docs/ROLES_AND_PERMISSIONS.md, and
@@ -1412,6 +1412,17 @@ async def test_hr_operations_role_and_self_service_parity(monkeypatch) -> None:
     sup, sup_headers = await _login_headers("site_supervisor")
     qs, qs_headers = await _login_headers("quantity_surveyor")
     admin_exec, admin_headers = await _login_headers("administrative_executive")
+    role_headers = {
+        "hr_manager": hr_headers,
+        "hr_executive_reader": hr_exec_headers,
+        "managing_director": md_headers,
+        "site_supervisor": sup_headers,
+        "quantity_surveyor": qs_headers,
+        "administrative_executive": admin_headers,
+    }
+    for role in TEN_ROLES:
+        if role not in role_headers:
+            _, role_headers[role] = await _login_headers(role)
 
     async with AsyncSessionLocal() as session:
         dept = HrDepartment(code=f"DEP-{uuid4().hex[:6]}", name="Field Ops")
@@ -1556,11 +1567,13 @@ async def test_hr_operations_role_and_self_service_parity(monkeypatch) -> None:
                 template.startswith(prefix) for prefix in HR_ROLE_GATED_PREFIXES
             )
             if is_gated:
-                # Role-gated HR endpoints must return 403 for every portal role (HR-01).
-                for headers in (hr_headers, md_headers, hr_exec_headers, sup_headers):
+                # Check the withheld permission on all ten current business roles.
+                for role, headers in role_headers.items():
                     resp = await client.request(method, path, params=params, headers=headers)
-                    if resp.status_code != 403:
-                        hr_failures.append(f"Gated {op}: got {resp.status_code}")
+                    if (resp.status_code, resp.json().get("error_code")) != (
+                        403, "PERMISSION_DENIED"
+                    ):
+                        hr_failures.append(f"Gated {op} as {role}: got {resp.status_code}")
                 continue
 
             if template.startswith("/api/v1/hr/me"):

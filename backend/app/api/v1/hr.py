@@ -1876,7 +1876,7 @@ async def update_interview(
 
 @router.get("/offers", response_model=OfferListResponse)
 async def list_offers(
-    _: CanManageRecruitment,
+    actor: CanManageRecruitment,
     session: DbSession,
     offer_status: Annotated[str | None, Query()] = None,
     application_id: Annotated[UUID | None, Query()] = None,
@@ -1884,14 +1884,16 @@ async def list_offers(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> OfferListResponse:
     rows, total = await HrService(session).list_offers(
-        status=offer_status, application_id=application_id, limit=limit, offset=offset
+        actor, status=offer_status, application_id=application_id, limit=limit, offset=offset
     )
-    return OfferListResponse(items=[OfferResponse.model_validate(r) for r in rows], total=total)
+    return OfferListResponse(items=rows, total=total)
 
 
 @router.get("/offers/{offer_id}", response_model=OfferResponse)
-async def get_offer(offer_id: UUID, _: CanManageRecruitment, session: DbSession) -> OfferResponse:
-    return OfferResponse.model_validate(await HrService(session).get_offer(offer_id))
+async def get_offer(
+    offer_id: UUID, actor: CanManageRecruitment, session: DbSession
+) -> OfferResponse:
+    return await HrService(session).describe_offer(offer_id, actor)
 
 
 @router.get("/offers/{offer_id}/document", response_model=HrDocumentDownloadResponse)
@@ -1915,8 +1917,9 @@ async def download_offer_document_content(
 async def create_offer(
     payload: OfferCreateRequest, actor: CanManageRecruitment, session: DbSession
 ) -> OfferResponse:
-    row = await HrService(session).create_offer(payload, actor)
-    return OfferResponse.model_validate(row)
+    service = HrService(session)
+    row = await service.create_offer(payload, actor)
+    return await service.describe_offer(row.id, actor)
 
 
 @router.post("/offers/{offer_id}/decision", response_model=OfferResponse)
@@ -1926,8 +1929,9 @@ async def decide_offer(
     actor: CanManageRecruitment,
     session: DbSession,
 ) -> OfferResponse:
-    row = await HrService(session).decide_offer(offer_id, payload, actor)
-    return OfferResponse.model_validate(row)
+    service = HrService(session)
+    row = await service.decide_offer(offer_id, payload, actor)
+    return await service.describe_offer(row.id, actor)
 
 
 @router.post(
@@ -1941,8 +1945,9 @@ async def reissue_offer(
     actor: CanManageRecruitment,
     session: DbSession,
 ) -> OfferResponse:
-    row = await HrService(session).reissue_offer(offer_id, payload, actor)
-    return OfferResponse.model_validate(row)
+    service = HrService(session)
+    row = await service.reissue_offer(offer_id, payload, actor)
+    return await service.describe_offer(row.id, actor)
 
 
 @router.post("/offers/{offer_id}/convert", response_model=OnboardingCaseResponse)

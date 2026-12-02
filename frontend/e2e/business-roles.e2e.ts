@@ -1757,9 +1757,44 @@ test('HR Manager creates a multi-headcount requisition, rejects it with a reason
   await expect(v2Card).toContainText('v2 · draft');
   await expect(v1Card).toContainText('v1 · superseded');
 
+  // Give the current client the older optional response shape for this same offer.
+  const offersRoute = '**/api/v1/hr/offers';
+  await page.route(offersRoute, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const offer of body.items) {
+      if (offer.offer_code === `OFR-UI2-${unique}`) delete offer.allowed_actions;
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Recruitment', exact: true }).click();
+  await expect(v2Card).toContainText('v2 · draft');
+  await expect(v2Card.getByRole('button', { name: 'Mark pending approval' })).toHaveCount(0);
+  await page.unroute(offersRoute);
+  await page.reload();
+  await page.getByRole('button', { name: 'Recruitment', exact: true }).click();
+
   for (const state of ['pending approval', 'approved', 'issued', 'accepted']) {
     await v2Card.getByRole('button', { name: `Mark ${state}`, exact: true }).click();
     await expect(v2Card).toContainText(`v2 · ${state.replace(' ', '_')}`);
+    if (state === 'issued') {
+      const current = await request.get('/api/v1/hr/offers', {
+        headers,
+        params: { application_id: appId, offer_status: 'issued' }
+      });
+      expect(current.status()).toBe(200);
+      const { id, version_number } = (await current.json()).items[0];
+      const prematureExpiry = await request.post(`/api/v1/hr/offers/${id}/decision`, {
+        headers,
+        data: { status: 'expired', expected_version_number: version_number }
+      });
+      expect(prematureExpiry.status()).toBe(409);
+      expect(await prematureExpiry.json()).toMatchObject({ error_code: 'OFFER_NOT_EXPIRED' });
+      const persisted = await request.get(`/api/v1/hr/offers/${id}`, { headers });
+      expect(await persisted.json()).toMatchObject({ status: 'issued', version_number });
+      await expect(v2Card.getByRole('button', { name: 'Mark expired', exact: true })).toHaveCount(0);
+    }
   }
   const offers = await request.get('/api/v1/hr/offers', {
     headers,
@@ -1796,6 +1831,23 @@ test('HR Manager creates a multi-headcount requisition, rejects it with a reason
       )
     ) as { data: { status: string; converted_employee_id: string | null } };
   expect(cliStatus().data.status).toBe('accepted');
+  const decideRequisition = (status: string) =>
+    request.post(`/api/v1/hr/requisitions/${openReqId}/decision`, { headers, data: { status } });
+  expect((await decideRequisition('on_hold')).status()).toBe(200);
+  await v2Card.getByLabel('Employee code').fill(`HIRE-${unique}`);
+  const conversion = page.waitForResponse((response) =>
+    response.url().endsWith(`/hr/offers/${acceptedOffer!.id}/convert`) &&
+    response.request().method() === 'POST'
+  );
+  await v2Card.getByRole('button', { name: 'Start onboarding from offer' }).click();
+  const blockedConversion = await conversion;
+  expect(blockedConversion.status()).toBe(409);
+  expect(await blockedConversion.json()).toMatchObject({ error_code: 'REQUISITION_NOT_OPEN' });
+  expect(cliStatus().data).toMatchObject({ status: 'accepted', converted_employee_id: null });
+  await expect(v2Card.getByRole('button', { name: 'Start onboarding from offer' })).toHaveCount(0);
+  expect((await decideRequisition('open')).status()).toBe(200);
+  await page.reload();
+  await page.getByRole('button', { name: 'Recruitment', exact: true }).click();
   await v2Card.getByLabel('Employee code').fill(`HIRE-${unique}`);
   await v2Card.getByRole('button', { name: 'Start onboarding from offer' }).click();
   const filled = page.getByRole('listitem').filter({ hasText: `REQ-O-${unique}` });
@@ -3915,14 +3967,24 @@ test('policy replacement preserves the acknowledged file and requires a new rece
       }
     });
     expect(employee.status()).toBe(201);
+    const employeeId = (await employee.json()).id as string;
     const linked = await request.post(
-      `/api/v1/hr/employees/${(await employee.json()).id}/link-account`,
+      `/api/v1/hr/employees/${employeeId}/link-account`,
       {
         headers: { Authorization: `Bearer ${directorSession.accessToken}` },
         data: { user_id: employeeSession.userId }
       }
     );
     expect(linked.status()).toBe(200);
+    const queuedRequest = await request.post('/api/v1/hr/requests', {
+      headers,
+      data: {
+        employee_id: employeeId,
+        request_type: 'policy_question',
+        subject: `Question about ${marker}`
+      }
+    });
+    expect(queuedRequest.status()).toBe(201);
 
     const original = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\n% first policy\n%%EOF');
     const updated = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\n% second policy\n%%EOF');
@@ -3960,9 +4022,40 @@ test('policy replacement preserves the acknowledged file and requires a new rece
     const yesterday = dateFormat.format(new Date(Date.now() - 86_400_000));
 
     async function publish(version: number, effectiveDate: string, predecessor?: string) {
+      let releaseRequests = () => {};
+      let releaseControls = () => {};
+      const assignmentChunk = /\/assets\/HRServiceRequestAssignment-[^/]+\.js$/;
+      if (version === 1) {
+        const requestGate = new Promise<void>((resolve) => { releaseRequests = resolve; });
+        const controlGate = new Promise<void>((resolve) => { releaseControls = resolve; });
+        await page.route(/\/api\/v1\/hr\/requests\?/, async (route) => {
+          await requestGate;
+          await route.continue();
+        }, { times: 1 });
+        await page.route(assignmentChunk, async (route) => {
+          await controlGate;
+          await route.continue();
+        }, { times: 1 });
+      }
       await page.getByRole('button', { name: 'Policies & Requests', exact: true }).click();
-      await page.getByLabel('Policy code').fill(`${marker}-${version}`);
-      await page.getByLabel('Policy title').fill(marker);
+      try {
+        await page.getByLabel('Policy code').fill(`${marker}-${version}`);
+        const title = page.getByLabel('Policy title', { exact: true });
+        await title.focus();
+        if (version === 1) {
+          const loadingControls = page.waitForRequest(assignmentChunk);
+          releaseRequests();
+          await loadingControls;
+          await expect(page.getByText(/^(Loading HR section…|Loading service request controls…)$/))
+            .toBeVisible();
+          await expect(title).toBeFocused();
+        }
+        await title.fill(marker);
+        await expect(title).toHaveValue(marker);
+      } finally {
+        releaseRequests();
+        releaseControls();
+      }
       await page.getByLabel('Policy edition', { exact: true }).fill(`${version}.0`);
       await page.getByLabel('Policy effective date').fill(effectiveDate);
       if (predecessor) {

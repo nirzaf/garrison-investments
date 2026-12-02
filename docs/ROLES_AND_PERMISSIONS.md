@@ -200,7 +200,8 @@ current portal role. [Permission definitions and grants](../backend/app/utils/pe
 
 - Only Managing Director and Operations Director have company-wide resource scope.
   Other project-scoped reads and writes require current project membership where the
-  owning service enforces it. An empty membership set does not mean unrestricted.
+  owning service enforces it. Membership on a deleted project no longer qualifies.
+  An empty membership set does not mean unrestricted.
 - The API and service remain authoritative. Hiding a menu or button is not an
   authorization check. Current role, active state, access revision, ownership,
   membership, and workflow state are rechecked on protected actions.
@@ -240,6 +241,10 @@ current portal role. [Permission definitions and grants](../backend/app/utils/pe
   view access. Company aggregates can include named project rows. Project filters
   require project reading, material analytics requires inventory viewing, and
   costs follow financial read access.
+- A deleted project is outside the scope of new document uploads, linked document
+  and photo delivery, and inventory registration history. The API filters those
+  records before returning list totals or requesting protected bytes. Retained
+  records and evidence follow their existing retention policies.
 - Submission and viewing are separate report permissions. A submitter without
   `reports:view` may recover only their own allowed work; do not widen the role
   matrix to make a page load.

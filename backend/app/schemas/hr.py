@@ -1050,16 +1050,14 @@ class OfferReissueRequest(BaseModel):
     notes: str | None = None
 
 
+OfferDecisionStatus = Literal[
+    "pending_approval", "approved", "issued", "accepted", "declined", "expired", "withdrawn"
+]
+OfferAction = OfferDecisionStatus | Literal["convert"]
+
+
 class OfferDecisionRequest(BaseModel):
-    status: Literal[
-        "pending_approval",
-        "approved",
-        "issued",
-        "accepted",
-        "declined",
-        "expired",
-        "withdrawn",
-    ]
+    status: OfferDecisionStatus
     valid_until: date | None = None
     expected_version_number: int | None = Field(default=None, ge=1)
     expected_updated_at: AwareDatetime | None = None
@@ -1105,6 +1103,7 @@ class OfferResponse(BaseModel):
     notes: str | None
     created_at: datetime
     updated_at: datetime
+    allowed_actions: list[OfferAction] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 

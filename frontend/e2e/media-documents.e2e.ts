@@ -211,8 +211,10 @@ test('document type filtering and replacement preserve the active version', asyn
   expect(new URL(initialResponse.url()).searchParams.get('version_id')).toBe(version.id);
   const first: ProtectedDocument = await initialResponse.json();
   const dialog = page.getByRole('dialog', { name: title });
-  const preview = dialog.locator('iframe');
-  await expect(preview).toHaveAttribute('src', /^blob:/);
+  const preview = dialog.getByRole('link', { name: 'Open PDF in a new tab' });
+  await expect(preview).toHaveAttribute('href', /^blob:/);
+  await expect(preview).toHaveAttribute('target', '_blank');
+  await expect(preview).toHaveAttribute('rel', 'noopener noreferrer');
   expect(first).toMatchObject({
     url: `${downloadPath}/content?version_id=${version.id}`,
     expires_in_seconds: 0,
@@ -235,10 +237,21 @@ test('document type filtering and replacement preserve the active version', asyn
   const second: ProtectedDocument = await response.json();
   expect(new URL(response.url()).searchParams.get('version_id')).toBe(version.id);
   expect(second).toEqual(first);
-  await expect(preview).toHaveAttribute('src', /^blob:/);
+  await expect(preview).toHaveAttribute('href', /^blob:/);
+  const preparedContents = await preview.evaluate(async (element) => {
+    const file = await fetch(element.getAttribute('href')!);
+    return file.text();
+  });
+  expect(preparedContents).toBe(pdfFile('v2.pdf').buffer.toString());
   const file = await request.get(second.url, { headers });
   expect(file.status()).toBe(200);
   expect(await file.body()).toEqual(pdfFile('v2.pdf').buffer);
+  const preparedUrl = (await preview.getAttribute('href'))!;
+  const opened = page.context().waitForEvent('page');
+  await preview.click();
+  const pdfTab = await opened;
+  await expect(pdfTab).toHaveURL(preparedUrl);
+  await pdfTab.close();
   await dialog.getByRole('button', { name: 'Close preview' }).click();
 
   const oldVersion = versions.find((item: { version: number }) => item.version === 1);
@@ -283,9 +296,13 @@ test('document type filtering and replacement preserve the active version', asyn
   await activePreview.focus();
   await expect(activePreview).toBeFocused();
   await activePreview.press('Enter');
-  await expect(preview).toHaveAttribute('src', /^blob:/);
+  await expect(preview).toHaveAttribute('href', /^blob:/);
+  await expect(dialog.getByRole('button', { name: 'Close preview' })).toBeFocused();
+  const previewUrl = (await preview.getAttribute('href'))!;
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
+  await expect(activePreview).toBeFocused();
+  expect(await page.evaluate((url) => fetch(url).then(() => true, () => false), previewUrl)).toBe(false);
   await expect(card.getByRole('button', { name: 'Download v2', exact: true })).toBeVisible();
   const archivedFile = await request.get(oldLink.url, { headers });
   expect(archivedFile.status()).toBe(409);
@@ -319,9 +336,12 @@ test('a document reader combines filters, navigates pages and clears the result 
   ];
   for (let offset = 0; offset < fixtures.length; offset += 5) {
     await Promise.all(fixtures.slice(offset, offset + 5).map(async (row) => {
+      const file = row.document_type === 'wir'
+        ? { name: 'inspection.jpg', mimeType: 'image/jpeg', buffer: jpeg }
+        : pdfFile('library-fixture.pdf');
       const response = await page.request.post('/api/v1/documents', {
         headers,
-        multipart: { ...row, file: pdfFile('library-fixture.pdf') }
+        multipart: { ...row, file }
       });
       expect(response.status()).toBe(201);
     }));
@@ -367,7 +387,17 @@ test('a document reader combines filters, navigates pages and clears the result 
   await expect(page.getByText('No documents found')).toBeVisible();
   await search.fill(`${marker} INSPECTION`);
   await expect(resultCount).toHaveText('1 matching document');
-  await expect(cards.getByRole('heading', { name: `${marker} inspection plan` })).toBeVisible();
+  const inspectionTitle = `${marker} inspection plan`;
+  await expect(cards.getByRole('heading', { name: inspectionTitle })).toBeVisible();
+  const viewImage = cards.getByRole('button', { name: 'View', exact: true });
+  await viewImage.click();
+  const imageDialog = page.getByRole('dialog', { name: inspectionTitle });
+  const image = imageDialog.getByRole('img', { name: inspectionTitle });
+  await expect(image).toHaveAttribute('src', /^blob:/);
+  await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await expect(imageDialog).toBeHidden();
+  await expect(viewImage).toBeFocused();
 
   const unfiltered = page.waitForResponse((response) => {
     const url = new URL(response.url());

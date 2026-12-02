@@ -25,6 +25,8 @@ from app.config import get_settings
 from app.middleware import audit
 from app.models.activity_log import ActivityLog
 from app.models.hr import (
+    HrApplication,
+    HrCandidate,
     HrCandidateCorrespondence,
     HrEmployee,
     HrEmploymentHistory,
@@ -39,6 +41,7 @@ from tests.password_fixtures import hash_fixture_password
 from tests.test_hr import _auth, _client, _login
 from tests.test_hr import hr_fernet_env as hr_fernet_env
 from tests.test_hr import isolated_engine_pool as isolated_engine_pool
+from tests.test_rbac_action_projections import count_queries
 
 BASE = "/api/v1/hr"
 PASSWORD = "Synthetic-HR08-only!"
@@ -319,6 +322,7 @@ async def test_hr08_ordinary_hire_preserves_terms_capacity_and_exact_replay(recr
         }
         accepted = await _offer_decision(context, offer, "accepted", who="maker")
         assert {key: accepted[key] for key in terms} == terms
+        assert accepted["allowed_actions"] == ["convert"]
         offers.append(accepted)
     code = f"SYN-HR08-HIRE-{uuid4().hex[:8]}"
     path = f"offers/{offers[0]['id']}/convert"
@@ -334,6 +338,8 @@ async def test_hr08_ordinary_hire_preserves_terms_capacity_and_exact_replay(recr
         status=409,
     )
     assert denied["error_code"] == "REQUISITION_CAPACITY_REACHED"
+    still_accepted = await _request(context, "GET", f"offers/{offers[1]['id']}", status=200)
+    assert still_accepted["status"] == "accepted" and still_accepted["allowed_actions"] == []
     assert (
         await context.session.scalar(
             select(func.count())
@@ -399,18 +405,22 @@ async def test_hr08_offer_supplied_stale_preconditions_refused(recruitment_conte
 async def test_hr08_expiry_changes_only_current_status_after_deadline(recruitment_context):
     context = recruitment_context
     row = await _issued_offer(context)
+    assert row["allowed_actions"] == ["accepted", "declined", "withdrawn"]
     before = await _stored(context, HrOffer, row["id"])
     events = await _events(context.session, row["id"])
     error = await _offer_decision(context, row, "expired", status=409)
     assert error["error_code"] == "OFFER_NOT_EXPIRED"
     assert await _stored(context, HrOffer, row["id"]) == before
     context.clock.today += timedelta(days=1)
+    reloaded = await _request(context, "GET", f"offers/{row['id']}", status=200)
+    assert reloaded["allowed_actions"] == ["declined", "expired", "withdrawn"]
     error = await _offer_decision(context, row, "accepted", status=409)
     assert error["error_code"] == "OFFER_EXPIRED"
     assert await _stored(context, HrOffer, row["id"]) == before
     assert await _events(context.session, row["id"]) == events
     expired = await _offer_decision(context, row, "expired")
     assert expired["status"] == "expired" and expired["responded_at"] is not None
+    assert expired["allowed_actions"] == []
     for key in (
         "valid_until",
         "proposed_title",
@@ -420,6 +430,56 @@ async def test_hr08_expiry_changes_only_current_status_after_deadline(recruitmen
         "issued_at",
     ):
         assert expired[key] == row[key]
+
+
+async def test_hr08_offer_actions_match_detail_and_full_page_without_extra_queries(
+    recruitment_context,
+):
+    context = recruitment_context
+    requisition = await _requisition(context, opened=True)
+    requisition_id = UUID(requisition["id"])
+    # Distinct application records for the same open requisition, with no hire yet.
+    candidates = [
+        HrCandidate(id=uuid4(), candidate_code=f"SYN-{uuid4().hex[:12]}", full_name="Candidate")
+        for _ in range(100)
+    ]
+    context.session.add_all(candidates)
+    await context.session.flush()
+    applications = [
+        HrApplication(
+            id=uuid4(), candidate_id=candidate.id, requisition_id=requisition_id, stage="offer"
+        )
+        for candidate in candidates
+    ]
+    context.session.add_all(applications)
+    await context.session.flush()
+    offers = [
+        HrOffer(
+            id=uuid4(),
+            offer_code=f"SYN-{uuid4().hex[:12]}",
+            application_id=application.id,
+            proposed_title="Synthetic planner",
+            status="accepted",
+            valid_until=context.clock.today,
+        )
+        for application in applications
+    ]
+    context.session.add_all(offers)
+    await context.session.commit()
+    offered_ids = {str(offer.id) for offer in offers}
+    headers = context.headers["reviewer"]
+    with count_queries() as one:
+        first = await context.client.get(f"{BASE}/offers", headers=headers, params={"limit": 1})
+    with count_queries() as full:
+        page = await context.client.get(f"{BASE}/offers", headers=headers, params={"limit": 100})
+    assert first.status_code == page.status_code == 200
+    assert len(page.json()["items"]) == 100
+    assert {row["id"] for row in page.json()["items"]} == offered_ids
+    assert all(row["allowed_actions"] == ["convert"] for row in page.json()["items"])
+    assert one["count"] == full["count"]
+    row = first.json()["items"][0]
+    assert row == page.json()["items"][0]
+    assert await _request(context, "GET", f"offers/{row['id']}", status=200) == row
 
 
 @pytest.mark.parametrize("operation", ("draft", "reissue"))
@@ -495,7 +555,7 @@ async def test_hr08_unrelated_business_user_and_anonymous_access_denied(recruitm
             context,
             "POST",
             f"{path}/{identity}/decision",
-            {"status": "approved"},
+            {"status": "pending_approval" if model is HrOffer else "submitted"},
             who="unrelated",
             status=403,
         )

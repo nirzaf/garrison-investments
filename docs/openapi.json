@@ -21127,6 +21127,30 @@
       },
       "OfferResponse": {
         "properties": {
+          "allowed_actions": {
+            "items": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending_approval",
+                    "approved",
+                    "issued",
+                    "accepted",
+                    "declined",
+                    "expired",
+                    "withdrawn"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "convert",
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
           "application_id": {
             "format": "uuid",
             "title": "Application Id",

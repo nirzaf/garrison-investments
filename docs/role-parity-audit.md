@@ -1033,3 +1033,219 @@ not change.
 See the [follow-up benchmark and verification receipts](UI_PERFORMANCE_BENCHMARK.md#branch-follow-up)
 for current runtime measurements and check counts. The earlier results above
 apply to the initial parity candidate.
+
+## Local authorization follow-up, 2 December 2026
+
+The local `main` and read-only `origin/main` lookup both resolved to
+`5247d101b563f892b012c07df1d3f8f11287ac39` at intake. The index and working
+tree were clean. The starting tree was `71d76213e0129d02a0777345d4126a977a09058c`.
+The private local checkpoint contains the tracked source archive, status, and
+both staged and unstaged patch files. Alembic reported `202605310121`, which
+was also reached by fresh disposable databases. The independent business
+matrix, role and permission catalogues, technical capability catalogue, and
+navigation mirrors have identical contents before and after the change.
+The source, generated contract, and test patch SHA-256 is
+`805fda6dce74713131729d2ae8c28fa3b626a47ccb4422c5daaaa139c80d3924`.
+
+### RBAC-01 evidence and corrected scope
+
+The [executable registry](../backend/tests/test_rbac_operation_parity.py)
+recounts 575 HTTP method/path pairs, 563 OpenAPI operations, 32 business
+routes, eight technical sections, nine technical tools, 298 CLI commands,
+and 22 Celery tasks. The [case manifest](../backend/tests/rbac_operation_cases.json)
+records 39 HTTP cases and eight non-HTTP cases. Pytest collection verifies
+the cited nodes. The [test harness](../backend/tests/conftest.py) checks for
+actual ASGI responses for the 575 mapped HTTP operations when the cited
+tests run, including explicit response status sets for 33 operations.
+The results include entry checks for 540 distinct operations and specific
+record or delivery cases for 67, with overlap. The remaining role,
+ownership, state, and revision combinations require direct record assertions.
+
+- A baseline trace of the manifest tests found 13 technical operations
+  attributed to a domain test that never invoked them. Dedicated OTP,
+  registration, terminal handoff, and sealed-proof tests now cover those
+  routes with real operator sessions, bound invitations and proofs,
+  denied foreign/replayed proof use, and verified consumption.
+- The domain test checks `403 PERMISSION_DENIED` on 60 withheld HR routes
+  for each of the ten business roles. The common business identity suite
+  exercises 462 operations with anonymous, inactive, deleted, expired,
+  revoked, and stale-revision identities. Disabled self-service routes
+  retain their concealed responses. These checks establish entry behavior.
+- An otherwise authorized project member retained a document locator after
+  the parent project was deleted. A director could also create a new document
+  in the deleted project. Scoped membership now requires a current project,
+  and document creation checks that project before storage and receipt
+  creation. The upload regression checks `404 PROJECT_NOT_FOUND` and the
+  absence of new documents, objects, receipts, upload events, and notices.
+- Legacy project evidence and current material and registration evidence
+  returned list data after their parent project was deleted. Inventory
+  registration history still returned its retained records. Linked media
+  and history now use the current project check. Regressions read the real
+  file first, then verify concealment before storage I/O on metadata,
+  locator, thumbnail, and content paths. The evidence rows remain stored.
+- CLI help and Celery registration cases identify entry points. Separate
+  execution cases cover the authenticated offer CLI read and dry run,
+  retired import actors, and retain-only log processing. Archive and
+  recovery suites exercise signed inputs, exact versions, and the
+  `ARCHIVE_RECLAIM_NOT_AUTHORIZED` runner denial on disposable data.
+
+**RBAC-01 remains Partial.** The scoped defects above are repaired. Per-operation
+valid-record matrices still need additional role, owner, reviewer, stale-state,
+and side-effect assertions. Additional scoped executions are needed for the
+CLI and worker registrations that currently have registration evidence.
+Policy-dependent payroll, restricted cases, finance writes, and archive
+reclamation retain their existing denials. Recruitment maker/checker policy
+continues to be tracked in the [HR ledger](HR_COMPLETION_LEDGER.md).
+
+### RBAC-02 offer actions and policy publication
+
+Chrome offered **Mark expired** before the deadline and **Start onboarding
+from offer** on an accepted offer whose requisition was on hold. The API
+returned `OFFER_NOT_EXPIRED` and `REQUISITION_NOT_OPEN` respectively, with
+unchanged records. The [offer service](../backend/app/services/hr_workforce_service.py)
+now projects typed `OfferResponse.allowed_actions` for decisions on the
+current terms and conversion. The projections reuse state and deadline,
+approval-permission, and vacancy rules applied by the locked writes. The
+portal uses the returned actions and refreshes after a stale decision or
+conversion. Older responses without the field withhold those controls.
+The tests cover current actions, a past deadline, a filled vacancy, exact
+conversion replay, stale versions/timestamps, denied valid input, and
+matching actions across detail and a 100-row page.
+
+The [hosted browser run](https://github.com/nirzaf/garrison-investments/actions/runs/46852083781)
+for `5247d101` had 140 passes, one failure and one custody skip. Its trace
+shows service-request data arriving as the policy title was being filled.
+The newly required service-request controls triggered the shared HR
+loading fallback. The required title was empty and focused at submission.
+No policy POST was recorded. A local Chrome test held the actual service
+request and control chunk and reproduced loss of title focus. A local
+loading boundary for those controls preserves the publication form while
+they load. Chrome then completed the original publication, replacement,
+and acknowledgement journey. The [deployment run](https://github.com/nirzaf/garrison-investments/actions/runs/46855203408)
+was skipped for the reference commit.
+
+**RBAC-02 remains Partial.** The verified recruitment and policy cases pass.
+Remaining work includes per-action stale-state and browser coverage in the
+other domains. The existing approval, finance, payroll, and technical
+authority contracts remain in effect.
+
+### Matched local measurements
+
+With PostgreSQL 19, Python 3.14.7, and the same authenticated ASGI fixture
+of 100 accepted offers, 20 measured calls per endpoint followed five
+warm-ups. Query counts include authentication and test transaction
+statements. Timing samples are local and sequential.
+
+| Read | SQL statements, baseline → candidate | Median ms | p95 ms |
+| --- | ---: | ---: | ---: |
+| Offer detail | 8 → 8 | 5.078 → 4.053 | 9.853 → 8.230 |
+| Offer list, one record | 9 → 9 | 5.209 → 4.300 | 10.645 → 8.486 |
+| Offer list, 100 records | 9 → 9 | 6.391 → 5.815 | 7.598 → 6.681 |
+
+`node scripts/measure-startup.mjs` on Node 24.19.0 and pinned Bun 1.4.5
+measured 182,160 → 182,167 gzip bytes for the business startup closure and
+88,372 → 88,366 for support. Raw closures were 575,635 and 288,654 bytes
+respectively for both builds. Total distribution bytes were 2,660,820 →
+2,660,802. There was no observed material regression in these fixtures.
+
+### Verification receipts
+
+The database suites used disposable PostgreSQL 19.0, Redis 8.10.1, and
+the CI-pinned Moto 5.2.2 image. Chrome 158 ran the production frontend
+build against separate browser databases. Outbound mail was confined
+to the disposable test setup.
+
+| Check | Result |
+| --- | --- |
+| Baseline backend RBAC suite | Exit 0. 176 passed in 47.96 s. |
+| `.venv/bin/python -m pytest --collect-only -q` | Exit 0. 3,219 collected. |
+| `.venv/bin/python -m pytest -q -rs` with the six RBAC modules from the contract | Exit 0. 177 passed in 66.48 s. |
+| `.venv/bin/python -m pytest -q -rs` with all 41 unique manifest test references | Exit 0. 151 passed in 63.14 s. |
+| Targeted recruitment, document, photo, PDF, quotation, archive, recovery, session and selector modules | Exit 0. 91 passed in 46.77 s. |
+| `.venv/bin/pytest -q -rs` with the initial WARNING log setting | Exit 1. 3,210 passed, three logging assertions failed, six skipped in 1,071.25 s. |
+| `.venv/bin/pytest -q -rs --garrison-shard 1` | Exit 0. 1,165 passed, 2,054 deselected in 319.40 s. |
+| `.venv/bin/pytest -q -rs --garrison-shard 2` | Exit 0. 2,048 passed, six skipped, 1,165 deselected in 490.07 s. |
+| Ruff, mypy, OpenAPI export check | Exit 0 each. Mypy checked 526 source files. |
+| Frozen Bun install, frontend lint, API types check, production build | Exit 0 each. |
+| `bun run test` | Exit 0. 165 passed in 23 files. |
+| `bun run test:browser --list` and changed-path selector | Exit 0. 142 collected across 22 specs. The selector chose all 22. |
+| Chrome recruitment and policy replacement with the delayed-service-request fixture | Exit 0. Two passed. |
+| `BROWSER_TEST_PREBUILT=true bun run test:browser --workers=2` | Exit 1. 140 passed, one failed, one skipped in 5.5 min. Policy replacement passed. |
+| Dedicated `SUPPORT_CUSTODY_MODE=single_owner` browser case | Exit 0. One passed on a fresh database. |
+| `graphify update .`, `git diff --check`, mirrored navigation and added relative links | Passed. |
+
+The ordinary Chrome failure is the Escape assertion in
+[document version and replacement coverage](../frontend/e2e/media-documents.e2e.ts).
+It reproduced on the clean reference build. On the instrumented reference
+run, Chrome moved focus from **Close preview** into the PDF iframe during
+the key action, and the dialog stayed open. Bringing the page to the
+foreground did not change the result. The existing assertion remains in
+place. The custody opt-in accounts for the ordinary browser skip.
+
+An intermediate manifest expected a 201 response for a successful document
+version update. The existing API returns 200. The corrected manifest and
+archived-version regression pass together. The initial full backend
+environment also suppressed INFO application logs. With `LOG_LEVEL=INFO`, the
+logging module passed all 28 tests. The complete CI-style selection passed
+3,213 tests across two separate databases. Its six skips were the five
+disposable Docker migration cases and one opt-in maintenance ingress case.
+
+### Rollback
+
+The local checkpoint contains the pre-change tree. A reviewed rollback
+reverts the scoped source and tests. Revert the offer controls, optional
+response field, and generated OpenAPI and TypeScript together when rolling
+back the offer projection. The scope checks and HR loading boundary are
+separate source changes. There is no migration or data repair to reverse.
+
+### Release follow-up, 2 December 2026
+
+The release work began on local and remote `main` at `5247d101`. A private
+binary patch checkpoint retained the 21 pending paths before the release
+edits. Its SHA-256 is
+`3ed31f4cc598211f1fef759c611d5b7545370fb57c8fdecfc4f54f0f380f5b0f`.
+The independent role matrix, permission and technical capability catalogues,
+navigation mirrors, migrations, release workflows, and locks match the base.
+
+The [case manifest](../backend/tests/rbac_operation_cases.json) now records
+46 HTTP cases and 12 non-HTTP cases with unchanged registry counts. It
+includes entry evidence for 540 HTTP operations, record or delivery
+evidence for 88, and explicit response statuses for 55. These sets overlap.
+The added mappings cover revision-checked membership revocation, BOQ
+delivery after a mid-render scope change, and the current actions on site
+registrations, supervisor updates, daily reports, documents and suppliers.
+An early engineer decision and a site supervisor's valid supplier
+deactivation request return `403 PERMISSION_DENIED` with unchanged state.
+CLI cases exercise exact-actor leave review, replay refusal and ledger
+effects. Worker cases cover the same report export across dispatch retries
+and skipping an inactive recipient with a synthetic delivery adapter.
+These are targeted cases. The remaining role, state and scope combinations
+and registration-only CLI and worker boundaries remain Partial.
+
+Chrome reproduced the report above of Escape leaving the document preview
+open. The preview now opens the authorized PDF in a separate tab, following
+the generated PDF pattern in the portal. JPEG and PNG previews render
+inline. The pinned version, authenticated bytes, denial handling, refresh
+and Blob revocation remain in the preview flow. The regression checks the
+exact bytes, the new tab, Escape and focus restoration to **View**.
+See [document preview](../frontend/src/pages/documents/DocumentsPage.tsx)
+and [Chrome coverage](../frontend/e2e/media-documents.e2e.ts).
+
+| Local release check | Result |
+| --- | --- |
+| Original document replacement browser test | Exit 1. Reproduced the Escape failure in one test. |
+| `bun run test:browser --workers=2` with media, business-role and quotation specs | Exit 0. 51 passed in 4.2 min, including policy replacement and prepared PDF preview. |
+| Focused release, document, media, recruitment, parity and browser selector pytest | Exit 0. 324 passed in 71.76 s. |
+| Updated registry and projection, membership, delivery, CLI and worker pytest | Exit 0. 23 passed in 26.86 s on a fresh fixture. The first iteration's verification GET omitted the QS review filter and returned 422. |
+| Ruff, mypy, OpenAPI and frontend API types | Exit 0 each. |
+| Frozen Bun install, lint, build and Vitest | Exit 0 each. 165 unit tests across 23 files. |
+| Browser collection | Exit 0. 142 tests across 22 specs. |
+| Compose config, release script syntax and navigation mirrors | Exit 0 each. |
+
+The same startup script and toolchain measured 182,149 gzip bytes for the
+business startup closure and 88,370 for support, compared with 182,160 and
+88,372 on the original base. Raw closures remain 575,635 and 288,654 bytes.
+The distribution totals 2,661,077 bytes. The new preview is in the lazy
+Documents route. Full hosted CI and a matching deployment receipt are
+required for release verification. The preview UI and test can be reverted
+independently of the scope fixes and offer contract.

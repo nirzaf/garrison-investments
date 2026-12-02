@@ -14,6 +14,7 @@ from fastapi import UploadFile
 from minio import Minio
 from sqlalchemy import (
     Date,
+    Select,
     and_,
     case,
     false,
@@ -178,10 +179,13 @@ from app.schemas.hr import (
     OffboardingCompleteRequest,
     OffboardingInitiateRequest,
     OffboardingStepUpdateRequest,
+    OfferAction,
     OfferConvertRequest,
     OfferCreateRequest,
     OfferDecisionRequest,
+    OfferDecisionStatus,
     OfferReissueRequest,
+    OfferResponse,
     OnboardingCaseCreateRequest,
     OnboardingCaseResponse,
     OnboardingTaskResponse,
@@ -520,6 +524,13 @@ def leave_request_allowed_actions(
 
 class HrWorkforceService:
     """Domain operations for recruitment, documents, attendance, leave, offboarding, and P2."""
+
+    _OFFER_DECISIONS: dict[str, tuple[OfferDecisionStatus, ...]] = {
+        "draft": ("pending_approval", "withdrawn"),
+        "pending_approval": ("approved", "withdrawn"),
+        "approved": ("issued", "withdrawn"),
+        "issued": ("accepted", "declined", "expired", "withdrawn"),
+    }
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -915,20 +926,25 @@ class HrWorkforceService:
         return app_row
 
     @staticmethod
-    def _require_open_recruitment_application(application: HrApplication) -> None:
-        if application.stage == "withdrawn":
-            raise AppException(
+    def _closed_recruitment_error(stage: str) -> AppException | None:
+        if stage == "withdrawn":
+            return AppException(
                 "This application has been withdrawn.",
                 status_code=409,
                 error_code="APPLICATION_WITHDRAWN",
             )
 
-        if application.stage == "rejected":
-            raise AppException(
+        if stage == "rejected":
+            return AppException(
                 "This application has been rejected.",
                 status_code=409,
                 error_code="APPLICATION_REJECTED",
             )
+        return None
+
+    def _require_open_recruitment_application(self, application: HrApplication) -> None:
+        if error := self._closed_recruitment_error(application.stage):
+            raise error
 
     async def _close_application_recruitment(self, application: HrApplication) -> dict[str, int]:
 
@@ -1430,15 +1446,119 @@ class HrWorkforceService:
             ) from exc
         return new_offer
 
+    @staticmethod
+    def _offer_is_superseded(offer: HrOffer) -> bool:
+        return offer.status == "superseded" or offer.superseded_by_id is not None
+
+    @staticmethod
+    def _offer_decision_permitted(actor: User, status: OfferDecisionStatus) -> bool:
+        return status != "approved" or has_permission(actor, PERMISSION_HR_EMPLOYEES_SENSITIVE)
+
+    @staticmethod
+    def _offer_deadline_error(
+        status: OfferDecisionStatus, valid_until: date | None, today: date
+    ) -> AppException | None:
+        if status == "expired" and (valid_until is None or valid_until >= today):
+            return AppException(
+                "Offer has not passed its validity deadline.",
+                status_code=409,
+                error_code="OFFER_NOT_EXPIRED",
+            )
+        if valid_until is not None and valid_until < today:
+            if status == "accepted":
+                return AppException(
+                    "This offer has expired and cannot be accepted.",
+                    status_code=409,
+                    error_code="OFFER_EXPIRED",
+                )
+            if status in {"approved", "issued"}:
+                return AppException("Offer validity date must not be in the past.", status_code=422)
+        return None
+
+    @staticmethod
+    def _offer_vacancy_error(status: str, headcount: int, hired: int) -> AppException | None:
+        if hired >= headcount:
+            return AppException(
+                "The requisition has no remaining vacancies.",
+                status_code=409,
+                error_code="REQUISITION_CAPACITY_REACHED",
+            )
+        if status != "open":
+            return AppException(
+                "Reopen the requisition before converting this offer."
+                if status == "on_hold"
+                else "The requisition must be open to convert an offer.",
+                status_code=409,
+                error_code="REQUISITION_NOT_OPEN",
+            )
+        return None
+
+    @staticmethod
+    def _offer_listing() -> Select[HrOffer, str, HrRequisition | None, int]:
+        hired = aliased(HrApplication)
+        hires = (
+            select(func.count(hired.id))
+            .where(hired.requisition_id == HrRequisition.id, hired.stage == "hired")
+            .scalar_subquery()
+        )
+        return (
+            select(
+                HrOffer,
+                HrApplication.stage,
+                HrRequisition,
+                case((HrOffer.status == "accepted", hires), else_=0),
+            )
+            .join(HrApplication, HrApplication.id == HrOffer.application_id)
+            .outerjoin(
+                HrRequisition,
+                and_(
+                    HrRequisition.id == HrApplication.requisition_id,
+                    HrRequisition.deleted_at.is_(None),
+                ),
+            )
+        )
+
+    def _describe_offer(
+        self,
+        actor: User,
+        offer: HrOffer,
+        application_stage: str,
+        requisition: HrRequisition | None,
+        hired: int,
+        today: date,
+    ) -> OfferResponse:
+        response = OfferResponse.model_validate(offer)
+        if self._closed_recruitment_error(application_stage) or self._offer_is_superseded(offer):
+            return response
+        actions: list[OfferAction] = [
+            status
+            for status in self._OFFER_DECISIONS.get(offer.status, ())
+            if self._offer_decision_permitted(actor, status)
+            and self._offer_deadline_error(status, offer.valid_until, today) is None
+        ]
+        if (
+            offer.status == "accepted"
+            and application_stage != "hired"
+            and requisition is not None
+            and self._offer_vacancy_error(
+                requisition.status, requisition.headcount_requested, hired
+            )
+            is None
+        ):
+            actions.append("convert")
+        response.allowed_actions = actions
+        return response
+
     async def list_offers(
         self,
+        actor: User,
         *,
         status: str | None = None,
         application_id: UUID | None = None,
         limit: int = 100,
         offset: int = 0,
-    ) -> tuple[list[HrOffer], int]:
-        stmt = select(HrOffer)
+    ) -> tuple[list[OfferResponse], int]:
+        stmt = self._offer_listing()
         count_stmt = select(func.count(HrOffer.id))
         if status:
             stmt = stmt.where(HrOffer.status == status)
@@ -1446,15 +1566,28 @@ class HrWorkforceService:
         if application_id is not None:
             stmt = stmt.where(HrOffer.application_id == application_id)
             count_stmt = count_stmt.where(HrOffer.application_id == application_id)
-        rows = list(
-            await self.session.scalars(
+        rows = (
+            await self.session.execute(
                 stmt.order_by(HrOffer.created_at.desc(), HrOffer.id.desc())
                 .limit(limit)
                 .offset(offset)
             )
-        )
+        ).all()
         total = int(await self.session.scalar(count_stmt) or 0)
-        return rows, total
+        today = business_today()
+        return [
+            self._describe_offer(actor, offer, stage, requisition, hired, today)
+            for offer, stage, requisition, hired in rows
+        ], total
+
+    async def describe_offer(self, offer_id: UUID, actor: User) -> OfferResponse:
+        row = (
+            await self.session.execute(self._offer_listing().where(HrOffer.id == offer_id))
+        ).one_or_none()
+        if row is None:
+            raise NotFoundException("Offer")
+        offer, stage, requisition, hired = row
+        return self._describe_offer(actor, offer, stage, requisition, hired, business_today())
 
     async def get_offer(self, offer_id: UUID) -> HrOffer:
         offer = await self.session.get(HrOffer, offer_id)
@@ -1526,9 +1659,7 @@ class HrWorkforceService:
         )
         if offer is None:
             raise NotFoundException("Offer")
-        if payload.status == "approved" and not has_permission(
-            actor, PERMISSION_HR_EMPLOYEES_SENSITIVE
-        ):
+        if not self._offer_decision_permitted(actor, payload.status):
             raise PermissionDeniedException(PERMISSION_HR_EMPLOYEES_SENSITIVE)
         if (
             payload.expected_updated_at is not None
@@ -1537,7 +1668,7 @@ class HrWorkforceService:
             raise AppException(
                 "Review the current offer before recording a decision.", status_code=409
             )
-        if offer.status == "superseded" or offer.superseded_by_id is not None:
+        if self._offer_is_superseded(offer):
             raise AppException(
                 "This offer version has been superseded by newer terms.",
                 status_code=409,
@@ -1552,13 +1683,7 @@ class HrWorkforceService:
                 status_code=409,
                 error_code="OFFER_VERSION_CONFLICT",
             )
-        transitions = {
-            "draft": {"pending_approval", "withdrawn"},
-            "pending_approval": {"approved", "withdrawn"},
-            "approved": {"issued", "withdrawn"},
-            "issued": {"accepted", "declined", "expired", "withdrawn"},
-        }
-        if payload.status not in transitions.get(offer.status, set()):
+        if payload.status not in self._OFFER_DECISIONS.get(offer.status, ()):
             raise AppException("This offer cannot make that transition.", status_code=409)
         today = business_today()
         if payload.valid_until is not None:
@@ -1570,30 +1695,8 @@ class HrWorkforceService:
             if payload.valid_until < today:
                 raise AppException("Offer validity date must not be in the past.", status_code=422)
             offer.valid_until = payload.valid_until
-        if (
-            payload.status in {"approved", "issued"}
-            and offer.valid_until is not None
-            and offer.valid_until < today
-        ):
-            raise AppException("Offer validity date must not be in the past.", status_code=422)
-        if (
-            payload.status == "accepted"
-            and offer.valid_until is not None
-            and today > offer.valid_until
-        ):
-            raise AppException(
-                "This offer has expired and cannot be accepted.",
-                status_code=409,
-                error_code="OFFER_EXPIRED",
-            )
-        if payload.status == "expired" and (
-            offer.valid_until is None or today <= offer.valid_until
-        ):
-            raise AppException(
-                "Offer has not passed its validity deadline.",
-                status_code=409,
-                error_code="OFFER_NOT_EXPIRED",
-            )
+        if error := self._offer_deadline_error(payload.status, offer.valid_until, today):
+            raise error
         now = utc_now()
         offer.status = payload.status
         if payload.status == "approved":
@@ -1633,7 +1736,7 @@ class HrWorkforceService:
         )
         if offer is None:
             raise NotFoundException("Offer")
-        if offer.status == "superseded" or offer.superseded_by_id is not None:
+        if self._offer_is_superseded(offer):
             raise AppException(
                 "This offer version has been superseded by newer terms.",
                 status_code=409,
@@ -1666,20 +1769,10 @@ class HrWorkforceService:
         if requisition is None:
             raise NotFoundException("Requisition")
         hired = await self._hired_headcount(requisition.id)
-        if hired >= requisition.headcount_requested:
-            raise AppException(
-                "The requisition has no remaining vacancies.",
-                status_code=409,
-                error_code="REQUISITION_CAPACITY_REACHED",
-            )
-        if requisition.status != "open":
-            raise AppException(
-                "Reopen the requisition before converting this offer."
-                if requisition.status == "on_hold"
-                else "The requisition must be open to convert an offer.",
-                status_code=409,
-                error_code="REQUISITION_NOT_OPEN",
-            )
+        if error := self._offer_vacancy_error(
+            requisition.status, requisition.headcount_requested, hired
+        ):
+            raise error
         cand = await self.session.scalar(
             select(HrCandidate).where(HrCandidate.id == app_row.candidate_id)
         )

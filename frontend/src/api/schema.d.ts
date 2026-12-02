@@ -15212,6 +15212,8 @@ export interface components {
         };
         /** OfferResponse */
         OfferResponse: {
+            /** Allowed Actions */
+            allowed_actions?: (("pending_approval" | "approved" | "issued" | "accepted" | "declined" | "expired" | "withdrawn") | "convert")[];
             /**
              * Application Id
              * Format: uuid

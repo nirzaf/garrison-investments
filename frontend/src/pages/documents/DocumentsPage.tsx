@@ -103,9 +103,11 @@ export function DocumentsPage() {
     versionId: string;
     title: string;
     url: string;
+    image?: boolean;
   } | null>(null);
   const [previewPending, setPreviewPending] = useState(false);
   const [previewError, setPreviewError] = useState<NormalizedApiError | null>(null);
+  const previewTrigger = useRef<HTMLButtonElement>(null);
   const previewRequest = useRef<AbortController>(null);
   const downloadRequest = useRef<AbortController>(null);
   const [downloadProgress, setDownloadProgress] = useState<ContentProgress>();
@@ -407,7 +409,8 @@ export function DocumentsPage() {
       if (request.signal.aborted) return;
       const url = URL.createObjectURL(response.blob);
       previewBlob.current = url;
-      setPreview({ documentId, versionId, title, url });
+      const image = response.blob.type === 'image/jpeg' || response.blob.type === 'image/png';
+      setPreview({ documentId, versionId, title, url, image });
       if (response.superseded_warning) setNotice('This is a superseded document version.');
     } catch (reason) {
       if (request.signal.aborted) return;
@@ -715,7 +718,10 @@ export function DocumentsPage() {
                         <button
                           className="inline-flex min-h-11 items-center gap-2 rounded-md border border-theme-border-control px-3 py-2 text-sm font-semibold text-theme-text-secondary md:min-h-10"
                           disabled={previewPending}
-                          onClick={() => void openPreview(document.id, active.id, document.title)}
+                          onClick={(event) => {
+                            previewTrigger.current = event.currentTarget;
+                            void openPreview(document.id, active.id, document.title);
+                          }}
                           type="button"
                         >
                           <Eye className="h-4 w-4" />
@@ -849,7 +855,7 @@ export function DocumentsPage() {
       ) : null}
 
       {preview ? (
-        <Dialog open title={preview.title} closeLabel="Close preview" placement="right" onClose={() => {
+        <Dialog open title={preview.title} closeLabel="Close preview" placement="right" returnFocus={previewTrigger} onClose={() => {
           clearPreview();
           activePreview.current = null;
           setPreview(null);
@@ -862,9 +868,17 @@ export function DocumentsPage() {
               {previewPending ? 'Refreshing…' : 'Refresh preview'}
             </button>
           )}
-          {previewError ? <ApiErrorNotice error={previewError} /> : preview.url ? (
-            <iframe className="h-[75dvh] w-full" src={preview.url} title={preview.title} />
-          ) : <p role="status">Loading preview…</p>}
+          {previewError ? <ApiErrorNotice error={previewError} /> : null}
+          {previewPending ? <p role="status">Loading preview…</p> : null}
+          {preview.url && (preview.image ? (
+            <img className="max-w-full" src={preview.url} alt={preview.title} />
+          ) : (
+            <div>
+              <a className="button-secondary" href={preview.url} target="_blank" rel="noopener noreferrer">
+                Open PDF in a new tab
+              </a>
+            </div>
+          ))}
         </Dialog>
       ) : null}
       {classificationTarget ? (

@@ -280,6 +280,20 @@ async def test_supervisor_update_allowed_actions_parity_and_query_bound() -> Non
         assert qs_view.json()["items"][0]["allowed_actions"] == ["review_qs"]
         eng_view = await client.get(base, params={"update_id": update_id}, headers=eng_headers)
         assert eng_view.json()["items"][0]["allowed_actions"] == []
+        premature = await client.post(
+            f"{base}/{update_id}/review",
+            json={"expected_submission_revision": 1, "stage": "engineer", "decision": "approved"},
+            headers=eng_headers,
+        )
+        assert premature.status_code == 403
+        assert premature.json()["error_code"] == "PERMISSION_DENIED"
+        unchanged = await client.get(
+            base,
+            params={"update_id": update_id, "review_only": "true"},
+            headers=qs_headers,
+        )
+        assert unchanged.status_code == 200
+        assert unchanged.json()["items"][0]["status"] == "pending_qs"
 
         qs_rev = await client.post(
             f"{base}/{update_id}/review",
@@ -584,16 +598,24 @@ async def test_supplier_allowed_actions_parity() -> None:
         supplier = created.json()
         assert supplier["allowed_actions"] == ["edit", "upload_tds", "deactivate"]
 
+        denied = await client.delete(
+            f"/api/v1/suppliers/{supplier['id']}",
+            params={"expected_revision": supplier["revision"]},
+            headers={"Authorization": f"Bearer {team['supervisor_token']}"},
+        )
+        assert denied.status_code == 403
+        assert denied.json()["error_code"] == "PERMISSION_DENIED"
+        async with AsyncSessionLocal() as session:
+            svc = SupplierService(session)
+            row = await svc.get_supplier(UUID(supplier["id"]))
+            assert row.is_active and row.revision == supplier["revision"]
+            assert svc.describe_suppliers([row], sup_actor)[0].allowed_actions == []
+
         deactivated = await client.delete(
             f"/api/v1/suppliers/{supplier['id']}",
             params={"expected_revision": supplier["revision"]},
             headers=op_headers,
         )
         assert deactivated.status_code == 200
+        assert deactivated.json()["revision"] == supplier["revision"] + 1
         assert deactivated.json()["allowed_actions"] == ["edit", "upload_tds"]
-
-        async with AsyncSessionLocal() as session:
-            svc = SupplierService(session)
-            row = await svc.get_supplier(UUID(supplier["id"]))
-            projected_denied = svc.describe_suppliers([row], sup_actor)
-            assert projected_denied[0].allowed_actions == []

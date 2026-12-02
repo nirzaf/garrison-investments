@@ -3,6 +3,8 @@
 import argparse
 import json
 import re
+import subprocess
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -108,7 +110,7 @@ def test_registered_operations_match_reviewed_inventory() -> None:
     )
 
 
-def test_reviewed_cases_reference_registered_operations_and_named_tests() -> None:
+def test_reviewed_cases_reference_registered_operations() -> None:
     manifest = json.loads(MANIFEST.read_text())
     ids = set()
     for case in manifest["cases"]:
@@ -116,25 +118,26 @@ def test_reviewed_cases_reference_registered_operations_and_named_tests() -> Non
         ids.add(case["id"])
         for operation in case["operations"]:
             assert operation in manifest["inventory"]["http"]
-        test_file, test_function = case["test"].split("::")
-        assert re.search(
-            rf"\bdef {re.escape(test_function)}\(", (ROOT / "backend" / test_file).read_text()
-        )
+        assert case["evidence"] in {"entry", "record", "delivery"}
+        if codes := case.get("status_codes"):
+            assert case["trace_http"] is True
+            assert set(codes) <= set(case["operations"])
+            assert all(
+                statuses and all(100 <= code <= 599 for code in statuses)
+                for statuses in codes.values()
+            )
         for field in ("actor", "scope", "state", "policy", "expected"):
             assert case[field]
     covered = {operation for case in manifest["cases"] for operation in case["operations"]}
     assert set(manifest["inventory"]["http"]) - covered == set()
 
 
-def test_non_http_surfaces_are_fully_bound_to_named_tests() -> None:
+def test_non_http_surfaces_are_bound_by_evidence_type() -> None:
     manifest = json.loads(MANIFEST.read_text())
     inventory = manifest["inventory"]
     bound: dict[str, set[str]] = {}
     for case in manifest["non_http_cases"]:
-        test_file, test_function = case["test"].split("::")
-        assert re.search(
-            rf"\bdef {re.escape(test_function)}\(", (ROOT / "backend" / test_file).read_text()
-        )
+        assert case["evidence"] in {"registration", "execution"}
         for field in ("actor", "scope", "state", "policy", "expected"):
             assert case[field]
         bound.setdefault(case["surface"], set()).update(case["entries"])
@@ -146,6 +149,23 @@ def test_non_http_surfaces_are_fully_bound_to_named_tests() -> None:
         "worker_tasks",
     ):
         assert bound.get(surface, set()) == set(inventory[surface]), surface
+
+
+def test_reviewed_evidence_nodes_are_collected() -> None:
+    manifest = json.loads(MANIFEST.read_text())
+    named_nodes = {case["test"] for case in manifest["cases"] + manifest["non_http_cases"]}
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", *sorted(named_nodes)],
+        cwd=ROOT / "backend",
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    collected = {line for line in result.stdout.splitlines() if line.startswith("tests/")}
+    collected |= {node.split("[", 1)[0] for node in collected}
+    assert named_nodes <= collected, sorted(named_nodes - collected)
 
 
 @pytest.mark.asyncio

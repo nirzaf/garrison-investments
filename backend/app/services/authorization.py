@@ -68,6 +68,12 @@ async def ensure_project_access(session: AsyncSession, project_id: UUID, actor: 
         )
 
 
+async def _project_exists(session: AsyncSession, project_id: UUID) -> bool:
+    return await session.scalar(
+        select(Project.id).where(Project.id == project_id, Project.deleted_at.is_(None))
+    ) is not None
+
+
 async def document_scope_filter(session: AsyncSession, actor: User) -> ColumnElement[bool] | None:
     """Include company evidence or evidence attached to a current permitted project."""
     _ensure_supported_role(actor)
@@ -83,10 +89,8 @@ async def document_scope_filter(session: AsyncSession, actor: User) -> ColumnEle
 async def ensure_document_access(session: AsyncSession, document: Document, actor: User) -> None:
     _ensure_supported_role(actor)
     if actor.role in COMPANY_WIDE_ROLES:
-        if document.project_id is not None and not await session.scalar(
-            select(Project.id).where(
-                Project.id == document.project_id, Project.deleted_at.is_(None),
-            )
+        if document.project_id is not None and not await _project_exists(
+            session, document.project_id
         ):
             raise NotFoundException("Document")
         return
@@ -114,12 +118,25 @@ async def ensure_entity_access(
         return
     if entity_type == "project":
         await ensure_project_access(session, entity_id, actor)
+        if actor.role in COMPANY_WIDE_ROLES and not await _project_exists(session, entity_id):
+            raise NotFoundException("Project")
         return
     if entity_type == "material_request":
-        request = await session.get(MaterialRequest, entity_id)
+        request = (
+            await session.execute(
+                select(
+                    MaterialRequest.project_id, MaterialRequest.status, MaterialRequest.requester_id
+                )
+                .join(Project, Project.id == MaterialRequest.project_id)
+                .where(
+                    MaterialRequest.id == entity_id,
+                    MaterialRequest.deleted_at.is_(None),
+                    Project.deleted_at.is_(None),
+                )
+            )
+        ).one_or_none()
         if (
             request is None
-            or request.deleted_at is not None
             or not has_permission(actor, PERMISSION_INVENTORY_VIEW)
             or (request.status == "draft" and request.requester_id != actor.id)
         ):
@@ -191,6 +208,8 @@ async def ensure_inventory_registration_access(
 ) -> None:
     scoped = await accessible_project_ids(session, actor)
     if scoped is not None and registration.project_id not in scoped:
+        raise NotFoundException("Inventory registration")
+    if scoped is None and not await _project_exists(session, registration.project_id):
         raise NotFoundException("Inventory registration")
     if actor.role in SUPERVISOR_ROLES and registration.created_by == actor.id:
         return

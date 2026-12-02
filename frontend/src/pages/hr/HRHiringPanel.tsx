@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useRef, useState } from 'react';
 
 import { downloadProtectedBlob } from '../../api/fileUrls';
-import { formatApiError } from '../../api/errors';
+import { formatApiError, isAccessDenied, normalizeApiError } from '../../api/errors';
 import {
   convertOffer,
   createApplication,
@@ -26,6 +26,7 @@ import {
   updateInterview,
   updateOnboardingTask,
   type EmployeeDirectoryRecord,
+  type OfferRecord,
   type RequisitionRecord
 } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
@@ -42,6 +43,13 @@ type HiringRecord = 'candidate' | 'application' | 'interview' | 'offer' | 'onboa
 type ReqStatus = Parameters<typeof decideRequisition>[1]['status'];
 type OfferStatus = Parameters<typeof decideOffer>[1]['status'];
 type Stage = Parameters<typeof updateApplicationStage>[1]['stage'];
+const offerDecisions = [
+  'pending_approval',
+  'approved',
+  'issued',
+  'accepted',
+  'expired'
+] as const satisfies readonly OfferStatus[];
 const applicationPageSize = 25;
 const applicationStages = [
   'applied',
@@ -101,7 +109,7 @@ export function HRHiringPanel({
       })
   });
   const hiring = useQuery({
-    queryKey: ['hr', 'hiring'],
+    queryKey: ['hr', 'hiring', reviewerId],
     queryFn: async () => {
       const [candidates, interviews, offers, onboarding] = await Promise.all([
         listCandidates(),
@@ -110,7 +118,8 @@ export function HRHiringPanel({
         listOnboardingCases()
       ]);
       return { candidates, interviews, offers, onboarding };
-    }
+    },
+    enabled: Boolean(reviewerId)
   });
 
   async function change(action: () => Promise<unknown>, refreshWorkspace = false) {
@@ -122,7 +131,11 @@ export function HRHiringPanel({
       await client.invalidateQueries({ queryKey: ['hr', 'hiring'] });
       if (refreshWorkspace) await reload();
     } catch (failure) {
-      setError(formatApiError(failure, 'Could not update recruitment.'));
+      const issue = normalizeApiError(failure, 'Could not update recruitment.');
+      if (!issue.cancelled) setError(issue.message);
+      if (issue.status === 409 || isAccessDenied(failure)) {
+        await client.invalidateQueries({ queryKey: ['hr', 'hiring'] });
+      }
     } finally {
       setPending(false);
     }
@@ -186,19 +199,15 @@ export function HRHiringPanel({
     open: 'closed',
     on_hold: 'open'
   } as Record<string, ReqStatus>;
-  const offerSteps = {
-    draft: 'pending_approval',
-    pending_approval: 'approved',
-    approved: 'issued',
-    issued: 'accepted'
-  } as Record<string, OfferStatus>;
   const stageSteps = {
     applied: 'screening',
     screening: 'shortlisted',
     shortlisted: 'interview',
     interview: 'evaluation'
   } as Record<string, Stage>;
-  const data = hiring.data;
+  const data = isAccessDenied(hiring.error) ? undefined : hiring.data;
+  const hasOfferAction = (row: OfferRecord, action: OfferStatus | 'convert') =>
+    hiring.isSuccess && Array.isArray(row.allowed_actions) && row.allowed_actions.includes(action);
   return (
     <div className="space-y-4 border-t border-theme-border pt-4 text-sm">
       {hiring.isPending && <p role="status">Loading recruitment records…</p>}
@@ -606,40 +615,25 @@ export function HRHiringPanel({
                     Download offer file
                   </button>
                 )}
-                {offerSteps[row.status] && (row.status !== 'pending_approval' || canApprove) && (
+                {offerDecisions.filter((action) => hasOfferAction(row, action)).map((action) => (
                   <button
                     className={hrButtonClass}
                     type="button"
-                    disabled={pending}
+                    key={action}
+                    disabled={pending || hiring.isFetching}
                     onClick={() =>
                       void change(() =>
                         decideOffer(row.id, {
-                          status: offerSteps[row.status],
-                          expected_version_number: row.version_number
+                          status: action,
+                          expected_version_number: row.version_number,
+                          expected_updated_at: row.updated_at
                         })
                       )
                     }
                   >
-                    Mark {offerSteps[row.status].replace(/_/g, ' ')}
+                    Mark {action.replace(/_/g, ' ')}
                   </button>
-                )}
-                {row.status === 'issued' && row.valid_until && (
-                  <button
-                    className={hrButtonClass}
-                    type="button"
-                    disabled={pending}
-                    onClick={() =>
-                      void change(() =>
-                        decideOffer(row.id, {
-                          status: 'expired',
-                          expected_version_number: row.version_number
-                        })
-                      )
-                    }
-                  >
-                    Mark expired
-                  </button>
-                )}
+                ))}
               </div>
               {!['converted', 'superseded', 'withdrawn'].includes(row.status) && (
                 <form
@@ -700,7 +694,7 @@ export function HRHiringPanel({
                   </button>
                 </form>
               )}
-              {row.status === 'accepted' && (
+              {hasOfferAction(row, 'convert') && (
                 <form
                   className="space-y-2"
                   onSubmit={(event) => {
@@ -738,7 +732,11 @@ export function HRHiringPanel({
                       defaultValue="0"
                     />
                   </label>
-                  <button className={hrButtonClass} type="submit" disabled={pending}>
+                  <button
+                    className={hrButtonClass}
+                    type="submit"
+                    disabled={pending || hiring.isFetching}
+                  >
                     Start onboarding from offer
                   </button>
                 </form>

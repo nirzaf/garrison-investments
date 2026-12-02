@@ -1904,6 +1904,7 @@ export function HRWorkspacePage() {
                 {requestQueue.data?.items.length === 0 && <p>No matching requests on this page.</p>}
               </>
             )}
+            <Suspense fallback={<p role="status">Loading service request controls…</p>}>
             {canLoadServiceRequests && requestQueue.data?.items.map((sr) => (
               <div
                 className="space-y-2 rounded border border-theme-border p-2.5 text-xs"
@@ -2025,6 +2026,7 @@ export function HRWorkspacePage() {
                   )}
               </div>
             ))}
+            </Suspense>
             {canLoadServiceRequests &&
               (requestOffset > 0 || (requestQueue.data?.total ?? 0) > SERVICE_REQUEST_PAGE_SIZE) && (
               <nav className="flex gap-3" aria-label="Service request pages">

@@ -6239,7 +6239,8 @@
       "policy": "Current independent material approval stages, docs/ROLES_AND_PERMISSIONS.md",
       "expected": "No advertised actions, decision returns 409 REQUEST_STATUS_INVALID with unchanged business records",
       "test": "tests/test_cfg12_approval_boundaries.py::test_inbox_withholds_actions_for_a_stale_material_stage",
-      "layer": "Owning service (projection and mutation)"
+      "layer": "Owning service (projection and mutation)",
+      "evidence": "record"
     },
     {
       "id": "RBAC-MATERIAL-QUANTITY-SURVEYOR",
@@ -6255,7 +6256,8 @@
       "policy": "Quantity Surveyor owned submission and correction, docs/ROLES_AND_PERMISSIONS.md",
       "expected": "Only the owner and director see resubmit; revoked actor sees empty list and correction returns 403 PROJECT_FORBIDDEN; deleted parent is omitted from list/count; history and cancellation return 404",
       "test": "tests/test_inventory.py::test_quantity_surveyor_submits_material_request_for_independent_review",
-      "layer": "HTTP"
+      "layer": "HTTP",
+      "evidence": "record"
     },
     {
       "id": "RBAC-HRE-REPORTS-LIST",
@@ -6268,7 +6270,8 @@
       "policy": "Effective role grants and independent scope expectations",
       "expected": "HR Executive withholds reports and gets 403",
       "layer": "HTTP",
-      "test": "tests/test_authorization_matrix.py::test_reports_list_matrix"
+      "test": "tests/test_authorization_matrix.py::test_reports_list_matrix",
+      "evidence": "record"
     },
     {
       "id": "RBAC-HRE-REPORTS-GET",
@@ -6281,7 +6284,8 @@
       "policy": "Effective role grants and independent scope expectations",
       "expected": "HR Executive gets concealed 404",
       "layer": "HTTP",
-      "test": "tests/test_authorization_matrix.py::test_reports_get_matrix"
+      "test": "tests/test_authorization_matrix.py::test_reports_get_matrix",
+      "evidence": "record"
     },
     {
       "id": "RBAC-HRE-FINANCE-LIST",
@@ -6294,7 +6298,8 @@
       "policy": "Effective role grants and independent scope expectations",
       "expected": "HR Executive lacks finance read and gets 403",
       "layer": "HTTP",
-      "test": "tests/test_authorization_matrix.py::test_finance_list_matrix"
+      "test": "tests/test_authorization_matrix.py::test_finance_list_matrix",
+      "evidence": "record"
     },
     {
       "id": "RBAC-HRE-FINANCE-GET",
@@ -6307,7 +6312,8 @@
       "policy": "Effective role grants and independent scope expectations",
       "expected": "HR Executive lacks finance read and gets 403",
       "layer": "HTTP",
-      "test": "tests/test_authorization_matrix.py::test_finance_get_matrix"
+      "test": "tests/test_authorization_matrix.py::test_finance_get_matrix",
+      "evidence": "record"
     },
     {
       "id": "RBAC-MATERIAL-STOCK-REPLAY",
@@ -6321,7 +6327,8 @@
       "policy": "Stock reservations, exact current revision and immutable command receipts",
       "expected": "Current response exposes eligible stock actions; old replay retains receipt and has no historical action grants",
       "layer": "Owning service with PostgreSQL",
-      "test": "tests/test_inventory_accounting.py::test_selected_quantities_preserve_reservation_balances_and_replay"
+      "test": "tests/test_inventory_accounting.py::test_selected_quantities_preserve_reservation_balances_and_replay",
+      "evidence": "record"
     },
     {
       "id": "RBAC-DOMAIN-HR",
@@ -6621,9 +6628,11 @@
       "scope": "HR Manager workflow, linked employee self-service, assigned project",
       "state": "synthetic employee, project, attendance and role-gated payroll/case/compensation/benefit/advance/reimbursement entries",
       "policy": "docs/HR_WORKFORCE.md and HR-01: payroll, restricted-case and sensitive permissions are granted to no role",
-      "expected": "Role-gated HR operations return 403 for every business role; operational routes pass for HR Manager and return 403 for other roles; /hr/me routes accept the linked employee",
+      "expected": "Withheld payroll and restricted HR permissions return 403. Operational and linked self-service entry checks distinguish role denials from missing records and validation. Owning record results require separate cases.",
       "test": "tests/test_rbac_domain_parity.py::test_hr_operations_role_and_self_service_parity",
-      "layer": "HTTP"
+      "layer": "HTTP",
+      "evidence": "entry",
+      "trace_http": true
     },
     {
       "id": "RBAC-DOMAIN-CORE",
@@ -6784,13 +6793,14 @@
       "policy": "docs/ROLES_AND_PERMISSIONS.md, docs/BUSINESS-ROLE-DECISIONS.md D01-D14 and tests/business_role_matrix.json",
       "expected": "Permitted roles pass the permission gate; denied roles and anonymous callers get the documented 401/403/404; withheld operations (overrides, finance writes, photo recovery) return 403",
       "test": "tests/test_rbac_domain_parity.py::test_business_core_endpoints_role_and_scope_parity",
-      "layer": "HTTP"
+      "layer": "HTTP",
+      "evidence": "entry",
+      "trace_http": true
     },
     {
       "id": "RBAC-DOMAIN-SUPPORT",
       "operations": [
         "DELETE /api/v1/support/portal-preview/{view_id}",
-        "GET /api/v1/support/auth/mode",
         "GET /api/v1/support/cases",
         "GET /api/v1/support/cases/{case_id}",
         "GET /api/v1/support/cases/{case_id}/account-actions/{action_id}/recovery-status",
@@ -6835,18 +6845,9 @@
         "GET /api/v1/support/views/{view_id}/projection/request-summary",
         "PATCH /api/v1/support/feedback/{feedback_id}/status",
         "PATCH /api/v1/support/portal-preview/{view_id}",
-        "POST /api/v1/support/auth/cli-proof/options",
-        "POST /api/v1/support/auth/cli-proof/start",
-        "POST /api/v1/support/auth/cli-proof/submit",
-        "POST /api/v1/support/auth/cli-proof/take",
-        "POST /api/v1/support/auth/cli/options",
-        "POST /api/v1/support/auth/cli/start",
-        "POST /api/v1/support/auth/cli/verify",
         "POST /api/v1/support/auth/logout",
         "POST /api/v1/support/auth/options",
-        "POST /api/v1/support/auth/request-otp",
         "POST /api/v1/support/auth/verify",
-        "POST /api/v1/support/auth/verify-otp",
         "POST /api/v1/support/cases",
         "POST /api/v1/support/cases/{case_id}/account-actions",
         "POST /api/v1/support/cases/{case_id}/account-actions/{action_id}/{stage}",
@@ -6875,9 +6876,6 @@
         "POST /api/v1/support/custody/suspensions/{suspension_id}/{stage}/options",
         "POST /api/v1/support/portal-preview/{view_id}",
         "POST /api/v1/support/portal-preview/{view_id}/end",
-        "POST /api/v1/support/registration/options",
-        "POST /api/v1/support/registration/status",
-        "POST /api/v1/support/registration/verify",
         "POST /api/v1/support/views/{view_id}/end",
         "PUT /api/v1/support/portal-preview/{view_id}"
       ],
@@ -6885,9 +6883,11 @@
       "scope": "case-scoped and company-scoped support capabilities",
       "state": "active support session, open case",
       "policy": "docs/ROLES_AND_PERMISSIONS.md support ingress and capability custody",
-      "expected": "Business tokens get 401/403 on every non-public support route; the unprivileged operator is denied; the granted operator is never 401/500; preview writes return 403 SUPPORT_PREVIEW_READ_ONLY",
+      "expected": "Business tokens are denied on protected routes. Read-only preview denies writes with 403 SUPPORT_PREVIEW_READ_ONLY. Selected capability checks use reachability, missing records or payload validation. Invitation, OTP and CLI proof flows have separate cases.",
       "test": "tests/test_rbac_domain_parity.py::test_support_and_super_admin_parity",
-      "layer": "HTTP"
+      "layer": "HTTP",
+      "evidence": "entry",
+      "trace_http": true
     },
     {
       "id": "RBAC-DOMAIN-PUBLIC-AND-AUTH",
@@ -6918,7 +6918,9 @@
       "policy": "Public routes stay reachable; authenticated identity routes reject anonymous callers (401)",
       "expected": "Public routes return 200; /auth/me and /change-password enforce a bearer identity; refresh and logout use the session cookie",
       "test": "tests/test_rbac_domain_parity.py::test_public_and_auth_endpoints_parity",
-      "layer": "HTTP"
+      "layer": "HTTP",
+      "evidence": "entry",
+      "trace_http": true
     },
     {
       "id": "RBAC-DOMAIN-SUPER-ADMIN",
@@ -6934,7 +6936,9 @@
       "policy": "Super Admin is reserved and confined to the technical host",
       "expected": "Login issues a challenge; a bad challenge is rejected; overview and logout require a session (401)",
       "test": "tests/test_rbac_domain_parity.py::test_support_and_super_admin_parity",
-      "layer": "HTTP"
+      "layer": "HTTP",
+      "evidence": "entry",
+      "trace_http": true
     },
     {
       "id": "PDF-PROJECT-FINANCE",
@@ -6950,7 +6954,9 @@
       "scope": "Exact project, invoice and nested payment",
       "state": "Retained invoice/payment and current project",
       "policy": "Current project membership and financial read",
-      "expected": "Authorized projections print exact values; foreign and cross-invoice requests are denied"
+      "expected": "Authorized projections print exact values; foreign and cross-invoice requests are denied",
+      "evidence": "delivery",
+      "trace_http": true
     },
     {
       "id": "PDF-QUOTATION",
@@ -6966,7 +6972,9 @@
       "scope": "Own quotation, director read scope, exact attachment",
       "state": "Saved revision with verified itemization and previously uploaded version",
       "policy": "Owner writer only; immutable published versions and actor-bound idempotency",
-      "expected": "Exact replay returns one version; changed source, foreign reads and director writes are denied"
+      "expected": "Exact replay returns one version; changed source, foreign reads and director writes are denied",
+      "evidence": "delivery",
+      "trace_http": true
     },
     {
       "id": "PDF-HR-OFFER",
@@ -6978,7 +6986,9 @@
       "scope": "Exact saved draft and authorized application",
       "state": "Current draft versus stale version",
       "policy": "Recruitment plus sensitive employee and document permissions",
-      "expected": "Current draft preview succeeds; stale input is rejected and the draft is unchanged"
+      "expected": "Current draft preview succeeds; stale input is rejected and the draft is unchanged",
+      "evidence": "delivery",
+      "trace_http": true
     },
     {
       "id": "PDF-HR-LETTERS",
@@ -6991,7 +7001,9 @@
       "scope": "Issued letter belongs to the requested employee",
       "state": "Draft and independently issued record",
       "policy": "Current issued-only representation with existing staff or linked self gate",
-      "expected": "Issued original prints; draft, unlinked view and staff-route bypass are denied"
+      "expected": "Issued original prints; draft, unlinked view and staff-route bypass are denied",
+      "evidence": "delivery",
+      "trace_http": true
     },
     {
       "id": "PDF-PAYROLL",
@@ -7004,7 +7016,9 @@
       "scope": "Own published payslip and existing approved run access",
       "state": "Unpublished and published, calculated and approved",
       "policy": "Require exact publication/snapshot and appropriate access",
-      "expected": "Owner PDF and restricted totals match the stored amounts; foreign/unpublished/unapproved reads are denied"
+      "expected": "Owner PDF and restricted totals match the stored amounts; foreign/unpublished/unapproved reads are denied",
+      "evidence": "delivery",
+      "trace_http": true
     },
     {
       "id": "PDF-INVENTORY",
@@ -7018,7 +7032,9 @@
       "scope": "Exact movement, own draft and authorized location page",
       "state": "Committed receipt, current balances and draft request",
       "policy": "Use existing scope and owner-only draft rules",
-      "expected": "Receipt/stock and owned draft print; unmatched location/movement and foreign draft are denied"
+      "expected": "Receipt/stock and owned draft print; unmatched location/movement and foreign draft are denied",
+      "evidence": "delivery",
+      "trace_http": true
     },
     {
       "id": "PDF-REGISTRATION",
@@ -7030,7 +7046,9 @@
       "scope": "Exact eligible project registration",
       "state": "Submitted registration",
       "policy": "Current registration read scope",
-      "expected": "Assigned reviewer reads the record; foreign project remains concealed"
+      "expected": "Assigned reviewer reads the record; foreign project remains concealed",
+      "evidence": "delivery",
+      "trace_http": true
     },
     {
       "id": "PDF-ATTENDANCE",
@@ -7042,7 +7060,9 @@
       "scope": "Exact authorized project/work date",
       "state": "Current submitted revision",
       "policy": "Existing attendance and completeness policy",
-      "expected": "Authorized current page prints roster/recorded data; foreign project remains denied"
+      "expected": "Authorized current page prints roster/recorded data; foreign project remains denied",
+      "evidence": "delivery",
+      "trace_http": true
     },
     {
       "id": "PDF-REPORT-EVIDENCE",
@@ -7054,7 +7074,9 @@
       "scope": "Exact authorized approved report",
       "state": "Draft, approved, concurrently generated canonical report and missing retained object",
       "policy": "Existing export scope and private ephemeral snapshot",
-      "expected": "Approved copy succeeds; draft and foreign reads are denied; original reference is unchanged"
+      "expected": "Approved copy succeeds; draft and foreign reads are denied; original reference is unchanged",
+      "evidence": "delivery",
+      "trace_http": true
     },
     {
       "id": "PDF-SUPERVISOR",
@@ -7066,7 +7088,740 @@
       "scope": "Current update and selected linked photo",
       "state": "Verified revision",
       "policy": "Existing update read scope, current linked evidence and classification",
-      "expected": "Owner exports exact current evidence; unrelated reader receives no document"
+      "expected": "Owner exports exact current evidence; unrelated reader receives no document",
+      "evidence": "delivery",
+      "trace_http": true
+    },
+    {
+      "id": "RBAC-SUPPORT-OTP-INGRESS",
+      "operations": [
+        "GET /api/v1/support/auth/mode",
+        "POST /api/v1/support/auth/request-otp",
+        "POST /api/v1/support/auth/verify-otp"
+      ],
+      "actor": "active and suspended operator bound to a synthetic mailbox",
+      "scope": "technical ingress, operator-bound challenge",
+      "state": "default off, synthetic enabled opt-in, wrong code, verified code, suspended account",
+      "policy": "Technical identity and custody rules in docs/LOGGING_AND_REMOTE_CLI.md",
+      "expected": "Mode reports the configured flag. Disabled and suspended requests return 401 without issuance. A correct code establishes the technical session after verification.",
+      "test": "tests/test_support_identity.py::test_email_otp_only_login_flow_and_guards",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "GET /api/v1/support/auth/mode": [
+          200
+        ],
+        "POST /api/v1/support/auth/request-otp": [
+          200,
+          401
+        ],
+        "POST /api/v1/support/auth/verify-otp": [
+          200,
+          401
+        ]
+      }
+    },
+    {
+      "id": "RBAC-SUPPORT-CLI-HANDOFF",
+      "operations": [
+        "POST /api/v1/support/auth/cli/start",
+        "POST /api/v1/support/auth/cli/options",
+        "POST /api/v1/support/auth/cli/verify"
+      ],
+      "actor": "synthetic terminal and authenticating browser",
+      "scope": "operator-bound passkey plus matching terminal pairing",
+      "state": "unverified, wrong pairing, concurrent proof replay, signed out",
+      "policy": "Technical identity and custody rules in docs/LOGGING_AND_REMOTE_CLI.md",
+      "expected": "Only the successful proof authenticates the terminal. The browser receives no terminal credentials. A duplicate proof returns 401 and logout requires CSRF.",
+      "test": "tests/test_support_identity.py::test_cli_handoff_requires_browser_passkey_and_never_returns_cli_credentials",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "POST /api/v1/support/auth/cli/start": [
+          200
+        ],
+        "POST /api/v1/support/auth/cli/options": [
+          200,
+          401
+        ],
+        "POST /api/v1/support/auth/cli/verify": [
+          204,
+          401
+        ]
+      }
+    },
+    {
+      "id": "RBAC-SUPPORT-SEALED-CLI-PROOF",
+      "operations": [
+        "POST /api/v1/support/auth/cli-proof/start",
+        "POST /api/v1/support/auth/cli-proof/options",
+        "POST /api/v1/support/auth/cli-proof/submit",
+        "POST /api/v1/support/auth/cli-proof/take"
+      ],
+      "actor": "case maker, independent reviewer and proof browser",
+      "scope": "reviewer's case/action, session, pairing and challenge",
+      "state": "wrong operator, wrong pairing, replay, concurrent redemption",
+      "policy": "Technical identity and custody rules in docs/LOGGING_AND_REMOTE_CLI.md",
+      "expected": "Only the bound reviewer can start and take the reviewed proof. Replay and foreign proof requests are concealed. Exactly one redemption releases the sealed proof and clears stored ciphertext.",
+      "test": "tests/test_support_case_actions.py::test_cli_sealed_proof_is_session_bound_and_redeemed_once",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "POST /api/v1/support/auth/cli-proof/start": [
+          200,
+          404
+        ],
+        "POST /api/v1/support/auth/cli-proof/options": [
+          200,
+          404
+        ],
+        "POST /api/v1/support/auth/cli-proof/submit": [
+          204,
+          404
+        ],
+        "POST /api/v1/support/auth/cli-proof/take": [
+          200,
+          404
+        ]
+      }
+    },
+    {
+      "id": "RBAC-SUPPORT-REGISTRATION",
+      "operations": [
+        "POST /api/v1/support/registration/status",
+        "POST /api/v1/support/registration/options",
+        "POST /api/v1/support/registration/verify"
+      ],
+      "actor": "applicant, independent technical maker and reviewer",
+      "scope": "reviewed enrollment or recovery invitation and bound challenge",
+      "state": "pending, first key registered, two distinct keys, replay, recovery",
+      "policy": "Technical identity and custody rules in docs/LOGGING_AND_REMOTE_CLI.md",
+      "expected": "Status/options reveal only invitation-scoped state. The first key does not activate. Reused or unsupported credentials fail; approved recovery invalidates obsolete credentials.",
+      "test": "tests/test_support_registration.py::test_two_passkeys_after_review_and_recovery_invalidates_old_credentials",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "POST /api/v1/support/registration/status": [
+          200
+        ],
+        "POST /api/v1/support/registration/options": [
+          200
+        ],
+        "POST /api/v1/support/registration/verify": [
+          200,
+          403
+        ]
+      }
+    },
+    {
+      "id": "RBAC-HR-OFFER-DEADLINE",
+      "operations": [
+        "GET /api/v1/hr/offers/{offer_id}",
+        "POST /api/v1/hr/offers/{offer_id}/decision"
+      ],
+      "actor": "HR Manager",
+      "scope": "authorized issued offer and evaluated application",
+      "state": "valid through deadline, elapsed deadline, expired",
+      "policy": "Offer validity and immutable terms in docs/HR_WORKFORCE.md",
+      "expected": "On the deadline acceptance is advertised and expiry returns OFFER_NOT_EXPIRED. After the deadline expiry is advertised and acceptance returns OFFER_EXPIRED. Denials leave state and events unchanged.",
+      "test": "tests/test_hr_recruitment_existing_behavior.py::test_hr08_expiry_changes_only_current_status_after_deadline",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "GET /api/v1/hr/offers/{offer_id}": [
+          200
+        ],
+        "POST /api/v1/hr/offers/{offer_id}/decision": [
+          200,
+          409
+        ]
+      }
+    },
+    {
+      "id": "RBAC-HR-OFFER-VACANCY",
+      "operations": [
+        "GET /api/v1/hr/offers/{offer_id}",
+        "POST /api/v1/hr/offers/{offer_id}/convert"
+      ],
+      "actor": "HR Manager",
+      "scope": "two accepted offers on distinct applications for a one-vacancy requisition",
+      "state": "open, first hire recorded, filled, exact conversion replay",
+      "policy": "Recruitment and idempotent onboarding in docs/HR_WORKFORCE.md",
+      "expected": "Both accepted offers advertise conversion before the vacancy is filled. A first conversion creates one employee/case/history. The second loses the action and returns REQUISITION_CAPACITY_REACHED. Replay returns the original case.",
+      "test": "tests/test_hr_recruitment_existing_behavior.py::test_hr08_ordinary_hire_preserves_terms_capacity_and_exact_replay",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "GET /api/v1/hr/offers/{offer_id}": [
+          200
+        ],
+        "POST /api/v1/hr/offers/{offer_id}/convert": [
+          200,
+          409
+        ]
+      }
+    },
+    {
+      "id": "RBAC-HR-OFFER-WRONG-ACTOR",
+      "operations": [
+        "GET /api/v1/hr/offers/{offer_id}",
+        "POST /api/v1/hr/offers/{offer_id}/decision"
+      ],
+      "actor": "anonymous and Quantity Surveyor",
+      "scope": "existing HR offer, unauthorized role",
+      "state": "draft with a valid pending_approval decision payload",
+      "policy": "Independent role grants; recruitment in docs/HR_WORKFORCE.md",
+      "expected": "Protected read requires authentication. Both reads and otherwise-valid decisions reject the wrong business role. No status, field or event changes.",
+      "test": "tests/test_hr_recruitment_existing_behavior.py::test_hr08_unrelated_business_user_and_anonymous_access_denied",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "GET /api/v1/hr/offers/{offer_id}": [
+          401,
+          403
+        ],
+        "POST /api/v1/hr/offers/{offer_id}/decision": [
+          403
+        ]
+      }
+    },
+    {
+      "id": "RBAC-HR-OFFER-PAGE",
+      "operations": [
+        "GET /api/v1/hr/offers",
+        "GET /api/v1/hr/offers/{offer_id}"
+      ],
+      "actor": "HR Manager",
+      "scope": "authorized active recruitment register",
+      "state": "one-item page and full 100-item page of distinct accepted offers, open vacancy",
+      "policy": "Recruitment and conversion in docs/HR_WORKFORCE.md",
+      "expected": "List and detail agree on the convert action. Authorized row identities, totals and query counts are checked.",
+      "test": "tests/test_hr_recruitment_existing_behavior.py::test_hr08_offer_actions_match_detail_and_full_page_without_extra_queries",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "GET /api/v1/hr/offers": [
+          200
+        ],
+        "GET /api/v1/hr/offers/{offer_id}": [
+          200
+        ]
+      }
+    },
+    {
+      "id": "RBAC-HR-OFFER-STALE-VERSION",
+      "operations": [
+        "POST /api/v1/hr/offers/{offer_id}/decision"
+      ],
+      "actor": "HR Manager reviewer",
+      "scope": "authorized pending offer on an evaluated application",
+      "state": "stale supplied version, followed by current preconditions",
+      "policy": "Offer decision preconditions in docs/HR_WORKFORCE.md",
+      "expected": "Stale approval returns 409 OFFER_VERSION_CONFLICT and changes neither offer nor events. Current approval records the actual reviewer once.",
+      "test": "tests/test_hr_recruitment_existing_behavior.py::test_hr08_offer_supplied_stale_preconditions_refused[version]",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "POST /api/v1/hr/offers/{offer_id}/decision": [
+          200,
+          409
+        ]
+      }
+    },
+    {
+      "id": "RBAC-HR-OFFER-STALE-TIMESTAMP",
+      "operations": [
+        "POST /api/v1/hr/offers/{offer_id}/decision"
+      ],
+      "actor": "HR Manager reviewer",
+      "scope": "authorized pending offer on an evaluated application",
+      "state": "stale supplied timestamp, followed by current preconditions",
+      "policy": "Offer decision preconditions in docs/HR_WORKFORCE.md",
+      "expected": "Stale approval returns 409 APP_ERROR and changes neither offer nor events. Current approval records the actual reviewer once.",
+      "test": "tests/test_hr_recruitment_existing_behavior.py::test_hr08_offer_supplied_stale_preconditions_refused[timestamp]",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "POST /api/v1/hr/offers/{offer_id}/decision": [
+          200,
+          409
+        ]
+      }
+    },
+    {
+      "id": "RBAC-DOCUMENT-ARCHIVE-CONTENT",
+      "operations": [
+        "GET /api/v1/documents",
+        "GET /api/v1/documents/{document_id}",
+        "GET /api/v1/documents/{document_id}/versions",
+        "GET /api/v1/documents/{document_id}/download",
+        "GET /api/v1/documents/{document_id}/download/content",
+        "POST /api/v1/documents/{document_id}/versions"
+      ],
+      "actor": "scoped author, foreign business user, and anonymous",
+      "scope": "approved historical version and active replacement",
+      "state": "live, recovery pending, archived, deleted, exact upload replay",
+      "policy": "Document classification and archival availability rules in docs/ROLES_AND_PERMISSIONS.md",
+      "expected": "Only authorized readers see archive availability. A concealed/unauthenticated response omits it. No archive coordinates are serialized. Live bytes and the existing upload receipt are retained.",
+      "test": "tests/test_documents.py::test_archived_version_projection_download_and_exact_upload_replay",
+      "evidence": "delivery",
+      "trace_http": true,
+      "status_codes": {
+        "GET /api/v1/documents": [
+          200
+        ],
+        "GET /api/v1/documents/{document_id}": [
+          200
+        ],
+        "GET /api/v1/documents/{document_id}/versions": [
+          200
+        ],
+        "GET /api/v1/documents/{document_id}/download": [
+          401,
+          404,
+          409
+        ],
+        "GET /api/v1/documents/{document_id}/download/content": [
+          200,
+          401,
+          404,
+          409
+        ],
+        "POST /api/v1/documents/{document_id}/versions": [
+          200
+        ]
+      }
+    },
+    {
+      "id": "RBAC-REPORT-DELEGATION-WORKFLOW",
+      "operations": [
+        "POST /api/v1/approvals/{approval_id}/delegate"
+      ],
+      "actor": "assigned Operations Director",
+      "scope": "existing report approval with eligible-looking target",
+      "state": "daily report requires its own decision workflow",
+      "policy": "D08, independent owning workflows in docs/BUSINESS-ROLE-DECISIONS.md",
+      "expected": "Generic delegation of the daily report approval returns APPROVAL_REQUIRES_OWNING_WORKFLOW.",
+      "test": "tests/test_delegation_guards.py::test_daily_report_approval_requires_its_own_workflow",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "POST /api/v1/approvals/{approval_id}/delegate": [
+          409
+        ]
+      }
+    },
+    {
+      "id": "RBAC-DELETED-PROJECT-PROJECT",
+      "operations": [
+        "GET /api/v1/photos",
+        "GET /api/v1/photos/{photo_id}",
+        "GET /api/v1/photos/{photo_id}/download",
+        "GET /api/v1/photos/{photo_id}/download/content",
+        "GET /api/v1/photos/{photo_id}/thumbnail",
+        "GET /api/v1/photos/{photo_id}/thumbnail/content"
+      ],
+      "actor": "Operations Director",
+      "scope": "project evidence attached to an otherwise authorized project",
+      "state": "existing evidence is read before and after parent soft deletion",
+      "policy": "Current parent scope and authenticated delivery in docs/ROLES_AND_PERMISSIONS.md",
+      "expected": "Visible variants deliver their bytes while authorized. After removal all linked evidence reads return 404 PROJECT_NOT_FOUND without storage access. Registration history is concealed and register totals exclude removed rows.",
+      "test": "tests/test_photos.py::test_deleted_project_hides_other_linked_evidence_and_registration_history[project]",
+      "trace_http": true,
+      "evidence": "delivery",
+      "status_codes": {
+        "GET /api/v1/photos": [
+          200,
+          404
+        ],
+        "GET /api/v1/photos/{photo_id}": [
+          200,
+          404
+        ],
+        "GET /api/v1/photos/{photo_id}/download": [
+          200,
+          404
+        ],
+        "GET /api/v1/photos/{photo_id}/download/content": [
+          200,
+          404
+        ],
+        "GET /api/v1/photos/{photo_id}/thumbnail": [
+          200,
+          404
+        ],
+        "GET /api/v1/photos/{photo_id}/thumbnail/content": [
+          200,
+          404
+        ]
+      }
+    },
+    {
+      "id": "RBAC-DELETED-PROJECT-MATERIAL-REQUEST",
+      "operations": [
+        "GET /api/v1/photos",
+        "GET /api/v1/photos/{photo_id}",
+        "GET /api/v1/photos/{photo_id}/download",
+        "GET /api/v1/photos/{photo_id}/download/content",
+        "GET /api/v1/photos/{photo_id}/thumbnail",
+        "GET /api/v1/photos/{photo_id}/thumbnail/content"
+      ],
+      "actor": "assigned supervisor and draft author",
+      "scope": "material_request evidence attached to an otherwise authorized project",
+      "state": "existing evidence is read before and after parent soft deletion",
+      "policy": "Current parent scope and authenticated delivery in docs/ROLES_AND_PERMISSIONS.md",
+      "expected": "Visible variants deliver their bytes while authorized. After removal all linked evidence reads return 404 MATERIAL REQUEST_NOT_FOUND without storage access. Registration history is concealed and register totals exclude removed rows.",
+      "test": "tests/test_photos.py::test_deleted_project_hides_other_linked_evidence_and_registration_history[material_request]",
+      "trace_http": true,
+      "evidence": "delivery",
+      "status_codes": {
+        "GET /api/v1/photos": [
+          200,
+          404
+        ],
+        "GET /api/v1/photos/{photo_id}": [
+          200,
+          404
+        ],
+        "GET /api/v1/photos/{photo_id}/download": [
+          200,
+          404
+        ],
+        "GET /api/v1/photos/{photo_id}/download/content": [
+          200,
+          404
+        ],
+        "GET /api/v1/photos/{photo_id}/thumbnail": [
+          200,
+          404
+        ],
+        "GET /api/v1/photos/{photo_id}/thumbnail/content": [
+          200,
+          404
+        ]
+      }
+    },
+    {
+      "id": "RBAC-DELETED-PROJECT-INVENTORY-REGISTRATION",
+      "operations": [
+        "GET /api/v1/photos",
+        "GET /api/v1/photos/{photo_id}",
+        "GET /api/v1/photos/{photo_id}/download",
+        "GET /api/v1/photos/{photo_id}/download/content",
+        "GET /api/v1/photos/{photo_id}/thumbnail",
+        "GET /api/v1/photos/{photo_id}/thumbnail/content",
+        "GET /api/v1/inventory/registrations",
+        "GET /api/v1/inventory/registrations/{registration_id}/history"
+      ],
+      "actor": "assigned supervisor and draft author",
+      "scope": "inventory_registration evidence attached to an otherwise authorized project",
+      "state": "existing evidence is read before and after parent soft deletion",
+      "policy": "Current parent scope and authenticated delivery in docs/ROLES_AND_PERMISSIONS.md",
+      "expected": "Visible variants deliver their bytes while authorized. After removal all linked evidence reads return 404 INVENTORY REGISTRATION_NOT_FOUND without storage access. Registration history is concealed and register totals exclude removed rows.",
+      "test": "tests/test_photos.py::test_deleted_project_hides_other_linked_evidence_and_registration_history[inventory_registration]",
+      "trace_http": true,
+      "evidence": "delivery",
+      "status_codes": {
+        "GET /api/v1/photos": [
+          200,
+          404
+        ],
+        "GET /api/v1/photos/{photo_id}": [
+          200,
+          404
+        ],
+        "GET /api/v1/photos/{photo_id}/download": [
+          200,
+          404
+        ],
+        "GET /api/v1/photos/{photo_id}/download/content": [
+          200,
+          404
+        ],
+        "GET /api/v1/photos/{photo_id}/thumbnail": [
+          200,
+          404
+        ],
+        "GET /api/v1/photos/{photo_id}/thumbnail/content": [
+          200,
+          404
+        ],
+        "GET /api/v1/inventory/registrations": [
+          200
+        ],
+        "GET /api/v1/inventory/registrations/{registration_id}/history": [
+          200,
+          404
+        ]
+      }
+    },
+    {
+      "id": "RBAC-DOCUMENT-DELETED-PROJECT",
+      "operations": [
+        "GET /api/v1/documents",
+        "GET /api/v1/documents/{document_id}/download",
+        "GET /api/v1/documents/{document_id}/download/content"
+      ],
+      "actor": "Operations Director and assigned MEP Project Manager",
+      "scope": "operational document on an otherwise authorized project",
+      "state": "live parent, then soft-deleted parent with membership retained",
+      "policy": "D04, company and membership-scoped documents",
+      "expected": "Live locator and content return the exact file. Soft deletion removes the document from totals and denies locator and content with 404.",
+      "test": "tests/test_documents.py::test_document_content_requires_an_existing_project_even_for_directors",
+      "evidence": "delivery",
+      "trace_http": true,
+      "status_codes": {
+        "GET /api/v1/documents": [
+          200
+        ],
+        "GET /api/v1/documents/{document_id}/download": [
+          200,
+          404
+        ],
+        "GET /api/v1/documents/{document_id}/download/content": [
+          200,
+          404
+        ]
+      }
+    },
+    {
+      "id": "RBAC-DOCUMENT-UPLOAD-DELETED-PROJECT",
+      "operations": [
+        "POST /api/v1/documents"
+      ],
+      "actor": "Operations Director",
+      "scope": "otherwise valid upload to a soft-deleted project",
+      "state": "no prior receipt for the supplied key",
+      "policy": "D04, company documents and current project scope",
+      "expected": "404 PROJECT_NOT_FOUND and no new document, stored object, receipt, upload event, or portal notification.",
+      "test": "tests/test_documents.py::test_director_cannot_upload_document_after_parent_project_deletion",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "POST /api/v1/documents": [
+          404
+        ]
+      }
+    },
+    {
+      "id": "RBAC-REGISTRATION-STATE-ACTIONS",
+      "operations": [
+        "GET /api/v1/inventory/registrations",
+        "POST /api/v1/inventory/registrations",
+        "POST /api/v1/inventory/registrations/{registration_id}/submit",
+        "POST /api/v1/inventory/registrations/{registration_id}/decision",
+        "POST /api/v1/inventory/registrations/{registration_id}/correction",
+        "GET /api/v1/inventory/registrations/{registration_id}/history"
+      ],
+      "actor": "Author, another assigned supervisor, assigned independent engineer, Operations Director, and unrelated MEP PM",
+      "scope": "Registration at an assigned site with operational evidence",
+      "state": "Draft, submitted, returned, successor draft, and repeated decision",
+      "policy": "D08 and site inventory registration review in docs/ROLES_AND_PERMISSIONS.md",
+      "expected": "Only the author sees the draft and can submit or correct it. The assigned engineer can return the submitted version. A repeated decision gets 409. The director sees no review controls and the unrelated project manager sees no registration. History preserves the corrected record's actions with bounded projection queries.",
+      "test": "tests/test_rbac_action_projections.py::test_inventory_registration_allowed_actions_parity_and_query_bound",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "GET /api/v1/inventory/registrations": [
+          200
+        ],
+        "POST /api/v1/inventory/registrations": [
+          201
+        ],
+        "POST /api/v1/inventory/registrations/{registration_id}/submit": [
+          200
+        ],
+        "POST /api/v1/inventory/registrations/{registration_id}/decision": [
+          200,
+          409
+        ],
+        "POST /api/v1/inventory/registrations/{registration_id}/correction": [
+          201
+        ],
+        "GET /api/v1/inventory/registrations/{registration_id}/history": [
+          200
+        ]
+      }
+    },
+    {
+      "id": "RBAC-SUPERVISOR-PROGRESS-STATE-ACTIONS",
+      "operations": [
+        "GET /api/v1/supervisor-updates",
+        "POST /api/v1/supervisor-updates",
+        "POST /api/v1/supervisor-updates/{update_id}/submit",
+        "POST /api/v1/supervisor-updates/{update_id}/review",
+        "POST /api/v1/supervisor-updates/{update_id}/correction"
+      ],
+      "actor": "Authoring supervisor, assigned QS, and assigned independent engineer",
+      "scope": "Owned update of current assigned site with operational evidence",
+      "state": "Draft, pending QS, pending engineer, verified, and correction present",
+      "policy": "D08 and Site progress and daily reports in docs/ROLES_AND_PERMISSIONS.md",
+      "expected": "Engineer has no early review action and gets 403 PERMISSION_DENIED on a valid early decision. The state stays pending QS. The QS and engineer can decide in order. Verified progress admits one correction and no additional review.",
+      "test": "tests/test_rbac_action_projections.py::test_supervisor_update_allowed_actions_parity_and_query_bound",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "GET /api/v1/supervisor-updates": [
+          200
+        ],
+        "POST /api/v1/supervisor-updates": [
+          201
+        ],
+        "POST /api/v1/supervisor-updates/{update_id}/submit": [
+          200
+        ],
+        "POST /api/v1/supervisor-updates/{update_id}/review": [
+          200,
+          403
+        ],
+        "POST /api/v1/supervisor-updates/{update_id}/correction": [
+          201
+        ]
+      }
+    },
+    {
+      "id": "RBAC-REPORT-STATE-ACTIONS",
+      "operations": [
+        "GET /api/v1/reports/{report_id}",
+        "POST /api/v1/reports",
+        "POST /api/v1/reports/{report_id}/submit",
+        "POST /api/v1/reports/{report_id}/approve"
+      ],
+      "actor": "Assigned author and independent project manager, Operations Director, and site supervisor",
+      "scope": "Owned daily report with linked verified progress",
+      "state": "Draft, submitted, approved, and repeated approval",
+      "policy": "D02, D08, and approved-only export in docs/ROLES_AND_PERMISSIONS.md",
+      "expected": "Author can submit the draft. Independent reviewers receive approve and reject without override. The supervisor cannot read the report. A manager decision succeeds once and exposes PDF export. A second approval gets 409.",
+      "test": "tests/test_rbac_action_projections.py::test_daily_report_allowed_actions_parity_and_query_bound",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "GET /api/v1/reports/{report_id}": [
+          200
+        ],
+        "POST /api/v1/reports": [
+          201
+        ],
+        "POST /api/v1/reports/{report_id}/submit": [
+          200
+        ],
+        "POST /api/v1/reports/{report_id}/approve": [
+          200,
+          409
+        ]
+      }
+    },
+    {
+      "id": "RBAC-DOCUMENT-CLASSIFICATION-ACTIONS",
+      "operations": [
+        "GET /api/v1/documents/{document_id}",
+        "POST /api/v1/documents",
+        "PATCH /api/v1/documents/{document_id}/classification",
+        "POST /api/v1/documents/{document_id}/versions/{version_id}/approve"
+      ],
+      "actor": "Managing Director uploader, independent Operations Director, assigned GPM and assigned MEP PM",
+      "scope": "Project document and its first version",
+      "state": "Unclassified, classified operational, then approved",
+      "policy": "D04, D06, and D08",
+      "expected": "A financial reader with no management grant gets no write actions and classification returns 403. Operational-only reader gets concealed 404 before classification and reads after it. The independent director classifies and approves the exact version, with no approve action remaining.",
+      "test": "tests/test_rbac_action_projections.py::test_document_and_version_allowed_actions_parity_and_query_bound",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "GET /api/v1/documents/{document_id}": [
+          200,
+          404
+        ],
+        "POST /api/v1/documents": [
+          201
+        ],
+        "PATCH /api/v1/documents/{document_id}/classification": [
+          200,
+          403
+        ],
+        "POST /api/v1/documents/{document_id}/versions/{version_id}/approve": [
+          200
+        ]
+      }
+    },
+    {
+      "id": "RBAC-SUPPLIER-REVISION-ACTIONS",
+      "operations": [
+        "POST /api/v1/suppliers",
+        "DELETE /api/v1/suppliers/{supplier_id}"
+      ],
+      "actor": "Operations Director and Site Supervisor",
+      "scope": "Existing supplier at its current revision",
+      "state": "Active then deactivated",
+      "policy": "Independent business role matrix, suppliers:manage",
+      "expected": "The supervisor has no projected actions and valid deactivation returns 403 PERMISSION_DENIED with the active state and revision unchanged. Director deactivation advances one revision and removes its action.",
+      "test": "tests/test_rbac_action_projections.py::test_supplier_allowed_actions_parity",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "POST /api/v1/suppliers": [
+          201
+        ],
+        "DELETE /api/v1/suppliers/{supplier_id}": [
+          200,
+          403
+        ]
+      }
+    },
+    {
+      "id": "RBAC-PROJECT-MEMBERSHIP-REVOCATION",
+      "operations": [
+        "GET /api/v1/projects/{project_id}",
+        "GET /api/v1/projects/{project_id}/members",
+        "POST /api/v1/projects",
+        "POST /api/v1/projects/{project_id}/members",
+        "DELETE /api/v1/projects/{project_id}/members/{user_id}"
+      ],
+      "actor": "Operations Director and assigned Site Supervisor",
+      "scope": "Live project and existing membership",
+      "state": "Current, unauthorized, missing revision, two concurrent revokes, and reassigned",
+      "policy": "Current projects and assignments in docs/ROLES_AND_PERMISSIONS.md",
+      "expected": "Only the director can revoke. Missing revision returns 422. Concurrent revokes yield one 200 and one 409. The removed member loses detail access. The original row is retained and exactly one success audit is recorded.",
+      "test": "tests/test_projects.py::test_revoke_project_member_is_scoped_revision_checked_and_audited",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "GET /api/v1/projects/{project_id}": [
+          200,
+          404
+        ],
+        "GET /api/v1/projects/{project_id}/members": [
+          200
+        ],
+        "POST /api/v1/projects": [
+          201
+        ],
+        "POST /api/v1/projects/{project_id}/members": [
+          201
+        ],
+        "DELETE /api/v1/projects/{project_id}/members/{user_id}": [
+          200,
+          403,
+          404,
+          409,
+          422
+        ]
+      }
+    },
+    {
+      "id": "RBAC-BOQ-REVOKED-DURING-RENDER",
+      "operations": [
+        "GET /api/v1/projects/{project_id}/boq.pdf"
+      ],
+      "actor": "Assigned MEP Project Manager",
+      "scope": "Previously authorized project BOQ",
+      "state": "Membership revoked after renderer starts and before delivery",
+      "policy": "D06 and current project scope in docs/ROLES_AND_PERMISSIONS.md",
+      "expected": "Request returns a scope denial without PDF bytes or a delivered audit.",
+      "test": "tests/test_pdf_documents.py::test_live_member_revocation_stops_rendered_project_document",
+      "evidence": "delivery",
+      "trace_http": true,
+      "status_codes": {}
     }
   ],
   "non_http_cases": [
@@ -7113,7 +7868,8 @@
       "policy": "docs/ROLES_AND_PERMISSIONS.md; API remains authoritative",
       "expected": "Every registered route exists in App.tsx and both portalNavigation.json mirrors are identical",
       "test": "tests/test_rbac_domain_parity.py::test_non_http_rbac_surfaces_parity",
-      "layer": "Non-HTTP"
+      "layer": "Non-HTTP",
+      "evidence": "registration"
     },
     {
       "id": "RBAC-NONHTTP-TECH-SECTIONS",
@@ -7134,7 +7890,8 @@
       "policy": "support capability catalogue",
       "expected": "Every section key is declared in SupportShell.tsx",
       "test": "tests/test_rbac_domain_parity.py::test_non_http_rbac_surfaces_parity",
-      "layer": "Non-HTTP"
+      "layer": "Non-HTTP",
+      "evidence": "registration"
     },
     {
       "id": "RBAC-NONHTTP-TECH-TOOLS",
@@ -7156,7 +7913,8 @@
       "policy": "support capability catalogue",
       "expected": "Every tool target is rendered in SupportShell.tsx",
       "test": "tests/test_rbac_domain_parity.py::test_non_http_rbac_surfaces_parity",
-      "layer": "Non-HTTP"
+      "layer": "Non-HTTP",
+      "evidence": "registration"
     },
     {
       "id": "RBAC-NONHTTP-CLI",
@@ -7465,9 +8223,10 @@
       "scope": "local or remote command scope",
       "state": "parser registration",
       "policy": "docs/CLI_ADMINISTRATION.md",
-      "expected": "Every registered command parses and prints help; remote commands re-enter the HTTP guards",
+      "expected": "Every registered command parses and prints help. Execution requires separate evidence.",
       "test": "tests/test_rbac_domain_parity.py::test_non_http_rbac_surfaces_parity",
-      "layer": "Non-HTTP"
+      "layer": "Non-HTTP",
+      "evidence": "registration"
     },
     {
       "id": "RBAC-NONHTTP-WORKERS",
@@ -7500,9 +8259,112 @@
       "scope": "background",
       "state": "registered Celery tasks",
       "policy": "LOG_PURGE_ENABLED=false retain-only audit mode",
-      "expected": "Every inventoried task is registered; retention task purges nothing",
+      "expected": "Every inventoried task is registered in the production Celery application.",
       "test": "tests/test_rbac_domain_parity.py::test_non_http_rbac_surfaces_parity",
-      "layer": "Non-HTTP"
+      "layer": "Non-HTTP",
+      "evidence": "registration"
+    },
+    {
+      "id": "RBAC-CLI-RECRUITMENT-REVIEW",
+      "surface": "cli",
+      "entries": [
+        "hr offers status",
+        "hr offers decide"
+      ],
+      "actor": "synthetic HR Manager reviewer",
+      "scope": "reviewed offer read or dry run via authenticated HTTP",
+      "state": "pending approval, no write requested",
+      "policy": "Remote CLI follows the recruitment permission and revision contract",
+      "expected": "Status exposes the authorized offer. Dry run returns a review of the supplied preconditions and sends no decision. Offer stays pending.",
+      "test": "tests/test_hr_recruitment_existing_behavior.py::test_hr08_cli_read_and_current_independent_reviewer_preview_only",
+      "evidence": "execution"
+    },
+    {
+      "id": "RBAC-WORKER-IMPORT-RETIRED-ACTOR",
+      "surface": "worker_tasks",
+      "entries": [
+        "run_import_async"
+      ],
+      "actor": "retired business actor with a queued import",
+      "scope": "existing synthetic import batch",
+      "state": "role retired between enqueue and execution",
+      "policy": "D01 and worker actor revalidation in docs/ROLES_AND_PERMISSIONS.md",
+      "expected": "Worker denies current authority before processing and leaves target business records unchanged.",
+      "test": "tests/test_imports.py::test_import_worker_rejects_each_retired_actor_before_processing",
+      "evidence": "execution"
+    },
+    {
+      "id": "RBAC-WORKER-RETAIN-ONLY",
+      "surface": "worker_tasks",
+      "entries": [
+        "archive_and_purge_logs"
+      ],
+      "actor": "system task",
+      "scope": "disposable audit records",
+      "state": "retain-only configuration",
+      "policy": "LOG_PURGE_ENABLED=false",
+      "expected": "Task reports zero purged records.",
+      "test": "tests/test_rbac_domain_parity.py::test_non_http_rbac_surfaces_parity",
+      "evidence": "execution"
+    },
+    {
+      "id": "RBAC-CLI-LEAVE-REVIEW-REPLAY",
+      "surface": "cli",
+      "entries": [
+        "hr leave reviews list",
+        "hr leave reviews decide"
+      ],
+      "actor": "Assigned direct supervisor",
+      "scope": "Eligible leave request for a direct report",
+      "state": "Submitted, then terminal after a revision-checked exact preview is confirmed",
+      "policy": "Current leave reviewer scope in docs/ROLES_AND_PERMISSIONS.md",
+      "expected": "The list omits private fields. The dry run reads only and creates no ledger entry. One decision is persisted. Replay cannot add a ledger row or a second success audit.",
+      "test": "tests/test_garrisonctl_hr_leave_api.py::test_hr09_supervisor_cli_committed_actor_revision_privacy_and_replay",
+      "evidence": "execution"
+    },
+    {
+      "id": "RBAC-CLI-LEAVE-WRONG-REVIEWER",
+      "surface": "cli",
+      "entries": [
+        "hr leave reviews decide",
+        "hr leave requests decide"
+      ],
+      "actor": "Unrelated reviewer and direct supervisor attempting HR decision route",
+      "scope": "Valid leave request and current assigned supervisor's preview",
+      "state": "Submitted with revision 1",
+      "policy": "Current leave reviewer scope in docs/ROLES_AND_PERMISSIONS.md",
+      "expected": "Another actor cannot apply the preview. The direct supervisor cannot decide via HR commands. The valid request stays submitted without a ledger entry.",
+      "test": "tests/test_garrisonctl_hr_leave_api.py::test_hr09_current_actor_and_ordinary_authorization_denials",
+      "evidence": "execution"
+    },
+    {
+      "id": "RBAC-WORKER-REPORT-EXPORT-REPLAY",
+      "surface": "worker_tasks",
+      "entries": [
+        "dispatch_task_outbox",
+        "generate_report_pdf"
+      ],
+      "actor": "Worker after a permitted independent report decision",
+      "scope": "Approved synthetic report and corresponding outbox entry",
+      "state": "Broker failure, retries and concurrent generation",
+      "policy": "D08 and approved-only report exports",
+      "expected": "The worker retries the same dispatch identifier after a synthetic broker error and concurrent generation resolves to the same export.",
+      "test": "tests/test_daily_reports.py::test_report_outbox_retries_dispatch_and_reuses_the_export",
+      "evidence": "execution"
+    },
+    {
+      "id": "RBAC-WORKER-LEAVE-DISABLED-RECIPIENT",
+      "surface": "worker_tasks",
+      "entries": [
+        "send_email_notification"
+      ],
+      "actor": "Worker delivering to an inactive employee or an inactive HR reviewer",
+      "scope": "Synthetic leave notification and recipient adapter",
+      "state": "Inactive before delivery",
+      "policy": "Active account and current recipient checks in docs/ROLES_AND_PERMISSIONS.md",
+      "expected": "The delivery is marked skipped and the worker sends no mail.",
+      "test": "tests/test_notifications.py::test_leave_email_worker_skips_disabled_employee_or_hr",
+      "evidence": "execution"
     }
   ]
 }

@@ -3,7 +3,7 @@ from hashlib import sha256
 from io import BytesIO
 from threading import Event
 from types import SimpleNamespace
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import UploadFile
@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import AsyncSessionLocal, engine
+from app.models.activity_log import ActivityLog
 from app.models.document import Document, DocumentVersion
 from app.models.document_archive import (
     DocumentArchive,
@@ -20,6 +21,7 @@ from app.models.document_archive import (
     archive_source_fingerprint,
 )
 from app.models.idempotency_record import IdempotencyRecord
+from app.models.notification import Notification
 from app.models.project import Project
 from app.models.user import User
 from app.repositories.document_repository import DocumentRepository
@@ -199,11 +201,15 @@ async def test_document_upload_approval_versioning_and_superseded_download() -> 
         assert blocked_supervisor_upload.status_code == 403
 
 
-async def test_document_content_requires_an_existing_project_even_for_directors() -> None:
+@pytest.mark.parametrize("viewer", ("op_token", "progress_reviewer_token"))
+async def test_document_content_requires_an_existing_project_even_for_directors(
+    viewer: str,
+) -> None:
     await skip_if_database_unavailable()
     async with create_test_client() as client:
         team = await setup_project_team(client)
         director = {"Authorization": f"Bearer {team['op_token']}"}
+        reader = {"Authorization": f"Bearer {team[viewer]}"}
         response = await client.post(
             "/api/v1/documents",
             data={
@@ -217,21 +223,87 @@ async def test_document_content_requires_an_existing_project_even_for_directors(
         saved = response.json()
         endpoint = f"/api/v1/documents/{saved['id']}/download"
         params = {"version_id": saved["versions"][0]["id"]}
-        locator = await client.get(endpoint, headers=director, params=params)
+        locator = await client.get(endpoint, headers=reader, params=params)
         assert locator.status_code == 200, locator.text
         content = locator.json()["url"]
-        read = await client.get(content, headers=director)
+        read = await client.get(content, headers=reader)
         assert read.status_code == 200 and read.content == pdf_bytes("deleted parent")
         async with AsyncSessionLocal() as session:
             project = await session.get_one(Project, UUID(team["project_id"]))
             project.deleted_at = utc_now()
             await session.commit()
-        assert (await client.get(endpoint, headers=director, params=params)).status_code == 404
-        assert (await client.get(content, headers=director)).status_code == 404
+        assert (await client.get(endpoint, headers=reader, params=params)).status_code == 404
+        assert (await client.get(content, headers=reader)).status_code == 404
         listing = await client.get(
-            "/api/v1/documents", params={"search": "Deleted parent document"}, headers=director
+            "/api/v1/documents", params={"search": "Deleted parent document"}, headers=reader
         )
         assert listing.status_code == 200 and listing.json()["total"] == 0
+
+
+async def test_director_cannot_upload_document_after_parent_project_deletion() -> None:
+    await skip_if_database_unavailable()
+    async with create_test_client() as client:
+        team = await setup_project_team(client)
+        project_id = UUID(team["project_id"])
+        headers = {"Authorization": f"Bearer {team['op_token']}"}
+        identity = await client.get("/api/v1/auth/me", headers=headers)
+        assert identity.status_code == 200
+        actor_id = UUID(identity.json()["id"])
+        async with AsyncSessionLocal.begin() as session:
+            (await session.get_one(Project, project_id)).deleted_at = utc_now()
+
+        settings = get_settings()
+        store = minio_client(settings)
+
+        async def object_names() -> set[str | None]:
+            return await asyncio.to_thread(
+                lambda: {
+                    obj.object_name
+                    for obj in store.list_objects(settings.minio_bucket, recursive=True)
+                }
+            )
+
+        objects_before = await object_names()
+        key = str(uuid4())
+        title = f"Deleted parent {key}"
+        response = await client.post(
+            "/api/v1/documents",
+            headers={**headers, "Idempotency-Key": key},
+            data={
+                "title": title,
+                "document_type": "drawing",
+                "classification": "operational",
+                "project_id": str(project_id),
+            },
+            files={"file": ("plan.pdf", pdf_bytes("disposable"), "application/pdf")},
+        )
+        assert response.status_code == 404
+        assert response.json()["error_code"] == "PROJECT_NOT_FOUND"
+        assert await object_names() == objects_before
+        async with AsyncSessionLocal() as session:
+            assert await session.scalar(select(Document.id).where(Document.title == title)) is None
+            assert (
+                await session.scalar(
+                    select(IdempotencyRecord.key).where(IdempotencyRecord.key == key)
+                )
+                is None
+            )
+            assert (
+                await session.scalar(
+                    select(ActivityLog.id).where(
+                        ActivityLog.action == "documents.uploaded", ActivityLog.user_id == actor_id
+                    )
+                )
+                is None
+            )
+            assert (
+                await session.scalar(
+                    select(Notification.id).where(
+                        Notification.title == "Document uploaded", Notification.user_id == actor_id
+                    )
+                )
+                is None
+            )
 
 
 async def test_document_search_finds_uploaded_metadata() -> None:
