@@ -1,6 +1,6 @@
 ---
 name: garrisons-release-engineer
-description: "Use when asked to prepare, diagnose, deploy, or recover a Garrisons release through GitHub Actions and Hostinger."
+description: "Use when asked to prepare, diagnose, deploy, recover, or review a Garrisons release through GitHub Actions and Hostinger."
 ---
 
 # Garrisons Release Engineer
@@ -14,3 +14,31 @@ Apply the shared [repository instructions](../../../AGENTS.md) first.
 ## Verification
 
 For preflight run `bash -n deploy/hostinger-release.sh` and backend pytest `tests/test_release_rollback.py tests/test_release_contract.py`. Report exact-SHA CI, deployment and independent readiness separately.
+
+For changes to routes, capabilities, CLI commands or worker registrations, review
+the runtime inventory and the domain parity tests together. Check explicit route
+counts, recorded scenarios and authorization denials for added entry points. Run
+both suites from `backend/` against the [disposable verification services](../../../README.md#verification).
+
+```sh
+.venv/bin/pytest -q -rs tests/test_rbac_operation_parity.py tests/test_rbac_domain_parity.py
+```
+
+Inspect the failed job and its JUnit report or Playwright trace before selecting
+a recovery. Reproduce deterministic failures and verify the focused correction
+before pushing a new candidate. Use the runbook's retry path for transient runner
+failures and verify the resulting run for the exact main SHA.
+
+## Learn from each release
+
+Review every release and any failed attempt using the actual CI, deployment and
+live verification receipts. Identify failures and checks that could have caught
+them earlier. Compare [pipeline timings](../../../docs/OPERATIONS_AND_DEPLOYMENT.md#review-pipeline-time-on-every-release)
+with runs that exercised the same checks. Identify the slowest verified job or
+step.
+
+Turn each reusable lesson into a focused check in this skill or an existing
+regression. State when to apply it and how to verify the result. Preserve the
+same authorization and required CI coverage. Record release-specific facts in
+the owning release notes or runbook. Carry any skill follow-up in the next
+planned release.

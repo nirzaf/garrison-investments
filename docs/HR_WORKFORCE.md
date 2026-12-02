@@ -448,9 +448,11 @@ roster and evidence.
   remains scheduled under the existing inclusive-end convention. Year-end
   closure uses the same assessment and still rejects an unmet or unverified
   block; no closure waiver or independent exception authority is configured.
+  The [2 December 2026 responses](HR_COMPLETION_LEDGER.md#policy-clarification-intake--2-december-2026)
+  confirm that the employee must take the leave and that exceptions are
+  inapplicable. Approval of the block basis and effective window remains open.
   The [CFG-04 execution record](HR_COMPLETION_LEDGER.md#garr-54-cfg-04-local-execution-2026-11-28)
-  records the synthetic boundary checks and the separately missing basis and
-  exception approvals. Neither company policy choice has been activated.
+  records the earlier synthetic boundary checks.
 
   Newly configured managed leave types stay inactive and marked
   `policy_required` until an approved policy is available. HR must reconcile
@@ -474,9 +476,11 @@ roster and evidence.
   approved rules require a new reviewed version and preserve posted history.
   Sick, maternity and unpaid leave remain pending approved eligibility,
   entitlement/allowance, pay, evidence, half-day and expiry rules, with a source
-  revision, effective window and independent reviewer. The checked-in company
-  answers do not supply those decisions. New types and policy drafts remain
-  inactive. Availability, quotes and requests validate the selected stored
+  revision, effective window and independent reviewer. The
+  [policy intake](HR_COMPLETION_LEDGER.md#2-sick-maternity-and-unpaid-leave)
+  records the proposed terms, jurisdiction discrepancy and first-year casual
+  accrual difference. New types and policy drafts remain inactive.
+  Availability, quotes and requests validate the selected stored
   managed profile; a generic fallback cannot conceal an incomplete profile or
   skip managed credit reconciliation on a legacy type. Genuinely applicable
   generic rules retain their existing category precedence. See the
@@ -762,8 +766,9 @@ The [CFG-15 local verification record](BUSINESS-ROLE-DECISIONS.md#cfg-15-local-v
 lists the checked policy references, missing management/HR authority and executed
 synthetic access/privacy tests. Existing opener controls passed those checks;
 CFG-15 remains `BLOCKED_POLICY`, and actual operator access remains
-`BLOCKED_AUTHORIZATION`. HR-06 investigation, independent decision, appeal and
-case-linked evidence additions remain gated; no assignment was inferred.
+`BLOCKED_AUTHORIZATION`. The [policy response](HR_COMPLETION_LEDGER.md#5-employee-relations-and-disciplinary-cases)
+names the reporting person and HR. Case-level investigator, independent
+decision, evidence and reassignment authority still require confirmation.
 
 ## Payroll verification
 
@@ -883,7 +888,10 @@ system.
 
 The repository-only review on 2026-11-28 did not locate an owner-approved
 payroll source, its controlled version, approved worked examples or named
-independent operators. **CFG-10 remains `BLOCKED_POLICY`.** The HR ownership
+independent operators. The [2 December payroll intake](HR_COMPLETION_LEDGER.md#3-payroll-calculation-and-attendance)
+adds proposed Sri Lankan scope, monthly terms, review duties and components.
+HR and Finance still need to reconcile the pay date with period close and
+approve the exact rules and examples. **CFG-10 remains `BLOCKED_POLICY`.** The HR ownership
 statement above identifies a business function, not a named policy approver or
 Finance authority. Portal currency defaults, historical implementation notes,
 synthetic fixtures and job titles do not supply those approvals.
@@ -891,12 +899,12 @@ synthetic fixtures and job titles do not supply those approvals.
 | Required restricted evidence | Current repository evidence |
 | --- | --- |
 | Controlled source identifier, version, effective date and approved decision reference | Absent. The existing `HrPayrollPolicy.controlled_record` can retain these references and examples; no actual source or version was supplied. |
-| Employing jurisdiction/entity, covered categories and payroll currency | Unconfirmed; do not infer them from the general portal configuration. |
-| Period boundaries, cutoff and pay-date rules | Unconfirmed. The calculator supports a completed calendar month with a pay date on or after its end; this implementation limit is not an approved pay calendar. |
+| Employing jurisdiction/entity, covered categories and payroll currency | Sri Lanka, permanent/probationary/fixed-term employment and LKR or USD were proposed. Effective entity/category and currency assignments are pending. |
+| Period boundaries, cutoff and pay-date rules | The proposed month-end cutoff and 25th–28th pay date need a defined earning period and approved ordering. The calculator supports a completed calendar month with a pay date on or after its end. |
 | Overtime, unpaid time, proration, statutory/employer contributions and deduction rules | No approved rates, bases, eligibility, caps, rounding sequence or worked examples were located. |
 | Named compensation proposer/reviewer and payroll preparer/approver | Names, verified account mapping, scope and independent duty assignments are absent. |
 | Named Finance executor/reconciler, beneficiary mapping and transfer evidence authority | Names, scope, restricted mapping ownership and approved handoff procedure are absent. An internal export does not establish payment authority. |
-| Named correction/recovery and corrected-statement authority | Names, independent decision responsibilities, evidence requirements and approved underpayment/overpayment procedure are absent. Existing correction approval does not execute recovery or publish a replacement statement. |
+| Named correction/recovery and corrected-statement authority | The [correction response](HR_COMPLETION_LEDGER.md#4-corrections-and-revised-payslips) gives proposed duties and requires a numbered replacement with the original retained. Exact approvals, payment/recovery rules and publication authority remain pending. Existing correction approval records the delta for follow-up. |
 
 The approved operating record must name the individuals and their verified
 accounts, permitted duties and scopes (entity/category, employee/project and

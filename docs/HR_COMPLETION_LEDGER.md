@@ -75,6 +75,133 @@ owns the command reference.
 | Payroll preparation, approval and settlement | Separate duties require approved actor assignments and policy. Current roles have no payroll grant. |
 | Confidential case participation | No active role grant. An approved design also needs record-level participant and conflict checks. |
 
+## Policy clarification intake · 2 December 2026
+
+The supplied HR and payroll responses resolve the question of an annual-leave
+exception and give directions for the other workflows. They supply no approved
+company policy reference, effective date, named independent approver, or
+reviewed worked examples. The dates on the statutory sources below identify
+those sources. Company applicability and activation still require business review.
+This intake supersedes older requests in this ledger for an annual-block waiver
+decision. Historical test receipts retain their original dates and scope.
+
+### 1. Annual leave exceptions
+
+| Question | Policy response and current portal behavior | Owner and remaining evidence |
+| --- | --- | --- |
+| 1.1 Outstanding block | Employees must take the required annual leave. The managed profile already rejects year-end rollover when an applicable block is unmet or unverified. | HR assigns the approved calculation basis (`calendar_days` or `chargeable_workdays`), effective window and category coverage, and publishes the work-calendar and balance inputs. |
+| 1.2 Exception applicant, reviewer and evidence | **Not applicable.** The response permits no exception. The existing denial and absence of a waiver control fit that decision. | HR confirms the no-waiver instruction in the controlled annual-leave policy. |
+| 1.3 Exception effects and historical cases | **Not applicable.** There is no exception carry-forward, expiry or next-year adjustment to implement. Existing managed zero-carry rules and historical records are retained. | HR supplies any separately reviewed legacy-balance reconciliation under the existing workflow. |
+
+The [rollover guard](../backend/app/services/hr_leave_rollover.py) uses the same
+block assessment as the balance view. [Annual block guide](HR_WORKFORCE.md#core-workflows).
+
+### 2. Sick, maternity and unpaid leave
+
+| Question | Policy response and current portal behavior | Owner and remaining evidence |
+| --- | --- | --- |
+| 2.1 Eligibility | The response describes Sri Lankan Shop and Office Act coverage, a separate reference to Maldives sick leave, maternity for covered employees, and discretionary no-pay leave. | HR with employment counsel confirms the legal entity, work jurisdiction, applicable enactment, covered categories, service or probation conditions and effective dates for each type. |
+| 2.2 Entitlement and pay | The response describes Sri Lankan paid casual leave for illness, a proposed Maldives sick entitlement, paid maternity with pre- and post-birth periods, and no salary for approved unpaid days. Additional types stay inactive until reviewed. | HR and Finance approve each category's allocation, limits, qualifying event, pay treatment and how to record a distinct sick category if applicable. Finance approves the unpaid-leave divisor and payroll mapping. See the statutory cross-check below. |
+| 2.3 Calendar, evidence and approval | The response identifies Friday as the weekly rest day and excludes weekends and applicable public holidays from the count. It leaves holiday coverage, evidence and approval authority open. | HR with employment counsel confirms eligible calendars, weekly rest and half-holidays, which declared holidays apply, certificate thresholds/timing, half-day treatment and each authorized reviewer. Preserve existing scoped supervisor and HR fallback decisions for the current leave workflows. |
+| 2.4 Accrual, payroll and carry-forward | The response refers to applicable law and company policy. No accrual, expiry or payroll formula was supplied for these types. | HR and Finance approve the effect of each leave type on accrual, deductions, retention of original records, expiry and carry-forward. |
+
+The Sri Lankan Department of Labour describes paid casual leave for illness and
+other qualifying reasons, capped at seven days, with the first employment year
+earned at one day per completed two months. The existing managed casual profile
+credits half a day per completed month, which changes when a balance becomes
+available. HR must reconcile that difference before activating a policy on the
+basis of this statute. The same government guidance describes weekly and
+declared holiday rules. [Sri Lanka Department of Labour](https://labourdept.gov.lk/salary-wages-leave/).
+
+The Maldives Labour Relations Authority's published English consolidation of
+Employment Act section 42 describes 30 paid sick days. It does not substantiate
+the 21-day figure in the response. Confirm the applicable jurisdiction and any
+controlling later amendments before choosing an entitlement. [Maldives Employment Act, section 42](https://lra.gov.mv/wp-content/uploads/2020/07/Employment-Act-Unofficial-English-Translation.pdf#page=27) · [Labour Relations Authority amendment register](https://lra.gov.mv/dv/category/gaanoon/).
+
+For employees covered by Sri Lanka's Shop and Office Act maternity provisions,
+the Department describes 84 working days for a live birth and 42 days for a
+stillbirth. The response specifies full remuneration and the 14-day pre-birth
+period followed by 70 or 28 days. The 2018 amendment supplies the 70/28-day
+split. HR must confirm the governing coverage, holiday treatment and evidence
+for the portal. [Department of Labour maternity benefits](https://labourdept.gov.lk/child-labour-night-work-maternity-benefits-2/) · [Sri Lanka Shop and Office Employees (Amendment) Act, No. 14 of 2018](https://www.parliament.lk/uploads/acts/gbills/english/6094.pdf#page=2).
+
+The current leave policy schema supports fixed allowances and managed annual
+and casual profiles. The maternity outcomes and pre-/post-birth split require
+an event-based rule after HR confirms the policy. [Leave policy schema](../backend/app/schemas/hr.py).
+
+### 3. Payroll calculation and attendance
+
+| Question | Policy response and current portal behavior | Owner and remaining evidence |
+| --- | --- | --- |
+| 3.1 Entity, scope, currency and calendar | Sri Lanka, permanent/probationary/fixed-term employment, LKR or USD and monthly payroll were proposed. The 25th–28th payment window precedes a same-month end-of-month cutoff. The current period guard requires the pay date on or after period end. | HR and Finance approve the entity, category and currency mapping, effective date, and the exact earning period, verified-input cutoff and payment date. |
+| 3.2 Gross and net | The response lists basic salary and fixed allowances, with approved overtime, incentives and commissions as variable earnings. Net subtracts lawful employee deductions. The current calculator supports base pay and reviewed fixed adjustments. | Finance with HR approves the component map, deduction bases, ordering and rounding. |
+| 3.3 Overtime | Proposed sequence is manager or site supervisor request, department head verification, HR eligibility and attendance review, Operations Director decision, then Finance calculation validation. | HR, Finance and Operations Director confirm accountable actors, independence, rates and hourly bases by employee category and normal/rest/public-holiday day type. |
+| 3.4 Absence, late time and proration | The response proposes deductions for verified authorized adjustments and proportional join/exit pay. The current calculator does not derive a daily/hourly rate or proration from attendance and leave. | HR and Finance approve divisors, part-day units, late rules, proration boundaries, rounding and management review. |
+| 3.5 Statutory amounts | Sri Lankan EPF guidance gives minimum employee 8% and employer 12% contributions. ETF is an employer 3% contribution. The response also lists applicable APIT, approved advances and authorized loans or other deductions. | Finance confirms the applicable earnings bases, exemptions, caps, current APIT tables, ordering, source dates and reconciliation outputs with HR. The current single employee deduction fraction cannot represent these distinct liabilities. |
+| 3.6 Authoritative inputs | Site supervisor/assigned engineer verification, manager confirmation, HR review, Finance validation and unresolved escalation to Operations Director were proposed. Written confirmation and a correction audit trail were requested. Current payroll review binds locked time, reconciled leave and applicable site-attendance evidence. | HR and Finance identify exact eligible records and revisions, required written evidence, deadlines and independent review for disputed inputs. Operations Director confirms escalation authority. |
+| 3.7 Responsibility and worked examples | The response specifies a monthly review calendar and source documents. It does not assign distinct preparer/reviewer/payment operators or provide the examples. Existing policy review requires independent decision and checks supplied examples. | HR, Finance and Management approve duties and names through restricted records. Supply approved anonymized cases for normal pay, overtime, unpaid leave and joins or exits mid-period. |
+
+[Payroll decisions and model limits](HR_WORKFORCE.md#payroll-decisions-for-live-operation) ·
+[Central Bank EPF guidance](https://www.cbsl.gov.lk/en/node/147) ·
+[Employees' Trust Fund Board](https://etfb.lk/employer-details/) ·
+[Inland Revenue APIT guidance](https://www.ird.gov.lk/en/Type%20of%20Taxes/SitePages/Advance%20Personal%20Income%20Tax%20%28APIT%29.aspx).
+
+### 4. Corrections and revised payslips
+
+| Question | Policy response and current portal behavior | Owner and remaining evidence |
+| --- | --- | --- |
+| 4.1 Intake, review and approval | Employees, reporting managers, HR or Finance may report discrepancies. The response proposes HR/Finance initiation, HR evidence verification, Finance impact review, Operations Director approval and additional Managing Director approval where required. Existing restricted correction review records a delta against the closed snapshot. | HR, Finance and Management approve intake routes, evidence, independence, exact authority and the threshold for additional approval. |
+| 4.2 Underpayment and recovery | Separate settlement is preferred for verified underpayment, with documented next-cycle settlement as an alternative. Overpayment recovery requires communication and agreement, and may use installments. | Finance and HR approve settlement triggers, consent, lawful caps, installment timing, external receipts and remainder reconciliation. Current correction review moves no money. |
+| 4.3 Locked attendance and leave | HR initiation, authorized site/manager verification and Operations Director approval where applicable were proposed. The original remains immutable, with a distinct audited adjustment. | HR, Finance and Operations Director approve evidence, conditions, independent correction and the exact downstream payroll adjustment and replay contract. |
+| 4.4 Revised payslip | The response requires a new numbered statement for an approved pay or deduction correction, with HR verification, Finance validation, approved publication, employee notice and retention of the original. | HR, Finance and Operations Director confirm the publisher, authorization source, revision identity, approval link, publication timing and confidentiality. Replacement publication is not implemented by the existing correction review. |
+| 4.5 Finance handoff | Finance is proposed to confirm settlement or recovery. HR maintains the correction and reconciles employee balances. Operations Director oversees exceptions. | Finance and HR agree the handoff, actor independence and receipt fields for original, corrected and adjustment amounts, dates, remaining balance and final settlement. Supply an approved underpayment and overpayment example through the restricted channel. |
+
+The existing [correction service](../backend/app/services/hr_payroll_correction.py)
+and [closed-payroll regression](../backend/tests/test_hr_payroll_correction_boundaries.py)
+preserve the original snapshot and review boundary. These directions provide
+inputs for the settlement and replacement workflows. Approval and implementation
+for those workflows remain pending.
+
+### 5. Employee relations and disciplinary cases
+
+| Question | Policy response and current portal behavior | Owner and remaining evidence |
+| --- | --- | --- |
+| 5.1 Participants and independent duties | The response names the reporting person and HR. It does not distinguish reporting, opening, investigating, review and decision. | HR and Management define the roles, case-level scopes, eligible investigators and independent decisions. |
+| 5.2 Access and reassignment | The answer names the same parties. Existing authorized access is opener-scoped and excludes a linked subject's own case. No current role has the restricted case grant. | HR and Management confirm whether “reporting person” means the reporter or the reporting manager and define evidence, reassignment, revocation and case-type eligibility. |
+| 5.3 Stages, escalation and appeal | **Not applicable in the supplied response.** No new workflow stages or appeal mechanism were specified. | HR and Management confirm the minimum current lifecycle and authority before use. |
+| 5.4 Retention and confidentiality | **Not applicable in the supplied response.** Existing encrypted content, record scope and audit protections remain in place. | HR with Legal/records owner confirms retention, lawful access and confidentiality before activation. |
+
+[Current restricted-case scope](HR_WORKFORCE.md#restricted-employee-relations-cases).
+
+### Implementation disposition
+
+The existing no-waiver behavior meets the supplied annual-block decision.
+The annual day basis, additional leave setup (CFG-05), payroll and corrections
+(CFG-10 and SO-03) and case authorization (CFG-15) remain pending the inputs
+above. This intake changed documentation. Runtime settings, data, role grants
+and workflow transitions retain their existing values. Keep approved examples,
+named assignments, evidence and employee records in the authorized restricted
+channel, with only controlled references in the repository.
+
+On source `faae42eca666433cc6aea6827fa0c2e359047bc1` with a fresh disposable
+PostgreSQL database at `202605310122`, the following checks ran from
+`backend/` using Python 3.14.7. **241 passed**, zero failed or skipped, in
+35.00 seconds. The one warning was the existing Celery queue deprecation.
+
+```sh
+python -m pytest -q -rs tests/test_hr_annual_block_basis.py \
+  tests/test_hr_additional_leave_gates.py tests/test_hr_payroll_policy_validation.py \
+  tests/test_hr_payroll_policy_versions.py tests/test_hr_payroll_correction_boundaries.py \
+  tests/test_hr_case_scope.py tests/test_hr_case_retained_boundaries.py tests/test_permissions.py
+```
+
+The selection exercised the rollover denial, additional-leave setup gates,
+independent controlled-policy review, closed-payroll correction boundaries and
+restricted case denials. It establishes the existing technical behavior with
+synthetic records. A separate service check rejected each 25th–28th payday
+for the same calendar month ending on the 30th with 422 before any database
+call. The supplied company inputs still require the business decisions above.
+
 ## Slice 1 · enforce vacancies at offer conversion
 
 P03 / historical HR-008 headcount consistency and HR-010 one-time conversion.
