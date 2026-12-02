@@ -30,6 +30,9 @@ template=${RECOVERY_CAPTURE_TEMPLATE:?Set the approved capture inventory path.}
 configuration=${RECOVERY_CONFIGURATION_ROOT:?Set the dedicated nonsecret configuration directory.}
 capture_env=${RECOVERY_CAPTURE_ENV:?Set the dedicated capture credentials file path.}
 publisher_env=${RECOVERY_PUBLISH_ENV:?Set the dedicated publisher credentials file path.}
+sharepoint_config=${RECOVERY_SHAREPOINT_CONFIG_HOST_FILE:-}
+sharepoint_secret=${RECOVERY_SHAREPOINT_CLIENT_SECRET_HOST_FILE:-}
+capture_window=${RECOVERY_CAPTURE_WINDOW_UTC:-}
 auth_key=${BACKUP_AUTH_KEY_FILE:?Set the restricted authentication key file path.}
 backup_password_file=${BACKUP_ENCRYPTION_KEY_HOST_FILE:?Set the root-only backup-encryption file path.}
 key_id=${BACKUP_AUTH_KEY_ID:?Set the approved authentication key identifier.}
@@ -45,7 +48,30 @@ for input in "$policy" "$template" "$capture_env" "$publisher_env" "$auth_key" "
 done
 [[ "$capture_env" != "$publisher_env" ]] || die 'Capture and publisher need separate credentials.'
 [[ "$(stat -c %s "$auth_key")" == 32 ]] || die 'Authentication key must be exactly 32 bytes.'
-python3 - "$capture_env" "$publisher_env" <<'PY'
+publisher=(--env-file "$publisher_env")
+policy_preflight=(--network none)
+policy_arguments=(--policy /policy.json)
+if [[ -n "$sharepoint_config" || -n "$sharepoint_secret" ]]; then
+  utc_minute='([01][0-9]|2[0-3]):[0-5][0-9]'
+  [[ "$capture_window" =~ ^${utc_minute}-${utc_minute}$ ]] ||
+    die 'Set the approved SharePoint capture window as HH:MM-HH:MM UTC.'
+  window_start=${capture_window%-*}
+  window_end=${capture_window#*-}
+  [[ "$window_start" < "$window_end" ]] || die 'Use a nonempty capture window within one UTC day.'
+  for input in "$sharepoint_config" "$sharepoint_secret"; do
+    private_file "$input"
+    [[ "$(stat -c %a "$input")" == 600 && "$input" != *:* &&
+       "$(realpath -e -- "$input")" != "$configuration/"* ]] ||
+      die 'SharePoint connection files require mode 0600 outside the configuration directory.'
+  done
+  [[ "$sharepoint_config" != "$sharepoint_secret" ]] || die 'SharePoint needs separate connection and credential files.'
+  publisher+=(-v "$sharepoint_config:/run/secrets/sharepoint-recovery.json:ro"
+    -v "$sharepoint_secret:/run/secrets/sharepoint-recovery-client:ro")
+  policy_preflight=("${publisher[@]}")
+  policy_arguments+=(--verify-destination)
+fi
+python3 - "$policy" "$capture_env" "$publisher_env" "$sharepoint_config" <<'PY'
+import json
 import re
 import sys
 from pathlib import Path
@@ -66,20 +92,42 @@ def assignments(path):
         entries[name] = value
     return entries
 
-capture, publish = (assignments(path) for path in sys.argv[1:])
+policy, capture_path, publish_path, sharepoint_config = sys.argv[1:]
+capture, publish = (assignments(path) for path in (capture_path, publish_path))
 source = {"DATABASE_URL", "MINIO_ENDPOINT", "MINIO_BUCKET", "MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD",
           "BACKUP_ENCRYPTION_KEY_FILE"}
 legacy = {"BACKUP_ENCRYPTION_PASSWORD", "BACKUP_ENCRYPTION_KEY_HOST_FILE"}
 destination = {"DR_BACKUP_ENDPOINT", "DR_BACKUP_BUCKET", "DR_BACKUP_PREFIX", "DR_BACKUP_SECURE",
                "DR_BACKUP_ACCESS_KEY", "DR_BACKUP_SECRET_KEY"}
-source_only = source | legacy | {"BACKUP_GRAFANA_DATABASE_URL", "MINIO_SECURE"}
+sharepoint_setting = "SHAREPOINT_RECOVERY_CONFIG_FILE"
+source_only = source | legacy | {"BACKUP_GRAFANA_DATABASE_URL", "MINIO_SECURE",
+                                "SHAREPOINT_ARCHIVE_READ_CONFIG_FILE"}
+try:
+    destination_identity = json.loads(Path(policy).read_text()).get("destination_identity", {})
+    is_sharepoint = destination_identity.get("transport") == "sharepoint"
+except (AttributeError, OSError, TypeError, ValueError):
+    sys.exit(error)
 if (
     not all(capture.get(name, "").strip() for name in source)
     or capture.get("BACKUP_ENCRYPTION_KEY_FILE") != "/run/secrets/backup_encryption_key"
-    or not all(publish.get(name, "").strip() for name in destination)
     or source_only & publish.keys()
     or destination & capture.keys()
+    or sharepoint_setting in capture
+    or is_sharepoint != bool(sharepoint_config)
 ):
+    sys.exit(error)
+if is_sharepoint:
+    try:
+        secret_file = json.loads(Path(sharepoint_config).read_text()).get("client_secret_file")
+    except (AttributeError, OSError, ValueError):
+        sys.exit(error)
+    if (
+        destination & publish.keys()
+        or publish.get(sharepoint_setting) != "/run/secrets/sharepoint-recovery.json"
+        or secret_file != "/run/secrets/sharepoint-recovery-client"
+    ):
+        sys.exit(error)
+elif sharepoint_setting in publish or not all(publish.get(name, "").strip() for name in destination):
     sys.exit(error)
 PY
 
@@ -106,6 +154,7 @@ started_at=$(date -u +%FT%TZ)
 phase=preflight
 # Bound status reporting even when the policy limits are unavailable.
 status_timeout=60
+resume_budget_seconds=90
 created=0
 paused=0
 writers=()
@@ -117,7 +166,7 @@ remove_run() {
 }
 resume_writers() {
   if (( paused && ${#writers[@]} )); then
-    local service writer status failed=0 end=$((SECONDS + 90))
+    local service writer status failed=0 end=$((SECONDS + resume_budget_seconds))
     local started=() pending=()
     for service in backend grafana celery_worker celery_beat nginx; do
       writer="$project-$service-1"
@@ -178,7 +227,7 @@ with NamedTemporaryFile(mode="w", dir=root, prefix=".attempt-", delete=False) as
     json.dump(record, output, sort_keys=True)
 Path(output.name).replace(Path(root) / "last-attempt.json")
 PY
-  if ! timeout "$status_timeout" docker run --rm --env-file "$publisher_env" \
+  if ! timeout "$status_timeout" docker run --rm "${publisher[@]}" \
     "${common[@]}" -v "$recovery/last-attempt.json:/receipts/last-attempt.json:ro" \
     -v "$template:/capture-inventory.json:ro" "$image" \
     python -m scripts.backup_set publish-attempt /receipts/last-attempt.json \
@@ -191,20 +240,25 @@ PY
 trap finish EXIT
 trap 'exit 1' INT TERM
 
-limits=$(timeout 30 docker run --rm --network none -v "$policy:/policy.json:ro" "$image" \
-  python -m scripts.backup_set policy-check --policy /policy.json) &&
+limits=$(timeout 30 docker run --rm "${policy_preflight[@]}" -v "$policy:/policy.json:ro" "$image" \
+  python -m scripts.backup_set policy-check "${policy_arguments[@]}") &&
   [[ "$limits" =~ ^([1-9][0-9]*)\ ([1-9][0-9]*)$ ]] ||
   die 'Approved recovery time limits could not be read.'
 pause_seconds=${BASH_REMATCH[1]}
 publish_minutes=${BASH_REMATCH[2]}
 status_timeout=$((publish_minutes * 60))
+capture_seconds=$pause_seconds
+if [[ -n "$sharepoint_config" ]]; then
+  capture_seconds=$((pause_seconds - resume_budget_seconds))
+  (( capture_seconds > 0 )) || die 'The approved pause must leave time for writer recovery.'
+fi
 phase=spool
 
 publish_capture() {
   protected_directory "$run/set" 077 || die 'Pending recovery set is not a private directory.'
   private_file "$run/set/manifest.json"
   phase=publication
-  timeout "$((publish_minutes * 60))" docker run --rm --env-file "$publisher_env" \
+  timeout "$((publish_minutes * 60))" docker run --rm "${publisher[@]}" \
     "${common[@]}" -v "$run/set:/capture:ro" -v "$recovery:/receipts" "$image" \
     python -m scripts.backup_set publish /capture --policy /policy.json \
     --receipt /receipts/latest-success.json
@@ -241,32 +295,47 @@ for service in nginx celery_beat celery_worker backend grafana; do
   [[ "$running" == false || "$running" == true ]] || die 'Writer state is unavailable.'
   if [[ "$running" == true ]]; then writers+=("$writer"); fi
 done
+check_capture_inventory() {
+  python3 - "$template" "$sha" "$image" "$@" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+template, sha, image, *receipt = sys.argv[1:]
+with open(template, encoding="utf-8") as source:
+    capture = json.load(source)
+if capture.get("source_sha") != sha or capture.get("image_digests", {}).get("backend") != image:
+    sys.exit("Capture inventory differs from the active release or backend image.")
+if receipt:
+    output, paused_at = receipt
+    capture.update(quiescence_started_at_utc=paused_at, writers_paused=True)
+    Path(output).write_text(json.dumps(capture), encoding="utf-8")
+PY
+}
+
+phase=preflight
+check_capture_inventory
+paused_at=$(date -u +%FT%TZ)
+if [[ -n "$sharepoint_config" ]]; then
+  utc_clock=${paused_at#*T}
+  utc_clock=${utc_clock%Z}
+  if [[ ! "$utc_clock" =~ ^${utc_minute}:[0-5][0-9]$ ||
+        "$utc_clock" < "$window_start:00" || "$utc_clock" > "$window_end:00" ]]; then
+    die 'The approved SharePoint writer-pause window is closed.'
+  fi
+fi
 phase=quiescence
 pause_started=$SECONDS
-paused_at=$(date -u +%FT%TZ)
 paused=1
 if (( ${#writers[@]} )); then
-  timeout "$pause_seconds" docker stop "${writers[@]}" >/dev/null
+  timeout "$capture_seconds" docker stop "${writers[@]}" >/dev/null
 fi
 for writer in "${writers[@]}"; do
   [[ "$(docker inspect --format '{{.State.Running}}' "$writer")" == false ]] ||
     die 'A recovery writer is still running.'
 done
-python3 - "$template" "$run/capture-receipt.json" "$sha" "$image" "$paused_at" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-template, output, sha, image, paused_at = sys.argv[1:]
-with open(template, encoding="utf-8") as source:
-    capture = json.load(source)
-if capture.get("source_sha") != sha or capture.get("image_digests", {}).get("backend") != image:
-    sys.exit("Capture inventory differs from the active release or backend image.")
-capture.update(quiescence_started_at_utc=paused_at, writers_paused=True)
-Path(output).write_text(json.dumps(capture), encoding="utf-8")
-PY
-
-remaining=$((pause_seconds - (SECONDS - pause_started)))
+check_capture_inventory "$run/capture-receipt.json" "$paused_at"
+remaining=$((capture_seconds - (SECONDS - pause_started)))
 (( remaining > 0 )) || die 'The capture pause limit was exceeded.'
 phase=capture
 timeout "$remaining" docker run --rm --network "$network" --env-file "$capture_env" \

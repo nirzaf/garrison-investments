@@ -108,6 +108,29 @@ class RetentionRules(BaseModel):
         return self
 
 
+class NeonRestoreTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    host: str = Field(max_length=253, pattern=r"^ep-[a-z0-9-]+(?:\.[a-z0-9-]+)*\.neon\.tech$")
+    role: str = Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")
+    postgres_major: int = Field(gt=0, strict=True)
+    application_database: str = Field(pattern=r"^garrison_restore_test_[a-z0-9_]{1,41}$")
+    grafana_database: str | None = Field(
+        default=None,
+        pattern=r"^garrison_restore_test_[a-z0-9_]{1,41}$",
+        exclude_if=lambda value: value is None,
+    )
+
+    @model_validator(mode="after")
+    def validate_direct_endpoint(self) -> Self:
+        if (
+            self.host.split(".", 1)[0].endswith("-pooler")
+            or self.application_database == self.grafana_database
+        ):
+            raise ValueError("Use a direct Neon endpoint and distinct restore databases.")
+        return self
+
+
 class RecoveryPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -123,9 +146,17 @@ class RecoveryPolicy(BaseModel):
     retention_rules: RetentionRules
     destination_identity: RecoveryDestination
     failure_domains: FailureDomains
-    key_custodians: list[str] = Field(min_length=2)
+    neon_restore: NeonRestoreTarget | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    custody_mode: Literal["single_operator"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    key_custodians: list[str] = Field(min_length=1)
     operator: str = Field(min_length=1)
-    substitute_operator: str = Field(min_length=1)
+    substitute_operator: str | None = Field(
+        default=None, min_length=1, exclude_if=lambda value: value is None
+    )
     exercise_interval: str = Field(min_length=1)
     required_artifact_categories: set[
         Literal["application_database", "grafana_database", "objects", "configuration"]
@@ -148,8 +179,6 @@ class RecoveryPolicy(BaseModel):
         if (
             self.backup_interval_minutes + self.maximum_publication_delay_minutes > self.rpo_minutes
             or (self.failure_domains.source == self.failure_domains.destination) != self.local_only
-            or len({item.strip() for item in self.key_custodians if item.strip()}) < 2
-            or self.operator == self.substitute_operator
             or not {"application_database", "objects", "configuration"}
             <= self.required_artifact_categories
         ):
@@ -159,6 +188,32 @@ class RecoveryPolicy(BaseModel):
         for path in self.required_configuration_paths:
             require_relative_path(path)
         destination = self.destination_identity
+        if self.neon_restore is not None and (
+            self.local_only
+            or not isinstance(destination, SharePointRecoveryDestinationIdentity)
+            or bool(self.neon_restore.grafana_database)
+            != ("grafana_database" in self.required_artifact_categories)
+        ):
+            raise ValueError(
+                "Neon restore requires an independent SharePoint policy for each database."
+            )
+        if self.custody_mode == "single_operator":
+            if (
+                self.local_only
+                or not isinstance(destination, SharePointRecoveryDestinationIdentity)
+                or self.substitute_operator is not None
+                or self.key_custodians != [self.operator]
+            ):
+                raise ValueError(
+                    "Single-operator custody requires an independent SharePoint policy "
+                    "with its primary operator as the sole custodian and no substitute."
+                )
+        elif (
+            self.substitute_operator is None
+            or self.operator == self.substitute_operator
+            or len({item.strip() for item in self.key_custodians if item.strip()}) < 2
+        ):
+            raise ValueError("Recovery requires a distinct substitute and two key custodians.")
         if isinstance(destination, SharePointRecoveryDestinationIdentity):
             if self.local_only:
                 raise ValueError("SharePoint recovery requires an independent D-29 policy.")

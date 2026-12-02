@@ -18,6 +18,14 @@ path = pathlib.Path(os.environ['FIXTURE_WRITER_STATE'])
 state = json.loads(path.read_text())
 events = pathlib.Path(os.environ['FIXTURE_EVENTS'])
 args = sys.argv[1:]
+graph_mounts = []
+if 'RECOVERY_SHAREPOINT_CONFIG_HOST_FILE' in os.environ:
+    graph_mounts = [
+        os.environ['RECOVERY_SHAREPOINT_CONFIG_HOST_FILE']
+        + ':/run/secrets/sharepoint-recovery.json:ro',
+        os.environ['RECOVERY_SHAREPOINT_CLIENT_SECRET_HOST_FILE']
+        + ':/run/secrets/sharepoint-recovery-client:ro',
+    ]
 
 def record(action, set_id):
     with events.open('a') as output:
@@ -46,16 +54,22 @@ elif args[0] == 'start':
         state[name] = True
     path.write_text(json.dumps(state))
 elif 'policy-check' in args:
+    assert ('--verify-destination' in args) == bool(graph_mounts)
+    assert all(mount in args for mount in graph_mounts)
     if os.environ.get('FIXTURE_FAILURE') in {'preflight', 'preflight-and-status'}:
         sys.exit(1)
     if os.environ.get('FIXTURE_FAILURE') == 'invalid-limits':
         print('30 1 unexpected')
         sys.exit(0)
-    print('30 1')
+    pause = 300 if graph_mounts else 30
+    if os.environ.get('FIXTURE_FAILURE') == 'insufficient-resume-budget':
+        pause = 90
+    print(f'{pause} 1')
     if os.environ.get('FIXTURE_FAILURE') == 'failed-after-limits':
         sys.exit(1)
 elif 'capture' in args:
     assert not any(state.values())
+    assert not any(mount in args for mount in graph_mounts)
     secret_mount = (
         f"{os.environ['BACKUP_ENCRYPTION_KEY_HOST_FILE']}"
         ":/run/secrets/backup_encryption_key:ro"
@@ -72,6 +86,7 @@ elif 'capture' in args:
         sys.exit(124)
     (destination / 'manifest.json').write_text(str(set_id))
 elif 'publish' in args:
+    assert all(mount in args for mount in graph_mounts)
     assert state['garrison-portal-backend-1'] and state['garrison-portal-nginx-1']
     volume = next(arg for arg in args if arg.endswith(':/capture:ro'))
     set_path = pathlib.Path(volume.removesuffix(':/capture:ro'))
@@ -92,7 +107,7 @@ elif 'publish-attempt' in args:
     ]
     root = pathlib.Path(os.environ['FIXTURE_EVIDENCE'])
     receipt = root / 'last-attempt.json'
-    assert [args[i + 1] for i, arg in enumerate(args) if arg == '-v'] == [
+    assert [args[i + 1] for i, arg in enumerate(args) if arg == '-v'] == graph_mounts + [
         f"{os.environ['RECOVERY_POLICY']}:/policy.json:ro",
         f"{os.environ['BACKUP_AUTH_KEY_FILE']}:/recovery-key:ro",
         f'{receipt}:/receipts/last-attempt.json:ro',
@@ -157,6 +172,10 @@ def scheduled_capture(tmp_path: Path) -> ScheduledCapture:
         "timeout",
         """#!/bin/bash
 if [[ " $* " == *' publish-attempt '* && "$1" != 60 ]]; then exit 2; fi
+if [[ -n ${RECOVERY_SHAREPOINT_CONFIG_HOST_FILE:-} ]]; then
+  if [[ "$2 $3" == 'docker stop' && "$1" != 210 ]]; then exit 2; fi
+  if [[ " $* " == *' scripts.backup_set capture '* && "$1" -gt 210 ]]; then exit 2; fi
+fi
 shift
 exec "$@"
 """,
@@ -215,7 +234,8 @@ match sys.argv[2]:
                 "MINIO_ROOT_USER",
                 "MINIO_ROOT_PASSWORD",
             )
-        ) + "\nBACKUP_ENCRYPTION_KEY_FILE=/run/secrets/backup_encryption_key",
+        )
+        + "\nBACKUP_ENCRYPTION_KEY_FILE=/run/secrets/backup_encryption_key",
         "RECOVERY_PUBLISH_ENV": "\n".join(
             f"{key}=fixture"
             for key in (
@@ -471,6 +491,127 @@ def test_recovery_environment_accepts_explicit_indented_assignments(
     result = scheduled_capture.run()
     assert result.returncode == 0, result.stderr
     assert (scheduled_capture.evidence / "latest-success.json").read_text() == "1"
+
+
+@pytest.fixture
+def sharepoint_scheduled_capture(
+    scheduled_capture: ScheduledCapture, tmp_path: Path
+) -> ScheduledCapture:
+    env = scheduled_capture.env
+    Path(env["RECOVERY_POLICY"]).write_text(
+        json.dumps({"destination_identity": {"transport": "sharepoint"}})
+    )
+    Path(env["RECOVERY_PUBLISH_ENV"]).write_text(
+        "SHAREPOINT_RECOVERY_CONFIG_FILE=/run/secrets/sharepoint-recovery.json\n"
+    )
+    env["RECOVERY_CAPTURE_WINDOW_UTC"] = "00:00-00:05"
+    for name, contents in (
+        (
+            "RECOVERY_SHAREPOINT_CONFIG_HOST_FILE",
+            '{"client_secret_file":"/run/secrets/sharepoint-recovery-client"}',
+        ),
+        ("RECOVERY_SHAREPOINT_CLIENT_SECRET_HOST_FILE", "synthetic-secret"),
+    ):
+        path = tmp_path / name
+        path.write_text(contents)
+        path.chmod(0o600)
+        env[name] = str(path)
+    return scheduled_capture
+
+
+def test_sharepoint_scheduler_preflights_and_keeps_graph_credentials_out_of_capture(
+    sharepoint_scheduled_capture: ScheduledCapture,
+) -> None:
+    fixture = sharepoint_scheduled_capture
+    result = fixture.run("preflight")
+    assert result.returncode != 0
+    assert fixture.events.read_text() == ""
+    assert json.loads(fixture.writer_state.read_text()) == fixture.before
+    assert json.loads((fixture.evidence / "last-attempt.json").read_bytes())["phase"] == "preflight"
+
+    result = fixture.run(now="2026-11-12T00:00:00Z")
+    assert result.returncode == 0, result.stderr
+    assert (fixture.evidence / "latest-success.json").read_text() == "1"
+    assert json.loads(fixture.writer_state.read_text()) == fixture.before
+
+
+def test_sharepoint_scheduler_rejects_other_publisher_credentials(
+    sharepoint_scheduled_capture: ScheduledCapture,
+) -> None:
+    fixture = sharepoint_scheduled_capture
+    with Path(fixture.env["RECOVERY_PUBLISH_ENV"]).open("a") as file:
+        file.write("DR_BACKUP_SECRET_KEY=unrelated\n")
+    result = fixture.run()
+    assert result.returncode != 0
+    assert "credential inputs must be explicit and isolated" in result.stderr
+    assert not fixture.evidence.exists() and not fixture.events.read_text()
+
+
+@pytest.mark.parametrize("window", ["", "00:00-00:00", "23:55-00:05", "00:00-24:00"])
+def test_sharepoint_scheduler_requires_a_valid_explicit_utc_window(
+    sharepoint_scheduled_capture: ScheduledCapture, window: str
+) -> None:
+    fixture = sharepoint_scheduled_capture
+    fixture.env["RECOVERY_CAPTURE_WINDOW_UTC"] = window
+    result = fixture.run(now="2026-11-12T00:00:00Z")
+    assert result.returncode != 0 and "capture window" in result.stderr
+    assert fixture.events.read_text() == ""
+    assert json.loads(fixture.writer_state.read_text()) == fixture.before
+
+
+@pytest.mark.parametrize("now", ["2026-11-11T23:59:59Z", "2026-11-12T00:05:01Z"])
+def test_sharepoint_scheduler_never_pauses_writers_outside_the_utc_window(
+    sharepoint_scheduled_capture: ScheduledCapture, now: str
+) -> None:
+    fixture = sharepoint_scheduled_capture
+    result = fixture.run(now=now)
+    assert result.returncode != 0 and "writer-pause window is closed" in result.stderr
+    assert fixture.events.read_text() == ""
+    assert json.loads(fixture.writer_state.read_text()) == fixture.before
+    attempt = json.loads((fixture.evidence / "last-attempt.json").read_bytes())
+    assert (attempt["phase"], attempt["outcome"]) == ("preflight", "fail")
+
+
+def test_sharepoint_scheduler_reserves_writer_recovery_time(
+    sharepoint_scheduled_capture: ScheduledCapture,
+) -> None:
+    fixture = sharepoint_scheduled_capture
+    result = fixture.run("insufficient-resume-budget", now="2026-11-12T00:01:00Z")
+    assert result.returncode != 0 and "leave time for writer recovery" in result.stderr
+    assert fixture.events.read_text() == ""
+    assert json.loads(fixture.writer_state.read_text()) == fixture.before
+
+
+def test_sharepoint_scheduler_retries_publication_without_pausing_writers_outside_window(
+    sharepoint_scheduled_capture: ScheduledCapture,
+) -> None:
+    fixture = sharepoint_scheduled_capture
+    result = fixture.run("publication", now="2026-11-12T00:05:00Z")
+    assert result.returncode != 0
+    assert fixture.events.read_text().splitlines() == ["stop:4", "capture:1", "publish:1"]
+    result = fixture.run(now="2026-11-12T00:06:00Z")
+    assert result.returncode == 0, result.stderr
+    assert fixture.events.read_text().splitlines() == [
+        "stop:4",
+        "capture:1",
+        "publish:1",
+        "publish:1",
+    ]
+    assert json.loads(fixture.writer_state.read_text()) == fixture.before
+
+
+def test_stale_capture_inventory_fails_before_writers_are_stopped(
+    scheduled_capture: ScheduledCapture,
+) -> None:
+    path = Path(scheduled_capture.env["RECOVERY_CAPTURE_TEMPLATE"])
+    inventory = json.loads(path.read_bytes())
+    inventory["image_digests"]["backend"] = "sha256:" + "d" * 64
+    path.write_text(json.dumps(inventory))
+    result = scheduled_capture.run()
+    assert result.returncode != 0 and "differs from the active release" in result.stderr
+    assert scheduled_capture.events.read_text() == ""
+    assert json.loads(scheduled_capture.writer_state.read_text()) == scheduled_capture.before
+    assert not (scheduled_capture.evidence / ".scheduled-capture").exists()
 
 
 @pytest.mark.parametrize(

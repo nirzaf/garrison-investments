@@ -216,9 +216,7 @@ def open_recovery_store(
 
 def require_s3_destination(policy: RecoveryPolicy) -> DestinationIdentity:
     if not isinstance(policy.destination_identity, DestinationIdentity):
-        raise BackupSetError(
-            "SharePoint recovery does not support scheduling or retention changes."
-        )
+        raise BackupSetError("SharePoint recovery does not support retention changes.")
     return policy.destination_identity
 
 
@@ -311,14 +309,25 @@ def read_latest_scheduled_attempt(
     policy, policy_sha256 = read_policy(policy_path)
     if expected_policy_sha256 is not None and policy_sha256 != expected_policy_sha256:
         raise BackupSetError("Independent backup policy differs from its approved digest.")
-    store = RecoveryStore(require_s3_destination(policy), timeout=timeout)
     deadline = monotonic() + timeout
-    raw = store.read(store.scheduled_attempt_key, MAX_SCHEDULED_ATTEMPT_BYTES)
+    if isinstance(policy.destination_identity, SharePointRecoveryDestinationIdentity):
+        from scripts.sharepoint_recovery_store import SharePointRecoveryStore
+
+        with open_recovery_store(policy, policy_sha256, timeout=timeout) as store:
+            assert isinstance(store, SharePointRecoveryStore)
+            receipt = store.read_scheduled_attempt(key_file=key_file, key_id=key_id)
+    else:
+        s3_store = RecoveryStore(policy.destination_identity, timeout=timeout)
+        raw = s3_store.read(s3_store.scheduled_attempt_key, MAX_SCHEDULED_ATTEMPT_BYTES)
+        receipt = (
+            verify_scheduled_attempt(raw, key_file=key_file, key_id=key_id)
+            if raw is not None
+            else None
+        )
     if monotonic() >= deadline:
         raise BackupSetError("Scheduled backup attempt check exceeded its time limit.")
-    if raw is None:
+    if receipt is None:
         raise BackupSetError("Independent scheduled backup attempt receipt is missing.")
-    receipt = verify_scheduled_attempt(raw, key_file=key_file, key_id=key_id)
     if (
         receipt.source_environment != policy.source_environment
         or receipt.policy_revision != policy.revision

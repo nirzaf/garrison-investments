@@ -45,9 +45,16 @@ def inspect_backup(path: Path) -> dict[str, Any]:
     }
 
 
-def restore_backup(backup_path: Path, database_url: str, *, quiet: bool = False) -> None:
+def restore_backup(
+    backup_path: Path, database_url: str, *, quiet: bool = False, verified_remote: bool = False
+) -> None:
     parts = urlsplit(database_url.replace("postgresql+asyncpg://", "postgresql://", 1))
     environment = os.environ.copy()
+    if verified_remote:
+        # A policy-bound connection must not inherit competing libpq connection settings.
+        environment = {
+            name: value for name, value in environment.items() if not name.startswith("PG")
+        }
     if parts.password is not None:
         environment["PGPASSWORD"] = unquote(parts.password)
         credentials, host = parts.netloc.rsplit("@", 1)

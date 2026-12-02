@@ -102,24 +102,59 @@ def test_restore_uses_noninteractive_psql_without_startup_files(
     run = Mock()
     monkeypatch.setattr("scripts.restore_dry_run.subprocess.run", run)
 
-    restore_backup(backup, "postgresql://fixture:fixture_only@127.0.0.1/garrison_restore_test_sample")
+    restore_backup(
+        backup, "postgresql://fixture:fixture_only@127.0.0.1/garrison_restore_test_sample"
+    )
 
     run.assert_called_once()
     command = run.call_args.args[0]
     assert command[:6] == [
-        "psql", "--no-psqlrc", "--no-password", "--set", "ON_ERROR_STOP=on", "--single-transaction"
+        "psql",
+        "--no-psqlrc",
+        "--no-password",
+        "--set",
+        "ON_ERROR_STOP=on",
+        "--single-transaction",
     ]
     assert command[6:9] == [
-        "--dbname", "postgresql://fixture@127.0.0.1/garrison_restore_test_sample", "--file"
+        "--dbname",
+        "postgresql://fixture@127.0.0.1/garrison_restore_test_sample",
+        "--file",
     ]
     assert run.call_args.kwargs["env"]["PGPASSWORD"] == "fixture_only"
     assert run.call_args.kwargs["check"] is True
 
 
+def test_verified_remote_restore_uses_fenced_libpq_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backup = tmp_path / "fixture.sql"
+    backup.write_text("CREATE TABLE sample (id int);\n")
+    monkeypatch.setenv("PGHOSTADDR", "127.0.0.1")
+    monkeypatch.setenv("PGSERVICE", "other-database")
+    monkeypatch.setenv("PGSSLMODE", "disable")
+    run = Mock()
+    monkeypatch.setattr("scripts.restore_dry_run.subprocess.run", run)
+    restore_backup(
+        backup,
+        "postgresql://fixture:restore_only@ep-fixture.neon.tech/garrison_restore_test_sample"
+        "?sslmode=verify-full&sslrootcert=system",
+        quiet=True,
+        verified_remote=True,
+    )
+    args, kwargs = run.call_args
+    assert args[0][7] == (
+        "postgresql://fixture@ep-fixture.neon.tech/garrison_restore_test_sample"
+        "?sslmode=verify-full&sslrootcert=system"
+    )
+    assert {name: value for name, value in kwargs["env"].items() if name.startswith("PG")} == {
+        "PGPASSWORD": "restore_only"
+    }
+
+
 def test_validate_default_import_templates_are_usable() -> None:
     results = [
-        validate_source(template_type, path)
-        for template_type, path in default_template_sources()
+        validate_source(template_type, path) for template_type, path in default_template_sources()
     ]
 
     assert results

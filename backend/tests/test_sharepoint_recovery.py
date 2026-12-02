@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
@@ -10,7 +11,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.services.sharepoint_graph import GraphArchiveError, GraphItem
+from app.services.sharepoint_graph import RECOVERY_ATTEMPTS_FOLDER, GraphArchiveError, GraphItem
 from scripts import backup_set, backup_set_storage, health_monitor, sharepoint_recovery_store
 from scripts.backup_set_archive import ColdVersion, checked_stage, write_stage_marker
 from scripts.backup_set_contract import (
@@ -21,6 +22,7 @@ from scripts.backup_set_contract import (
 )
 from tests.test_authenticated_backup_set import KEY_ID, TEST_KEY
 from tests.test_authenticated_backup_set import recovery as recovery
+from tests.test_authenticated_backup_set import scheduled_attempt as scheduled_attempt
 
 
 class FakeGraph:
@@ -56,9 +58,11 @@ class FakeGraph:
     ) -> None:
         if name == self.interrupt_name:
             raise GraphArchiveError("GRAPH_UNAVAILABLE")
-        assert (set_id, name) not in self.items
         data = source.read()
         assert len(data) == size and hashlib.sha256(data).hexdigest() == sha256
+        if (set_id, name) in self.items:
+            assert self.items[set_id, name] == data
+            return
         self.items[set_id, name] = data
         self.uploads.append(name)
 
@@ -78,6 +82,10 @@ class FakeGraph:
     def list_sets(self) -> tuple[str, ...]:
         return tuple(sorted({set_id for set_id, _ in self.items}))
 
+    def latest_recovery_attempt(self) -> GraphItem | None:
+        names = [name for set_id, name in self.items if set_id == RECOVERY_ATTEMPTS_FOLDER]
+        return self.lookup_by_name(max(names), set_id=RECOVERY_ATTEMPTS_FOLDER) if names else None
+
 
 def sharepoint_destination() -> SharePointRecoveryDestinationIdentity:
     return SharePointRecoveryDestinationIdentity(
@@ -91,21 +99,33 @@ def sharepoint_destination() -> SharePointRecoveryDestinationIdentity:
     )
 
 
-def sharepoint_policy(base: RecoveryPolicy) -> tuple[RecoveryPolicy, str]:
-    policy = RecoveryPolicy.model_validate(
-        {
-            **base.model_dump(mode="json"),
-            "destination_identity": sharepoint_destination().model_dump(mode="json"),
-        }
-    )
+def sharepoint_policy(
+    base: RecoveryPolicy, *, single_operator: bool = False
+) -> tuple[RecoveryPolicy, str]:
+    data = base.model_dump(mode="json")
+    data["destination_identity"] = sharepoint_destination().model_dump(mode="json")
+    if single_operator:
+        data.update(
+            custody_mode="single_operator", key_custodians=[base.operator], substitute_operator=None
+        )
+    policy = RecoveryPolicy.model_validate(data)
     return policy, hashlib.sha256(canonical_bytes(policy)).hexdigest()
 
 
+@pytest.mark.parametrize("single_operator", [False, True])
 def test_sharepoint_publication_and_fetch_reject_partial_and_tampered_sets(
-    recovery, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    recovery, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, single_operator: bool
 ) -> None:
     directory, manifest, (base, _), _, key_file = recovery
-    policy, digest = sharepoint_policy(base)
+    policy, digest = sharepoint_policy(base, single_operator=single_operator)
+    fields = json.loads(canonical_bytes(policy))
+    if single_operator:
+        assert fields["custody_mode"] == "single_operator"
+        assert fields["key_custodians"] == [fields["operator"]]
+        assert "substitute_operator" not in fields
+    else:
+        assert "custody_mode" not in fields
+        assert fields["substitute_operator"] == base.substitute_operator
     manifest = manifest.model_copy(update={"policy_sha256": digest})
     backup_set.write_authenticated_manifest(directory, manifest, TEST_KEY, KEY_ID)
     cloud = FakeGraph()
@@ -187,8 +207,101 @@ def test_sharepoint_policy_requires_authenticated_independent_recovery(recovery)
         backup_set.decode_manifest(
             b'{"format_version":1}', None, policy=(policy, digest), require_authenticated=False
         )
-    with pytest.raises(BackupSetError, match="does not support scheduling"):
-        backup_set.render_timer(policy)
+    assert "Unit=backup-set.service\n" in backup_set.render_timer(policy)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"custody_mode": None},
+        {"substitute_operator": "Different Operator"},
+        {"key_custodians": ["Different Custodian"]},
+        {"key_custodians": ["Fixture Operator", "Different Custodian"]},
+        {
+            "decision_id": "SAME-HOST-LOCAL-BACKUP",
+            "failure_domains": {"source": "same", "destination": "same"},
+        },
+    ],
+)
+def test_single_operator_custody_requires_an_explicit_consistent_sharepoint_policy(
+    recovery, changes: dict[str, object]
+) -> None:
+    _, _, (base, _), _, _ = recovery
+    policy, _ = sharepoint_policy(base, single_operator=True)
+    with pytest.raises(ValueError, match="Single-operator custody|distinct substitute"):
+        RecoveryPolicy.model_validate({**policy.model_dump(mode="json"), **changes})
+
+
+def test_s3_policy_requires_multiple_custodians_with_or_without_sharepoint_option(recovery) -> None:
+    _, _, (base, _), _, _ = recovery
+    data = base.model_dump(mode="json")
+    assert "custody_mode" not in data
+    data.update(key_custodians=[base.operator], substitute_operator=None)
+    with pytest.raises(ValueError, match="distinct substitute"):
+        RecoveryPolicy.model_validate(data)
+    with pytest.raises(ValueError, match="independent SharePoint policy"):
+        RecoveryPolicy.model_validate({**data, "custody_mode": "single_operator"})
+
+
+def test_sharepoint_schedule_status_is_create_only_and_authenticated(
+    recovery,
+    scheduled_attempt: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    directory, manifest, (base, _), _, key_file = recovery
+    policy, digest = sharepoint_policy(base)
+    policy_path = tmp_path / "sharepoint-policy.json"
+    policy_path.write_bytes(canonical_bytes(policy))
+    manifest = manifest.model_copy(update={"policy_sha256": digest})
+    backup_set.write_authenticated_manifest(directory, manifest, TEST_KEY, KEY_ID)
+    cloud = FakeGraph()
+    monkeypatch.setattr(
+        sharepoint_recovery_store, "configured_recovery_client", lambda *args, **kwargs: cloud
+    )
+    backup_set.publish(directory, (policy, digest), tmp_path / "publication.json")
+    published_set = dict(cloud.items)
+    attempt, inventory = scheduled_attempt
+    backup_set.publish_attempt(attempt, (policy, digest), inventory)
+    backup_set.publish_attempt(attempt, (policy, digest), inventory)
+    assert len(cloud.items) == len(published_set) + 1
+    profile = health_monitor.BackupCheck(
+        check_id="recovery",
+        policy_file=policy_path,
+        key_file=key_file,
+        key_id=KEY_ID,
+        policy_revision=policy.revision,
+        policy_sha256=digest,
+        configuration_sha256=manifest.configuration_sha256,
+        rpo_minutes=policy.rpo_minutes,
+        alert_margin_minutes=1,
+        require_scheduled_attempt=True,
+    )
+    status = health_monitor.check_backup(
+        profile, "test", datetime.now(UTC), 60, source_sha=manifest.source_sha
+    )
+    assert not status.ok and status.category == "backup_resume_failed"
+
+    data = json.loads(attempt.read_bytes())
+    data.update(phase="complete", outcome="pass", completed_at_utc=datetime.now(UTC).isoformat())
+    attempt.write_text(json.dumps(data))
+    backup_set.publish_attempt(attempt, (policy, digest), inventory)
+    assert len(cloud.items) == len(published_set) + 2
+    assert all(cloud.items[key] == value for key, value in published_set.items())
+    status = health_monitor.check_backup(
+        profile, "test", datetime.now(UTC), 60, source_sha=manifest.source_sha
+    )
+    assert status.ok and status.attempt_completed_at is not None
+
+    item = cloud.latest_recovery_attempt()
+    assert item is not None and item.set_id == RECOVERY_ATTEMPTS_FOLDER
+    receipt = cloud.items.pop((RECOVERY_ATTEMPTS_FOLDER, item.name))
+    replacement = "0" if item.name[-6] != "0" else "1"
+    cloud.items[RECOVERY_ATTEMPTS_FOLDER, item.name[:-6] + replacement + ".json"] = receipt
+    with pytest.raises(BackupSetError, match="attempt identity differs"):
+        backup_set_storage.read_latest_scheduled_attempt(
+            policy_path, key_file=key_file, key_id=KEY_ID
+        )
 
 
 def test_expired_sharepoint_publication_does_not_reserve_a_set(

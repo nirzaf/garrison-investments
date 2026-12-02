@@ -35,6 +35,7 @@ _HOST = r"(?=.{1,253}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}"
 _DIGEST = r"[a-f0-9]{64}"
 _SET_ID = r"[a-f0-9]{32}"
 _RECOVERY_NAME = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}"
+RECOVERY_ATTEMPTS_FOLDER = "0" * 32
 _PDF = "application/pdf"
 _BLOCK = 1024 * 1024
 _UPLOAD_CHUNK = 10 * _BLOCK
@@ -689,6 +690,28 @@ class GraphArchiveClient:
         if len(set(names)) != len(names):
             raise GraphArchiveError("GRAPH_DESTINATION_IDENTITY_CHANGED")
         return tuple(names)
+
+    def latest_recovery_attempt(self) -> GraphItem | None:
+        deadline = self._deadline()
+        self._check_destination(deadline)
+        parent = self._set_parent(RECOVERY_ATTEMPTS_FOLDER, deadline)
+        if parent is None:
+            return None
+        # Attempt names begin with a fixed-width UTC timestamp, followed by a digest.
+        row = self._metadata(
+            f"{self._drive_items}/{parent}/children?$top=1&$orderby=name%20desc&$select={_ITEM_FIELDS}",
+            deadline,
+        )
+        items = row.get("value") if row else None
+        if not isinstance(items, list) or len(items) > 1:
+            raise GraphArchiveError("GRAPH_INVALID_RESPONSE")
+        if not items:
+            return None
+        item = items[0]
+        if not isinstance(item, dict):
+            raise GraphArchiveError("GRAPH_INVALID_RESPONSE")
+        name = _identifier(item.get("name"), rf"attempt-[0-9]{{20}}-{_DIGEST}\.json")
+        return self._item(item, name, parent, RECOVERY_ATTEMPTS_FOLDER)
 
     def _expires_at(self, result: dict[str, Any]) -> datetime:
         raw = result.get("expirationDateTime")
