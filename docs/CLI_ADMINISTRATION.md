@@ -1,6 +1,6 @@
 # Garrisons administration CLI
 
-`garrisonctl` uses the portal's FastAPI endpoints for account, project, finance, workforce and import operations. The authenticated account's permissions and project scope apply. The same API audit records identify the actor. Host commands use the existing deployment, recovery and monitoring tools.
+`garrisonctl` uses the portal's FastAPI endpoints for account, project, finance, workforce and import operations. The authenticated account's permissions and project scope apply. The same API audit records identify the actor. Host commands use the existing deployment, recovery and monitoring tools. See the [CLI and MCP release notes](RELEASE_NOTES.md) for the command and contract changes in this candidate.
 
 ## Install and connect
 
@@ -37,11 +37,43 @@ For automation, provide an already issued short-lived bearer through `GARRISON_A
 | Projects | `projects list`, `show`, `members list`, `members assign`, `members revoke` | Scoped `projects:read` or `projects:manage` |
 | Policy | `config show`, `config validate`, `config plan`, `config apply`, `config verify`, `finance policy show`, `finance policy validate`, `finance policy reconciliation` | Local validation, authenticated API, director finance access, or root host operator |
 | Finance | `finance invoices list`, `show`, `finance budget show`, `finance reconcile` | Dataset-specific permissions, including `financial:view` and project scope |
+| Documents and quotations | `documents list`, `show`, `download` and `quotations list`, `show`, `versions`, `download`, `summary-pdf` | The same scope, classifications and version rules as the portal |
 | Imports | `imports templates`, `preview`, `run`, `batches`, `status` | `users:manage` |
 | Diagnostics | `health check`, `logs search`, `logs tail`, `audit search` | Public readiness or `audit:view` |
 | Operations | `backup status`, `backup verify`, `backup ingest-receipt`, `inventory reconcile`, `release status` | Host-only, with existing file, policy, key, and DB access |
 
 Each command has `--help` and `--json`. Capabilities lists commands, argument requirements, permissions, execution scope, preview support and whether approval is required. Project membership labels are project context. Company permissions come from the user's account role.
+
+### Protected documents and PDFs
+
+List/search documents in scope with `documents list --project-id PROJECT_UUID` or
+read a record with `documents show --document-id DOCUMENT_UUID`. The detail shows
+the version UUID and storage availability used by `documents download`. Use
+`quotations list` with an optional `--status`, `--search`, `--date-from` or
+`--date-to`, then read `quotations versions --quotation-id QUOTE_UUID` for exact
+attachment UUIDs. The list and history commands support `--limit` and `--offset`.
+
+```bash
+python -m scripts.garrisonctl documents download --document-id "$DOCUMENT_ID" \
+  --version-id "$VERSION_ID" --output "$PRIVATE_DIR/version.pdf" --json
+python -m scripts.garrisonctl quotations download --quotation-id "$QUOTE_ID" \
+  --attachment-id "$ATTACHMENT_ID" --output "$PRIVATE_DIR/quotation.pdf" --json
+python -m scripts.garrisonctl projects boq-pdf --project-id "$PROJECT_ID" \
+  --output "$PRIVATE_DIR/boq.pdf" --json
+```
+
+Use an owned directory such as one created with `mkdir -m 700`. Every download
+requires a new filename and saves mode `0600`. The CLI validates the authenticated
+file reference where the API supplies one and follows no redirects. It checks the
+delivered size and verifies the API checksum on rendered PDFs. Receipts contain
+the local byte count and SHA-256. An interrupted or denied transfer leaves no new
+file. For version-specific downloads, inspect the error and retry the exact
+selection explicitly. Self-service HR downloads read the current release. For
+`DOCUMENT_VERSION_ARCHIVED` or `DOCUMENT_VERSION_RECOVERY_PENDING`, use the
+[archive procedure](SHAREPOINT_ARCHIVE.md). The CLI offers no archive retrieval.
+
+Use `capabilities --json` for the full command list, including project progress,
+inventory stock pages, material requests, report evidence and finance records.
 
 ### Restricted legacy evidence diagnostics
 
@@ -106,6 +138,20 @@ the HR workspace. Mutations use the command's `--dry-run` and
 `--apply --expect` options. Treat workbook previews and document links as
 restricted records. See the [workforce guide](HR_WORKFORCE.md) for the account
 handoff and activation flow.
+
+`hr employees data-quality --limit 20 --offset 0` lists scoped issue counts,
+employee IDs and issue codes for accounts with `hr:employees:sensitive`. It
+leaves the values and correction workflow in the portal. `hr offers status` and
+`hr offers list` include `allowed_actions` when the server supplies them. Existing
+draft, decision, reissue and conversion commands retain their preview and API
+validation. `hr offers download-pdf --offer-id OFFER_UUID` saves the approved
+version attached to that offer. `hr me documents download`, `hr me letters pdf`
+and `hr me payslips pdf` use the caller's linked employee record. For example,
+`hr me payslips pdf --run-id RUN_UUID --output "$PRIVATE_DIR/payslip.pdf"` requires
+an already published payslip. Ordinary HR correspondence and site attendance
+PDFs use `hr letters pdf --employee-id EMPLOYEE_UUID --letter-id LETTER_UUID` and
+`hr site-attendance pdf --project-id PROJECT_UUID --work-date YYYY-MM-DD`. Both
+also require `--output`.
 
 The current remote workforce command groups are listed below. For exact
 arguments and preview support, run `garrisonctl capabilities --json` or the
@@ -1113,12 +1159,12 @@ Backup status checks the independent backup receipts using the approved monitor 
 | Review CI or deployment | Use `gh run list --branch main` and `gh run view "$RUN_ID"` in the GitHub checkout. Compare the intended commit and run result with `garrisonctl release status` and `health check`. [Production deployment and retry](OPERATIONS_AND_DEPLOYMENT.md#production-deployments-from-github-actions). |
 | Inspect live services or bootstrap the first Managing Director | Use the production Compose helper on the authorized host. First-director bootstrap is for an empty installation. Routine account management uses `garrisonctl users`. [Host setup and maintenance](OPERATIONS_AND_DEPLOYMENT.md#host-bootstrap-and-runner-maintenance) · [Post-deploy verification](OPERATIONS_AND_DEPLOYMENT.md#post-deploy-verification). |
 | Update mail, ingress, credentials or service settings | Follow the protected host configuration procedure. `garrisonctl config` manages only the three business policy settings. [Environment and configuration](OPERATIONS_AND_DEPLOYMENT.md#environment-and-configuration). |
-| Capture, publish or restore backups | Use the recovery scripts with the approved destination, policy, keys and isolated restore target. Verify artifacts before attempting recovery. [Backup and restore](OPERATIONS_AND_DEPLOYMENT.md#backup-and-restore). |
+| Capture, publish or restore backups | Use **Super Admin → Recovery → Backup & Restore** for the existing passkey confirmation. The approved operator can use the documented fallback if the portal is unavailable. [SharePoint runbook](SHAREPOINT_ARCHIVE.md#backup-and-restore-runbook). |
 | Plan a SharePoint archive or run a manual SharePoint recovery pilot | Use the private operator runners with separately approved identities and exact inputs. [SharePoint archive and recovery](SHAREPOINT_ARCHIVE.md). |
 | Diagnose historical data or prepare repairs | Use the named report and repair scripts for the specific defect. Reconcile using the relevant business owner's expected values. [Data checks and repairs](OPERATIONS_AND_DEPLOYMENT.md#data-checks-and-repairs). |
 | Review or reverse an activation | Use the existing deployment workflow and verify schema, rollback generation, assets, and readiness from the host. [Rollback](OPERATIONS_AND_DEPLOYMENT.md#rollback). |
 
-Reports, document uploads and approvals, and stock fulfillment remain portal workflows. The active role policy blocks invoice writes and payment entry. The CLI exposes authorized finance reads, project access and approved imports.
+Report creation and approval, ordinary document uploads and approvals, and stock fulfillment remain portal workflows. The active role policy blocks invoice writes and payment entry. The CLI exposes authorized finance reads, project access and approved imports.
 
 ## Super Admin command parity
 
@@ -1132,6 +1178,7 @@ technical origin, passkey user presence and approval challenge.
 | --- | --- | --- |
 | Initial two-custodian enrollment | `python -m scripts.bootstrap_support` | Implemented as host maintenance for an empty technical registry. The approved pair registers both passkeys in the browser. |
 | Sign-in, session profile and sign-out | `support auth login`, `support auth whoami`, `support auth logout` | Sign-in uses a browser handoff with a passkey and a code sent to the registered technical mailbox. |
+| Verified SharePoint restore points, approved destination and runner progress | `support recovery status --output FILE` | The recovery endpoint requires the designated sole operator with `backups.read`. Use the portal to initiate and confirm actions. |
 | Suspend an operator, review and execute | `support custody suspend propose`, `review`, `execute` | Implemented locally. The two decisions require browser passkey handoff. |
 | Add or revoke a capability, review and execute | `support custody grant propose`, `review`, `execute` | Implemented locally. The two decisions require browser passkey handoff. |
 | Enroll or recover a technical operator, review, execute and register passkeys | `support custody enrollment propose`, `review`, `execute`, `invitation`, `register` | Implemented locally. Decisions use Chrome handoff and native passkey registration runs on the physical device. Invitation files and registration receipts stay private. |
@@ -1281,6 +1328,68 @@ JSON writes one envelope to stdout with `format_version`, `command`, `environmen
 | 7 | Reconciliation found differences |
 
 Agents start with `capabilities --json`, confirm the target and caller with `auth whoami`, then inspect the needed records and prepare a dry run. Production writes require the user's explicit authorization. Keep the returned request ID for audit follow-up. If an access change needs reversing, plan a new authorized change against the current state. For binary rollback after changing access, retain the additive access revision migration and coordinate session invalidation because older binaries did not enforce the access revision claim.
+
+## Local MCP tools
+
+Install the opt-in SDK in a separate private virtual environment on Python 3.14.
+Run the install commands from the repository root. Existing CLI installations and
+deployed images use the regular backend lock.
+
+```bash
+uv venv --python 3.14 "$MCP_VENV"
+uv pip sync --python "$MCP_VENV/bin/python" --require-hashes \
+  backend/requirements.lock backend/requirements-mcp.lock
+```
+
+Sign in first through the existing CLI. For technical access, use
+`python -m scripts.garrisonctl support auth login --apply` from `backend/` and
+complete the passkey handoff in the authorized browser. Then run
+`python -m scripts.garrisonctl support recovery status --output "$PRIVATE_DIR/recovery.json"`
+to read the catalogue and runner stage. Run the same status command explicitly
+with a new output filename after a transient failure. Open
+**Super Admin → Recovery → Backup & Restore** to capture or confirm an isolated
+restore. The confirmation binds the exact backup and destination. Follow the
+[SharePoint runbook](SHAREPOINT_ARCHIVE.md#backup-and-restore-runbook) if the
+portal is unavailable.
+
+Launch the MCP server over stdio with `backend/` as its working directory.
+Use separate business and technical processes for each approved realm. Example
+Codex configuration for an already authorized business session:
+
+```toml
+[mcp_servers.garrisons_business]
+command = "/absolute/private/mcp-venv/bin/python"
+cwd = "/absolute/repo/garrison-investments/backend"
+args = ["-m", "scripts.garrisonctl_mcp", "--realm", "business"]
+```
+
+Business mode uses `GARRISON_API_BASE_URL` or `--base-url` and the existing
+business session. Select an existing private `--session-file` or an issued,
+short-lived private `--token-file` when needed. Technical mode is
+`--realm support` and uses the fixed Super Admin origin and the existing
+technical session. Keep credentials out of the configuration and tool inputs.
+Start a new MCP client session after registering the server.
+
+`tools/list` describes the configured realm's tool schemas without contacting
+the API. Call `garrisons_session` with `{}` to verify the current authorized
+connection. The server checks authority on every record call. The technical
+session tool reports whether recovery is enabled for that actor.
+
+| Realm | Tool | Inputs and output |
+| --- | --- | --- |
+| Business | `garrisons_document_status` | `document_id` UUID. Returns version status, availability and projected actions. |
+| Business | `garrisons_hr_offer_status` | `offer_id` UUID. Returns current version and known actions supplied by the server. |
+| Business | `garrisons_hr_leave_review_status` | `request_id` UUID. Returns authorized review route, revision and projected actions. |
+| Business | `garrisons_hr_data_quality_summary` | `{}`. Returns sensitive-HR issue counts without employee rows. |
+| Business | `garrisons_quotation_status` | `quotation_id` UUID. Returns record revision, status and edit availability. |
+| Business | `garrisons_quotation_versions` | `quotation_id` UUID, optional `limit` 1–50 (default 25) and `offset` 0–10000 (default 0). Returns retained PDF version metadata. |
+| Technical | `garrisons_recovery_status` | `{}`. Returns verified set IDs/digests, publication times, runner stage and isolated target readiness. The exact destination is available in the private CLI receipt and portal. |
+
+Results include `outcome`, `data`, `errors` and the API request ID when available.
+Inspect `isError` before using the data. A denied call returns an error and no
+record. After a transient error, call the read again explicitly. These tools
+return metadata. Use the private file commands for bytes and the owning portal
+for reviewed actions. [MCP tool protocol](https://modelcontextprotocol.io/specification/2025-11-25/server/tools).
 
 ## Restricted material reconciliation (SO-06)
 

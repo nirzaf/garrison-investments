@@ -62,6 +62,23 @@ export function SupportUserDetailPage({
 
   const abortRef = useRef<AbortController | null>(null);
 
+  const clearUserDetails = useCallback(() => {
+    setProfile(null);
+    setAccess(null);
+    setSessions(null);
+    setActivity(null);
+    setActiveDialog(null);
+    setRequestingPreview(false);
+    setSelectedRole('');
+    setSelectedProjectId('');
+    setExplainProjectId('');
+    setReason('');
+    setRoleInProject('');
+    setDiagnoseReason('');
+    setDiagnoseResult(null);
+    setDiagnoseError('');
+  }, []);
+
   const loadCore = useCallback(async () => {
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -83,58 +100,64 @@ export function SupportUserDetailPage({
         return;
       }
       if (!profResp.ok) {
+        if (profResp.status === 403 || profResp.status === 404) {
+          controller.abort();
+          clearUserDetails();
+          setPending(false);
+        }
         setError('The business user profile could not be loaded.');
         return;
       }
       const profData = (await profResp.json()) as Profile;
+      const accData = accResp.ok ? (await accResp.json()) as AccessRead : null;
+      if (controller.signal.aborted) return;
       setProfile(profData);
-      setSelectedRole(profData.role);
-      if (accResp.ok) {
-        const accData = (await accResp.json()) as AccessRead;
-        setAccess(accData);
-        if (accData.eligible_projects.length > 0 && !selectedProjectId) {
-          setSelectedProjectId(accData.eligible_projects[0].project_id);
-        }
-      }
+      setAccess(accData);
+      setSelectedProjectId((current) =>
+        accData?.eligible_projects.some((project) => project.project_id === current)
+          ? current
+          : accData?.eligible_projects[0]?.project_id ?? ''
+      );
     } catch {
       if (!controller.signal.aborted) setError('The business user profile could not be loaded.');
     } finally {
       if (!controller.signal.aborted) setPending(false);
     }
-  }, [onExpired, selectedProjectId, userId]);
+  }, [clearUserDetails, onExpired, userId]);
 
   useEffect(() => {
-    setProfile(null);
-    setAccess(null);
-    setSessions(null);
-    setActivity(null);
-    setActiveDialog(null);
-    setDiagnoseResult(null);
+    clearUserDetails();
     void loadCore();
     return () => abortRef.current?.abort();
-  }, [loadCore, userId]);
+  }, [clearUserDetails, loadCore]);
 
   const loadSessions = useCallback(async () => {
+    const signal = abortRef.current?.signal;
     try {
-      const resp = await supportRequest(`/company/users/${encodeURIComponent(userId)}/sessions`);
+      const resp = await supportRequest(`/company/users/${encodeURIComponent(userId)}/sessions`, { signal });
+      if (signal?.aborted) return;
       if (resp.status === 401) {
         onExpired();
         return;
       }
-      if (resp.ok) setSessions((await resp.json()) as SessionsRead);
+      const data = resp.ok ? (await resp.json()) as SessionsRead : null;
+      if (!signal?.aborted) setSessions(data);
     } catch {
       // Handled inline in sessions tab
     }
   }, [onExpired, userId]);
 
   const loadActivity = useCallback(async () => {
+    const signal = abortRef.current?.signal;
     try {
-      const resp = await supportRequest(`/company/users/${encodeURIComponent(userId)}/activity`);
+      const resp = await supportRequest(`/company/users/${encodeURIComponent(userId)}/activity`, { signal });
+      if (signal?.aborted) return;
       if (resp.status === 401) {
         onExpired();
         return;
       }
-      if (resp.ok) setActivity((await resp.json()) as ActivityPage);
+      const data = resp.ok ? (await resp.json()) as ActivityPage : null;
+      if (!signal?.aborted) setActivity(data);
     } catch {
       // Handled inline in activity tab
     }
@@ -188,6 +211,11 @@ export function SupportUserDetailPage({
   function actionAvailability(kind: string) {
     return profile?.available_actions.find((a) => a.action_kind === kind);
   }
+
+  const roleAvailability = actionAvailability('change_business_role');
+  const allowedRoleTargets = roleAvailability?.allowed ? roleAvailability.allowed_role_targets ?? [] : [];
+  const targetRoleAvailable = allowedRoleTargets.includes(selectedRole);
+  const canPrepareRoleChange = !pending && !error && targetRoleAvailable;
 
   return (
     <section aria-label="User 360 profile" className="space-y-4">
@@ -355,7 +383,7 @@ export function SupportUserDetailPage({
                 />
               )}
 
-              {activeDialog === 'change_role' && (
+              {activeDialog === 'change_role' && targetRoleAvailable && (
                 <SupportAdminActionDialog
                   title="Change business role"
                   description="Assigns a role within the 10-role business ceiling and invalidates existing sessions."
@@ -363,7 +391,7 @@ export function SupportUserDetailPage({
                   onCancel={() => setActiveDialog(null)}
                   onCompleted={() => void loadCore()}
                   buildRequest={() =>
-                    reason.trim().length >= 10 && selectedRole
+                    reason.trim().length >= 10 && canPrepareRoleChange
                       ? {
                           command_kind: 'change_business_role',
                           target_user_id: profile.user_id,
@@ -610,11 +638,12 @@ export function SupportUserDetailPage({
                     Target business role
                     <select
                       aria-label="Target business role"
-                      value={selectedRole}
+                      value={allowedRoleTargets.includes(selectedRole) ? selectedRole : ''}
                       onChange={(e) => setSelectedRole(e.target.value)}
                       className="mt-1 block w-full rounded border border-theme-border bg-theme-card px-2 py-1"
                     >
-                      {access.assignable_roles.map((r) => (
+                      <option value="">Select a target role</option>
+                      {access.assignable_roles.filter((r) => allowedRoleTargets.includes(r.role)).map((r) => (
                         <option key={r.role} value={r.role}>
                           {r.label} ({r.role})
                         </option>
@@ -624,10 +653,7 @@ export function SupportUserDetailPage({
                   <button
                     type="button"
                     className={buttonClass}
-                    disabled={
-                      !actionAvailability('change_business_role')?.allowed ||
-                      selectedRole === profile.role
-                    }
+                    disabled={!canPrepareRoleChange}
                     onClick={() => {
                       setReason('');
                       setActiveDialog('change_role');

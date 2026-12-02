@@ -31,6 +31,7 @@ SUPPORT_ADMIN_COMMAND_KINDS: tuple[str, ...] = (
     "update_safe_setting",
     "retry_safe_job",
     "bulk_account_lifecycle",
+    "recovery_operation",
 )
 
 SUPPORT_ADMIN_COMMAND_STATUSES: tuple[str, ...] = (
@@ -50,6 +51,7 @@ SUPPORT_ADMIN_COMMAND_EVENTS: tuple[str, ...] = (
     "replayed",
     "rejected",
     "delivery_updated",
+    "recovery_claimed",
 )
 
 ALLOWLISTED_SAFE_SETTING_KEYS: tuple[str, ...] = (

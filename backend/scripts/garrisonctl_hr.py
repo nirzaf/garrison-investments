@@ -8,7 +8,7 @@ import json
 import re
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 from pydantic import BaseModel, ValidationError
 
@@ -43,6 +43,7 @@ from app.schemas.hr import (
     HrCaseCreateRequest,
     HrCaseListResponse,
     HrCaseResponse,
+    HrEmployeeDataQualityPage,
     HrServiceRequestAssignmentRequest,
     HrServiceRequestResolveRequest,
     InterviewCreateRequest,
@@ -58,6 +59,7 @@ from app.schemas.hr import (
     OffboardingCustodyRequest,
     OfferCreateRequest,
     OfferDecisionRequest,
+    OfferDecisionStatus,
     OfferReissueRequest,
     OnboardingCaseCreateRequest,
     OnboardingTaskUpdateRequest,
@@ -185,6 +187,29 @@ def _manager_account_review(args: argparse.Namespace, ctx: Context) -> dict[str,
         return ManagerAccountReviewPage.model_validate(result).model_dump(mode="json")
     except ValidationError:
         raise CLIError("The API returned an invalid manager/account review.", CONFLICT) from None
+
+
+def employee_data_quality(ctx: Context, limit: int, offset: int) -> HrEmployeeDataQualityPage:
+    if not 1 <= limit <= 100 or offset < 0:
+        raise CLIError("Use a data-quality limit of 1–100 and a nonnegative offset.")
+    result = ctx.request(
+        "GET", f"{HR}/employee-data-quality", params={"limit": limit, "offset": offset}
+    )
+    try:
+        return HrEmployeeDataQualityPage.model_validate(result)
+    except ValidationError:
+        raise CLIError("The API returned an invalid data-quality page.", CONFLICT) from None
+
+
+def _employee_data_quality(args: argparse.Namespace, ctx: Context) -> dict[str, Any]:
+    result = employee_data_quality(ctx, args.limit, args.offset)
+    return {
+        **result.model_dump(mode="json", exclude={"items"}),
+        "items": [
+            issue.model_dump(mode="json", include={"employee_id", "issue_codes"})
+            for issue in result.items
+        ],
+    }
 
 
 def _employees_create(args: argparse.Namespace, ctx: Context) -> Result:
@@ -1423,6 +1448,17 @@ def _offer_summary(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _public_offer_summary(row: dict[str, Any]) -> dict[str, Any]:
+    summary = _offer_summary(row)
+    actions = row.get("allowed_actions")
+    if isinstance(actions, list):
+        supported = (*get_args(OfferDecisionStatus), "convert", "reissue")
+        summary["allowed_actions"] = [
+            action for action in actions if isinstance(action, str) and action in supported
+        ]
+    return summary
+
+
 def _offer_record(ctx: Context, offer_id: str) -> dict[str, Any]:
     row = ctx.request("GET", f"{HR}/offers/{offer_id}")
     if not isinstance(row, dict) or row.get("id") != offer_id:
@@ -1435,13 +1471,17 @@ def _offer_status(args: argparse.Namespace, ctx: Context) -> dict[str, Any]:
     return _offer_summary(_offer_record(ctx, args.offer_id))
 
 
+def offer_status(ctx: Context, offer_id: str) -> dict[str, Any]:
+    return _public_offer_summary(_offer_record(ctx, offer_id))
+
+
 def _inspect_offer(args: argparse.Namespace, ctx: Context) -> dict[str, Any]:
     require_preview_permission(ctx, PERM_RECRUITMENT)
     row = _offer_record(ctx, args.offer_id)
-    summary = _offer_summary(row)
+    summary = _public_offer_summary(row)
     if args.output is not None:
         terms = {
-            **summary,
+            **_offer_summary(row),
             **{
                 key: row.get(key)
                 for key in (
@@ -1469,7 +1509,10 @@ def _list_offers(args: argparse.Namespace, ctx: Context) -> dict[str, Any]:
         f"{HR}/offers",
         params=query(args, "application_id", "offer_status", "limit", "offset"),
     )
-    return {"items": [_offer_summary(row) for row in listing["items"]], "total": listing["total"]}
+    return {
+        "items": [_public_offer_summary(row) for row in listing["items"]],
+        "total": listing["total"],
+    }
 
 
 def _save_offer_draft(args: argparse.Namespace, ctx: Context) -> Result:
@@ -5407,6 +5450,13 @@ def register(registry: Registry) -> None:
     )
     p.add_argument("--employee-id", type=uuid_arg)
     page(p)
+
+    p = registry.add(
+        "hr employees data-quality", _employee_data_quality, permission=PERM_SENSITIVE,
+        help="List authorized employee data-quality issue codes and counts",
+    )
+    p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--offset", type=int, default=0)
 
     p = registry.add(
         "hr employees create",

@@ -50,6 +50,12 @@ People & Access. Paired operators still receive this grant through the
 existing custody workflow. Account changes, session actions, and project
 assignments require their own capabilities.
 
+**Change business role** uses the targets returned in the current account
+profile. The last usable director can be moved to the other director role while
+the anti-lockout rule blocks demotion. The command still requires its existing
+review, revision, and passkey checks. Refreshing a profile after access is
+denied clears its details and prepared controls.
+
 ### Private business accounts
 
 Set `SUPER_ADMIN_ONLY_ACCOUNT_EMAILS` in the private deployment environment to a
@@ -330,6 +336,10 @@ where applicable.
 | Document | `upload_version`, `review_classification` |
 | Document version | `approve`, `reject` |
 | Supplier | `edit`, `upload_tds`, `deactivate` |
+| Recruitment offer | Eligible decision transitions, `convert`, `reissue` |
 
 The possible action names describe the response contract. An empty list means
 the response offers no action to this actor in the current state.
+Onboarding cases use `can_complete_tasks` for independent checklist review.
+See the [recruitment and onboarding workflow](HR_WORKFORCE.md#operational-workflow-guidance)
+for the form and file requirements.

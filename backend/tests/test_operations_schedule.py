@@ -1,9 +1,11 @@
 import gzip
+from uuid import uuid4
 
 import pytest
 
 from app.tasks.backup import backup_command
 from app.tasks.celery_app import celery_app
+from app.tasks.image import compress_photo, generate_thumbnail
 from scripts.backup import create_dump, database_targets
 
 
@@ -55,3 +57,17 @@ def test_celery_beat_schedules_operational_maintenance_tasks() -> None:
     assert schedule["run-database-backup-monthly"]["args"] == (True,)
     assert schedule["cleanup-old-notifications-daily"]["task"] == "cleanup_old_notifications"
     assert schedule["check-supplier-tds-expiry-daily"]["task"] == "check_supplier_tds_expiry"
+
+
+@pytest.mark.parametrize(
+    ("task", "prefix"),
+    [
+        (generate_thumbnail, "thumbnail ready for"),
+        (compress_photo, "compressed photo ready for"),
+    ],
+    ids=("thumbnail", "compression"),
+)
+def test_legacy_image_tasks_return_only_a_service_result(task, prefix: str) -> None:
+    """Legacy registrations currently return a value without a photo or storage operation."""
+    photo_id = str(uuid4())
+    assert celery_app.tasks[task.name].run(photo_id) == f"{prefix} {photo_id}"

@@ -1258,3 +1258,243 @@ The distribution totals 2,661,110 bytes. The new preview is in the lazy
 Documents route. Full hosted CI and a matching deployment receipt are
 required for release verification. The preview UI and test can be reverted
 independently of the scope fixes and offer contract.
+
+## Local RBAC closure, 2 December 2026
+
+Local and remote `main` started at
+`a372f36fc0494c7d69ce896bf40f59b99c5e0d2a` (tree
+`056450e3392bef062bb6a264ab2f395c8084b45b`). The index and working tree
+were clean. The private intake archive has SHA-256
+`b844b84143a61c1d14272e2966bab00e31824df5d534eacc63331557e4a6d37f`.
+The final implementation and synchronized contracts are represented by
+`e5f7ee6467f64862164c81b8e0ac115be574a48c`, excluding
+this receipt. This local tree has no release commit.
+
+The independent business fixtures, permissions and capability catalogues,
+role and navigation mirrors, migrations, dependency locks, and release
+configuration matched intake byte for byte. Alembic head is `202605310121`.
+The tests used Python 3.14.7 and synthetic identities with separate disposable
+PostgreSQL 19.0, Redis 8.10.1 and CI-pinned Moto 5.2.2 storage. Settings
+included `LOG_LEVEL=INFO` and `LOG_PURGE_ENABLED=false`. Browser checks
+used Chrome 158.0.8127.89 with Node 24.19.0, Bun 1.4.5 and the production
+frontend build.
+
+### Verified change and policy register
+
+| Finding | Local disposition | Executed policy boundary and remaining verification |
+| --- | --- | --- |
+| RBAC-01-01 | Verified | The runtime registry matches 575 HTTP operations, 563 OpenAPI operations, 32 business routes, eight technical sections, nine technical tools, 298 CLI leaves and 22 worker tasks. Separate role and route mirror checks preserve current authority. |
+| RBAC-01-02 | Partial | The [case manifest](../backend/tests/rbac_operation_cases.json) adds scenario-specific outcomes and effects. The [pytest harness](../backend/tests/conftest.py) checks the exact dispatched handler, route, response status and error code for individually named scenarios. Tests reproduce false case claims for missing nodes, absent or unexpected status, incorrect error or route, stale inventory and unsupported applicability. Older grouped cases retain their assertions. The complete operation-by-equivalence-class review is open. |
+| RBAC-01-03 | Partial | Named cases exercise never-assigned project creator replay and revocation, finalized project actions, report approval and lock, material and stock transitions, supplier state, scoped quotation edits and finance read-only policy. Scoped analytics JSON, XLSX and PDF assertions compare exact amounts and exclude unrelated or deleted records. Record cases for remaining project options/timeline, inventory asset/item reads, imports and notifications still need individual accounting. |
+| RBAC-01-04 | Partial | All 22 worker registrations now have a mapped executed task or handler case, including the two image handlers that return text without a resource operation. Queued analytics tests check active, inactive and deleted actors, scope loss and foreign project filters against real storage. CLI execution mappings cover 14 leaves including actual scoped technical case create, transition and read. The other 284 leaves lack execution mappings. Worker registration coverage leaves individual input, retry and effect classes open. |
+| RBAC-01-05 | Partial | The [document stream case](../backend/tests/test_documents.py) checks exact full and range bytes, then revokes project membership at a controlled storage boundary. The response stops after one admitted chunk and a later request returns `404 DOCUMENT_NOT_FOUND` before storage. Retained reports, quotations, BOQ revocation, approved and archived versions, and operator guarded inputs remain covered by the existing suites. Delivery and concurrency are verified for these fixtures. Per-family stale, concurrent and no-side-effect assertions still require the operation review. |
+| RBAC-02-01 | Verified for offer reissue | `OfferResponse.allowed_actions` includes `reissue` only with the current application, version, competing-offer and attachment eligibility. The writer preserves its application-to-offer lock order and optional older-client timestamp contract. Tests check exact action sets, closed and legacy version state, replacement PDF bytes, stale revision, a permitted retry after withdrawing a competitor, and one successor and audit from two concurrent requests. Chrome proves missing action fails closed, retained form input after conflict and a successful authorized replacement. |
+| RBAC-02-02 | Partial | `OnboardingCaseResponse.can_complete_tasks` uses current employee linkage and case state. The completion write independently checks that linkage and evidence, with the current task timestamp from the portal. API and Chrome compare the same subject and independent reviewer on a real case. Existing leave, probation, rehire, letters, payroll denial and other HR tests remain authoritative for their cases. Per-control parity for ordinary HR outside these cases remains open. |
+| RBAC-02-03 | Partial | `SupportUserActionAvailability.allowed_role_targets` shares the anti-lockout rule with the planner and executor. The last usable director retains a lateral director target. Demotion returns `LAST_ACCESS_MANAGER_REQUIRED`, with no account or revision change. Chrome verifies a real directory capability loss clears open profile details and preparation controls. Other technical tools still need individually mapped action and denial cases. |
+| RBAC-02-04 | Partial | Recruitment and account controls follow their projected actions and handle refresh, conflict and denied access. Existing business-role, offline, guidance, quotation, document and custody browser cases were retained. Per-action browser coverage for other ordinary HR records and technical tools remains open. |
+
+[Offer projection and writer](../backend/app/services/hr_workforce_service.py),
+[recruitment controls](../frontend/src/pages/hr/HRHiringPanel.tsx),
+[technical profile projection](../backend/app/services/support_account_directory.py),
+and [technical profile controls](../frontend/src/pages/support/SupportUserDetailPage.tsx)
+implement the additive contracts. The service continues to authorize writes under
+their existing locks, with existing proof, payload and state checks.
+
+The two registered analytics export tasks previously accepted an inactive
+actor with a valid project assignment. Real workbook and PDF execution
+reproduced the issue. The [worker](../backend/app/tasks/report.py) now rejects
+inactive and deleted users before export, using the existing missing-actor
+outcome. It still resolves live project scope using the analytics service.
+The [paired task scenarios](../backend/tests/test_analytics.py) compare exact
+authorized file contents and confirm foreign, revoked, inactive and deleted
+cases create no additional object. Scheduled report delivery retains its
+service-owned approved-report contract.
+
+Representative ordinary HR cases use the existing controls and policies.
+The table identifies verified paths within each group. A group can have
+additional actions or role and state pairs beyond these cases.
+
+| Controls | Owning eligibility | Executed regression |
+| --- | --- | --- |
+| Requisition review, application stages and offer decisions | Recruitment grant, application stage and review requirements, current revision, vacancy for conversion | [Recruitment transactions](../backend/tests/test_hr_recruitment_existing_behavior.py) |
+| Checklist completion and probation | Current employee linkage and independent reviewer, remaining checklist, employee revision | [Checklist independence](../backend/tests/test_hr_recruitment_existing_behavior.py) and `test_probation_review_extends_then_confirms_with_current_revision` in [HR tests](../backend/tests/test_hr.py) |
+| Employment changes and project access requests | Independent review, effective date and current project authority with session revocation | `test_hr_employment_change_independent_dated_and_applied_once` and `test_hr_c_three_party_access_requests_and_session_revocation` in [HR tests](../backend/tests/test_hr.py) |
+| Calendar, attendance and time reviews | Published calendar, reviewer scope, approved historical records and locked periods | [Site attendance cases](../backend/tests/test_site_attendance.py) and `test_work_calendar_requires_independent_review_and_preserves_published_rules` in [HR tests](../backend/tests/test_hr.py) |
+| Leave queue, fallback and My HR | Current supervisor or valid fallback, employee linkage, decision revision, private employee projection | [Leave action cases](../backend/tests/test_hr_leave_actions.py) and [CLI route, actor and receipt cases](../backend/tests/test_garrisonctl_hr_leave_api.py) |
+| Service requests, issued letters, policy replacement and offboarding | Current employee or authorized reader, versioned approval and linked account scope | `test_hr_i_policies_letters_requests_and_offboarding` and `test_policy_editions_keep_exact_versions_and_employee_receipts` in [HR tests](../backend/tests/test_hr.py). Policy replacement and preserved input also ran in [Chrome](../frontend/e2e/business-roles.e2e.ts). |
+| Training and performance | Approved evidence, distinct participants, current transition and final version | `test_hr_training_completion_binds_approved_evidence_and_prevents_duplicates` and `test_hr_performance_review_participants_and_immutable_final_history` in [HR tests](../backend/tests/test_hr.py) |
+
+The technical workspace uses the [support route handlers](../backend/app/api/v1/support.py)
+and [section and tool owners](../frontend/src/pages/support/SupportShell.tsx).
+Paths below are relative to `/api/v1/support`.
+
+| Section and tool | Registered path and current authority | Local evidence boundary |
+| --- | --- | --- |
+| Overview and Projects & Operations, analytics | `GET /overview` and the GET routes under `/overview/` for `projects`, `workforce`, `inventory`, `suppliers`, `documents`, `finance` and `approvals` use individual `overview.*.read` capabilities. Project-scoped reads apply case and project constraints. | [Oversight tests](../backend/tests/test_support_oversight.py) exercise suppression and redaction. [Chrome](../frontend/e2e/support-identity.e2e.ts) opens the analytics deep link and loads company, workforce and finance views. |
+| Projects & Operations, health and jobs | `GET /health` uses `health.read`. `GET /monitor/jobs` uses `jobs.read`. The non-sensitive inspector uses `GET /company/data-inspector/{entity_key}` with `company.data.inspect`. | [Health tests](../backend/tests/test_support_health.py) check live revocation. Chrome loads job and inspector results and checks dashboard visibility with health capability absent. |
+| Projects & Operations, safe retry | `retry_safe_job` uses `POST /company/commands/plan` with `company.jobs.retry`. Execution uses the existing command proof and terminal-job checks. | [Company command tests](../backend/tests/test_support_company_admin.py) exercise the registered command. Full per-state browser coverage remains open. |
+| Support & Audit, incidents and case audit | `GET /incidents/summary` uses `incidents.read`. `GET /cases/{case_id}/audit` uses live `logs.audit` and case scope. Other case, log and preview actions retain their individual capabilities and case checks. | Chrome loads incident summary. Executed case and delivery tests exercise scoped reads and reviewed exports. The exact audit operation's paired record mapping remains open. |
+| Recovery, backups | `GET /monitor/backups` uses `backups.read` and reads existing receipts. Recovery status uses its separate account and case scope. | [Oversight tests](../backend/tests/test_support_oversight.py) exercise signed receipt readback. Chrome opens the recovery monitor. |
+| Settings, configuration and safe settings | `GET /config/status` uses `config.read`. `GET /company/settings` accepts `config.read` or `company.settings.manage`. The `update_safe_setting` command requires the latter and its plan and passkey checks. | Company command tests and Chrome exercise current settings and the configuration monitor. |
+| People & Access | `GET /company/users` and User 360 require `company.directory.read`. The profile projects action-specific account, access and session capabilities. Command planning and execution independently check their proofs and target. | Company command tests cover current director targets, and [Chrome](../frontend/e2e/support-company-control.e2e.ts) exercises capability loss on an open record. |
+| Feedback inbox | `GET /feedback` and `PATCH /feedback/{feedback_id}/status` use current technical `operator.manage` authority. | [Feedback tests](../backend/tests/test_feedback.py) and Chrome exercise redacted triage. |
+| Owner Security | `GET /company/owner-security` resolves the live technical operator and returns that operator's credential posture. Operator-management actions use distinct custody or registration checks. | [Identity tests](../backend/tests/test_support_identity.py) and the dedicated custody browser case exercise passkey and session boundaries. |
+
+### Executable coverage and open cases
+
+| Inventory measure | Intake | Candidate |
+| --- | ---: | ---: |
+| Named HTTP cases | 46 | 73 |
+| Named non-HTTP cases | 12 | 35 |
+| HTTP operations mapped to entry evidence | 540 | 540 |
+| HTTP operations mapped to record or delivery evidence | 88 | 127 |
+| HTTP operations mapped to explicit response statuses | 55 | 98 |
+| HTTP operations with exact scenario-level outcomes | 0 | 12 |
+| CLI leaves with execution evidence | 5 | 14 |
+| Worker tasks with execution evidence | 5 | 22 |
+
+The HTTP sets overlap. The 127 operations include 88 with record mappings
+and 47 with delivery mappings. The 14 exact cases consist of six record
+denials, four transitions, one stale revision, one concurrent write and
+two protected deliveries. Their exact traces cover allowed outcomes on
+12 operations and 403/404/409 outcomes on seven. The accompanying test
+assertions check record relationships, persistence and relevant bytes or
+fields.
+
+There are 448 operations with entry-only mappings. These include public
+and authentication entry points where a record-scope case is inapplicable,
+and record-sensitive operations where individual applicability still
+needs review. Existing full suites exercise more behavior than these
+explicit mappings express. The list below returns the exact operations
+and leaves still lacking those mappings, using the single reviewed
+inventory.
+
+```sh
+python3 - <<'PY'
+import json
+from pathlib import Path
+
+ledger = json.loads(Path("backend/tests/rbac_operation_cases.json").read_text())
+record_or_delivery = {
+    operation
+    for case in ledger["cases"] if case["evidence"] in {"record", "delivery"}
+    for operation in case["operations"]
+}
+print("HTTP operations without record or delivery evidence")
+for operation in sorted(set(ledger["inventory"]["http"]) - record_or_delivery):
+    print(operation)
+for surface in ("cli", "worker_tasks"):
+    executed = {
+        entry for case in ledger["non_http_cases"]
+        if case["evidence"] == "execution" and case["surface"] == surface
+        for entry in case["entries"]
+    }
+    print(f"{surface} without an execution mapping")
+    for entry in sorted(set(ledger["inventory"][surface]) - executed):
+        print(entry)
+PY
+```
+
+The 284 registration-only CLI leaves comprise 276 remote, four host, and
+four local commands. Local command and worker timing results apply to the
+disposable environment. Host-specific successful execution requiring a
+production operator or live destination remains outside scope. The six
+historical Docker opt-in tests use separate synthetic projects. Their
+results are recorded below.
+
+The [HR completion ledger](HR_COMPLETION_LEDGER.md) retains unresolved HR
+and configuration policy decisions, including recruitment maker/checker
+and restricted payroll or case authority. Finance mutations remain
+blocked under `FINANCE_WRITE_FORBIDDEN`. Archive tests retain
+`ARCHIVE_RECLAIM_NOT_AUTHORIZED`, signed-source checks and authorized
+availability states. The [SharePoint archive and recovery guide](SHAREPOINT_ARCHIVE.md)
+owns separately approved operator activation. This work used synthetic
+services with controlled mail and recovery effects.
+
+### Matched local measurements
+
+RBAC-01-06 verified query bounds on the changed projections. The matched
+ASGI runs used an Apple M4 Pro and the same pinned toolchain, with five
+warm-ups and 20 samples per read. Counts include authentication and test
+transaction statements. Fixtures contain 3,600 offers over 2,400
+applications and eight requisitions, 100 onboarding cases and 500 tasks,
+and two technical profiles accessed by independently authenticated
+operators. The first technical benchmark hit the existing oversight
+read limit when both profiles shared one operator. The matched runs use
+25 reads per operator within the normal limit.
+
+| Read | SQL statements, intake → candidate | Median ms, intake → candidate | p95 ms, intake → candidate |
+| --- | ---: | ---: | ---: |
+| Offer detail | 8 → 8 | 3.970 → 4.550 | 4.338 → 4.820 |
+| Offer list, one row | 9 → 9 | 6.456 → 6.456 | 8.029 → 8.145 |
+| Offer list, 100 rows | 9 → 9 | 7.970 → 8.029 | 9.155 → 9.898 |
+| Onboarding detail | 9 → 10 | 3.428 → 4.105 | 3.779 → 8.210 |
+| Onboarding list, one row | 11 → 11 | 3.615 → 4.184 | 3.958 → 8.328 |
+| Onboarding list, 100 rows | 159 → 11 | 32.189 → 8.986 | 34.415 → 9.766 |
+| Technical last-director profile | 22 → 22 | 7.340 → 7.285 | 7.610 → 7.611 |
+| Technical supervisor profile | 21 → 21 | 7.017 → 7.005 | 7.348 → 7.482 |
+
+The initial batched offer query reached a 5.260 ms detail median. The
+final detail query uses a single correlated existence check by offer ID,
+reducing that median to 4.550 ms. The residual 0.580 ms relative to
+intake covers the new competitor eligibility check. The list uses one
+aggregate for the selected applications. On the 100-row statement,
+PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)` measured 2.527 → 2.042 ms.
+The offers scans each ran once, including the additional scan for the
+aggregate. The evaluated per-offer alternative ran its competitor scan
+100 times and took 28.142 ms on the full page.
+
+The onboarding list cut its 100-row median by 72% and removed 148 SQL
+statements. A single non-probation case now requires one extra read to
+check employee linkage. Detail and one-row onboarding tails were slower
+on these local samples. The page test verifies constant query counts
+from one through 100 rows. These are disposable fixture measurements.
+
+`node scripts/measure-startup.mjs` measured 182,166 → 182,145 gzip bytes
+for the business startup closure and 88,368 → 88,360 for support.
+Raw closures are 575,635 and 288,654 bytes respectively. Distribution
+size was 2,661,110 → 2,661,843 bytes. The portal entry points and lazy
+HR and technical profile boundaries are preserved.
+
+### Local verification receipts
+
+Commands ran from the owning workspace unless noted. The focused receipts
+overlap with the complete selections. The first complete iteration used
+tree `d2b1df63ed3454e5b6cd304c086363c00ea923c9` before the offer-detail
+query adjustment.
+
+| Check | Observed result |
+| --- | --- |
+| Intake six RBAC modules plus recruitment | Exit 0. 191 passed in 55.94 s. |
+| Candidate `.venv/bin/python -m pytest --collect-only -q` | Exit 0. 3,247 collected. Shards select 1,180 and 2,067 nodes. Their combined set matches full collection and has no overlap after normalizing the one existing collection-time timestamp in a release-contract test ID. |
+| `.venv/bin/python -m pytest -q -rs` with permissions, authorization matrix, role scope guards, RBAC operation/domain parity and action projections | Exit 0. 186 passed in 82.97 s. |
+| `.venv/bin/python -m pytest -q -rs` with all 102 distinct manifest test references | Exit 0. 216 passed in 116.73 s. |
+| `.venv/bin/pytest -q -rs` with recruitment, documents, photos, PDF, quotations, archive, recovery, sessions, support, HR CLI, approval boundaries, concurrency, inventory, attendance and the browser selector tests | First complete iteration, exit 0. 420 passed in 196.62 s. Final complete shards include these modules. |
+| `.venv/bin/pytest -q -rs tests/test_hr_recruitment_existing_behavior.py tests/test_support_company_admin.py tests/test_analytics.py` | Final query change, exit 0. 50 passed in 16.85 s. |
+| `.venv/bin/pytest -q -rs --garrison-shard 1` | Exit 0. 1,180 passed in 314.39 s. |
+| `.venv/bin/pytest -q -rs --garrison-shard 2` | Exit 0. 2,061 passed, six opt-in skips in 592.55 s. The ordinary selection skipped five forward-migration cases and one maintenance ingress case. |
+| `RUN_SYNTHETIC_MAINTENANCE_NGINX=1 RUN_FORWARD097_STACK=1 .venv/bin/python -m pytest -q -rs tests/test_maintenance_ingress.py tests/test_forward097_stack.py` | Exit 0. 15 passed in 183.91 s. |
+| `.venv/bin/ruff check .`, `.venv/bin/mypy .` and `.venv/bin/python scripts/export_openapi.py --check` | Exit 0 each. Mypy checked 526 files. |
+| `bun install --frozen-lockfile`, `bun run lint`, `bun run api:types:check`, `bun run test`, `bun run build` | Exit 0 each. Vitest ran 165 tests across 23 files. |
+| `bun run test:browser --list` | Exit 0. 143 scenarios across 22 specs. The existing push selector selects all 22 for the changed schema paths. |
+| `BROWSER_TEST_PREBUILT=true bun run test:browser --workers=2` | Exit 0. 142 passed, one custody opt-in skipped, 332.5 s. Includes HR policy replacement, file previews and focus return, guidance, denied routes and offline identity isolation. |
+| `SUPPORT_CUSTODY_MODE=single_owner BROWSER_TEST_PREBUILT=true bun run test:browser --workers=1 e2e/support-identity.e2e.ts -g 'single owner confirms a protected account action'` | Exit 0. One passed in 6.3 s using its dedicated database. |
+| `docker compose --env-file .env.example -f docker-compose.prod.yml config --no-env-resolution --quiet`, `bash -n deploy/hostinger-release.sh`, navigation mirror comparison | Exit 0 each. |
+| `graphify update .`, relative link verification and `git diff --check` | Exit 0 each. Graph updated. HTML output exceeded Graphify's graph-size limit. |
+
+The deployment and CI receipts above this section belong to earlier commits.
+The candidate's ordinary backend total is 3,241 passes, six opt-in skips
+and zero failures. The dedicated Docker run exercised those six cases.
+Celery queue and HTTPX per-request cookie deprecation warnings remain.
+RBAC-01-07 verified the final implementation with these local suites.
+The coverage gaps above keep RBAC-01 and RBAC-02 Partial.
+This candidate has local verification evidence only.
+
+### Rollback of this local change
+
+Use the intake checkpoint to review or revert the scoped file changes. Roll
+back each HR or technical response change with its consuming frontend and the
+regenerated OpenAPI and TypeScript. The worker guard, evidence tracing and
+manifest updates are separately scoped. No schema or data rollback is needed.
+Offer lineage, protected files, archive state and backup receipts remain in
+their existing stores.

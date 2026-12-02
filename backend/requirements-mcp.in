@@ -1,0 +1,2 @@
+# Optional local stdio adapter. Resolve against requirements.lock for shared pins.
+mcp==1.30.0

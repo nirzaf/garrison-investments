@@ -1,19 +1,19 @@
 # SharePoint file archive and recovery
 
-The selected site is [Garrisons Backups](https://egsbest.sharepoint.com/sites/garrisons-backups). The site library check returned the default Documents library to the signed-in account. Start with the dedicated **Recovery Backups** library for off-host backups of live objects. Set up a separate **File Archive** library and app before starting the copy-only archive pilot.
+The selected site is [Garrisons Backups](https://egsbest.sharepoint.com/sites/garrisons-backups). Use the dedicated **Recovery Backups** library for independent recovery sets. The site also has a general-purpose Documents library. Set up a separate **File Archive** library and app before starting the copy-only archive pilot.
 
 | Phase | Evidence required before proceeding |
 | --- | --- |
 | Local development | Disposable PostgreSQL and object storage, synthetic files, fake Microsoft Graph. |
 | Copy-only pilot | Administrator-approved File Archive library, approved quota and hold register, named operator and records owner, verified app-only permissions and an independently signed plan. |
-| Independent recovery pilot | Administrator-approved Recovery Backups library, separate app identity and custodians, approved D-29 recovery policy, authenticated format-2 publication and a successful isolated restore. |
+| Independent recovery pilot | Administrator-approved Recovery Backups library, separate publisher and reader apps, approved D-29 custody, authenticated format-2 publication and a successful isolated restore. |
 | Manual reclaim | Separate maintenance and destructive authorization. The current runner rejects reclaim and rehydration commands. Source versions remain in MinIO throughout the pilot. |
 
 ## Administrator setup
 
-1. In SharePoint, create the private library and designate its root or a dedicated folder for the runner. In the SharePoint admin center, set the site's external sharing to **Only people in your organization**. Restrict library access to approved operators and custodians. Confirm retention, legal holds, available quota and maximum file size before transferring any bytes. [SharePoint site sharing settings](https://learn.microsoft.com/en-us/sharepoint/change-external-sharing-site)
+1. In SharePoint, designate the root or dedicated folder in the approved library. Verify the effective library audience, inherited group membership and external-sharing exposure. Confirm retention, legal holds, quota and maximum file size before transferring any bytes. [SharePoint site sharing settings](https://learn.microsoft.com/en-us/sharepoint/change-external-sharing-site)
 2. In Microsoft Entra **App registrations**, create a single-tenant app for each library in use. Under **API permissions**, add **Microsoft Graph → Application permissions → `Lists.SelectedOperations.Selected`** and have an administrator grant consent. An administrator must also assign each app `write` on its own library through the approved list-permission process. Grant dedicated read-only runners only `read` where needed. Microsoft documents list-permission creation as a beta Graph API. [Register an application](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app) · [Selected permissions](https://learn.microsoft.com/en-us/graph/permissions-selected-overview) · [Create a list permission](https://learn.microsoft.com/en-us/graph/api/list-post-permissions?view=graph-rest-beta)
-3. Record the Entra tenant and application (client) IDs, the canonical Graph site ID, the library's list and drive IDs, and the destination folder's drive-item ID. Record the approved exact HTTPS transfer hosts. Keep a client secret for each app in its own private file on the approved runner. Have the records owner and recovery custodians approve the source environment, policy revision, retention, and recovery-point and recovery-time objectives.
+3. Record the tenant and application IDs, canonical site ID, library list and drive IDs, destination folder ID and approved HTTPS transfer hosts. Keep each client secret in a separate private file on the approved runner. Use the custody and policy requirements for the selected phase.
 4. Test app-only upload sessions, checksum-verified download and an isolated restore with synthetic data. Test cross-library, unrelated-site, revoked-grant and wrong-tenant denials. Microsoft's upload-session permission table lists broader application permissions. If the narrow grant fails, stop and record `BLOCKED_DESTINATION_PERMISSION`. [Upload sessions](https://learn.microsoft.com/en-us/graph/api/driveitem-createuploadsession?view=graph-rest-1.0) · [Content downloads](https://learn.microsoft.com/en-us/graph/api/driveitem-get-content?view=graph-rest-1.0)
 
 Keep tenant approvals, file-backed client secrets and signing/encryption keys in private custody. Use separate application credentials for the two libraries and keep them out of normal portal and worker environments. Rotate a client secret by replacing the operator-owned private file, validating with the least-privilege operator runner, and retiring the old secret after validation. Recovery authentication and encryption keys have separate custody from provider credentials. Preserve old decryption and verification keys according to recovery retention.
@@ -80,25 +80,35 @@ Set `SHAREPOINT_RECOVERY_CONFIG_FILE` to the absolute path of a mode 0600 JSON f
 }
 ```
 
-Set `BACKUP_AUTH_KEY_FILE`, `BACKUP_AUTH_KEY_ID` and `BACKUP_ENCRYPTION_KEY_FILE` from existing separate key custody. Keep keys and credentials out of captured configuration. When archive-only bytes require staging, use a private one-line `SHAREPOINT_ARCHIVE_READ_CONFIG_FILE` matching [ArchiveReadConnection](../backend/scripts/backup_set_archive.py). It binds the recovery policy digest, approved archive policy digests, archive library identities, separate credential file and time/byte limits. Stage before the approved writer pause and rebind the stage to the exact capture snapshot.
+Keep the format-2 authentication and encryption keys separate from the publisher, reader and captured configuration. The format requires `application.sql.gz.enc`, and the existing runner requires `BACKUP_ENCRYPTION_KEY_FILE`. Provider encryption protects storage at rest. Storage encryption alone is outside the approved format and does not restrict what a permitted library reader can download. Keep any readable-backup experiment synthetic until the data-handling policy and exact library audience are approved. [Microsoft 365 encryption for SharePoint and OneDrive](https://learn.microsoft.com/en-us/purview/data-encryption-in-odb-and-spo)
+
+The portal uses file-backed keys from the approved runner, so Fazrin enters no encryption phrase during routine operations. Keep versioned verification and decryption keys, the scoped reader and the matching policy in approved sole-operator custody outside the VPS. Exercise retrieval and restore with the VPS unavailable. Historical sets remain restorable with their matching policy and keys.
+
+The capture includes the approved databases, approved configuration and retained object keys. For archive-only versions, the runner stages verified bytes with the separate [File Archive reader](../backend/scripts/backup_set_archive.py) before pausing writers and binds the stage to the capture snapshot. It seals the inventory and files into the same encrypted set. The publisher writes the signed completion marker after readback. The separate reader lists authenticated completion markers and checks the selected manifest and every artifact again during restore.
+
+### Backup and restore runbook
+
+1. Confirm the exact running release, release-bound capture inventory, database and retained-file scope, allowed library audience, legal holds, quota and off-host keys. Configure only the approved sole operator in the portal and host runner. Set up an empty, isolated restore database and object store with the original services unreachable.
+2. In **Super Admin → Recovery → Backup & Restore**, choose **Back up now**, review the SharePoint destination and confirm with the existing passkey. Wait for local capture, writer recovery, upload and signed publication. On an interrupted upload, retry from the same button. The runner resumes the pending set under the existing host lock and retains completed sets.
+3. Choose the verified SharePoint set and **Restore a backup**. Review the exact set ID, manifest digest and isolated target. Cancel to leave the target untouched, or confirm with the passkey. Record the signed restore receipt, verified database heads, object digests and end-to-end times. The portal supports isolated targets only.
+4. For the first production run, rehearse with synthetic data before authorizing access or transfer. After the first approved production set is published and independently restored, activate the schedule separately within the approved UTC window.
+
+The sole operator can read the same catalogue and status through `garrisonctl support recovery status` or the local MCP tool `garrisons_recovery_status`. Use the existing Super Admin passkey flow to initiate and confirm either action. [CLI and MCP setup](CLI_ADMINISTRATION.md#local-mcp-tools).
+
+If the portal is unavailable, Fazrin can run the two fallback commands from the approved operator environments. The installed backup command reads the root-owned scheduler configuration. The restore command runs in the isolated environment with the off-host policy, reader and keys. It prompts for the exact set and target.
 
 ```sh
-python -m scripts.backup_set policy-check --policy /approved/recovery-policy.json
-python -m scripts.backup_set stage-archive --policy /approved/recovery-policy.json --destination /private/spool/archive-stage
-python -m scripts.backup_set capture --destination /private/spool/new-capture --source-sha FULL_SHA --consistency-note "Approved writer pause" --policy /approved/recovery-policy.json --capture-receipt /approved/capture-receipt.json --configuration-root /approved/inventory --archive-stage /private/spool/archive-stage
-python -m scripts.backup_set verify /private/spool/new-capture --policy /approved/recovery-policy.json --require-authenticated
-python -m scripts.backup_set publish /private/spool/new-capture --policy /approved/recovery-policy.json --receipt /private/spool/publication.json
-python -m scripts.backup_set fetch SET_ID --policy /approved/recovery-policy.json --destination /private/spool/new-fetch
-python -m scripts.backup_set restore /private/spool/new-fetch --policy /approved/recovery-policy.json --require-authenticated --configuration-destination /private/spool/new-config-restore --signed-receipt /private/spool/restore-drill.json
+sudo /usr/local/sbin/garrison-capture-recovery-set --manual
+python -m scripts.recovery_operation restore --policy "$RECOVERY_POLICY" --output "$NEW_PRIVATE_DIRECTORY" --set-id "$VERIFIED_SET_ID" --manifest-sha256 "$VERIFIED_MANIFEST_SHA256"
 ```
 
-For an all-live capture, omit `stage-archive` and `--archive-stage`. Follow the [isolated recovery drill](OPERATIONS_AND_DEPLOYMENT.md#independent-database-and-file-recovery-drill) for restore endpoints, required services and key handling. Remove access to the original database, original object storage and File Archive during the restore test. Compare exact schema heads, database-to-object coverage, sizes and digests. Record end-to-end duration and the captured snapshot age against approved objectives.
+Use the existing `backup-set.service` with the optional [wake path](../deploy/backup-set.path) and [Compose fragment](../deploy/recovery-portal.compose.yml). The app mounts the runner's status read-only and writes a fixed wake marker. The runner takes authorization only from a committed, one-use passkey command. Keep the protected operator ID, paths and key files in the host configuration. Restrict the manual fallback through the existing host operator controls. Use plain `KEY=VALUE` assignments in the root-owned `scheduler.env`.
 
-The capture includes every existing retained object and the original keys. Archive-only bytes are included as encrypted artifacts, with an encrypted, authenticated inventory. Budget quota for those bytes in both libraries. Each remote set reserves an immutable manifest identity and writes the signed completion receipt after readback. A missing completion receipt, digest mismatch or scope mismatch stops fetch. Retry the same set after investigating an interruption. The SharePoint runner supports scheduled publication. SharePoint retention operations remain unsupported.
+Use `/etc/garrison-recovery/portal` as `RECOVERY_PORTAL_CONTROL_DIR` with root-controlled `status` and `inbox` directories. Apply the same approved operator ID to `SUPPORT_RECOVERY_OPERATOR_ID` and `RECOVERY_PORTAL_OPERATOR_ID`. Bind `RECOVERY_PORTAL_READER_ENV`, `RECOVERY_PORTAL_READER_CONFIG` and `RECOVERY_PORTAL_READER_SECRET` to the separate reader. Configure the approved empty target with `RECOVERY_PORTAL_RESTORE_ENV` and `RECOVERY_PORTAL_RESTORE_CONTAINER`. Initialize the catalog with the host runner's `--catalog` setup mode. If the runner dies after recording a claim, inspect its receipt, the writer state and target before reconciling. The portal withholds another confirmation until the claim is resolved.
 
 ### Scheduled SharePoint publication
 
-Use the existing [independent backup service and timer](OPERATIONS_AND_DEPLOYMENT.md#independent-database-and-file-recovery-drill) with an approved production D-29 policy, matching active-release capture inventory and a private, dedicated folder in Recovery Backups. Confirm site sharing, library access, retention and capacity before the first production transfer. Set `RECOVERY_CAPTURE_WINDOW_UTC` in the scheduler environment to the approved start window as `HH:MM-HH:MM`. Both endpoints must fall within one UTC day. `00:00-00:05` permits starting from `00:00:00` through `00:05:00` UTC. Set `Persistent=false` in a timer drop-in when the policy limits automatic runs to the approved window, and verify the effective setting on the VPS. The current scheduled wrapper captures live source objects. When a set requires archive-only bytes, use the approved manual staging and capture procedure above.
+Use the existing [independent backup service and timer](OPERATIONS_AND_DEPLOYMENT.md#independent-database-and-file-recovery-drill) with an approved production D-29 policy, matching active-release capture inventory and a private, dedicated folder in Recovery Backups. Confirm site sharing, library access, retention and capacity before the first production transfer. Set `RECOVERY_CAPTURE_WINDOW_UTC` in the scheduler environment to the approved start window as `HH:MM-HH:MM`. Both endpoints must fall within one UTC day. `00:00-00:05` permits starting from `00:00:00` through `00:05:00` UTC. Set `Persistent=false` in a timer drop-in when the policy limits automatic runs to the approved window, and verify the effective setting on the VPS. The current scheduled wrapper captures live source objects. When a set requires archive-only bytes, use the on-demand backup in the runbook above.
 
 In the root-owned scheduler environment, set `RECOVERY_SHAREPOINT_CONFIG_HOST_FILE` and `RECOVERY_SHAREPOINT_CLIENT_SECRET_HOST_FILE` to distinct, root-owned mode-0600 files outside `RECOVERY_CONFIGURATION_ROOT`. Set the connection JSON's `client_secret_file` to `/run/secrets/sharepoint-recovery-client`. In the separate `RECOVERY_PUBLISH_ENV` file, set `SHAREPOINT_RECOVERY_CONFIG_FILE=/run/secrets/sharepoint-recovery.json`. Use the selected-library publisher identity and keep the `DR_BACKUP_*` and source credential settings out of this publisher file. The wrapper mounts the Graph files read-only for destination preflight, publication and attempt reporting. The capture container uses its own source credentials and encryption key.
 
@@ -106,7 +116,7 @@ The preflight checks the approved policy and Graph destination before pausing wr
 
 The scheduler publishes each signed attempt receipt as a create-only item under the reserved `00000000000000000000000000000000` folder of the approved destination. The receipt filename binds its UTC completion timestamp and SHA-256. The independent monitor reads the latest attempt using its approved read-only connection. Set `require_scheduled_attempt` to `true` in the SharePoint backup check after a successful first run and verified isolated restore. Monitor freshness advances on a complete, signed backup set. Unattended retention and deletion remain outside the SharePoint runner. Monitor quota and arrange reviewed retention with the records owner.
 
-Run the service manually in the approved window before enabling the timer. Record the set ID, capture and completion times, publication receipt, writer recovery and production readiness. Fetch that exact set from SharePoint using the separate reader and restore it into new isolated PostgreSQL and object storage. Enable the generated timer after the drill passes and confirm its next UTC occurrence. To suspend the schedule, disable and stop `backup-set.timer` and let any in-flight `backup-set.service` recover its writers under the existing lock. Retain completed sets, receipts, keys and pending recovery workspaces.
+Follow the first-run checks in the runbook before enabling the generated timer, then confirm its next UTC occurrence. To suspend the schedule, disable and stop `backup-set.timer` and let any in-flight `backup-set.service` recover its writers under the existing lock. Retain completed sets, receipts, keys and pending recovery workspaces.
 
 ### Neon database restore targets
 
@@ -116,9 +126,49 @@ An independent SharePoint policy can specify `neon_restore` with the exact direc
 
 For the copy-only pilot, revert the application and leave the additive catalogue, receipts and source objects intact. If a future authorized reclaim changes source availability, a rollback to an older reader will require restoring every affected original key and independently verifying the complete reference inventory before activation.
 
+For Backup & Restore, let the current runner finish, then disable the optional wake path and remove the portal Compose fragment. Preserve revision 122, command history, encrypted sets, keys and receipts during application rollback. Schedule controls remain with the existing timer.
+
 A connector listing proves only which libraries were visible to its signed-in identity. Record actual privacy, app-only permissions, quota, successful copy/readback and an independent restore before activating the respective phase. Synthetic Graph tests establish local behavior. Reclaim and reclaimed disk bytes are zero for this implementation.
 
+## Production intake on 2 December 2026
+
+| Check | Observed |
+| --- | --- |
+| Deployed release | Host source and passing [deployment for `a372f36`](https://github.com/nirzaf/garrison-investments/actions/runs/46873718213) agreed. Readiness returned HTTP 200 with the database connected. The deployed release contains the capture wrapper. The installed recovery runner, timer, scheduler configuration, active policy and release-bound capture inventory were absent. The scheduled capture window remains 00:00–00:05 UTC (03:00–03:05 Qatar). |
+| Manual backup at 05:47:46 UTC | Exit 0 on the earlier source SHA `a348855`. The application and Grafana database dumps were encrypted and verified in private production object storage. The receipt records `sharepoint_publication=false`. It covers database dumps only. |
+| SharePoint preflight | Upload was false. The site-group membership read returned HTTP 401 and the allowlist, off-host key custody and hold inventory remained unverified. The production Recovery Backups folder contained zero files at inspection. Earlier synthetic publications used separate folders. |
+| Effective library audience | The production folder listed the SharePoint Owners, Members and Visitors grants, a separate Microsoft 365 Owner-group principal, and distinct writer and reader apps. The authorized Graph owner/member read found two internal accounts in the last group and zero guests there. The item listing returned no organization-wide or anonymous links. Remaining SharePoint group memberships and the effective external-sharing setting were unavailable to the current identity. The permitted production audience remains unverified. [Microsoft Graph group owners](https://learn.microsoft.com/graph/api/group-list-owners) |
+| Legal holds and custody | No authorized Purview inventory was available. Actual holds remain unknown and the pending policy's hold field is unset. Verify the exact source and destination locations against the current hold inventory and demonstrate independent sole-custodian key retrieval before authorizing a production set. [Microsoft Purview case holds](https://learn.microsoft.com/en-us/purview/edisc-hold-manage) |
+
 ## Local verification
+
+### Backup & Restore portal on 2 December 2026
+
+The local candidate is based on `main` at `a372f36fc0494c7d69ce896bf40f59b99c5e0d2a`. The 30 incoming edited paths were checkpointed. The recovery source, test and generated-contract fingerprint is `63761c147e94b0d0ed496c3bedd29fcde3d74c3f8fdeca6a9d15714c8b912c4f`. It hashes sorted recovery delta paths and file hashes, excluding these verification notes and the schema guide.
+
+| Check | Observed result |
+| --- | --- |
+| Disposable backend selection below | Exit 0, 290 passed, 0 failed, 0 skipped in 174.24 s. The direct API denied the other operator before a wake. A stale selection and a second passkey confirmation could not start a duplicate. The host claim rechecked the grant and bound session. |
+| Targeted Chrome on the production build | Ordinary run exit 0, 5 passed and 2 custody skips in 35.2 s. Dedicated single-owner run exit 0, both skipped cases passed in 24.4 s. The 390 px recovery scenario canceled a reviewed restore, exercised both actions, deduplicated confirmation clicks and showed an upload failure followed by successful publication and restore. A monitoring-only session issued zero recovery-operation reads. |
+| Disposable capture and restore | Exit 0. PostgreSQL 19, separate object stores and a simulated Graph destination exercised one archive-only PDF, one live PDF, the application and Grafana databases and approved configuration. An interrupted upload resumed the same set with 11 unique artifact writes and no writes on completed-set replay. Both original service sockets were closed before fetch. Readback verified the signed completion and both exact digests, the app schema and the Grafana row. The signed restore and its configuration matched in a 4.5 s disposable drill. |
+| Capture wrapper and migration | The wrapper exercised the owner fallback outside the scheduled window, denied preflight, writer recovery, immutable retry and rejection of a shared restore network. Fresh migration and `202605310121` to `202605310122` passed. The populated upgrade preserved an existing command and audit event byte-for-byte. |
+| Static checks | Frozen Bun install, ESLint, generated API checks, production build, 165 Vitest passes, Ruff, mypy, both Compose configurations, Bash/ShellCheck, navigation mirrors and Graphify passed. |
+
+The targeted backend selection ran from `backend/` with disposable PostgreSQL, Redis and object storage.
+
+```sh
+.venv/bin/pytest -q -rs tests/test_support_recovery_sets.py tests/test_support_company_admin.py \
+  tests/test_support_custody.py tests/test_support_identity.py tests/test_support_oversight.py \
+  tests/test_rbac_operation_parity.py tests/test_capture_recovery_wrapper.py \
+  tests/test_sharepoint_recovery.py tests/test_authenticated_backup_set.py \
+  tests/test_document_archive.py tests/test_release_rollback.py tests/test_browser_test_selection.py
+```
+
+The ordinary browser run used `BROWSER_TEST_PREBUILT=true bun run test:browser --workers=1 e2e/support-company-control.e2e.ts e2e/support-identity.e2e.ts`. The dedicated database run added `SUPPORT_CUSTODY_MODE=single_owner`, the fixture's recovery operator ID and control directory, and the filter `-g 'sole recovery operator|single owner confirms a protected account action'`. An earlier combined run collided on the synthetic custody bootstrap row. The recovery fixture now clears its own row in teardown and both cases passed together.
+
+The production library transfer, final access and hold evidence, off-host key retrieval and installed systemd wake path remain activation checks. The local harness exercised the wrapper and authorization with disposable inputs.
+
+### Earlier archive and scheduler receipts
 
 The clean local and remote baseline was `ac0dc95c705aac38cb451714a198042cb45f2b95`, with Alembic head `202605310120`. The local checkpoint SHA-256 was `e4497278c61fe6a430ca4277b70ae43748f0e947dae9398b7694ffe069d2e743`. The release evidence correction later advanced the base to `eee4aa7cc3766a8c34229b7da4adc69752dc49e2`. It does not include archive changes.
 

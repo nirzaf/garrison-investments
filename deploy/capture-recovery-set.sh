@@ -25,6 +25,38 @@ protected_directory() {
   (( (8#$mode & forbidden) == 0 ))
 }
 
+mode=${1:-scheduled}
+[[ "$mode" == scheduled || "$mode" == --manual || "$mode" == --catalog ]] ||
+  die 'Choose the scheduled runner, --manual, or --catalog.'
+(( $# <= 1 )) || die 'Unexpected recovery arguments.'
+if [[ "$mode" == --manual || "$mode" == --catalog ]]; then
+  # The sudo fallback uses the same root-owned inputs as the installed service.
+  scheduler_env=/etc/garrison-recovery/scheduler.env
+  private_file "$scheduler_env"
+  while IFS= read -r assignment || [[ -n "$assignment" ]]; do
+    [[ -z "$assignment" || "$assignment" == \#* ]] && continue
+    [[ "$assignment" =~ ^(RECOVERY_[A-Z0-9_]+|BACKUP_AUTH_KEY_(FILE|ID)|BACKUP_ENCRYPTION_KEY_HOST_FILE)=.+$ ]] ||
+      die 'Use explicit recovery assignments in the scheduler environment.'
+    export "${assignment?}"
+  done < "$scheduler_env"
+fi
+portal=${RECOVERY_PORTAL_CONTROL_DIR:-}
+operator=${RECOVERY_PORTAL_OPERATOR_ID:-}
+wake=0
+if [[ -n "$portal" ]]; then
+  if [[ "$portal" != /* ]] || ! protected_directory "$portal" 022 ||
+    ! protected_directory "$portal/inbox" 022 || ! protected_directory "$portal/status" 022; then
+    die 'The recovery portal control directories must be protected.'
+  fi
+  if [[ "$mode" == scheduled && ( -e "$portal/inbox/wake" || -L "$portal/inbox/wake" ) ]]; then
+    # The signal has no authority or command data.
+    rm -f -- "$portal/inbox/wake"
+    wake=1
+  fi
+elif [[ "$mode" == --catalog ]]; then
+  die 'Configure the recovery portal status directory first.'
+fi
+
 policy=${RECOVERY_POLICY:?Set the approved recovery policy file path.}
 template=${RECOVERY_CAPTURE_TEMPLATE:?Set the approved capture inventory path.}
 configuration=${RECOVERY_CONFIGURATION_ROOT:?Set the dedicated nonsecret configuration directory.}
@@ -70,7 +102,23 @@ if [[ -n "$sharepoint_config" || -n "$sharepoint_secret" ]]; then
   policy_preflight=("${publisher[@]}")
   policy_arguments+=(--verify-destination)
 fi
-python3 - "$policy" "$capture_env" "$publisher_env" "$sharepoint_config" <<'PY'
+reader_env=${RECOVERY_PORTAL_READER_ENV:-}
+reader_config=${RECOVERY_PORTAL_READER_CONFIG:-}
+reader_secret=${RECOVERY_PORTAL_READER_SECRET:-}
+restore_env=${RECOVERY_PORTAL_RESTORE_ENV:-}
+restore_container=${RECOVERY_PORTAL_RESTORE_CONTAINER:-}
+archive_config=${RECOVERY_ARCHIVE_READ_CONFIG_HOST_FILE:-}
+archive_secret=${RECOVERY_ARCHIVE_CLIENT_SECRET_HOST_FILE:-}
+for input in "$reader_env" "$reader_config" "$reader_secret" "$restore_env" \
+  "$archive_config" "$archive_secret"; do
+  if [[ -n "$input" ]]; then
+    private_file "$input"
+    [[ "$input" != *:* && "$(realpath -e -- "$input")" != "$configuration/"* ]] ||
+      die 'Keep runner credentials outside captured configuration.'
+  fi
+done
+python3 - "$policy" "$capture_env" "$publisher_env" "$sharepoint_config" \
+  "$reader_env" "$reader_config" "$reader_secret" "$restore_env" <<'PY'
 import json
 import re
 import sys
@@ -92,7 +140,7 @@ def assignments(path):
         entries[name] = value
     return entries
 
-policy, capture_path, publish_path, sharepoint_config = sys.argv[1:]
+policy, capture_path, publish_path, sharepoint_config, reader_env, reader, reader_secret, restore = sys.argv[1:]
 capture, publish = (assignments(path) for path in (capture_path, publish_path))
 source = {"DATABASE_URL", "MINIO_ENDPOINT", "MINIO_BUCKET", "MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD",
           "BACKUP_ENCRYPTION_KEY_FILE"}
@@ -129,6 +177,24 @@ if is_sharepoint:
         sys.exit(error)
 elif sharepoint_setting in publish or not all(publish.get(name, "").strip() for name in destination):
     sys.exit(error)
+if any((reader_env, reader, reader_secret)):
+    if not all((reader_env, reader, reader_secret, sharepoint_config)):
+        sys.exit(error)
+    try:
+        remote_reader = json.loads(Path(reader).read_text())
+        remote_writer = json.loads(Path(sharepoint_config).read_text())
+        if (remote_reader["client_id"] == remote_writer["client_id"]
+                or remote_reader["client_secret_file"] != "/run/secrets/sharepoint-recovery-client"
+                or assignments(reader_env) != {
+                    sharepoint_setting: "/run/secrets/sharepoint-recovery.json"}):
+            sys.exit(error)
+    except (KeyError, OSError, TypeError, ValueError):
+        sys.exit(error)
+if restore:
+    keys = {"RESTORE_DATABASE_URL", "RESTORE_GRAFANA_DATABASE_URL", "RESTORE_OBJECT_ENDPOINT",
+            "RESTORE_OBJECT_BUCKET", "RESTORE_OBJECT_ACCESS_KEY", "RESTORE_OBJECT_SECRET_KEY"}
+    if assignments(restore).keys() - keys:
+        sys.exit(error)
 PY
 
 exec 9>>"$state/deploy.lock"
@@ -161,6 +227,123 @@ writers=()
 common=(-v "$policy:/policy.json:ro" -v "$auth_key:/recovery-key:ro"
   -e BACKUP_AUTH_KEY_FILE=/recovery-key -e "BACKUP_AUTH_KEY_ID=$key_id")
 capture_secret=(-v "$backup_password_file:/run/secrets/backup_encryption_key:ro")
+portal_command=
+portal_stage=preflight
+
+network_for_capture() {
+  local network
+  network=$(docker inspect --format '{{range $name, $value := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$project-postgres-1")
+  [[ "$network" =~ ^[a-zA-Z0-9_-]+$ ]] || die 'Expected one private database network.'
+  printf '%s\n' "$network"
+}
+
+set_reader() {
+  [[ -n "$reader_config" && -n "$reader_secret" && -n "$reader_env" ]] ||
+    die 'Configure the separate SharePoint reader first.'
+  reader=(--env-file "$reader_env" -v "$reader_config:/run/secrets/sharepoint-recovery.json:ro"
+    -v "$reader_secret:/run/secrets/sharepoint-recovery-client:ro")
+  restore_target=("${common[@]}")
+  if [[ -n "$restore_env" ]]; then
+    [[ "$restore_container" =~ ^[a-zA-Z0-9_.-]+$ ]] ||
+      die 'Configure the isolated restore environment first.'
+    target_id=$(docker inspect --format '{{.Id}}' "$restore_container")
+    [[ "$target_id" =~ ^[a-f0-9]{64}$ ]] || die 'The isolated restore environment is unavailable.'
+    restore_target+=(--env-file "$restore_env" -e "RECOVERY_ISOLATED_TARGET_ID=$target_id")
+  fi
+}
+
+refresh_catalog() {
+  set_reader
+  timeout 75 docker run --rm "${reader[@]}" "${restore_target[@]}" \
+    -v "$portal/status:/status" "$image" \
+    python -m scripts.recovery_operation catalog --policy /policy.json --output /status/catalog.json
+}
+
+progress() {
+  [[ -n "$portal_command" ]] || return 0
+  portal_stage=$1
+  python3 - "$portal/status" "$portal_command" "$portal_stage" "${2:-0}" <<'PY'
+import json, sys
+from datetime import UTC, datetime
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+directory, command, stage, failed = sys.argv[1:]
+with NamedTemporaryFile(mode="w", dir=directory, delete=False) as stream:
+    json.dump(dict(command_id=command, stage=stage, failed=failed != "0",
+                   updated_at=datetime.now(UTC).isoformat()), stream)
+temporary = Path(stream.name)
+temporary.chmod(0o644)
+temporary.replace(Path(directory) / "progress.json")
+PY
+}
+
+finish_portal() {
+  local status=$1
+  progress "$portal_stage" "$status" || status=1
+  if [[ -n "$portal_command" ]]; then
+    local result=("$portal_command" "$portal_stage")
+    if (( status != 0 )); then result+=(--failed); fi
+    timeout 30 docker run --rm --network "$network" --env-file "$capture_env" "$image" \
+      python -m scripts.recovery_operation finish "${result[@]}" || status=1
+  fi
+  return "$status"
+}
+
+if [[ "$mode" == --catalog ]]; then
+  refresh_catalog
+  exit 0
+fi
+
+if (( wake )) || [[ "$mode" == --manual ]]; then
+  policy_digest=$(timeout 30 docker run --rm --network none -v "$policy:/policy.json:ro" "$image" \
+    python -m scripts.recovery_operation policy --policy /policy.json)
+  [[ "$policy_digest" =~ ^[0-9a-f]{64}$ && -n "$sharepoint_config" ]] ||
+    die 'Manual recovery requires an approved sole-operator SharePoint policy.'
+fi
+if (( wake )); then
+  [[ "$operator" =~ ^[0-9a-f-]{36}$ ]] || die 'Configure the exact sole recovery operator.'
+  network=$(network_for_capture)
+  selection=$(timeout 30 docker run --rm --network "$network" --env-file "$capture_env" "$image" \
+    python -m scripts.recovery_operation claim "$operator")
+  [[ -n "$selection" ]] || exit 0
+  read -r portal_command action expected_target restore_set restore_manifest extra <<< "$selection"
+  [[ "$portal_command" =~ ^[0-9a-f-]{36}$ && "$expected_target" =~ ^[0-9a-f]{64}$ &&
+    -z "$extra" ]] || die 'Invalid approved recovery command.'
+  trap 'status=$?; finish_portal "$status" || status=1; exit "$status"' EXIT
+  progress preflight
+  if [[ "$action" == restore ]]; then
+    [[ "$restore_set" =~ ^[0-9a-f]{32}$ && "$restore_manifest" =~ ^[0-9a-f]{64}$ ]] ||
+      die 'The approved restore point is invalid.'
+    set_reader
+    [[ -n "$restore_env" ]] || die 'The isolated restore destination is unavailable.'
+    target_network=$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$target_id")
+    [[ "$(docker inspect --format '{{.State.Running}}' "$target_id")" == true &&
+       "$target_network" != host && "$target_network" != container:* ]] ||
+      die 'The restore namespace must be isolated.'
+    target_links=$(docker inspect --format '{{range $name, $value := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$target_id")
+    source_links=$(docker inspect --format '{{range $name, $value := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$project-postgres-1" "$project-minio-1")
+    for link in $target_links; do
+      if printf '%s\n' "$source_links" | grep -Fxq "$link"; then
+        die 'The restore namespace can reach original services.'
+      fi
+    done
+    progress restore
+    timeout 3600 docker run --rm --network "container:$target_id" \
+      "${reader[@]}" "${restore_target[@]}" "${capture_secret[@]}" \
+      -e BACKUP_ENCRYPTION_KEY_FILE=/run/secrets/backup_encryption_key \
+      -v "$recovery:/receipts" "$image" \
+      python -m scripts.recovery_operation restore --policy /policy.json \
+      --output "/receipts/restore-$portal_command" --set-id "$restore_set" \
+      --manifest-sha256 "$restore_manifest" --target-sha256 "$expected_target"
+    progress verified
+    exit 0
+  fi
+  [[ "$action" == backup && "$expected_target" == "$policy_digest" ]] ||
+    die 'The approved publication destination has changed.'
+  mode=--manual
+fi
+
 remove_run() {
   protected_directory "$run" 077 && rm -rf -- "$run"
 }
@@ -201,6 +384,7 @@ finish() {
   trap - EXIT
   if ! resume_writers; then
     phase=resume
+    portal_stage=resume
     status=1
   elif (( created )) && [[ -d "$run" && ! -e "$run/set/manifest.json" && ! -L "$run/set/manifest.json" ]]; then
     if ! remove_run; then
@@ -208,14 +392,19 @@ finish() {
       status=1
     fi
   fi
-  python3 - "$recovery" "$sha" "$started_at" "$phase" "$status" <<'PY'
+  if (( created )) && protected_directory "$run/archive" 077; then
+    rm -rf -- "$run/archive"
+  fi
+  attempt=last-attempt.json
+  if [[ "$mode" == --manual ]]; then attempt=last-manual-attempt.json; fi
+  python3 - "$recovery" "$sha" "$started_at" "$phase" "$status" "$attempt" <<'PY'
 import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-root, sha, started_at, phase, exit_status = sys.argv[1:]
+root, sha, started_at, phase, exit_status, attempt = sys.argv[1:]
 record = {
     "source_sha": sha,
     "started_at_utc": started_at,
@@ -225,15 +414,18 @@ record = {
 }
 with NamedTemporaryFile(mode="w", dir=root, prefix=".attempt-", delete=False) as output:
     json.dump(record, output, sort_keys=True)
-Path(output.name).replace(Path(root) / "last-attempt.json")
+Path(output.name).replace(Path(root) / attempt)
 PY
-  if ! timeout "$status_timeout" docker run --rm "${publisher[@]}" \
+  if [[ "$mode" == scheduled ]] && ! timeout "$status_timeout" docker run --rm "${publisher[@]}" \
     "${common[@]}" -v "$recovery/last-attempt.json:/receipts/last-attempt.json:ro" \
     -v "$template:/capture-inventory.json:ro" "$image" \
     python -m scripts.backup_set publish-attempt /receipts/last-attempt.json \
     --policy /policy.json --inventory /capture-inventory.json; then
     printf '%s\n' 'Scheduled recovery attempt was recorded locally but status publication failed.' >&2
     (( status != 0 )) || status=1
+  fi
+  if [[ -n "$portal_command" ]]; then
+    finish_portal "$status" || status=1
   fi
   exit "$status"
 }
@@ -258,6 +450,7 @@ publish_capture() {
   protected_directory "$run/set" 077 || die 'Pending recovery set is not a private directory.'
   private_file "$run/set/manifest.json"
   phase=publication
+  progress upload
   timeout "$((publish_minutes * 60))" docker run --rm "${publisher[@]}" \
     "${common[@]}" -v "$run/set:/capture:ro" -v "$recovery:/receipts" "$image" \
     python -m scripts.backup_set publish /capture --policy /policy.json \
@@ -265,6 +458,12 @@ publish_capture() {
   phase=cleanup
   remove_run || die 'Published recovery workspace could not be removed safely.'
   phase=complete
+  progress published
+  if [[ -n "$portal" ]]; then
+    if ! (refresh_catalog); then
+      printf '%s\n' 'Set published. Recovery catalog refresh failed.' >&2
+    fi
+  fi
 }
 
 if [[ -e "$run" || -L "$run" ]]; then
@@ -283,8 +482,7 @@ if [[ -e "$run" || -L "$run" ]]; then
   exit 0
 fi
 
-network=$(docker inspect --format '{{range $name, $value := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$project-postgres-1")
-[[ "$network" =~ ^[a-zA-Z0-9_-]+$ ]] || die 'Expected one private database network.'
+network=$(network_for_capture)
 mkdir -m 0700 -- "$run"
 created=1
 printf '%s %s %s\n' "$sha" "$image" "$started_at" > "$run/attempt"
@@ -315,8 +513,23 @@ PY
 
 phase=preflight
 check_capture_inventory
+archive_stage=(--configuration-root /configuration)
+if [[ "$mode" == --manual ]]; then
+  archive_reader=(-v "$policy:/policy.json:ro")
+  if [[ -n "$archive_config" || -n "$archive_secret" ]]; then
+    [[ -n "$archive_config" && -n "$archive_secret" ]] ||
+      die 'Archive staging requires both scoped reader files.'
+    archive_reader+=(-v "$archive_config:/run/secrets/archive-reader.json:ro"
+      -v "$archive_secret:/run/secrets/archive-reader-client:ro"
+      -e SHAREPOINT_ARCHIVE_READ_CONFIG_FILE=/run/secrets/archive-reader.json)
+  fi
+  timeout "$status_timeout" docker run --rm --network "$network" --env-file "$capture_env" \
+    "${archive_reader[@]}" -v "$run:/capture" "$image" \
+    python -m scripts.backup_set stage-archive --policy /policy.json --destination /capture/archive
+  archive_stage+=(--archive-stage /capture/archive)
+fi
 paused_at=$(date -u +%FT%TZ)
-if [[ -n "$sharepoint_config" ]]; then
+if [[ -n "$sharepoint_config" && "$mode" == scheduled ]]; then
   utc_clock=${paused_at#*T}
   utc_clock=${utc_clock%Z}
   if [[ ! "$utc_clock" =~ ^${utc_minute}:[0-5][0-9]$ ||
@@ -325,6 +538,7 @@ if [[ -n "$sharepoint_config" ]]; then
   fi
 fi
 phase=quiescence
+progress capture
 pause_started=$SECONDS
 paused=1
 if (( ${#writers[@]} )); then
@@ -343,9 +557,15 @@ timeout "$remaining" docker run --rm --network "$network" --env-file "$capture_e
   -v "$configuration:/configuration:ro" "$image" \
   python -m scripts.backup_set capture --destination /capture/set --source-sha "$sha" \
   --policy /policy.json --capture-receipt /capture/capture-receipt.json \
-  --configuration-root /configuration --consistency-note "Deployment lock and writer pause at $paused_at"
+  --consistency-note "Deployment lock and writer pause at $paused_at" \
+  "${archive_stage[@]}"
 phase=resume
+progress resume
 resume_writers || die 'Previously running writers could not be resumed.'
 (( SECONDS - pause_started <= pause_seconds )) || die 'The approved capture pause was exceeded.'
 : > "$run/writers-resumed"
+if [[ -d "$run/archive" ]]; then
+  protected_directory "$run/archive" 077 || die 'The archive stage is not private.'
+  rm -rf -- "$run/archive"
+fi
 publish_capture

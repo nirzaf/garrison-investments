@@ -8,10 +8,12 @@ import json
 import os
 from datetime import UTC, date, datetime, timedelta
 from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
+from alembic.script import ScriptDirectory
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import ValidationError
 from sqlalchemy import select, text
@@ -40,6 +42,9 @@ from tests.test_daily_reports import skip_if_database_unavailable
 
 NOW = datetime(2028, 2, 29, 12, tzinfo=UTC)
 ORIGINAL = datetime(2025, 2, 27, 12, tzinfo=UTC)
+SCHEMA_HEAD = ScriptDirectory(
+    str(Path(__file__).resolve().parents[1] / "alembic")
+).get_current_head()
 PDF = b"%PDF-1.4\n%%EOF\n"
 DESTINATION = SharePointDestination(
     str(UUID(int=7)),
@@ -150,7 +155,7 @@ def fixture_policy(project_id: UUID | None = None, **kwargs):
         "source_bucket": "garrison-restore-test-archive",
         "source_namespace": "documents/",
         "source_release_sha": "f" * 40,
-        "source_schema_head": "202605310121",
+        "source_schema_head": SCHEMA_HEAD,
         "destination": DESTINATION,
         "project_id": holds.project_id,
         "allowed_document_types": ("wir",),
@@ -175,9 +180,8 @@ async def archive_fixture(tmp_path):
     await skip_if_database_unavailable()
     try:
         async with AsyncSessionLocal() as session, session.begin():
-            assert (await session.scalar(text("select version_num from alembic_version"))) == (
-                "202605310121"
-            )
+            version_num = await session.scalar(text("select version_num from alembic_version"))
+            assert version_num == SCHEMA_HEAD
             project = Project(
                 id=uuid4(),
                 name="Archive fixture",

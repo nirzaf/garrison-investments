@@ -5,9 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import re
-import stat
 import webbrowser
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from collections.abc import Callable
@@ -32,6 +30,9 @@ from scripts.garrisonctl_common import (
     mode,
     read_private,
     write_private_bytes,
+)
+from scripts.garrisonctl_common import (
+    require_private_destination as _require_private_destination,
 )
 
 if TYPE_CHECKING:
@@ -80,14 +81,6 @@ def _session_headers(ctx: Context) -> dict[str, str]:
     except (ValueError, KeyError):
         raise CLIError("The technical session file is invalid.", AUTH) from None
     return _headers(ctx, token, csrf)
-
-
-def _require_private_destination(path: Path) -> None:
-    parent = path.parent.lstat()
-    if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.geteuid() or parent.st_mode & 0o077:
-        raise CLIError("Output requires a private, owned directory.")
-    if path.exists() or path.is_symlink():
-        raise CLIError("Select a new private output file.")
 
 
 def _private_output(path: Path, payload: Any) -> None:
@@ -177,6 +170,27 @@ def _read(ctx: Context, path: str, output: Path, **query: Any) -> Result:
     )
     _private_output(output, payload)
     return Result({"written_to_private_file": True})
+
+
+def recovery_status(ctx: Context) -> Any:
+    return ctx.request(
+        "GET", f"{_API}/recovery/sets", auth=False, headers=_session_headers(ctx)
+    )
+
+
+def company_context(ctx: Context) -> Any:
+    return ctx.request(
+        "GET", f"{_API}/company/context", auth=False, headers=_session_headers(ctx)
+    )
+
+
+def _recovery_receipt(args: argparse.Namespace, ctx: Context) -> Result:
+    _require_private_destination(args.output)
+    _private_output(args.output, recovery_status(ctx))
+    return Result({
+        "written_to_private_file": True,
+        "confirm_in": "Super Admin → Recovery → Backup & Restore",
+    })
 
 
 def _read_overview(args: argparse.Namespace, ctx: Context) -> Result:
@@ -1032,6 +1046,19 @@ def _register_mutations(registry: Registry) -> None:
 
 def register(registry: Registry) -> None:
     _register_mutations(registry)
+    recovery = registry.add(
+        "support recovery status",
+        _recovery_receipt,
+        permission="designated sole recovery operator with backups.read",
+        help="Read verified restore points and runner progress as the sole operator",
+    )
+    recovery.description = (
+        "Read the SharePoint catalogue, approved isolated destination and runner progress. "
+        "Use Super Admin → Recovery → Backup & Restore to confirm and run either action."
+    )
+    recovery.add_argument(
+        "--output", type=Path, required=True, help="New file in a private directory"
+    )
     leaf = registry.add(
         "support custody enrollment invitation",
         _invitation_file,

@@ -1,0 +1,9 @@
+[Unit]
+Description=Wake the existing Garrisons recovery runner for a confirmed portal command
+
+[Path]
+PathExists=/etc/garrison-recovery/portal/inbox/wake
+Unit=backup-set.service
+
+[Install]
+WantedBy=multi-user.target

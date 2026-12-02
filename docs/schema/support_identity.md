@@ -129,6 +129,10 @@ adds `auth_method` assurance tracking to `support_login_challenges` and `support
 expands grant constraints to include the 8 `company.*` control capabilities (not auto-granted during initial bootstrap),
 and creates `support_admin_commands`, `support_admin_command_proofs`, `support_admin_command_events`,
 and `support_safe_settings` with immutability triggers (`preserve_support_admin_command` and `prevent_support_audit_change`).
+[Revision 122](../../backend/alembic/versions/202605310122_recovery_operation.py)
+adds the recovery command and append-only runner claim to the existing journal.
+It preserves the triggers, stored receipts and grants. Keep this additive schema
+during application rollback.
 These revisions follow
 the business session revision 062 and create no operator accounts or grants. Keep the schema and retained evidence
 during application rollback. See the [operations runbook](../OPERATIONS_AND_DEPLOYMENT.md#super-admin-activation).

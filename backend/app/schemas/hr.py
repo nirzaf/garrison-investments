@@ -1053,7 +1053,7 @@ class OfferReissueRequest(BaseModel):
 OfferDecisionStatus = Literal[
     "pending_approval", "approved", "issued", "accepted", "declined", "expired", "withdrawn"
 ]
-OfferAction = OfferDecisionStatus | Literal["convert"]
+OfferAction = OfferDecisionStatus | Literal["convert", "reissue"]
 
 
 class OfferDecisionRequest(BaseModel):
@@ -1159,6 +1159,7 @@ class OnboardingCaseResponse(BaseModel):
     owner_user_id: UUID | None
     completion_notes: str | None
     completed_at: datetime | None
+    can_complete_tasks: bool = False
     tasks: list[OnboardingTaskResponse] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime

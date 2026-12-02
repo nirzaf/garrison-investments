@@ -21143,7 +21143,10 @@
                   "type": "string"
                 },
                 {
-                  "const": "convert",
+                  "enum": [
+                    "convert",
+                    "reissue"
+                  ],
                   "type": "string"
                 }
               ]
@@ -21461,6 +21464,11 @@
       },
       "OnboardingCaseResponse": {
         "properties": {
+          "can_complete_tasks": {
+            "default": false,
+            "title": "Can Complete Tasks",
+            "type": "boolean"
+          },
           "completed_at": {
             "anyOf": [
               {
@@ -28503,6 +28511,249 @@
           "expected_revision"
         ],
         "title": "QuotationUpdateRequest",
+        "type": "object"
+      },
+      "RecoveryCatalog": {
+        "additionalProperties": false,
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "isolated_restore": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecoveryDestination"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/RecoveryPoint"
+            },
+            "maxItems": 50,
+            "title": "Points",
+            "type": "array"
+          },
+          "publication": {
+            "$ref": "#/components/schemas/RecoveryDestination"
+          }
+        },
+        "required": [
+          "checked_at",
+          "publication",
+          "points"
+        ],
+        "title": "RecoveryCatalog",
+        "type": "object"
+      },
+      "RecoveryDestination": {
+        "properties": {
+          "label": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha256",
+          "label"
+        ],
+        "title": "RecoveryDestination",
+        "type": "object"
+      },
+      "RecoveryOperationCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "backup_set_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backup Set Id"
+          },
+          "command_kind": {
+            "const": "recovery_operation",
+            "title": "Command Kind",
+            "type": "string"
+          },
+          "destination_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Destination Sha256",
+            "type": "string"
+          },
+          "manifest_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manifest Sha256"
+          },
+          "operation": {
+            "enum": [
+              "backup",
+              "restore"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 10,
+            "title": "Reason",
+            "type": "string"
+          },
+          "reason_code": {
+            "default": "operational_recovery",
+            "enum": [
+              "account_provisioning",
+              "role_adjustment",
+              "project_membership",
+              "suspected_access",
+              "verified_user_report",
+              "failed_sign_in",
+              "offboarding_access",
+              "operational_configuration",
+              "operational_recovery"
+            ],
+            "title": "Reason Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "command_kind",
+          "operation",
+          "destination_sha256",
+          "reason"
+        ],
+        "title": "RecoveryOperationCommand",
+        "type": "object"
+      },
+      "RecoveryPoint": {
+        "properties": {
+          "backup_set_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Backup Set Id",
+            "type": "string"
+          },
+          "manifest_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Manifest Sha256",
+            "type": "string"
+          },
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "snapshot_at": {
+            "format": "date-time",
+            "title": "Snapshot At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "backup_set_id",
+          "manifest_sha256",
+          "snapshot_at",
+          "published_at"
+        ],
+        "title": "RecoveryPoint",
+        "type": "object"
+      },
+      "RecoveryPortalRead": {
+        "properties": {
+          "busy": {
+            "title": "Busy",
+            "type": "boolean"
+          },
+          "catalog": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecoveryCatalog"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecoveryProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "catalog",
+          "progress",
+          "busy"
+        ],
+        "title": "RecoveryPortalRead",
+        "type": "object"
+      },
+      "RecoveryProgress": {
+        "properties": {
+          "command_id": {
+            "format": "uuid",
+            "title": "Command Id",
+            "type": "string"
+          },
+          "failed": {
+            "default": false,
+            "title": "Failed",
+            "type": "boolean"
+          },
+          "stage": {
+            "enum": [
+              "queued",
+              "preflight",
+              "capture",
+              "resume",
+              "upload",
+              "published",
+              "restore",
+              "verified"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "command_id",
+          "stage",
+          "updated_at"
+        ],
+        "title": "RecoveryProgress",
         "type": "object"
       },
       "RefreshResponse": {
@@ -38857,6 +39108,20 @@
           "allowed": {
             "title": "Allowed",
             "type": "boolean"
+          },
+          "allowed_role_targets": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed Role Targets"
           },
           "label": {
             "title": "Label",
@@ -77660,6 +77925,7 @@
                     "change_business_role": "#/components/schemas/ChangeBusinessRoleCommand",
                     "change_project_membership": "#/components/schemas/ChangeProjectMembershipCommand",
                     "create_business_account": "#/components/schemas/CreateBusinessAccountCommand",
+                    "recovery_operation": "#/components/schemas/RecoveryOperationCommand",
                     "request_account_recovery": "#/components/schemas/RequestAccountRecoveryCommand",
                     "retry_safe_job": "#/components/schemas/RetrySafeJobCommand",
                     "revoke_business_session": "#/components/schemas/RevokeBusinessSessionCommand",
@@ -77699,6 +77965,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/BulkAccountLifecycleCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RecoveryOperationCommand"
                   }
                 ],
                 "title": "Payload"
@@ -80200,6 +80469,45 @@
           }
         },
         "summary": "End Portal Preview",
+        "tags": [
+          "Support"
+        ]
+      }
+    },
+    "/api/v1/support/recovery/sets": {
+      "get": {
+        "operationId": "support_recovery_portal_api_v1_support_recovery_sets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryPortalRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AppErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Support Recovery Portal Api V1 Support Recovery Sets Get"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Support Recovery Portal",
         "tags": [
           "Support"
         ]

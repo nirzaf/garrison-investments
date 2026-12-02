@@ -60,6 +60,189 @@ async function setupOperator(page: Page, fixture: OperatorFixture) {
   });
 }
 
+test('sole recovery operator confirms backup and isolated restore with one passkey action each', async ({
+  page
+}) => {
+  test.skip(
+    env.SUPPORT_CUSTODY_MODE !== 'single_owner' ||
+      !env.SUPPORT_RECOVERY_OPERATOR_ID ||
+      !env.SUPPORT_RECOVERY_PORTAL_DIR,
+    'Run against the dedicated recovery portal fixture.'
+  );
+  const python = env.BROWSER_TEST_PYTHON ?? 'python';
+  const fixture = JSON.parse(
+    execFileSync(
+      python,
+      [
+        '-c',
+        BACKUP_FIXTURE
+      ],
+      { cwd: backend, encoding: 'utf8' }
+    )
+  ) as OperatorFixture;
+  const runner = (script: string, ...args: string[]) =>
+    execFileSync(python, ['-c', script, ...args], { cwd: backend, encoding: 'utf8' });
+  try {
+    const setId = 'c'.repeat(32);
+    await page.setViewportSize({ width: 390, height: 800 });
+    await setupOperator(page, fixture);
+    await page.goto(supportOrigin);
+    await page.getByLabel('Operator reference').fill(fixture.operator);
+    await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+    await expect(page.getByText('Technical session active')).toBeVisible();
+    const nav = page.getByRole('navigation', { name: 'Company control centre navigation' });
+    await nav.getByRole('button', { name: 'Recovery', exact: true }).click();
+    const panel = page.getByRole('region', { name: 'Backup & Restore' });
+    const backup = panel.getByRole('button', { name: 'Back up now' });
+    const restore = panel.getByRole('button', { name: 'Restore a backup' });
+    let executions = 0;
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().endsWith('/execute')) executions += 1;
+    });
+
+    await expect(panel.getByText('SharePoint Recovery Backups', { exact: false })).toBeVisible();
+    await expect(restore).toBeDisabled();
+    await panel.getByLabel('Verified SharePoint restore point').selectOption(setId);
+    await restore.click();
+    const restoreConfirmation = panel.getByRole('region', { name: 'Confirm isolated restore' });
+    await restoreConfirmation.getByRole('button', { name: 'Review selection' }).click();
+    await expect(restoreConfirmation.getByText(setId, { exact: true })).toBeVisible();
+    await expect(restoreConfirmation.getByText('d'.repeat(64), { exact: true })).toBeVisible();
+    await expect(restoreConfirmation.getByText('Synthetic isolated database and bucket')).toBeVisible();
+    await restoreConfirmation.getByRole('button', { name: 'Cancel' }).click();
+    await expect(restoreConfirmation).toHaveCount(0);
+    expect(executions).toBe(0);
+    expect(runner(RECOVERY_RUNNER_FIXTURE, 'canceled').trim()).toBe('canceled');
+
+    async function confirm(title: string, action: 'backup' | 'failed-backup' | 'restore') {
+      const region = panel.getByRole('region', { name: title });
+      await region.getByRole('button', { name: 'Review selection' }).click();
+      const confirmation = region.getByRole('button', { name: 'Confirm and execute with passkey' });
+      const executed = page.waitForResponse(
+        (response) => response.request().method() === 'POST' && response.url().endsWith('/execute')
+      );
+      await confirmation.evaluate((button: HTMLButtonElement) => {
+        button.click();
+        button.click();
+      });
+      expect((await executed).status()).toBe(200);
+      await expect(panel.getByText('Waiting for the recovery runner.')).toBeVisible();
+      await expect(backup).toBeDisabled();
+      await expect(restore).toBeDisabled();
+      expect(runner(RECOVERY_RUNNER_FIXTURE, action).trim()).toBe(action);
+    }
+
+    await backup.click();
+    await confirm('Confirm backup', 'failed-backup');
+    await expect(panel.getByRole('alert')).toContainText('Failed during upload');
+    await backup.click();
+    await confirm('Confirm backup', 'backup');
+    await expect(panel.getByText('SharePoint publication signed and verified.')).toBeVisible();
+    await restore.click();
+    await confirm('Confirm isolated restore', 'restore');
+    await expect(panel.getByText('Isolated restore verified.')).toBeVisible();
+    expect(executions).toBe(3);
+    expect(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  } finally {
+    runner(RECOVERY_RUNNER_FIXTURE, 'cleanup');
+  }
+});
+
+const BACKUP_FIXTURE = `
+from tests.browser_fixtures import configure
+configure()
+import asyncio
+import json
+import os
+from base64 import b64encode
+from pathlib import Path
+from uuid import UUID
+from cryptography.hazmat.primitives import serialization
+from sqlalchemy import delete
+from app.database import AsyncSessionLocal
+from app.models.support_cases import SupportOperatorGrant
+from app.models.support_registration import SupportBootstrap
+from app.services.support_recovery_sets import RecoveryCatalog, RecoveryDestination, RecoveryPoint
+from app.utils.security import utc_now
+from tests.test_support_identity import seed_operator
+
+async def seed():
+    operator, credential, key = await seed_operator(UUID(os.environ["SUPPORT_RECOVERY_OPERATOR_ID"]))
+    async with AsyncSessionLocal.begin() as db:
+        await db.execute(delete(SupportBootstrap))
+        db.add(SupportBootstrap(
+            id=1, first_id=operator, custody_mode="single_owner",
+            approval_digest="e" * 64, started_at=utc_now(), activated_at=utc_now(),
+        ))
+        db.add(SupportOperatorGrant(operator_id=operator, capability="backups.read"))
+    root = Path(os.environ["SUPPORT_RECOVERY_PORTAL_DIR"])
+    (root / "status").mkdir(parents=True, exist_ok=True)
+    (root / "inbox").mkdir(exist_ok=True)
+    catalog = RecoveryCatalog(
+        checked_at=utc_now(),
+        publication=RecoveryDestination(sha256="a" * 64, label="SharePoint Recovery Backups"),
+        isolated_restore=RecoveryDestination(
+            sha256="b" * 64, label="Synthetic isolated database and bucket"
+        ),
+        points=[RecoveryPoint(
+            backup_set_id="c" * 32, manifest_sha256="d" * 64,
+            snapshot_at=utc_now(), published_at=utc_now(),
+        )],
+    )
+    (root / "status/catalog.json").write_text(catalog.model_dump_json())
+    return {
+        "operator": str(operator),
+        "credential": b64encode(credential).decode(),
+        "handle": b64encode(operator.bytes).decode(),
+        "key": b64encode(key.private_bytes(
+            serialization.Encoding.DER, serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )).decode(),
+    }
+
+print(json.dumps(asyncio.run(seed())))
+`;
+
+const RECOVERY_RUNNER_FIXTURE = `
+from tests.browser_fixtures import configure
+configure()
+import asyncio
+import os
+import sys
+from pathlib import Path
+from uuid import UUID
+from sqlalchemy import delete
+from app.database import AsyncSessionLocal
+from app.models.support_registration import SupportBootstrap
+from scripts.recovery_operation import claim, finish
+
+async def run():
+    action = sys.argv[1]
+    operator = UUID(os.environ["SUPPORT_RECOVERY_OPERATOR_ID"])
+    if action == "cleanup":
+        async with AsyncSessionLocal.begin() as db:
+            await db.execute(delete(SupportBootstrap).where(SupportBootstrap.first_id == operator))
+        return
+    wake = Path(os.environ["SUPPORT_RECOVERY_PORTAL_DIR"]) / "inbox/wake"
+    selection = await claim(operator)
+    if action == "canceled":
+        assert selection is None and not wake.exists()
+    else:
+        assert selection is not None and wake.is_file()
+        wake.unlink()
+        command, request = selection
+        assert request.operation == action.removeprefix("failed-")
+        if action == "restore":
+            assert request.backup_set_id == "c" * 32
+            assert request.manifest_sha256 == "d" * 64
+            assert request.destination_sha256 == "b" * 64
+        stage = {"backup": "published", "failed-backup": "upload", "restore": "verified"}[action]
+        await finish(command, stage, action == "failed-backup", request_id=str(command))
+    print(action)
+
+asyncio.run(run())
+`;
+
 test('single owner uses Company Control Centre People & Access, User 360, Settings, and Security', async ({
   page
 }) => {
@@ -193,6 +376,43 @@ print(json.dumps(asyncio.run(seed())))
   // Switch to Access tab and confirm effective access explanations
   await profile.getByRole('tab', { name: 'Access' }).click();
   await expect(profile.getByText(/Self-approval prohibited/i)).toBeVisible();
+  const roleSelect = profile.getByLabel('Target business role');
+  await expect(roleSelect.locator('option[value="site_supervisor"]')).toHaveCount(0);
+  await roleSelect.selectOption('quantity_surveyor');
+  await profile.getByRole('button', { name: 'Prepare role change' }).click();
+  await expect(profile.getByRole('button', { name: 'Preview administrative change' })).toBeVisible();
+
+  // Revoke the real directory capability in the disposable database while the
+  // selected profile and its action preview are open.
+  execFileSync(env.BROWSER_TEST_PYTHON ?? 'python', [
+    '-c', `
+from tests.browser_fixtures import configure
+configure()
+import asyncio
+import sys
+from uuid import UUID
+from sqlalchemy import delete
+from app.database import AsyncSessionLocal
+from app.models.support_cases import SupportOperatorGrant
+
+async def revoke():
+    async with AsyncSessionLocal.begin() as db:
+        await db.execute(delete(SupportOperatorGrant).where(
+            SupportOperatorGrant.operator_id == UUID(sys.argv[1]),
+            SupportOperatorGrant.capability == "company.directory.read",
+        ))
+
+asyncio.run(revoke())
+`, fixture.operator
+  ], { cwd: backend });
+  const deniedProfile = page.waitForResponse((response) =>
+    /\/api\/v1\/support\/company\/users\/[^/]+$/.test(new URL(response.url()).pathname)
+  );
+  await profile.getByRole('button', { name: 'Refresh profile' }).click();
+  expect((await deniedProfile).status()).toBe(403);
+  await expect(profile.getByRole('alert')).toContainText('The business user profile could not be loaded.');
+  await expect(profile.getByText(fixture.userName)).toHaveCount(0);
+  await expect(profile.getByRole('button', { name: 'Prepare role change' })).toHaveCount(0);
 
   // Switch to Projects & Operations and inspect non-sensitive projects
   await nav.getByRole('button', { name: 'Projects & Operations' }).click();

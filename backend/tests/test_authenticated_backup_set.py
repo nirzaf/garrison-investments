@@ -727,10 +727,10 @@ async def test_signed_receipt_ingestion_and_scheduled_backup_task_recording(
         verify_restore_drill,
     )
 
+    await engine.dispose()
     if not await check_database():
         pytest.skip("database is not available")
 
-    await engine.dispose()
     directory, manifest, policy_data, policy_path, key_file = recovery
     policy, policy_sha256 = policy_data
     pub_receipt_path = tmp_path / "pub-receipt.json"
@@ -1053,10 +1053,10 @@ async def test_restore_drill_coverage_check_against_approved_policy(
     )
     from scripts.backup_set_contract import RestoreDrillReceipt, sign_restore_drill
 
+    await engine.dispose()
     if not await check_database():
         pytest.skip("database is not available")
 
-    await engine.dispose()
     directory, manifest, policy_data, policy_path, key_file = recovery
     policy, policy_sha256 = policy_data
     now = datetime.now(UTC)

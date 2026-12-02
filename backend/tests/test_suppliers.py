@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 
@@ -14,7 +15,7 @@ from app.models.user import User
 from app.repositories.user_repository import UserRepository
 from app.schemas.suppliers import SupplierUpdateRequest
 from app.services.supplier_service import SupplierService
-from app.tasks.maintenance import _check_supplier_tds_expiry
+from app.tasks.maintenance import _check_supplier_tds_expiry, check_supplier_tds_expiry
 from tests.concurrency_helpers import error_codes, race_sessions, status_counts
 from tests.password_fixtures import hash_fixture_password
 
@@ -206,7 +207,10 @@ async def test_supplier_tds_expiry_reminder_notifies_accounts_and_operations() -
     await skip_if_database_unavailable()
     admin_exec, _ = await create_user("administrative_executive")
     operations_director, _ = await create_user("operations_director")
+    ineligible, _ = await create_user("hr_executive_reader")
+    inactive, _ = await create_user("administrative_executive")
     async with AsyncSessionLocal() as session:
+        (await session.get_one(User, inactive.id)).is_active = False
         supplier = Supplier(
             name=f"Expiring Supplier {uuid4().hex[:6]}",
             category="Civil",
@@ -225,9 +229,13 @@ async def test_supplier_tds_expiry_reminder_notifies_accounts_and_operations() -
         await session.commit()
         await session.refresh(supplier)
 
-    result = await _check_supplier_tds_expiry()
+    await engine.dispose()
+    result = await asyncio.to_thread(check_supplier_tds_expiry.run)
 
     assert result.endswith("supplier TDS expiry notifications sent")
+    assert await asyncio.to_thread(check_supplier_tds_expiry.run) == (
+        "0 supplier TDS expiry notifications sent"
+    )
     async with AsyncSessionLocal() as session:
         notifications = list(
             (
@@ -242,6 +250,8 @@ async def test_supplier_tds_expiry_reminder_notifies_accounts_and_operations() -
         recipient_ids = {notification.user_id for notification in notifications}
         assert admin_exec.id in recipient_ids
         assert operations_director.id in recipient_ids
+        assert {ineligible.id, inactive.id}.isdisjoint(recipient_ids)
+        assert len(notifications) == len(recipient_ids)
 
 
 async def test_supplier_tds_expiry_window_uses_the_business_date(

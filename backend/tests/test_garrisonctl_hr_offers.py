@@ -107,7 +107,8 @@ def test_offer_cli_binds_private_terms_and_reads_back_both_versions(
     assert invoke("draft", *file_args, *apply)[0] == 0
     exported = tmp_path / "offer.json"
     status_args = ["--offer-id", first, "--output", str(exported)]
-    assert invoke("status", *status_args)[0] == 0
+    code, inspection = invoke("status", *status_args)
+    assert code == 0 and "allowed_actions" not in inspection["data"]
     assert stat.S_IMODE(exported.stat().st_mode) == 0o600
     assert json.loads(exported.read_text())["notes"] == note
     assert invoke("status", *status_args)[0] != 0
@@ -122,6 +123,11 @@ def test_offer_cli_binds_private_terms_and_reads_back_both_versions(
     assert (
         invoke("decide", *file_args, "--apply", "--expect", preview["data"]["plan_sha256"])[0] == 0
     )
+    offers[first]["allowed_actions"] = ["reissue", "unknown-action", 42]
+    verified_terms = tmp_path / "verified-terms.json"
+    code, status = invoke("status", "--offer-id", first, "--output", str(verified_terms))
+    assert code == 0 and status["data"]["allowed_actions"] == ["reissue"]
+    assert "allowed_actions" not in json.loads(verified_terms.read_text())
 
     store({**terms, "offer_code": "TEST-OFFER-2"})
     code, preview = invoke("reissue", *file_args, "--dry-run")

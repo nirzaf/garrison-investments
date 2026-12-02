@@ -1742,7 +1742,7 @@ class HrService(HrWorkforceService):
             },
         )
         await self._commit_and_refresh(case)
-        return await self._serialize_onboarding_case(case)
+        return await self._serialize_onboarding_case(case, actor)
 
     async def list_employment_history(
         self, employee_id: UUID

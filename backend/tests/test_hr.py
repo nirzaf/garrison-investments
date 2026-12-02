@@ -68,8 +68,8 @@ from app.services.hr_service import HrService
 from app.services.hr_workforce_service import HrWorkforceService
 from app.tasks.maintenance import (
     _check_hr_credential_expiry,
-    _check_hr_probation_reviews,
     _check_hr_service_request_sla,
+    check_hr_probation_reviews,
 )
 from app.utils.exceptions import AppException
 from app.utils.time import business_today
@@ -2463,13 +2463,19 @@ async def test_hr_recruitment_requisition_rejection_and_offer_expiry_versioning(
             )
         ).status_code == 409
         expired = next(response.json() for response in concurrent if response.status_code == 200)
-        assert (
-            await client.post(
+        assert expired["allowed_actions"] == ["reissue"]
+        for missing_replacement in (None, v1_file_id):
+            invalid = await client.post(
                 f"/api/v1/hr/offers/{v1_id}/reissue",
-                json={**reissue_payload, "document_version_id": v1_file_id},
+                json={**reissue_payload, "document_version_id": missing_replacement},
                 headers=hr,
             )
-        ).status_code == 422
+            assert invalid.status_code == 422
+            assert invalid.json()["detail"] == (
+                "Select a different approved file for the replacement offer."
+            )
+            unchanged = await client.get(f"/api/v1/hr/offers/{v1_id}", headers=hr)
+            assert unchanged.status_code == 200 and unchanged.json() == expired
         v2 = await client.post(
             f"/api/v1/hr/offers/{v1_id}/reissue",
             json={**reissue_payload, "expected_updated_at": expired["updated_at"]},
@@ -2480,8 +2486,16 @@ async def test_hr_recruitment_requisition_rejection_and_offer_expiry_versioning(
         assert v2.json()["version_number"] == 2
         assert v2.json()["supersedes_offer_id"] == v1_id
         assert v2.json()["proposed_title"] == "Senior QS"
+        assert v2.json()["allowed_actions"] == ["pending_approval", "withdrawn", "reissue"]
         new_link = await client.get(f"/api/v1/hr/offers/{v2_id}/document", headers=hr)
         assert new_link.status_code == 200 and new_link.json()["version_number"] == 2
+        for offer_id, contents in (
+            (v1_id, b"%PDF-1.4\nOffer version one\n%%EOF"),
+            (v2_id, b"%PDF-1.4\nOffer version two\n%%EOF"),
+        ):
+            exact = await client.get(f"/api/v1/hr/offers/{offer_id}/document/content", headers=hr)
+            assert exact.status_code == 200 and exact.content == contents
+            assert "no-store" in exact.headers["cache-control"]
         for offset, expected_id in enumerate((v2_id, v1_id)):
             page = await client.get(
                 "/api/v1/hr/offers",
@@ -2666,11 +2680,12 @@ async def test_probation_review_extends_then_confirms_with_current_revision(monk
 
         monkeypatch.delenv("HR_PROBATION_REVIEW_REMINDER_DAYS", raising=False)
         get_settings.cache_clear()
-        assert await _check_hr_probation_reviews() == 0
+        await engine.dispose()
+        assert await asyncio.to_thread(check_hr_probation_reviews.run) == 0
         monkeypatch.setenv("HR_PROBATION_REVIEW_REMINDER_DAYS", "7")
         get_settings.cache_clear()
-        assert await _check_hr_probation_reviews() > 0
-        assert await _check_hr_probation_reviews() == 0
+        assert await asyncio.to_thread(check_hr_probation_reviews.run) > 0
+        assert await asyncio.to_thread(check_hr_probation_reviews.run) == 0
         async with AsyncSessionLocal() as session:
             notice = await session.scalar(
                 select(Notification.id).where(

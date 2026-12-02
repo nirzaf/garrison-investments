@@ -87,6 +87,7 @@ from app.services.support_admin_policy import (
     read_company_context,
     read_owner_security,
     read_safe_settings,
+    resolve_support_actor_context,
 )
 from app.services.support_business_actions import SupportBusinessActions
 from app.services.support_case_actions import SupportCaseActions
@@ -142,6 +143,7 @@ from app.services.support_permission_views import (
     SupportProjectList,
     SupportRequestSummary,
 )
+from app.services.support_recovery_sets import RecoveryPortalRead, read_recovery_portal
 from app.services.support_registration import RegistrationState, SupportRegistrationService
 from app.services.support_request_logs import (
     SupportRequestLogPage,
@@ -1433,6 +1435,14 @@ async def support_backups_monitor(
     return await read_backups_monitor(
         session, request.cookies.get(SESSION_COOKIE), request.state.request_id
     )
+
+
+@router.get("/recovery/sets", response_model=RecoveryPortalRead)
+async def support_recovery_portal(request: Request, session: DbSession) -> RecoveryPortalRead:
+    ctx, _, _ = await resolve_support_actor_context(
+        session, request.cookies.get(SESSION_COOKIE), request_id=request.state.request_id
+    )
+    return await read_recovery_portal(session, ctx)
 
 
 @router.get("/config/status", response_model=SupportConfigStatusRead)

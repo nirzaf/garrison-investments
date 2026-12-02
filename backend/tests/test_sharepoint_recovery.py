@@ -12,7 +12,13 @@ from uuid import uuid4
 import pytest
 
 from app.services.sharepoint_graph import RECOVERY_ATTEMPTS_FOLDER, GraphArchiveError, GraphItem
-from scripts import backup_set, backup_set_storage, health_monitor, sharepoint_recovery_store
+from scripts import (
+    backup_set,
+    backup_set_storage,
+    health_monitor,
+    recovery_operation,
+    sharepoint_recovery_store,
+)
 from scripts.backup_set_archive import ColdVersion, checked_stage, write_stage_marker
 from scripts.backup_set_contract import (
     BackupSetError,
@@ -160,6 +166,27 @@ def test_sharepoint_publication_and_fetch_reject_partial_and_tampered_sets(
     )
     assert receipt.destination_identity == sharepoint_destination()
     assert receipt.backup_set_id == set_id
+    if single_operator:
+        output = tmp_path / "catalog.json"
+        recovery_operation.refresh_catalog(policy_path, output)
+        points = recovery_operation.RecoveryCatalog.model_validate_json(output.read_bytes()).points
+        assert [(point.backup_set_id, point.manifest_sha256) for point in points] == [
+            (set_id, receipt.manifest_sha256)
+        ]
+        with pytest.raises(BackupSetError, match="differs from the confirmation"):
+            backup_set.fetch(
+                set_id,
+                (policy, digest),
+                tmp_path / "unconfirmed",
+                expected_manifest_sha256="f" * 64,
+            )
+        assert not (tmp_path / "unconfirmed").exists()
+        saved = cloud.items[set_id, "complete.json"]
+        cloud.items[set_id, "complete.json"] = b'{"signature": "invalid"}'
+        recovery_operation.refresh_catalog(policy_path, output)
+        catalog = recovery_operation.RecoveryCatalog.model_validate_json(output.read_bytes())
+        assert catalog.points == []
+        cloud.items[set_id, "complete.json"] = saved
     scheduled_attempt = Mock(side_effect=AssertionError("manual backup has no scheduler"))
     monkeypatch.setattr(backup_set_storage, "read_latest_scheduled_attempt", scheduled_attempt)
     profile = health_monitor.BackupCheck(

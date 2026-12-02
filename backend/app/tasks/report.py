@@ -114,7 +114,7 @@ def generate_management_export(export_type: str, actor_id: str, filters: dict) -
 async def _generate_management_export(export_type: str, actor_id: str, filters: dict) -> str:
     async with AsyncSessionLocal() as session:
         actor = await session.get(User, UUID(actor_id))
-        if actor is None:
+        if actor is None or not actor.is_active or actor.deleted_at is not None:
             raise ValueError("Export actor not found")
         service = AnalyticsService(session)
         project_id = UUID(filters["project_id"]) if filters.get("project_id") else None

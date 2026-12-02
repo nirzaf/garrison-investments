@@ -137,6 +137,14 @@ def sha256_json(value: Any) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def require_private_destination(path: Path) -> None:
+    parent = path.parent.lstat()
+    if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.geteuid() or parent.st_mode & 0o077:
+        raise CLIError("Output requires a private, owned directory.")
+    if path.exists() or path.is_symlink():
+        raise CLIError("Select a new private output file.")
+
+
 def write_private_bytes(path: Path, data: bytes) -> None:
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:

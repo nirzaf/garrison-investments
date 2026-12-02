@@ -40,6 +40,7 @@ from app.schemas.inventory import (
 )
 from app.services.approval_service import ApprovalService
 from app.services.inventory_service import InventoryService
+from app.tasks.approval import check_low_stock, process_approval_reminders
 from app.tasks.email import _send_email_notification
 from app.utils.exceptions import AppException
 from app.utils.security import utc_now
@@ -406,6 +407,48 @@ async def test_cancel_and_overdue_reminder_serialize(cancel_first: bool) -> None
     await assert_cancelled_without_stock_effect(fixture, decisions=1)
 
 
+async def test_low_stock_worker_notifies_current_project_readers_once() -> None:
+    assert await check_database(), "Low stock worker verification requires disposable PostgreSQL"
+    fixture = await seed(on_hand=ZERO, quantity=Decimal("1"))
+    assigned, _ = await create_user("group_project_manager")
+    unassigned, _ = await create_user("group_project_manager")
+    revoked, _ = await create_user("group_project_manager")
+    inactive, _ = await create_user("group_project_manager")
+    wrong_role, _ = await create_user("hr_executive_reader")
+    async with AsyncSessionLocal.begin() as session:
+        location = await session.get_one(StorageLocation, fixture.location.id)
+        location.project_id = fixture.project.id
+        (await session.get_one(User, inactive.id)).is_active = False
+        session.add_all([
+            ProjectMember(project_id=fixture.project.id, user_id=actor.id)
+            for actor in (assigned, inactive, wrong_role)
+        ])
+        session.add(ProjectMember(
+            project_id=fixture.project.id, user_id=revoked.id, deleted_at=utc_now()
+        ))
+        stock_id = await session.scalar(
+            select(InventoryLocationStock.id).where(
+                InventoryLocationStock.location_id == fixture.location.id,
+                InventoryLocationStock.item_id == fixture.item.id,
+            )
+        )
+    assert stock_id is not None
+    await engine.dispose()
+    await asyncio.to_thread(check_low_stock.run)
+    await asyncio.to_thread(check_low_stock.run)
+    async with AsyncSessionLocal() as session:
+        recipients = list(await session.scalars(
+            select(Notification.user_id).where(
+                Notification.reference_id == stock_id, Notification.title == "Low stock alert"
+            )
+        ))
+        stock = await session.get_one(InventoryLocationStock, stock_id)
+        assert stock.on_hand_qty == stock.reserved_qty == ZERO
+    assert recipients.count(assigned.id) == recipients.count(fixture.store.id) == 1
+    assert {unassigned.id, revoked.id, inactive.id, wrong_role.id}.isdisjoint(recipients)
+    assert len(recipients) == len(set(recipients))
+
+
 async def test_cancelled_material_approval_suppresses_queued_and_retried_email(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -426,8 +469,9 @@ async def test_cancelled_material_approval_suppresses_queued_and_retried_email(
         return 0
 
     monkeypatch.setattr("app.tasks.email.EmailService.send", reject_delivery)
+    await engine.dispose()
+    await asyncio.to_thread(process_approval_reminders.run)
     async with AsyncSessionLocal() as session:
-        await ApprovalService(session).send_reminders_and_escalations()
         notifications = await session.scalars(
             select(Notification).where(Notification.reference_id == approval_id)
         )

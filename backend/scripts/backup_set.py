@@ -996,10 +996,22 @@ def publish_attempt(
     print("Published and independently verified scheduled backup attempt status.")
 
 
-def fetch(set_id: str, policy_data: tuple[RecoveryPolicy, str], destination: Path) -> None:
+def fetch(
+    set_id: str,
+    policy_data: tuple[RecoveryPolicy, str],
+    destination: Path,
+    *,
+    expected_manifest_sha256: str | None = None,
+) -> None:
     policy, policy_sha256 = policy_data
     with open_recovery_store(policy, policy_sha256) as store:
-        fetch_from_store(store, set_id, policy_data, destination)
+        fetch_from_store(
+            store,
+            set_id,
+            policy_data,
+            destination,
+            expected_manifest_sha256=expected_manifest_sha256,
+        )
 
 
 def fetch_from_store(
@@ -1007,6 +1019,8 @@ def fetch_from_store(
     set_id: str,
     policy_data: tuple[RecoveryPolicy, str],
     destination: Path,
+    *,
+    expected_manifest_sha256: str | None = None,
 ) -> None:
     policy, policy_sha256 = policy_data
     key_file, key_id = key_settings()
@@ -1014,6 +1028,8 @@ def fetch_from_store(
     receipt = complete_receipt(
         store, marker, policy, policy_sha256, key_file=key_file, key_id=key_id
     )
+    if expected_manifest_sha256 is not None and receipt.manifest_sha256 != expected_manifest_sha256:
+        raise BackupSetError("The signed restore point differs from the confirmation.")
     raw = store.read(store.key(set_id, MANIFEST), MAX_MANIFEST_BYTES)
     signature = store.read(store.key(set_id, SIGNATURE), CHUNK)
     if raw is None or signature is None:

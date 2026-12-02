@@ -1733,6 +1733,28 @@ test('HR Manager creates a multi-headcount requisition, rejects it with a reason
     replacementFile.getByRole('option', { name: 'updated-offer.pdf · v2' })
   ).toBeAttached();
   await replacementFile.selectOption({ label: 'updated-offer.pdf · v2' });
+
+  const originalOffers = await request.get('/api/v1/hr/offers', {
+    headers,
+    params: { application_id: appId }
+  });
+  expect(originalOffers.status()).toBe(200);
+  const [original] = (await originalOffers.json()).items;
+  expect(original.allowed_actions).toEqual(['pending_approval', 'withdrawn', 'reissue']);
+  const advanced = await request.post(`/api/v1/hr/offers/${original.id}/decision`, {
+    headers: reviewerHeaders,
+    data: { status: 'pending_approval', expected_updated_at: original.updated_at }
+  });
+  expect(advanced.status()).toBe(200);
+  const staleReissue = page.waitForResponse((response) =>
+    response.request().method() === 'POST' && response.url().endsWith(`/offers/${original.id}/reissue`)
+  );
+  await v1Card.getByRole('button', { name: 'Reissue offer' }).click();
+  expect((await staleReissue).status()).toBe(409);
+  await expect(v1Card).toContainText('v1 · pending_approval');
+  await expect(v1Card.getByLabel('Offer code')).toHaveValue(`OFR-UI2-${unique}`);
+  await expect(v1Card.getByLabel('Proposed title')).toHaveValue('Senior MEP Lead');
+  await expect(replacementFile.locator('option:checked')).toHaveText('updated-offer.pdf · v2');
   await v1Card.getByRole('button', { name: 'Reissue offer' }).click();
 
   const v2Card = page
@@ -1771,9 +1793,11 @@ test('HR Manager creates a multi-headcount requisition, rejects it with a reason
   await page.getByRole('button', { name: 'Recruitment', exact: true }).click();
   await expect(v2Card).toContainText('v2 · draft');
   await expect(v2Card.getByRole('button', { name: 'Mark pending approval' })).toHaveCount(0);
+  await expect(v2Card.getByRole('button', { name: 'Reissue offer' })).toHaveCount(0);
   await page.unroute(offersRoute);
   await page.reload();
   await page.getByRole('button', { name: 'Recruitment', exact: true }).click();
+  await expect(v2Card.getByRole('button', { name: 'Reissue offer' })).toBeEnabled();
 
   for (const state of ['pending approval', 'approved', 'issued', 'accepted']) {
     await v2Card.getByRole('button', { name: `Mark ${state}`, exact: true }).click();
@@ -1861,6 +1885,72 @@ test('HR Manager creates a multi-headcount requisition, rejects it with a reason
   await page.getByRole('button', { name: 'Recruitment', exact: true }).click();
   await expect(filled).toContainText('Headcount 1 · filled');
   await expect(v2Card).toContainText('v2 · converted');
+});
+
+test('HR cannot complete their own onboarding checklist', async ({ browser, page, request }) => {
+  const employeeAccount = seedAccount('hr_manager');
+  const employee = await signIn(page, employeeAccount);
+  const employeeHeaders = { Authorization: `Bearer ${employee.accessToken}` };
+  const employeeCode = `SELF-ONBOARD-${Date.now().toString(36)}`;
+  const profile = await request.post('/api/v1/hr/employees', {
+    headers: employeeHeaders,
+    data: {
+      employee_code: employeeCode,
+      first_name: 'Synthetic',
+      last_name: employeeCode,
+      work_email: employeeAccount.email
+    }
+  });
+  expect(profile.status()).toBe(201);
+  const { id: employeeId } = await profile.json();
+  const directorPage = await browser.newPage();
+  const director = await signIn(directorPage, seedAccount('managing_director'));
+  const linked = await request.post(`/api/v1/hr/employees/${employeeId}/link-account`, {
+    headers: { Authorization: `Bearer ${director.accessToken}` },
+    data: { user_id: employee.userId }
+  });
+  expect(linked.status()).toBe(200);
+  await directorPage.close();
+
+  const today = new Date().toISOString().slice(0, 10);
+  const opened = await request.post('/api/v1/hr/onboarding', {
+    headers: employeeHeaders,
+    data: { employee_id: employeeId, start_date: today, probation_end_date: today }
+  });
+  expect(opened.status()).toBe(201);
+  const { id: caseId, tasks: [task] } = await opened.json();
+  const payload = {
+    status: 'completed', evidence_notes: 'Synthetic checklist evidence',
+    expected_updated_at: task.updated_at
+  };
+  const denied = await request.patch(`/api/v1/hr/onboarding/tasks/${task.id}`, {
+    headers: employeeHeaders, data: payload
+  });
+  expect(denied.status()).toBe(403);
+  expect(await denied.json()).toMatchObject({ error_code: 'APP_ERROR' });
+
+  const caseCard = (activePage: Page) => activePage.getByRole('article').filter({ hasText: employeeCode });
+  await page.getByRole('link', { name: 'HR & Workforce', exact: true }).click();
+  await page.getByRole('button', { name: 'Recruitment', exact: true }).click();
+  await expect(caseCard(page)).toContainText('· open');
+  await expect(caseCard(page).getByRole('button', { name: 'Complete task' })).toHaveCount(0);
+
+  const reviewerPage = await browser.newPage();
+  const reviewer = await signIn(reviewerPage, seedAccount('hr_manager'));
+  await reviewerPage.getByRole('link', { name: 'HR & Workforce', exact: true }).click();
+  await reviewerPage.getByRole('button', { name: 'Recruitment', exact: true }).click();
+  const card = caseCard(reviewerPage);
+  await card.getByLabel('Evidence', { exact: true }).first().fill(payload.evidence_notes);
+  await card.getByRole('button', { name: 'Complete task' }).first().click();
+  await expect(card).toContainText('· in_progress');
+  const readback = await request.get(`/api/v1/hr/onboarding/${caseId}`, {
+    headers: { Authorization: `Bearer ${reviewer.accessToken}` }
+  });
+  expect(readback.status()).toBe(200);
+  expect((await readback.json()).tasks[0]).toMatchObject({
+    id: task.id, status: 'completed', completed_by_id: reviewer.userId
+  });
+  await reviewerPage.close();
 });
 
 test('HR extends and confirms probation from a completed onboarding case', async ({

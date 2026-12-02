@@ -1,3 +1,4 @@
+import asyncio
 from datetime import date, timedelta
 from decimal import Decimal
 from io import BytesIO
@@ -8,6 +9,7 @@ from zipfile import ZipFile
 import httpx
 import pytest
 
+from app.config import get_settings
 from app.database import AsyncSessionLocal, check_database, engine
 from app.main import create_app
 from app.models.daily_report import DailyReport
@@ -17,7 +19,10 @@ from app.models.project import Project
 from app.models.project_member import ProjectMember
 from app.models.user import User
 from app.repositories.user_repository import UserRepository
+from app.services.storage_service import minio_client
+from app.tasks.celery_app import celery_app
 from app.tasks.report import generate_excel_export
+from app.utils.exceptions import AppException
 from app.utils.security import utc_now
 from tests.password_fixtures import hash_fixture_password
 from tests.test_blocking_io_offload import pdf_text
@@ -345,6 +350,86 @@ async def test_analytics_summary_and_exports_respect_project_scope() -> None:
             )
             == "92.500"
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("task_name", "export_type"),
+    [
+        ("generate_excel_export", "project-progress"),
+        ("generate_management_export", "management-summary"),
+    ],
+    ids=("xlsx", "pdf"),
+)
+async def test_worker_exports_require_current_actor_and_project_scope(
+    task_name: str, export_type: str
+) -> None:
+    assert await check_database(), "Worker scope verification requires disposable PostgreSQL"
+    admin, _ = await create_user("managing_director")
+    actor, _ = await create_user("group_project_manager")
+    assigned = await create_project(admin)
+    foreign = await create_project(admin)
+    await add_invoice(assigned, Decimal("123.00"))
+    await add_invoice(foreign, Decimal("987.00"))
+    async with AsyncSessionLocal.begin() as session:
+        member = ProjectMember(project_id=assigned.id, user_id=actor.id)
+        session.add(member)
+        await session.flush()
+        membership_id = member.id
+
+    task = celery_app.tasks[task_name]
+
+    async def run(project: Project) -> str:
+        await engine.dispose()
+        return await asyncio.to_thread(
+            task.run, export_type, str(actor.id), {"project_id": str(project.id)}
+        )
+
+    key = await run(assigned)
+    settings = get_settings()
+    client = minio_client(settings)
+    stored = client.get_object(settings.minio_bucket, key)
+    try:
+        content = stored.read()
+    finally:
+        stored.close()
+        stored.release_conn()
+    if export_type == "project-progress":
+        assert xlsx_rows(content)[1:] == [[assigned.name, "25.00", "0", "123.00", "0"]]
+    else:
+        assert content.startswith(b"%PDF-")
+        text = pdf_text(content)
+        assert assigned.name in text and "123.00" in text
+        assert foreign.name not in text and "987.00" not in text
+    objects = {
+        item.object_name for item in client.list_objects(settings.minio_bucket, recursive=True)
+    }
+    assert key in objects
+    with pytest.raises(AppException) as wrong_project:
+        await run(foreign)
+    assert (wrong_project.value.status_code, wrong_project.value.error_code) == (
+        403, "PROJECT_FORBIDDEN"
+    )
+    async with AsyncSessionLocal.begin() as session:
+        (await session.get_one(ProjectMember, membership_id)).deleted_at = utc_now()
+    with pytest.raises(AppException) as revoked:
+        await run(assigned)
+    assert (revoked.value.status_code, revoked.value.error_code) == (403, "PROJECT_FORBIDDEN")
+
+    async with AsyncSessionLocal.begin() as session:
+        (await session.get_one(ProjectMember, membership_id)).deleted_at = None
+        (await session.get_one(User, actor.id)).is_active = False
+    with pytest.raises(ValueError, match="Export actor not found"):
+        await run(assigned)
+    async with AsyncSessionLocal.begin() as session:
+        attached = await session.get_one(User, actor.id)
+        attached.is_active = True
+        attached.deleted_at = utc_now()
+    with pytest.raises(ValueError, match="Export actor not found"):
+        await run(assigned)
+    assert {
+        item.object_name for item in client.list_objects(settings.minio_bucket, recursive=True)
+    } == objects
 
 
 async def add_invoice(

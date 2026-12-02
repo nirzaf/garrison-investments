@@ -848,10 +848,16 @@ print(json.dumps({
   await jobs.getByRole('button', { name: 'Check job status' }).click();
   await expect(jobs).toContainText('dispatch_task_outbox');
 
+  let recoveryOperationReads = 0;
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/v1/support/recovery/sets')) recoveryOperationReads += 1;
+  });
   await openWorkspace(page, 'Recovery');
   const backups = page.getByRole('region', { name: 'Backup and recovery provenance' });
   await backups.getByRole('button', { name: 'Check recovery posture' }).click();
   await expect(backups).toContainText('Overall recovery posture');
+  await expect(page.getByRole('region', { name: 'Backup & Restore' })).toHaveCount(0);
+  expect(recoveryOperationReads).toBe(0);
 
   await openWorkspace(page, 'Settings');
   const config = page.getByRole('region', { name: 'Safe runtime configuration status' });

@@ -20,6 +20,11 @@ const SupportBackupsPanel = lazyWithRetry(() =>
     default: SupportBackupsPanel
   }))
 );
+const SupportRecoverySets = lazyWithRetry(() =>
+  import('./SupportRecoverySets').then(({ SupportRecoverySets }) => ({
+    default: SupportRecoverySets
+  }))
+);
 const SupportBusinessActionReview = lazyWithRetry(() =>
   import('./SupportBusinessActionsPanel').then(({ SupportBusinessActionReview }) => ({
     default: SupportBusinessActionReview
@@ -544,6 +549,9 @@ export function SupportShell({
 
           {section === 'recovery' && (
             <div className="space-y-4">
+              {context?.features.some((item) => item.key === 'recovery_operations' && item.enabled) && (
+                <SupportRecoverySets onExpired={onExpired} />
+              )}
               {caps.includes('backups.read') ? (
                 <div id="tool-backups" tabIndex={-1}>
                   <SupportBackupsPanel onExpired={onExpired} />

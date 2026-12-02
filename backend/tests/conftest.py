@@ -3,6 +3,7 @@
 import json
 from collections import Counter, defaultdict
 from collections.abc import Generator
+from copy import copy
 from functools import cache
 from pathlib import Path
 from re import Pattern
@@ -11,6 +12,7 @@ from typing import Any
 import httpx
 import pytest
 from starlette.routing import compile_path
+from starlette.types import Receive, Scope, Send
 
 # Module test times from both backend reports in CI run 43902036278, rounded
 # to the nearest 100 ms. Keep measured weights for modules above three seconds.
@@ -76,17 +78,18 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 @cache
 def _reviewed_http_cases() -> tuple[
-    dict[str, dict[str, set[int]]], set[str], dict[str, list[tuple[Pattern[str], str]]]
+    dict[str, list[dict[str, Any]]],
+    dict[str, str],
+    dict[str, list[tuple[Pattern[str], str]]],
 ]:
     manifest = json.loads(Path(__file__).with_name("rbac_operation_cases.json").read_text())
-    expectations: dict[str, dict[str, set[int]]] = defaultdict(dict)
+    expectations: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for case in manifest["cases"]:
         if case.get("trace_http"):
-            for operation in case["operations"]:
-                expectations[case["test"]].setdefault(operation, set()).update(
-                    case.get("status_codes", {}).get(operation, [])
-                )
-    registered = set(manifest["inventory"]["http"])
+            expectations[case["test"]].append(case)
+    registered = {
+        operation: entry["handler"] for operation, entry in manifest["inventory"]["http"].items()
+    }
     templates: dict[str, list[tuple[Pattern[str], str]]] = defaultdict(list)
     for operation in sorted(registered, key=lambda entry: (entry.count("{"), -len(entry), entry)):
         method, path = operation.split(" ", 1)
@@ -98,15 +101,22 @@ def _reviewed_http_cases() -> tuple[
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_call(item: pytest.Item) -> Generator[None, Any, Any]:
     expectations, registered, templates = _reviewed_http_cases()
-    expected = expectations.get(item.nodeid) or expectations.get(item.nodeid.split("[", 1)[0])
-    if expected is None:
+    expected = expectations.get(item.nodeid, [])
+    base_node = item.nodeid.partition("[")[0]
+    if base_node != item.nodeid:
+        expected = expected + expectations.get(base_node, [])
+    if not expected:
         return (yield)
 
+    requested = {operation for case in expected for operation in case["operations"]}
+    exact = {
+        operation for case in expected if "scenario" in case for operation in case["operations"]
+    }
     observed: dict[str, set[int]] = defaultdict(set)
+    routed: dict[str, set[tuple[int, str | None]]] = defaultdict(set)
     send = httpx.ASGITransport.handle_async_request
 
     async def observe(transport: httpx.ASGITransport, request: httpx.Request) -> httpx.Response:
-        response = await send(transport, request)
         path = request.url.path
         operation = f"{request.method} {path}"
         if operation not in registered:
@@ -118,17 +128,61 @@ def pytest_runtest_call(item: pytest.Item) -> Generator[None, Any, Any]:
                 ),
                 "",
             )
-        if operation in expected:
+        if operation not in exact:
+            response = await send(transport, request)
+        else:
+            dispatched: Scope = {}
+
+            async def capture_route(scope: Scope, receive: Receive, emit: Send) -> None:
+                # Keep the request's scope so the gateway's actual route and
+                # endpoint can be checked after dispatch, including on errors.
+                nonlocal dispatched
+                dispatched = scope
+                await transport.app(scope, receive, emit)
+
+            traced = copy(transport)
+            traced.app = capture_route
+            response = await send(traced, request)
+            route = dispatched.get("route")
+            endpoint = dispatched.get("endpoint")
+            handler = f"{getattr(endpoint, '__module__', '')}.{getattr(endpoint, '__name__', '')}"
+            effective = dispatched.get("fastapi", {}).get("effective_route_context")
+            route_path = getattr(effective or route, "path_format", None)
+            if (
+                operation.partition(" ")[2] == route_path
+                and handler == registered[operation]
+                and request.method in (getattr(route, "methods", None) or ())
+            ):
+                error = None
+                if response.is_error and "application/json" in response.headers.get(
+                    "content-type", ""
+                ):
+                    await response.aread()
+                    payload = response.json()
+                    if isinstance(payload, dict) and isinstance(payload.get("error_code"), str):
+                        error = payload["error_code"]
+                routed[operation].add((response.status_code, error))
+        if operation in requested:
             observed[operation].add(response.status_code)
         return response
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(httpx.ASGITransport, "handle_async_request", observe)
         result = yield
-    missing = {
-        operation: statuses - observed.get(operation, set())
-        for operation, statuses in expected.items()
-        if operation not in observed or not statuses <= observed[operation]
-    }
-    assert not missing, f"RBAC cases missing their declared HTTP evidence: {missing}"
+    for case in expected:
+        for operation in case["operations"]:
+            statuses = set(case.get("status_codes", {}).get(operation, []))
+            if "scenario" in case:
+                errors = case["scenario"]["error_codes"].get(operation, {})
+                outcomes = {(status, errors.get(str(status))) for status in statuses}
+                actual = routed.get(operation, set())
+                assert actual == outcomes, (
+                    f"RBAC scenario {case['id']} {operation}: "
+                    f"expected {outcomes}, observed {actual}"
+                )
+            else:
+                assert operation in observed and statuses <= observed[operation], (
+                    f"RBAC case {case['id']} missing declared HTTP evidence for {operation}: "
+                    f"expected {statuses}, observed {observed.get(operation, set())}"
+                )
     return result

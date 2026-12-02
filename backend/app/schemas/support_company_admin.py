@@ -107,6 +107,7 @@ class SupportUserActionAvailability(BaseModel):
     allowed: bool
     required_capability: str
     reason: str
+    allowed_role_targets: list[str] | None = None
 
 
 class SupportLinkedCaseSummary(BaseModel):
@@ -396,6 +397,25 @@ class BulkAccountLifecycleCommand(_StrictModel):
         return self
 
 
+class RecoveryOperationCommand(_StrictModel):
+    command_kind: Literal["recovery_operation"]
+    operation: Literal["backup", "restore"]
+    destination_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    backup_set_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    manifest_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    reason_code: CommandReasonCode = "operational_recovery"
+    reason: Annotated[str, StringConstraints(min_length=10, max_length=300)]
+
+    @model_validator(mode="after")
+    def bind_restore_point(self) -> "RecoveryOperationCommand":
+        if self.operation == "restore":
+            if not self.backup_set_id or not self.manifest_sha256:
+                raise ValueError("Confirm the exact backup set and manifest.")
+        elif self.backup_set_id is not None or self.manifest_sha256 is not None:
+            raise ValueError("The runner selects the pending or new backup set.")
+        return self
+
+
 SupportAdminCommandPlanRequest = Annotated[
     CreateBusinessAccountCommand
     | SetAccountStateCommand
@@ -406,7 +426,8 @@ SupportAdminCommandPlanRequest = Annotated[
     | RevokeBusinessSessionCommand
     | UpdateSafeSettingCommand
     | RetrySafeJobCommand
-    | BulkAccountLifecycleCommand,
+    | BulkAccountLifecycleCommand
+    | RecoveryOperationCommand,
     Field(discriminator="command_kind"),
 ]
 

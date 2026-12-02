@@ -230,12 +230,22 @@ roster and evidence.
   checks on decisions, and support immutable versioned reissuance
   (`version_number`, `supersedes_offer_id`, `superseded_by_id`, `superseded_at`)
   via `POST /api/v1/hr/offers/{offer_id}/reissue`.
-  Offer list and detail responses include `allowed_actions` for decisions on the
-  current terms and conversion. Recruitment uses these actions for its controls.
+  Offer list, detail, and mutation responses use `allowed_actions` for decisions
+  on the current terms, conversion, and reissue. **Reissue offer** is available
+  when the application can proceed, the source offer can be superseded, and no
+  other open or accepted offer blocks a replacement. A source with an approved
+  PDF also requires permission to attach a replacement. An eligible expired or
+  declined offer can be reissued. The portal disables submission during refresh
+  and sends the offer timestamp. After a conflict, it reloads the actions and
+  keeps entered values when the same source remains eligible.
   Conversion is available for an accepted offer while its application can proceed
   and the requisition is open with a vacancy. The service checks current state and
-  supplied decision preconditions under the existing locks. After a conflict the
-  portal refreshes the offer before presenting current actions.
+  supplied decision preconditions under the existing locks.
+- **Onboarding checklist.** A reviewer sees **Complete task** when the open
+  case's response permits checklist completion for that reviewer. An employee
+  with HR access can read their linked case through the authorized workspace.
+  Completion requires an independent reviewer and checklist evidence. The
+  portal sends the task timestamp so a reviewer can reload after another update.
 - **Probation.** Set the agreed end date on the direct-hire case or supply the
   approved probation duration when converting an offer. After the checklist is
   complete, start probation from the case. An HR Manager records a reason and

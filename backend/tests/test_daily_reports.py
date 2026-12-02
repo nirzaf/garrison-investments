@@ -1,5 +1,5 @@
 import asyncio
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -19,11 +19,14 @@ from app.models.inventory import (
     StorageLocation,
 )
 from app.models.notification import Notification
+from app.models.project import Project
+from app.models.project_member import ProjectMember
 from app.models.report_export import ReportExport
 from app.models.task_outbox import TaskOutbox
 from app.models.user import User
 from app.repositories.user_repository import UserRepository
-from app.tasks.email import _send_report_email
+from app.tasks.email import _send_report_email, send_report_email
+from app.tasks.maintenance import check_late_reports
 from app.tasks.outbox import _dispatch_task_outbox
 from app.tasks.report import _generate_report_pdf
 from app.utils.security import utc_now
@@ -1557,6 +1560,63 @@ async def test_report_outbox_retries_dispatch_and_reuses_the_export(monkeypatch)
     assert first == second
 
 
+async def test_late_report_worker_notifies_current_assigned_approvers_once(monkeypatch) -> None:
+    assert await check_database(), "Late report worker verification requires disposable PostgreSQL"
+    director, _ = await create_user("operations_director")
+    assigned, _ = await create_user("group_project_manager")
+    revoked, _ = await create_user("group_project_manager")
+    inactive, _ = await create_user("mep_project_manager")
+    supervisor, _ = await create_user("site_supervisor")
+    now = datetime.now(UTC)
+    day = date(2026, 12, 2)
+    monkeypatch.setattr(
+        "app.tasks.maintenance.business_now",
+        lambda: datetime(day.year, day.month, day.day, 11, tzinfo=UTC),
+    )
+    async with AsyncSessionLocal.begin() as session:
+        emails = (director, assigned, revoked, inactive, supervisor)
+        users = {
+            user.email: user for user in await session.scalars(
+                select(User).where(User.email.in_(emails))
+            )
+        }
+        users[inactive].is_active = False
+        projects = [
+            Project(
+                id=uuid4(), code=f"LATE-{uuid4().hex[:8]}", name="Synthetic reporting project",
+                scope_of_work="Synthetic scheduled report check", target_end_date=day,
+                status="active", deleted_at=state, created_by=users[director].id,
+            )
+            for state in (None, now)
+        ]
+        session.add_all(projects)
+        await session.flush()
+        active_id, deleted_id = (project.id for project in projects)
+        session.add_all([
+            ProjectMember(
+                project_id=active_id, user_id=users[email].id,
+                deleted_at=now if email == revoked else None,
+            )
+            for email in (assigned, revoked, inactive, supervisor)
+        ])
+        ids = {email: user.id for email, user in users.items()}
+    await engine.dispose()
+    await asyncio.to_thread(check_late_reports.run)
+    await asyncio.to_thread(check_late_reports.run)
+    async with AsyncSessionLocal() as session:
+        notices = list(await session.scalars(
+            select(Notification).where(
+                Notification.reference_id.in_((active_id, deleted_id)),
+                Notification.title == "Daily report missing",
+            )
+        ))
+    recipients = [notice.user_id for notice in notices]
+    assert {notice.reference_id for notice in notices} == {active_id}
+    assert recipients.count(ids[director]) == recipients.count(ids[assigned]) == 1
+    assert {ids[revoked], ids[inactive], ids[supervisor]}.isdisjoint(recipients)
+    assert len(recipients) == len(set(recipients))
+
+
 async def test_report_email_updates_export_status_when_delivery_succeeds(monkeypatch) -> None:
     await skip_if_database_unavailable()
 
@@ -1612,8 +1672,13 @@ async def test_report_email_updates_export_status_when_delivery_succeeds(monkeyp
 
     monkeypatch.setattr("app.tasks.email.EmailService.send", fake_send)
 
-    assert await _send_report_email(str(export.id)) == "report email sent to 2 recipients"
-    assert await _send_report_email(str(export.id)) == "report email already sent"
+    await engine.dispose()
+    assert await asyncio.to_thread(send_report_email.run, str(export.id)) == (
+        "report email sent to 2 recipients"
+    )
+    assert await asyncio.to_thread(send_report_email.run, str(export.id)) == (
+        "report email already sent"
+    )
     assert sent_payload["recipients"] == ["pm@example.com", "om@example.com"]
 
     async with AsyncSessionLocal() as session:

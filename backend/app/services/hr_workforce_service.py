@@ -531,6 +531,7 @@ class HrWorkforceService:
         "approved": ("issued", "withdrawn"),
         "issued": ("accepted", "declined", "expired", "withdrawn"),
     }
+    _NON_COMPETING_OFFER_STATUSES = ("declined", "withdrawn", "expired", "superseded")
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -1259,7 +1260,7 @@ class HrWorkforceService:
             select(HrOffer.id)
             .where(
                 HrOffer.application_id == application.id,
-                HrOffer.status.notin_(["declined", "withdrawn", "expired", "superseded"]),
+                HrOffer.status.not_in(self._NON_COMPETING_OFFER_STATUSES),
             )
             .limit(1)
         ):
@@ -1354,21 +1355,8 @@ class HrWorkforceService:
             and prior_offer.updated_at != payload.expected_updated_at
         ):
             raise AppException("Review the current offer before reissuing.", status_code=409)
-        if prior_offer.status == "converted" or prior_offer.converted_employee_id is not None:
-            raise AppException(
-                "Converted offers cannot be superseded.",
-                status_code=409,
-                error_code="OFFER_ALREADY_CONVERTED",
-            )
-        if (
-            prior_offer.status in {"superseded", "withdrawn"}
-            or prior_offer.superseded_by_id is not None
-        ):
-            raise AppException(
-                "This offer version cannot be superseded.",
-                status_code=409,
-                error_code="OFFER_SUPERSEDED",
-            )
+        if error := self._offer_reissue_state_error(prior_offer):
+            raise error
         if prior_offer.document_version_id is not None and payload.document_version_id in {
             None,
             prior_offer.document_version_id,
@@ -1385,7 +1373,7 @@ class HrWorkforceService:
             .where(
                 HrOffer.application_id == prior_offer.application_id,
                 HrOffer.id != prior_offer.id,
-                HrOffer.status.notin_(["declined", "withdrawn", "expired", "superseded"]),
+                HrOffer.status.not_in(self._NON_COMPETING_OFFER_STATUSES),
             )
             .limit(1)
         ):
@@ -1450,6 +1438,28 @@ class HrWorkforceService:
     def _offer_is_superseded(offer: HrOffer) -> bool:
         return offer.status == "superseded" or offer.superseded_by_id is not None
 
+    def _offer_reissue_state_error(self, offer: HrOffer) -> AppException | None:
+        if offer.status == "converted" or offer.converted_employee_id is not None:
+            return AppException(
+                "Converted offers cannot be superseded.",
+                status_code=409,
+                error_code="OFFER_ALREADY_CONVERTED",
+            )
+        if self._offer_is_superseded(offer) or offer.status == "withdrawn":
+            return AppException(
+                "This offer version cannot be superseded.",
+                status_code=409,
+                error_code="OFFER_SUPERSEDED",
+            )
+        return None
+
+    @staticmethod
+    def _missing_offer_file_permission(actor: User) -> str | None:
+        for permission in (PERMISSION_HR_DOCUMENTS_MANAGE, PERMISSION_HR_EMPLOYEES_SENSITIVE):
+            if not has_permission(actor, permission):
+                return permission
+        return None
+
     @staticmethod
     def _offer_decision_permitted(actor: User, status: OfferDecisionStatus) -> bool:
         return status != "approved" or has_permission(actor, PERMISSION_HR_EMPLOYEES_SENSITIVE)
@@ -1493,22 +1503,58 @@ class HrWorkforceService:
             )
         return None
 
-    @staticmethod
-    def _offer_listing() -> Select[HrOffer, str, HrRequisition | None, int]:
+    @classmethod
+    def _offer_listing(
+        cls, selection: Select[HrOffer] | None = None
+    ) -> Select[HrOffer, str, HrRequisition | None, int, bool]:
+        has_other_offer: ColumnElement[bool]
+        if selection is None:
+            # A detail read is restricted to one offer by its ID.
+            selected_offer = HrOffer
+            competitor = aliased(HrOffer)
+            open_counts = None
+            has_other_offer = (
+                select(competitor.id)
+                .where(
+                    competitor.application_id == HrOffer.application_id,
+                    competitor.id != HrOffer.id,
+                    competitor.status.not_in(cls._NON_COMPETING_OFFER_STATUSES),
+                )
+                .correlate(HrOffer)
+                .exists()
+            )
+        else:
+            page = selection.cte()
+            selected_offer = aliased(HrOffer, page)
+            # Count only applications in the selected page. The count includes the
+            # selected offer when its own state participates in the conflict check.
+            open_counts = (
+                select(HrOffer.application_id, func.count().label("offer_count"))
+                .where(
+                    HrOffer.application_id.in_(select(page.c.application_id)),
+                    HrOffer.status.not_in(cls._NON_COMPETING_OFFER_STATUSES),
+                )
+                .group_by(HrOffer.application_id)
+                .subquery()
+            )
+            has_other_offer = func.coalesce(open_counts.c.offer_count, 0) > case(
+                (selected_offer.status.not_in(cls._NON_COMPETING_OFFER_STATUSES), 1), else_=0
+            )
         hired = aliased(HrApplication)
         hires = (
             select(func.count(hired.id))
             .where(hired.requisition_id == HrRequisition.id, hired.stage == "hired")
             .scalar_subquery()
         )
-        return (
+        statement = (
             select(
-                HrOffer,
+                selected_offer,
                 HrApplication.stage,
                 HrRequisition,
-                case((HrOffer.status == "accepted", hires), else_=0),
+                case((selected_offer.status == "accepted", hires), else_=0),
+                has_other_offer,
             )
-            .join(HrApplication, HrApplication.id == HrOffer.application_id)
+            .join(HrApplication, HrApplication.id == selected_offer.application_id)
             .outerjoin(
                 HrRequisition,
                 and_(
@@ -1517,6 +1563,11 @@ class HrWorkforceService:
                 ),
             )
         )
+        if open_counts is None:
+            return statement
+        return statement.outerjoin(
+            open_counts, open_counts.c.application_id == selected_offer.application_id
+        ).order_by(selected_offer.created_at.desc(), selected_offer.id.desc())
 
     def _describe_offer(
         self,
@@ -1525,6 +1576,7 @@ class HrWorkforceService:
         application_stage: str,
         requisition: HrRequisition | None,
         hired: int,
+        has_other_offer: bool,
         today: date,
     ) -> OfferResponse:
         response = OfferResponse.model_validate(offer)
@@ -1546,6 +1598,15 @@ class HrWorkforceService:
             is None
         ):
             actions.append("convert")
+        if (
+            not has_other_offer
+            and self._offer_reissue_state_error(offer) is None
+            and (
+                offer.document_version_id is None
+                or self._missing_offer_file_permission(actor) is None
+            )
+        ):
+            actions.append("reissue")
         response.allowed_actions = actions
         return response
 
@@ -1558,26 +1619,28 @@ class HrWorkforceService:
         limit: int = 100,
         offset: int = 0,
     ) -> tuple[list[OfferResponse], int]:
-        stmt = self._offer_listing()
+        page = select(HrOffer)
         count_stmt = select(func.count(HrOffer.id))
         if status:
-            stmt = stmt.where(HrOffer.status == status)
+            page = page.where(HrOffer.status == status)
             count_stmt = count_stmt.where(HrOffer.status == status)
         if application_id is not None:
-            stmt = stmt.where(HrOffer.application_id == application_id)
+            page = page.where(HrOffer.application_id == application_id)
             count_stmt = count_stmt.where(HrOffer.application_id == application_id)
         rows = (
             await self.session.execute(
-                stmt.order_by(HrOffer.created_at.desc(), HrOffer.id.desc())
-                .limit(limit)
-                .offset(offset)
+                self._offer_listing(
+                    page.order_by(HrOffer.created_at.desc(), HrOffer.id.desc())
+                    .limit(limit)
+                    .offset(offset)
+                )
             )
         ).all()
         total = int(await self.session.scalar(count_stmt) or 0)
         today = business_today()
         return [
-            self._describe_offer(actor, offer, stage, requisition, hired, today)
-            for offer, stage, requisition, hired in rows
+            self._describe_offer(actor, offer, stage, requisition, hired, other_offer, today)
+            for offer, stage, requisition, hired, other_offer in rows
         ], total
 
     async def describe_offer(self, offer_id: UUID, actor: User) -> OfferResponse:
@@ -1586,8 +1649,10 @@ class HrWorkforceService:
         ).one_or_none()
         if row is None:
             raise NotFoundException("Offer")
-        offer, stage, requisition, hired = row
-        return self._describe_offer(actor, offer, stage, requisition, hired, business_today())
+        offer, stage, requisition, hired, other_offer = row
+        return self._describe_offer(
+            actor, offer, stage, requisition, hired, other_offer, business_today()
+        )
 
     async def get_offer(self, offer_id: UUID) -> HrOffer:
         offer = await self.session.get(HrOffer, offer_id)
@@ -1598,9 +1663,8 @@ class HrWorkforceService:
     async def _offer_document_version(
         self, version_id: UUID, application: HrApplication, actor: User, *, attaching: bool = False
     ) -> tuple[HrDocument, HrDocumentVersion]:
-        for permission in (PERMISSION_HR_DOCUMENTS_MANAGE, PERMISSION_HR_EMPLOYEES_SENSITIVE):
-            if not has_permission(actor, permission):
-                raise PermissionDeniedException(permission)
+        if permission := self._missing_offer_file_permission(actor):
+            raise PermissionDeniedException(permission)
         statement = (
             select(HrDocument, HrDocumentVersion)
             .join(HrDocumentVersion, HrDocumentVersion.document_id == HrDocument.id)
@@ -1747,7 +1811,7 @@ class HrWorkforceService:
                 select(HrOnboardingCase).where(HrOnboardingCase.offer_id == offer.id)
             )
             if existing:
-                return await self._serialize_onboarding_case(existing)
+                return await self._serialize_onboarding_case(existing, actor)
         if offer.status != "accepted":
             raise AppException(
                 "Only accepted offers can be converted to an employee and onboarding case.",
@@ -1865,7 +1929,7 @@ class HrWorkforceService:
                 status_code=409,
                 error_code="EMPLOYEE_CONFLICT",
             ) from exc
-        return await self._serialize_onboarding_case(case)
+        return await self._serialize_onboarding_case(case, actor)
 
     async def _hired_headcount(self, requisition_id: UUID) -> int:
         return int(
@@ -1952,7 +2016,7 @@ class HrWorkforceService:
             entity_id=case.id,
         )
         await self._commit_and_refresh(case)
-        return await self._serialize_onboarding_case(case)
+        return await self._serialize_onboarding_case(case, actor)
 
     async def list_onboarding_cases(
         self,
@@ -1980,14 +2044,18 @@ class HrWorkforceService:
             )
         )
         total = int(await self.session.scalar(count_stmt) or 0)
-        return [await self._serialize_onboarding_case(c) for c in cases], total
+        return await self._describe_onboarding_cases(cases, actor), total
 
     async def get_onboarding_case(self, case_id: UUID, actor: User) -> OnboardingCaseResponse:
         ensure_permission(actor, PERMISSION_HR_ONBOARDING_MANAGE)
         case = await self.session.get(HrOnboardingCase, case_id)
         if case is None:
             raise NotFoundException("Onboarding case")
-        return await self._serialize_onboarding_case(case)
+        return await self._serialize_onboarding_case(case, actor)
+
+    @staticmethod
+    def _is_own_onboarding(employee_user_id: UUID | None, actor: User) -> bool:
+        return employee_user_id == actor.id
 
     async def update_onboarding_task(
         self, task_id: UUID, payload: OnboardingTaskUpdateRequest, actor: User
@@ -2017,7 +2085,7 @@ class HrWorkforceService:
             )
         if payload.status in {"completed", "waived"}:
             employee = await self._require_employee(case.employee_id)
-            if employee.user_id == actor.id:
+            if self._is_own_onboarding(employee.user_id, actor):
                 raise AppException(
                     "Employees cannot approve their own onboarding tasks.", status_code=403
                 )
@@ -2055,46 +2123,60 @@ class HrWorkforceService:
             new_values={"status": task.status},
         )
         await self._commit_and_refresh(task, case)
-        return await self._serialize_onboarding_case(case)
+        return await self._serialize_onboarding_case(case, actor)
 
-    async def _serialize_onboarding_case(self, case: HrOnboardingCase) -> OnboardingCaseResponse:
-        employee_state = None
-        if case.probation_end_date:
-            employee_state = (
-                await self.session.execute(
-                    select(
-                        HrEmployee.employment_status,
-                        HrEmployee.record_revision,
-                        HrEmployee.employment_category,
-                        HrEmployee.full_name,
-                    ).where(HrEmployee.id == case.employee_id, HrEmployee.deleted_at.is_(None))
+    async def _serialize_onboarding_case(
+        self, case: HrOnboardingCase, actor: User
+    ) -> OnboardingCaseResponse:
+        return (await self._describe_onboarding_cases([case], actor))[0]
+
+    async def _describe_onboarding_cases(
+        self, cases: list[HrOnboardingCase], actor: User
+    ) -> list[OnboardingCaseResponse]:
+        responses = []
+        can_manage = has_permission(actor, PERMISSION_HR_ONBOARDING_MANAGE)
+        # The legacy list accepts no limit. Keep bind counts bounded even there.
+        for offset in range(0, len(cases), 100):
+            batch = cases[offset:offset + 100]
+            employees = await self.session.execute(
+                select(
+                    HrEmployee.id,
+                    HrEmployee.user_id,
+                    HrEmployee.employment_status,
+                    HrEmployee.record_revision,
+                    HrEmployee.employment_category,
+                    HrEmployee.full_name,
+                ).where(
+                    HrEmployee.id.in_({case.employee_id for case in batch}),
+                    HrEmployee.deleted_at.is_(None),
                 )
-            ).one_or_none()
-        tasks = list(
-            await self.session.scalars(
-                select(HrOnboardingTask)
-                .where(HrOnboardingTask.onboarding_case_id == case.id)
-                .order_by(HrOnboardingTask.code.asc())
             )
-        )
-        return OnboardingCaseResponse(
-            id=case.id,
-            employee_id=case.employee_id,
-            offer_id=case.offer_id,
-            status=case.status,
-            start_date=case.start_date,
-            probation_end_date=case.probation_end_date,
-            employee_name=employee_state[3] if employee_state else None,
-            employee_status=employee_state[0] if employee_state else None,
-            employee_revision=employee_state[1] if employee_state else None,
-            employee_category=employee_state[2] if employee_state else None,
-            owner_user_id=case.owner_user_id,
-            completion_notes=case.completion_notes,
-            completed_at=case.completed_at,
-            tasks=[OnboardingTaskResponse.model_validate(t) for t in tasks],
-            created_at=case.created_at,
-            updated_at=case.updated_at,
-        )
+            employee_by_id = {row.id: row for row in employees}
+            tasks: dict[UUID, list[OnboardingTaskResponse]] = {case.id: [] for case in batch}
+            for task in await self.session.scalars(
+                select(HrOnboardingTask)
+                .where(HrOnboardingTask.onboarding_case_id.in_(tasks))
+                .order_by(HrOnboardingTask.code.asc())
+            ):
+                tasks[task.onboarding_case_id].append(OnboardingTaskResponse.model_validate(task))
+            for onboarding_case in batch:
+                employee = employee_by_id.get(onboarding_case.employee_id)
+                probation = employee if onboarding_case.probation_end_date else None
+                response = OnboardingCaseResponse.model_validate(onboarding_case)
+                response.tasks = tasks[onboarding_case.id]
+                response.can_complete_tasks = (
+                    can_manage
+                    and onboarding_case.status != "completed"
+                    and employee is not None
+                    and not self._is_own_onboarding(employee.user_id, actor)
+                )
+                if probation is not None:
+                    response.employee_name = probation.full_name
+                    response.employee_status = probation.employment_status
+                    response.employee_revision = probation.record_revision
+                    response.employee_category = probation.employment_category
+                responses.append(response)
+        return responses
 
     # --- HR Document Vault & Compliance (HR-010, HR-011) ---
 

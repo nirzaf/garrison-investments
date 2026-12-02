@@ -52,6 +52,7 @@ from app.services.project_service import PROJECT_STATUSES, READ_ONLY_STATUSES
 from app.services.support_admin_policy import (
     TECHNICAL_COMMAND_POLICY,
     resolve_support_actor_context,
+    role_change_requires_other_director,
 )
 from app.services.support_directory import _EVENTS, _masked_email
 from app.services.support_identity import support_session_deadline
@@ -377,20 +378,18 @@ async def read_company_user_profile(
                 "Sign-in lock can be cleared with fresh passkey proof.",
             )
 
+        role_targets = []
         if not can_assign_access:
-            role_allowed, role_reason = (
-                False,
-                "Missing operator capability 'company.access.assign'.",
-            )
-        elif user.is_active and user.role in COMPANY_RESOURCE_ROLES and not has_other_director:
-            role_allowed, role_reason = (
-                False,
-                "Cannot demote the last active, unlocked director account (anti-lockout policy).",
-            )
+            role_reason = "Missing operator capability 'company.access.assign'."
         else:
-            role_allowed, role_reason = (
-                True,
-                "Role can be changed within the fixed 10-role business ceiling.",
+            role_targets = sorted(
+                target for target in BUSINESS_ROLES
+                if target != user.role
+                and (has_other_director or not role_change_requires_other_director(user, target))
+            )
+            role_reason = (
+                "Role can be changed within the fixed 10-role business ceiling."
+                if has_other_director else "This account must retain a director role."
             )
 
         if not can_assign_access:
@@ -466,9 +465,10 @@ async def read_company_user_profile(
             SupportUserActionAvailability(
                 action_kind="change_business_role",
                 label="Change business role",
-                allowed=role_allowed,
+                allowed=bool(role_targets),
                 required_capability="company.access.assign",
                 reason=role_reason,
+                allowed_role_targets=role_targets,
             ),
             SupportUserActionAvailability(
                 action_kind="change_project_membership",

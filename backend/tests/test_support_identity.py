@@ -55,8 +55,10 @@ def enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.services.support_identity.get_settings", lambda: settings)
 
 
-async def seed_operator() -> tuple[UUID, bytes, ec.EllipticCurvePrivateKey]:
-    operator_id = uuid4()
+async def seed_operator(
+    operator_id: UUID | None = None,
+) -> tuple[UUID, bytes, ec.EllipticCurvePrivateKey]:
+    operator_id = operator_id or uuid4()
     private_key = ec.generate_private_key(ec.SECP256R1())
     credential_id = uuid4().bytes
     key = private_key.public_key().public_numbers()

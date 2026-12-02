@@ -23,6 +23,7 @@ from app.models.support_identity import (
     SupportSession,
 )
 from app.models.support_registration import SupportBootstrap
+from app.models.user import User
 from app.schemas.support_company_admin import (
     SupportCompanyContextRead,
     SupportCredentialSummary,
@@ -35,10 +36,19 @@ from app.schemas.support_company_admin import (
 from app.services.support_identity import SupportIdentity, _digest, support_session_deadline
 from app.services.support_overview import execute_oversight_read
 from app.utils.exceptions import AppException, PermissionDeniedException
+from app.utils.permissions import COMPANY_RESOURCE_ROLES
 from app.utils.security import utc_now
 
 POLICY_VERSION = "2026-11-v1"
 _GIT_SHA_RE = re.compile(r"^[a-f0-9]{40}$")
+
+
+def role_change_requires_other_director(target: User, requested_role: str) -> bool:
+    return (
+        target.is_active
+        and target.role in COMPANY_RESOURCE_ROLES
+        and requested_role not in COMPANY_RESOURCE_ROLES
+    )
 
 
 @dataclass(frozen=True)
@@ -146,6 +156,14 @@ TECHNICAL_COMMAND_POLICY: dict[str, CommandPolicyRule] = {
         allows_protected_targets_solo=True,
         protected_target_note="Validates up to 25 explicit accounts with per-item anti-lockout.",
     ),
+    "recovery_operation": CommandPolicyRule(
+        command_kind="recovery_operation",
+        label="Back up or restore a recovery set",
+        required_capability="backups.read",
+        requires_action_passkey=True,
+        allows_protected_targets_solo=True,
+        protected_target_note="Limited to the configured sole operator and an isolated restore.",
+    ),
 }
 
 
@@ -225,6 +243,14 @@ class SupportActorContext:
     capabilities: frozenset[str]
     request_id: str
     session_expires_at: datetime
+
+
+def can_run_recovery(ctx: SupportActorContext) -> bool:
+    return (
+        ctx.authorization_mode == "single_owner"
+        and ctx.operator_id == get_settings().support_recovery_operator_id
+        and "backups.read" in ctx.capabilities
+    )
 
 
 async def resolve_support_actor_context(
@@ -480,6 +506,15 @@ async def read_company_context(
             ),
         ),
     ]
+    if can_run_recovery(ctx):
+        features.append(
+            _cap_feature(
+                "recovery_operations",
+                "Backup & Restore",
+                "backups.read",
+                "Passkey-confirmed SharePoint backup and isolated restore.",
+            )
+        )
     now = utc_now()
     if support_session_deadline(active) <= now:
         raise AppException(

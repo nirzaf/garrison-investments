@@ -41,6 +41,7 @@ from app.schemas.support_company_admin import (
     ChangeBusinessRoleCommand,
     ChangeProjectMembershipCommand,
     CreateBusinessAccountCommand,
+    RecoveryOperationCommand,
     RequestAccountRecoveryCommand,
     RetrySafeJobCommand,
     RevokeBusinessSessionCommand,
@@ -59,6 +60,7 @@ from app.services.support_admin_policy import (
     TECHNICAL_COMMAND_POLICY,
     SupportActorContext,
     resolve_support_actor_context,
+    role_change_requires_other_director,
     validate_safe_setting_value,
 )
 from app.services.support_custody import _CUSTODY_LOCK
@@ -68,6 +70,15 @@ from app.services.support_identity import (
     SupportIdentity,
     _digest,
     support_session_deadline,
+)
+from app.services.support_recovery_sets import (
+    RECOVERY_COMMAND,
+    latest_operation,
+    operation_busy,
+    operation_claimed,
+    recovery_operator,
+    recovery_selection,
+    wake_recovery_runner,
 )
 from app.tasks.outbox import (
     MAX_NOTIFICATION_EMAIL_ATTEMPTS,
@@ -178,6 +189,8 @@ class SupportAdminCommands:
         rule = TECHNICAL_COMMAND_POLICY.get(command.command_kind)
         if rule is None or rule.required_capability not in ctx.capabilities:
             raise NotFoundException("Administrative command")
+        if command.command_kind == RECOVERY_COMMAND:
+            recovery_operator(ctx)
         now = utc_now()
         if command.status == "planned" and command.expires_at <= now:
             command.status = "expired"
@@ -207,7 +220,11 @@ class SupportAdminCommands:
         rule = TECHNICAL_COMMAND_POLICY.get(payload.command_kind)
         if rule is None:
             raise _denied()
-        touches_users = payload.command_kind not in {"update_safe_setting", "retry_safe_job"}
+        touches_users = payload.command_kind not in {
+            "update_safe_setting",
+            "retry_safe_job",
+            RECOVERY_COMMAND,
+        }
         await self._lock_hierarchy(touches_users=touches_users)
         ctx, _, active = await resolve_support_actor_context(
             self.session,
@@ -217,6 +234,8 @@ class SupportAdminCommands:
             required_capability=rule.required_capability,
             require_csrf=True,
         )
+        if isinstance(payload, RecoveryOperationCommand):
+            recovery_operator(ctx)
 
         canonical_request = payload.model_dump(mode="json", exclude={"reason"})
         request_sha256 = _digest(
@@ -427,6 +446,20 @@ class SupportAdminCommands:
         active.last_seen_at = now
         await self.session.commit()
 
+        if command.command_kind == RECOVERY_COMMAND and not wake_recovery_runner():
+            current = await self.session.get(
+                SupportAdminCommand, command.id, with_for_update=True, populate_existing=True
+            )
+            if (
+                current
+                and current.status == "delivery_pending"
+                and not await operation_claimed(self.session, current.id)
+            ):
+                current.status = "delivery_failed"
+                current.result_json = {"stage": "queued", "failed": True}
+                self._audit(current.id, ctx.operator_id, "delivery_updated", request_id)
+            await self.session.commit()
+
         if post_commit_mail is not None:
             await self._deliver_post_commit_mail(
                 command.id, ctx.operator_id, request_id, post_commit_mail
@@ -455,6 +488,8 @@ class SupportAdminCommands:
         rule = TECHNICAL_COMMAND_POLICY.get(command.command_kind)
         if rule is None or rule.required_capability not in ctx.capabilities:
             raise _denied()
+        if command.command_kind == RECOVERY_COMMAND:
+            recovery_operator(ctx)
         if command.status != "planned" or command.expires_at <= utc_now():
             raise _stale()
         return command
@@ -475,6 +510,25 @@ class SupportAdminCommands:
     async def _build_plan_details(
         self, ctx: SupportActorContext, payload: SupportAdminCommandPlanRequest
     ) -> dict[str, Any]:
+        if isinstance(payload, RecoveryOperationCommand):
+            destination, point = recovery_selection(ctx, payload)
+            return {
+                "target_user_id": None,
+                "target_revision": None,
+                "project_id": None,
+                "project_revision": None,
+                "before": {"operation": payload.operation},
+                "after": {
+                    "destination": destination.label,
+                    "backup_set_id": point.backup_set_id if point else None,
+                    "manifest_sha256": point.manifest_sha256 if point else None,
+                },
+                "effects": [
+                    "isolated_restore" if point else "bounded_writer_pause_and_signed_publication"
+                ],
+                "denied_conditions": [],
+                "binding": {"destination_sha256": destination.sha256},
+            }
         if isinstance(payload, CreateBusinessAccountCommand):
             role = validate_role(payload.role)
             if role not in BUSINESS_ROLES:
@@ -626,9 +680,7 @@ class SupportAdminCommands:
             if target.role == new_role:
                 raise _stale("The target account already holds that business role.")
             if (
-                target.is_active
-                and target.role in COMPANY_RESOURCE_ROLES
-                and new_role not in COMPANY_RESOURCE_ROLES
+                role_change_requires_other_director(target, new_role)
                 and not await self.users.has_other_usable_director(target.id)
             ):
                 raise AppException(
@@ -1132,6 +1184,18 @@ class SupportAdminCommands:
     ) -> None:
         raw_req = (command.payload_json or {}).get("request", {})
         kind = command.command_kind
+        if kind == RECOVERY_COMMAND:
+            recovery_selection(
+                ctx, RecoveryOperationCommand.model_validate({**raw_req, "reason": command.reason})
+            )
+            prior = await latest_operation(self.session, ctx.operator_id)
+            if prior and await operation_busy(self.session, prior):
+                raise AppException(
+                    "A recovery operation is already pending or running.",
+                    status_code=409,
+                    error_code="SUPPORT_RECOVERY_BUSY",
+                )
+            return
         if kind == "create_business_account":
             email_lower = str(raw_req.get("email", "")).lower().strip()
             code_clean = str(raw_req.get("employee_code", "")).strip()
@@ -1219,6 +1283,12 @@ class SupportAdminCommands:
         raw_req = (command.payload_json or {}).get("request", {})
         raw_with_reason = {**raw_req, "reason": command.reason}
         kind = command.command_kind
+        if kind == RECOVERY_COMMAND:
+            await self._verify_live_preconditions(ctx, command)
+            command.status = "delivery_pending"
+            command.result_json = {"stage": "queued"}
+            command.completed_at = now
+            return None
 
         if kind == "create_business_account":
             parsed = CreateBusinessAccountCommand.model_validate(raw_with_reason)
@@ -1369,9 +1439,7 @@ class SupportAdminCommands:
             if target.role == new_role:
                 raise _stale()
             if (
-                target.is_active
-                and target.role in COMPANY_RESOURCE_ROLES
-                and new_role not in COMPANY_RESOURCE_ROLES
+                role_change_requires_other_director(target, new_role)
                 and not await self.users.has_other_usable_director(target.id)
             ):
                 raise AppException(

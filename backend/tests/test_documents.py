@@ -5,14 +5,17 @@ from threading import Event
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 from fastapi import UploadFile
-from sqlalchemy import select, update
+from minio import Minio
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import AsyncSessionLocal, engine
+from app.main import create_app
 from app.models.activity_log import ActivityLog
 from app.models.document import Document, DocumentVersion
 from app.models.document_archive import (
@@ -23,6 +26,7 @@ from app.models.document_archive import (
 from app.models.idempotency_record import IdempotencyRecord
 from app.models.notification import Notification
 from app.models.project import Project
+from app.models.project_member import ProjectMember
 from app.models.user import User
 from app.repositories.document_repository import DocumentRepository
 from app.services import storage_service
@@ -59,6 +63,92 @@ def frontend_base_url(monkeypatch):
 
 def pdf_bytes(label: str = "doc") -> bytes:
     return f"%PDF-1.4\n1 0 obj<<>>endobj\n% {label}\n%%EOF".encode()
+
+
+async def test_document_stream_rechecks_membership_before_emitting_next_chunk(monkeypatch):
+    await skip_if_database_unavailable()
+    chunk = storage_service.CONTENT_CHUNK_SIZE
+    contents = pdf_bytes("stream first chunk") + b"a" * chunk + b"last protected fragment"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(), raise_app_exceptions=False),
+        base_url="http://testserver",
+    ) as client:
+        team = await setup_project_team(client)
+        director = {"Authorization": f"Bearer {team['op_token']}"}
+        assigned = {"Authorization": f"Bearer {team['manager_token']}"}
+        identity = await client.get("/api/v1/auth/me", headers=assigned)
+        assert identity.status_code == 200
+        manager_id = UUID(identity.json()["id"])
+        reviewer = await create_user("managing_director")
+        review_token = await login_for_token(client, *reviewer)
+        uploaded = await client.post(
+            "/api/v1/documents", headers=director,
+            data={
+                "title": "Synthetic streaming evidence", "document_type": "wir",
+                "project_id": team["project_id"], "classification": "operational",
+            },
+            files={"file": ("stream.pdf", contents, "application/pdf")},
+        )
+        assert uploaded.status_code == 201
+        document_id = uploaded.json()["id"]
+        version_id = uploaded.json()["versions"][0]["id"]
+        base = f"/api/v1/documents/{document_id}"
+        approved = await client.post(
+            f"{base}/versions/{version_id}/approve", json={"comments": "Synthetic review"},
+            headers={"Authorization": f"Bearer {review_token}"},
+        )
+        assert approved.status_code == 200
+        path = f"{base}/download/content?version_id={version_id}"
+        authorized = await client.get(path, headers=assigned)
+        assert authorized.status_code == 200 and authorized.content == contents
+        partial = await client.get(path, headers={**assigned, "Range": "bytes=0-31"})
+        assert partial.status_code == 206 and partial.content == contents[:32]
+        assert partial.headers["content-range"] == f"bytes 0-31/{len(contents)}"
+        assert partial.headers["cache-control"] == "private, no-store"
+
+        entered, release = Event(), Event()
+        read_object = Minio.get_object
+
+        def gated_read(storage, bucket, object_name, *, offset=0, **kwargs):
+            if offset == chunk:
+                entered.set()
+                if not release.wait(5):
+                    raise RuntimeError("Synthetic membership revocation did not finish")
+            return read_object(storage, bucket, object_name, offset=offset, **kwargs)
+
+        monkeypatch.setattr(Minio, "get_object", gated_read)
+        transfer = asyncio.create_task(client.get(path, headers=assigned))
+        try:
+            assert await asyncio.to_thread(entered.wait, 5)
+            async with AsyncSessionLocal.begin() as session:
+                member = await session.scalar(select(ProjectMember).where(
+                    ProjectMember.project_id == UUID(team["project_id"]),
+                    ProjectMember.user_id == manager_id,
+                    ProjectMember.deleted_at.is_(None),
+                ))
+                assert member is not None
+                member.deleted_at = utc_now()
+        finally:
+            release.set()
+            response = await transfer
+
+        assert response.status_code == 200  # Headers precede the streamed body.
+        assert response.content == contents[:chunk]
+        assert response.headers["content-length"] == str(len(contents))
+
+        def reject_storage(*_args, **_kwargs):
+            pytest.fail("Revoked access must be denied before storage I/O")
+
+        monkeypatch.setattr(Minio, "stat_object", reject_storage)
+        monkeypatch.setattr(Minio, "get_object", reject_storage)
+        denied = await client.get(path, headers=assigned)
+        assert denied.status_code == 404 and denied.json()["error_code"] == "DOCUMENT_NOT_FOUND"
+        async with AsyncSessionLocal() as session:
+            count = await session.scalar(select(func.count()).select_from(ActivityLog).where(
+                ActivityLog.action == "documents.downloaded",
+                ActivityLog.entity_id == UUID(document_id), ActivityLog.user_id == manager_id,
+            ))
+            assert count == 3  # Full, range, and the admitted prefix of the interrupted response.
 
 
 async def test_document_upload_approval_versioning_and_superseded_download() -> None:

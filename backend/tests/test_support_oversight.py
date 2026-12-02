@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -13,7 +14,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import DBAPIError
 
 from app.config import Settings, get_settings
-from app.database import AsyncSessionLocal
+from app.database import AsyncSessionLocal, engine
 from app.models.activity_log import ActivityLog
 from app.models.approval import Approval
 from app.models.auth import AuthOtpChallenge
@@ -51,7 +52,7 @@ from app.models.task_outbox import TaskOutbox
 from app.models.user import User
 from app.services.email_service import EmailDeliveryError
 from app.services.support_overview import suppress_small_cell_buckets
-from app.tasks.support_recovery import _portal_origin, dispatch_recovery_deliveries
+from app.tasks.support_recovery import _portal_origin, dispatch_support_recovery_deliveries
 from app.utils.permissions import ROLE_SITE_SUPERVISOR
 from app.utils.recovery_destination import (
     recovery_destination_digest,
@@ -1097,13 +1098,19 @@ async def test_production_recovery_delivery_gate_and_nonsecret_outcome_notices(
 
     monkeypatch.setattr("app.tasks.support_recovery.EmailService.send", fake_send)
 
+    async def dispatch_pending() -> int:
+        await engine.dispose()
+        return await asyncio.to_thread(dispatch_support_recovery_deliveries.run)
+
     # Case A: disabled in production dispatches 0; enabling approved_prod accepts `a_a` cleanly.
     t_a, a_a, otp_a = await seed_pending_delivery(f"user-a-{uuid4().hex[:6]}@example.com")
     monkeypatch.setattr("app.tasks.support_recovery.get_settings", lambda: disabled_prod)
     monkeypatch.setattr("app.services.support_business_actions.get_settings", lambda: approved_prod)
-    assert await dispatch_recovery_deliveries() == 0
+    assert await dispatch_pending() == 0
     monkeypatch.setattr("app.tasks.support_recovery.get_settings", lambda: approved_prod)
-    assert await dispatch_recovery_deliveries() == 1
+    assert await dispatch_pending() == 1
+    assert await dispatch_pending() == 0
+    assert len(sent_calls) == 1
     async with AsyncSessionLocal() as session:
         deliv_a = await session.get(SupportRecoveryDelivery, a_a)
         assert deliv_a is not None and deliv_a.status == "accepted"
@@ -1133,7 +1140,7 @@ async def test_production_recovery_delivery_gate_and_nonsecret_outcome_notices(
         "app.services.support_business_actions.get_settings", lambda: conflict_settings
     )
     before_conflict_calls = len(sent_calls)
-    await dispatch_recovery_deliveries()
+    await dispatch_pending()
     async with AsyncSessionLocal() as session:
         deliv_b = await session.get(SupportRecoveryDelivery, a_b)
         assert deliv_b is not None and deliv_b.status == "cancelled"
@@ -1154,7 +1161,7 @@ async def test_production_recovery_delivery_gate_and_nonsecret_outcome_notices(
         raise EmailDeliveryError("SMTP timeout")
 
     monkeypatch.setattr("app.tasks.support_recovery.EmailService.send", failing_then_alert)
-    await dispatch_recovery_deliveries()
+    await dispatch_pending()
     async with AsyncSessionLocal() as session:
         deliv_c = await session.get(SupportRecoveryDelivery, a_c)
         assert deliv_c is not None and deliv_c.status == "unknown"

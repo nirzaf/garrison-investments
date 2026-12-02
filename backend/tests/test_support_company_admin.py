@@ -889,6 +889,49 @@ async def test_command_lifecycle_create_role_membership_sessions_recovery_and_im
             )
             assert bulk_both_directors.status_code == 409
             assert bulk_both_directors.json()["error_code"] == "LAST_ACCESS_MANAGER_REQUIRED"
+
+            async with AsyncSessionLocal.begin() as db:
+                (await db.get_one(User, director_b)).is_active = False
+            try:
+                profile = await owner_client.get(f"{API}/company/users/{director_a}")
+                assert profile.status_code == 200
+                actions = {
+                    item["action_kind"]: item for item in profile.json()["available_actions"]
+                }
+                assert actions["set_account_state"]["allowed"] is False
+                target_role = profile.json()["role"]
+                lateral_role = (
+                    "operations_director"
+                    if target_role == "managing_director"
+                    else "managing_director"
+                )
+                plan = {
+                    "command_kind": "change_business_role",
+                    "target_user_id": str(director_a),
+                    "expected_user_revision": profile.json()["access_revision"],
+                    "reason_code": "role_adjustment",
+                    "reason": "Synthetic role review preserves a usable director.",
+                }
+                demotion = await owner_client.post(
+                    f"{API}/company/commands/plan", headers={"Idempotency-Key": str(uuid4())},
+                    json={**plan, "new_role": "site_supervisor"},
+                )
+                assert demotion.status_code == 409
+                assert demotion.json()["error_code"] == "LAST_ACCESS_MANAGER_REQUIRED"
+                lateral = await owner_client.post(
+                    f"{API}/company/commands/plan", headers={"Idempotency-Key": str(uuid4())},
+                    json={**plan, "new_role": lateral_role},
+                )
+                assert lateral.status_code == 201
+                assert actions["change_business_role"]["allowed"] is True
+                assert actions["change_business_role"]["allowed_role_targets"] == [lateral_role]
+                async with AsyncSessionLocal() as db:
+                    unchanged = await db.get_one(User, director_a)
+                    assert unchanged.role == target_role and unchanged.is_active
+                    assert unchanged.access_revision == profile.json()["access_revision"]
+            finally:
+                async with AsyncSessionLocal.begin() as db:
+                    (await db.get_one(User, director_b)).is_active = True
         finally:
             if other_director_ids:
                 async with AsyncSessionLocal() as db:

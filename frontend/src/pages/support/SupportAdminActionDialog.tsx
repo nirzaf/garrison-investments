@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 
 import type { components, paths } from '../../api/schema';
 import { supportPasskey, supportPost, supportRequest } from '../../api/support';
@@ -26,7 +26,8 @@ export function SupportAdminActionDialog({
   buildRequest,
   onExpired,
   onCompleted,
-  onCancel
+  onCancel,
+  confirmation
 }: {
   title: string;
   description: string;
@@ -34,15 +35,17 @@ export function SupportAdminActionDialog({
   onExpired: () => void;
   onCompleted: (receipt: CommandRead) => void;
   onCancel: () => void;
+  confirmation?: { previewLabel: string; details: (plan: CommandRead) => ReactNode };
 }) {
   const [planned, setPlanned] = useState<CommandRead | null>(null);
   const [receipt, setReceipt] = useState<CommandRead | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const planKeyRef = useRef<{ payload: string; key: string } | null>(null);
+  const inFlight = useRef(false);
 
   async function requestPreview() {
-    if (pending) return;
+    if (inFlight.current) return;
     const payload = buildRequest();
     if (!payload) {
       setError(
@@ -54,6 +57,7 @@ export function SupportAdminActionDialog({
     const idempotencyKey =
       planKeyRef.current?.payload === serialized ? planKeyRef.current.key : crypto.randomUUID();
     planKeyRef.current = { payload: serialized, key: idempotencyKey };
+    inFlight.current = true;
     setPending(true);
     setError('');
     try {
@@ -77,12 +81,14 @@ export function SupportAdminActionDialog({
     } catch {
       setError('The server could not prepare the command preview. Try again.');
     } finally {
+      inFlight.current = false;
       setPending(false);
     }
   }
 
   async function confirmAndExecute() {
-    if (!planned || pending) return;
+    if (!planned || inFlight.current) return;
+    inFlight.current = true;
     setPending(true);
     setError('');
     try {
@@ -142,6 +148,7 @@ export function SupportAdminActionDialog({
         'Passkey verification or command execution was interrupted. Check the command status or try again.'
       );
     } finally {
+      inFlight.current = false;
       setPending(false);
     }
   }
@@ -154,7 +161,7 @@ export function SupportAdminActionDialog({
           <p className="text-xs text-theme-text-secondary">{description}</p>
         </div>
         <button type="button" className={buttonClass} disabled={pending} onClick={onCancel}>
-          Close
+          {confirmation ? 'Cancel' : 'Close'}
         </button>
       </div>
 
@@ -196,42 +203,50 @@ export function SupportAdminActionDialog({
           aria-label="Command preview"
           className="space-y-3 rounded border border-theme-border p-3 text-xs"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold">Review planned change before passkey confirmation</span>
-            <span className="font-mono text-[11px] text-theme-text-secondary">
-              Policy {planned.policy_version} · Mode: {planned.authorization_mode}
-            </span>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <div className="rounded border border-theme-border p-2">
-              <p className="font-medium text-theme-text-secondary">Current state (Before)</p>
-              <pre className="mt-1 overflow-x-auto font-mono text-[11px]">
-                {JSON.stringify(planned.before, null, 2)}
-              </pre>
-            </div>
-            <div className="rounded border border-theme-border p-2">
-              <p className="font-medium text-theme-text-secondary">Proposed state (After)</p>
-              <pre className="mt-1 overflow-x-auto font-mono text-[11px]">
-                {JSON.stringify(planned.after, null, 2)}
-              </pre>
-            </div>
-          </div>
-          <div>
-            <p className="font-medium">Consequences & boundaries:</p>
-            <ul className="mt-1 list-disc pl-5 space-y-0.5">
-              {planned.effects.map((effect) => (
-                <li key={effect}>{effect.replace(/_/g, ' ')}</li>
-              ))}
-              {planned.denied_conditions.map((cond) => (
-                <li key={cond} className="text-theme-text-secondary">
-                  {cond}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <p className="font-mono text-[11px] text-theme-text-secondary break-all">
-            Plan digest: {planned.plan_sha256}
-          </p>
+          {confirmation ? (
+            confirmation.details(planned)
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold">
+                  Review planned change before passkey confirmation
+                </span>
+                <span className="font-mono text-[11px] text-theme-text-secondary">
+                  Policy {planned.policy_version} · Mode: {planned.authorization_mode}
+                </span>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="rounded border border-theme-border p-2">
+                  <p className="font-medium text-theme-text-secondary">Current state (Before)</p>
+                  <pre className="mt-1 overflow-x-auto font-mono text-[11px]">
+                    {JSON.stringify(planned.before, null, 2)}
+                  </pre>
+                </div>
+                <div className="rounded border border-theme-border p-2">
+                  <p className="font-medium text-theme-text-secondary">Proposed state (After)</p>
+                  <pre className="mt-1 overflow-x-auto font-mono text-[11px]">
+                    {JSON.stringify(planned.after, null, 2)}
+                  </pre>
+                </div>
+              </div>
+              <div>
+                <p className="font-medium">Consequences & boundaries:</p>
+                <ul className="mt-1 list-disc pl-5 space-y-0.5">
+                  {planned.effects.map((effect) => (
+                    <li key={effect}>{effect.replace(/_/g, ' ')}</li>
+                  ))}
+                  {planned.denied_conditions.map((cond) => (
+                    <li key={cond} className="text-theme-text-secondary">
+                      {cond}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <p className="font-mono text-[11px] text-theme-text-secondary break-all">
+                Plan digest: {planned.plan_sha256}
+              </p>
+            </>
+          )}
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -241,14 +256,16 @@ export function SupportAdminActionDialog({
             >
               {pending ? 'Verifying passkey…' : 'Confirm and execute with passkey'}
             </button>
-            <button
-              type="button"
-              className={buttonClass}
-              disabled={pending}
-              onClick={() => setPlanned(null)}
-            >
-              Edit parameters
-            </button>
+            {!confirmation && (
+              <button
+                type="button"
+                className={buttonClass}
+                disabled={pending}
+                onClick={() => setPlanned(null)}
+              >
+                Edit parameters
+              </button>
+            )}
           </div>
         </div>
       ) : (
@@ -259,7 +276,9 @@ export function SupportAdminActionDialog({
             disabled={pending}
             onClick={() => void requestPreview()}
           >
-            {pending ? 'Preparing preview…' : 'Preview administrative change'}
+            {pending
+              ? 'Preparing preview…'
+              : (confirmation?.previewLabel ?? 'Preview administrative change')}
           </button>
         </div>
       )}

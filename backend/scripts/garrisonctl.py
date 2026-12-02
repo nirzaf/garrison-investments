@@ -18,6 +18,7 @@ from scripts import (
     garrisonctl_access,
     garrisonctl_auth,
     garrisonctl_data,
+    garrisonctl_documents,
     garrisonctl_hr,
     garrisonctl_ops,
     garrisonctl_support,
@@ -34,7 +35,7 @@ from scripts.garrisonctl_common import (
     normalize_url,
 )
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 DEFAULT_URL = "http://127.0.0.1:8000"
 POLICY = "/api/v1/finance/policy"
 
@@ -90,6 +91,7 @@ def build_parser() -> Parser:
     garrisonctl_data.register(registry)
     garrisonctl_ops.register(registry)
     garrisonctl_hr.register(registry)
+    garrisonctl_documents.register(registry)
     garrisonctl_support.register(registry)
     registry.add("health check", health, permission="public readiness")
     for command in ("config", "finance policy"):

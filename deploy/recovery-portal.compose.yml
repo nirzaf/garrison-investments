@@ -1,0 +1,18 @@
+# Merge this opt-in fragment into the existing protected Compose override at activation.
+services:
+  backend:
+    environment:
+      SUPPORT_RECOVERY_PORTAL_DIR: /run/garrison-recovery
+      SUPPORT_RECOVERY_OPERATOR_ID: ${SUPPORT_RECOVERY_OPERATOR_ID:?Set the approved sole operator ID}
+    volumes:
+      - type: bind
+        source: /etc/garrison-recovery/portal/status
+        target: /run/garrison-recovery/status
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /etc/garrison-recovery/portal/inbox
+        target: /run/garrison-recovery/inbox
+        bind:
+          create_host_path: false

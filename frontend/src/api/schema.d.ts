@@ -7893,6 +7893,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/support/recovery/sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Support Recovery Portal */
+        get: operations["support_recovery_portal_api_v1_support_recovery_sets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/support/registration/options": {
         parameters: {
             query?: never;
@@ -15213,7 +15230,7 @@ export interface components {
         /** OfferResponse */
         OfferResponse: {
             /** Allowed Actions */
-            allowed_actions?: (("pending_approval" | "approved" | "issued" | "accepted" | "declined" | "expired" | "withdrawn") | "convert")[];
+            allowed_actions?: (("pending_approval" | "approved" | "issued" | "accepted" | "declined" | "expired" | "withdrawn") | ("convert" | "reissue"))[];
             /**
              * Application Id
              * Format: uuid
@@ -15304,6 +15321,11 @@ export interface components {
         };
         /** OnboardingCaseResponse */
         OnboardingCaseResponse: {
+            /**
+             * Can Complete Tasks
+             * @default false
+             */
+            can_complete_tasks: boolean;
             /** Completed At */
             completed_at: string | null;
             /** Completion Notes */
@@ -17746,6 +17768,99 @@ export interface components {
              * @enum {string}
              */
             status: "pending" | "accepted" | "rejected";
+        };
+        /** RecoveryCatalog */
+        RecoveryCatalog: {
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            isolated_restore?: components["schemas"]["RecoveryDestination"] | null;
+            /** Points */
+            points: components["schemas"]["RecoveryPoint"][];
+            publication: components["schemas"]["RecoveryDestination"];
+        };
+        /** RecoveryDestination */
+        RecoveryDestination: {
+            /** Label */
+            label: string;
+            /** Sha256 */
+            sha256: string;
+        };
+        /** RecoveryOperationCommand */
+        RecoveryOperationCommand: {
+            /** Backup Set Id */
+            backup_set_id?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            command_kind: "recovery_operation";
+            /** Destination Sha256 */
+            destination_sha256: string;
+            /** Manifest Sha256 */
+            manifest_sha256?: string | null;
+            /**
+             * Operation
+             * @enum {string}
+             */
+            operation: "backup" | "restore";
+            /** Reason */
+            reason: string;
+            /**
+             * Reason Code
+             * @default operational_recovery
+             * @enum {string}
+             */
+            reason_code: "account_provisioning" | "role_adjustment" | "project_membership" | "suspected_access" | "verified_user_report" | "failed_sign_in" | "offboarding_access" | "operational_configuration" | "operational_recovery";
+        };
+        /** RecoveryPoint */
+        RecoveryPoint: {
+            /** Backup Set Id */
+            backup_set_id: string;
+            /** Manifest Sha256 */
+            manifest_sha256: string;
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /**
+             * Snapshot At
+             * Format: date-time
+             */
+            snapshot_at: string;
+        };
+        /** RecoveryPortalRead */
+        RecoveryPortalRead: {
+            /** Busy */
+            busy: boolean;
+            catalog: components["schemas"]["RecoveryCatalog"] | null;
+            progress: components["schemas"]["RecoveryProgress"] | null;
+        };
+        /** RecoveryProgress */
+        RecoveryProgress: {
+            /**
+             * Command Id
+             * Format: uuid
+             */
+            command_id: string;
+            /**
+             * Failed
+             * @default false
+             */
+            failed: boolean;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "queued" | "preflight" | "capture" | "resume" | "upload" | "published" | "restore" | "verified";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** RefreshResponse */
         RefreshResponse: {
@@ -21854,6 +21969,8 @@ export interface components {
             action_kind: string;
             /** Allowed */
             allowed: boolean;
+            /** Allowed Role Targets */
+            allowed_role_targets?: string[] | null;
             /** Label */
             label: string;
             /** Reason */
@@ -40824,7 +40941,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateBusinessAccountCommand"] | components["schemas"]["SetAccountStateCommand"] | components["schemas"]["UnlockAccountCommand"] | components["schemas"]["ChangeBusinessRoleCommand"] | components["schemas"]["ChangeProjectMembershipCommand"] | components["schemas"]["RequestAccountRecoveryCommand"] | components["schemas"]["RevokeBusinessSessionCommand"] | components["schemas"]["UpdateSafeSettingCommand"] | components["schemas"]["RetrySafeJobCommand"] | components["schemas"]["BulkAccountLifecycleCommand"];
+                "application/json": components["schemas"]["CreateBusinessAccountCommand"] | components["schemas"]["SetAccountStateCommand"] | components["schemas"]["UnlockAccountCommand"] | components["schemas"]["ChangeBusinessRoleCommand"] | components["schemas"]["ChangeProjectMembershipCommand"] | components["schemas"]["RequestAccountRecoveryCommand"] | components["schemas"]["RevokeBusinessSessionCommand"] | components["schemas"]["UpdateSafeSettingCommand"] | components["schemas"]["RetrySafeJobCommand"] | components["schemas"]["BulkAccountLifecycleCommand"] | components["schemas"]["RecoveryOperationCommand"];
             };
         };
         responses: {
@@ -42165,6 +42282,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    support_recovery_portal_api_v1_support_recovery_sets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryPortalRead"];
+                };
             };
             /** @description Invalid request */
             422: {

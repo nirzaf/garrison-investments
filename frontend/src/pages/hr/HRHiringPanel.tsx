@@ -42,6 +42,7 @@ import { HRProbationReview } from './HRProbationReview';
 type HiringRecord = 'candidate' | 'application' | 'interview' | 'offer' | 'onboarding';
 type ReqStatus = Parameters<typeof decideRequisition>[1]['status'];
 type OfferStatus = Parameters<typeof decideOffer>[1]['status'];
+type OfferAction = NonNullable<OfferRecord['allowed_actions']>[number];
 type Stage = Parameters<typeof updateApplicationStage>[1]['stage'];
 const offerDecisions = [
   'pending_approval',
@@ -81,6 +82,7 @@ export function HRHiringPanel({
   const client = useQueryClient();
   const [kind, setKind] = useState<HiringRecord>('candidate');
   const [pending, setPending] = useState(false);
+  const writing = useRef(false);
   const [error, setError] = useState('');
   const [applicationSearch, setApplicationSearch] = useState('');
   const [applicationStage, setApplicationStage] = useState<Stage | ''>('');
@@ -123,7 +125,8 @@ export function HRHiringPanel({
   });
 
   async function change(action: () => Promise<unknown>, refreshWorkspace = false) {
-    if (pending) return;
+    if (writing.current) return;
+    writing.current = true;
     setPending(true);
     setError('');
     try {
@@ -137,6 +140,7 @@ export function HRHiringPanel({
         await client.invalidateQueries({ queryKey: ['hr', 'hiring'] });
       }
     } finally {
+      writing.current = false;
       setPending(false);
     }
   }
@@ -206,7 +210,7 @@ export function HRHiringPanel({
     interview: 'evaluation'
   } as Record<string, Stage>;
   const data = isAccessDenied(hiring.error) ? undefined : hiring.data;
-  const hasOfferAction = (row: OfferRecord, action: OfferStatus | 'convert') =>
+  const hasOfferAction = (row: OfferRecord, action: OfferAction) =>
     hiring.isSuccess && Array.isArray(row.allowed_actions) && row.allowed_actions.includes(action);
   return (
     <div className="space-y-4 border-t border-theme-border pt-4 text-sm">
@@ -635,11 +639,13 @@ export function HRHiringPanel({
                   </button>
                 ))}
               </div>
-              {!['converted', 'superseded', 'withdrawn'].includes(row.status) && (
+              {hasOfferAction(row, 'reissue') && (
                 <form
                   className="flex flex-wrap items-end gap-2 border-t border-theme-border pt-2"
+                  key={`${row.version_number}:${row.document_version_id ?? ''}`}
                   onSubmit={(event) => {
                     event.preventDefault();
+                    if (hiring.isFetching || !hasOfferAction(row, 'reissue')) return;
                     const form = event.currentTarget;
                     const formData = new FormData(form);
                     void change(async () => {
@@ -689,7 +695,11 @@ export function HRHiringPanel({
                       loadOnMount={false}
                     />
                   )}
-                  <button className={hrButtonClass} type="submit" disabled={pending}>
+                  <button
+                    className={hrButtonClass}
+                    type="submit"
+                    disabled={pending || hiring.isFetching}
+                  >
                     Reissue offer
                   </button>
                 </form>
@@ -806,16 +816,19 @@ export function HRHiringPanel({
                   <p>
                     {task.title} · {task.status}
                   </p>
-                  {row.status !== 'completed' && !['completed', 'waived'].includes(task.status) && (
+                  {hiring.isSuccess && row.can_complete_tasks === true &&
+                    !['completed', 'waived'].includes(task.status) && (
                     <form
                       className="flex items-end gap-2"
                       onSubmit={(event) => {
                         event.preventDefault();
+                        if (hiring.isFetching) return;
                         const evidence = String(new FormData(event.currentTarget).get('evidence'));
                         void change(() =>
                           updateOnboardingTask(task.id, {
                             status: 'completed',
-                            evidence_notes: evidence
+                            evidence_notes: evidence,
+                            expected_updated_at: task.updated_at
                           })
                         );
                       }}
@@ -823,7 +836,11 @@ export function HRHiringPanel({
                       <label>
                         Evidence <input required name="evidence" className={hrInputClass} />
                       </label>
-                      <button className={hrButtonClass} type="submit" disabled={pending}>
+                      <button
+                        className={hrButtonClass}
+                        type="submit"
+                        disabled={pending || hiring.isFetching}
+                      >
                         Complete task
                       </button>
                     </form>

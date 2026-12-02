@@ -18,6 +18,7 @@ path = pathlib.Path(os.environ['FIXTURE_WRITER_STATE'])
 state = json.loads(path.read_text())
 events = pathlib.Path(os.environ['FIXTURE_EVENTS'])
 args = sys.argv[1:]
+target = 'd' * 64
 graph_mounts = []
 if 'RECOVERY_SHAREPOINT_CONFIG_HOST_FILE' in os.environ:
     graph_mounts = [
@@ -35,7 +36,16 @@ if args[0] == 'inspect':
     if '.Image' in args[2]:
         print(os.environ['FIXTURE_IMAGE'])
     elif 'Networks' in args[2]:
-        print('private-fixture-network')
+        print(
+            'isolated-fixture-network'
+            if args[3] == target and os.environ.get('FIXTURE_FAILURE') != 'shared-network'
+            else 'private-fixture-network'
+        )
+    elif args[2] == '{{.Id}}':
+        assert args[3] == 'isolated-fixture'
+        print(target)
+    elif args[3] == target:
+        print('bridge' if 'NetworkMode' in args[2] else 'true')
     elif 'Health' in args[2]:
         print('running' if state[args[3]] else 'stopped')
     else:
@@ -53,6 +63,28 @@ elif args[0] == 'start':
         assert name != 'garrison-portal-celery_beat-1'
         state[name] = True
     path.write_text(json.dumps(state))
+elif 'scripts.recovery_operation' in args and 'policy' in args:
+    assert '--network' in args and args[args.index('--network') + 1] == 'none'
+    print('c' * 64)
+elif 'scripts.recovery_operation' in args and 'claim' in args:
+    assert args[-1] == os.environ['RECOVERY_PORTAL_OPERATOR_ID']
+    if os.environ.get('FIXTURE_PORTAL_ACTION') == 'restore':
+        print(f'01000000-0000-4000-8000-000000000002 restore {"e" * 64} {"f" * 32} {"a" * 64}')
+    else:
+        record('claim', 'denied')
+elif 'scripts.recovery_operation' in args and 'restore' in args:
+    assert args[args.index('--network') + 1] == 'container:' + target
+    assert os.environ['RECOVERY_CAPTURE_ENV'] not in args
+    assert os.environ['RECOVERY_PUBLISH_ENV'] not in args
+    assert not any(mount in args for mount in graph_mounts)
+    assert os.environ['RECOVERY_PORTAL_READER_ENV'] in args
+    assert 'BACKUP_ENCRYPTION_KEY_FILE=/run/secrets/backup_encryption_key' in args
+    assert args[args.index('--set-id') + 1] == 'f' * 32
+    assert args[args.index('--manifest-sha256') + 1] == 'a' * 64
+    assert args[args.index('--target-sha256') + 1] == 'e' * 64
+    record('restore', 'isolated')
+elif 'scripts.recovery_operation' in args and 'finish' in args:
+    record('finish', args[-2] if args[-1] == '--failed' else args[-1])
 elif 'policy-check' in args:
     assert ('--verify-destination' in args) == bool(graph_mounts)
     assert all(mount in args for mount in graph_mounts)
@@ -67,6 +99,14 @@ elif 'policy-check' in args:
     print(f'{pause} 1')
     if os.environ.get('FIXTURE_FAILURE') == 'failed-after-limits':
         sys.exit(1)
+elif 'stage-archive' in args:
+    assert state['garrison-portal-backend-1'] and state['garrison-portal-nginx-1']
+    assert not any(mount in args for mount in graph_mounts)
+    volume = next(arg for arg in args if arg.endswith(':/capture'))
+    stage = pathlib.Path(volume.removesuffix(':/capture')) / 'archive'
+    stage.mkdir(mode=0o700)
+    (stage / 'retained.pdf').write_text('synthetic staged bytes')
+    record('stage', 1)
 elif 'capture' in args:
     assert not any(state.values())
     assert not any(mount in args for mount in graph_mounts)
@@ -78,6 +118,9 @@ elif 'capture' in args:
     assert not any('BACKUP_ENCRYPTION_PASSWORD=' in arg for arg in args)
     volume = next(arg for arg in args if arg.endswith(':/capture'))
     destination = pathlib.Path(volume.removesuffix(':/capture')) / 'set'
+    if '--archive-stage' in args:
+        assert args[args.index('--archive-stage') + 1] == '/capture/archive'
+        assert (destination.parent / 'archive/retained.pdf').is_file()
     destination.mkdir(mode=0o700)
     (destination / 'application.sql.gz.enc').write_text('fixture data')
     set_id = 1 + events.read_text().count('capture:')
@@ -147,10 +190,14 @@ class ScheduledCapture:
     remote: Path
 
     def run(
-        self, failure: str = "", *, now: str = "2026-11-12T17:00:00Z"
+        self,
+        failure: str = "",
+        *,
+        now: str = "2026-11-12T17:00:00Z",
+        manual: bool = False,
     ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            ["/bin/bash", str(self.script)],
+            ["/bin/bash", str(self.script), *(["--manual"] if manual else [])],
             env={**self.env, "FIXTURE_FAILURE": failure, "FIXTURE_UTC": now},
             capture_output=True,
             text=True,
@@ -273,6 +320,11 @@ match sys.argv[2]:
         WRAPPER.read_text()
         .replace("export PATH=/usr/sbin:/usr/bin:/sbin:/bin", f'export PATH="{commands}:$PATH"', 1)
         .replace("base=/opt/garrison-portal", f'base="{base}"', 1)
+        .replace(
+            "scheduler_env=/etc/garrison-recovery/scheduler.env",
+            f'scheduler_env="{tmp_path / "scheduler.env"}"',
+            1,
+        )
     )
     fixture = tmp_path / "wrapper.sh"
     fixture.write_text(shell)
@@ -532,6 +584,107 @@ def test_sharepoint_scheduler_preflights_and_keeps_graph_credentials_out_of_capt
     result = fixture.run(now="2026-11-12T00:00:00Z")
     assert result.returncode == 0, result.stderr
     assert (fixture.evidence / "latest-success.json").read_text() == "1"
+    assert json.loads(fixture.writer_state.read_text()) == fixture.before
+
+
+def test_manual_backup_outside_window_reuses_pending_set_and_resumes_writers(
+    sharepoint_scheduled_capture: ScheduledCapture,
+) -> None:
+    fixture = sharepoint_scheduled_capture
+    config = fixture.script.with_name("scheduler.env")
+    config.write_text(
+        "".join(
+            f"{key}={value}\n"
+            for key, value in fixture.env.items()
+            if key.startswith(("RECOVERY_", "BACKUP_AUTH_KEY_", "BACKUP_ENCRYPTION_KEY_HOST_FILE"))
+        )
+    )
+    config.chmod(0o600)
+
+    result = fixture.run("preflight", manual=True)
+    assert result.returncode != 0
+    assert fixture.events.read_text() == ""
+    assert json.loads(fixture.writer_state.read_text()) == fixture.before
+
+    result = fixture.run("publication", manual=True)
+    assert result.returncode != 0
+    assert fixture.events.read_text().splitlines() == [
+        "stage:1",
+        "stop:4",
+        "capture:1",
+        "publish:1",
+    ]
+    assert json.loads(fixture.writer_state.read_text()) == fixture.before
+    assert not (fixture.evidence / ".scheduled-capture/archive").exists()
+    assert not (fixture.evidence / "last-attempt.json").exists()
+
+    result = fixture.run(manual=True)
+    assert result.returncode == 0, result.stderr
+    assert fixture.events.read_text().splitlines()[-2:] == ["publish:1", "publish:1"]
+    assert fixture.events.read_text().count("stop:") == 1
+    assert (fixture.evidence / "latest-success.json").read_text() == "1"
+    assert (
+        json.loads((fixture.evidence / "last-manual-attempt.json").read_text())["outcome"] == "pass"
+    )
+    assert json.loads(fixture.writer_state.read_text()) == fixture.before
+
+
+@pytest.fixture
+def recovery_signal(sharepoint_scheduled_capture: ScheduledCapture, tmp_path: Path):
+    fixture = sharepoint_scheduled_capture
+    portal = tmp_path / "portal"
+    (portal / "inbox").mkdir(parents=True)
+    (portal / "status").mkdir()
+    wake = portal / "inbox/wake"
+    wake.write_text("Untrusted content never becomes a command")
+    fixture.env["RECOVERY_PORTAL_CONTROL_DIR"] = str(portal)
+    fixture.env["RECOVERY_PORTAL_OPERATOR_ID"] = "01000000-0000-4000-8000-000000000001"
+    return fixture, portal
+
+
+def test_unclaimed_wake_cannot_pause_writers(recovery_signal) -> None:
+    fixture, portal = recovery_signal
+    result = fixture.run()
+    assert result.returncode == 0, result.stderr
+    assert not (portal / "inbox/wake").exists()
+    assert fixture.events.read_text() == "claim:denied\n"
+    assert json.loads(fixture.writer_state.read_text()) == fixture.before
+
+
+@pytest.mark.parametrize("failure", ["", "shared-network"])
+def test_portal_restore_uses_the_exact_isolated_reader_and_never_pauses_writers(
+    recovery_signal, failure: str, tmp_path: Path
+) -> None:
+    fixture, portal = recovery_signal
+    publisher = Path(fixture.env["RECOVERY_SHAREPOINT_CONFIG_HOST_FILE"])
+    publisher_config = json.loads(publisher.read_text())
+    publisher.write_text(json.dumps({**publisher_config, "client_id": "publisher"}))
+    for name, contents in (
+        ("RECOVERY_PORTAL_READER_CONFIG", json.dumps({**publisher_config, "client_id": "reader"})),
+        ("RECOVERY_PORTAL_READER_SECRET", "synthetic-reader"),
+        (
+            "RECOVERY_PORTAL_READER_ENV",
+            "SHAREPOINT_RECOVERY_CONFIG_FILE=/run/secrets/sharepoint-recovery.json\n",
+        ),
+        ("RECOVERY_PORTAL_RESTORE_ENV", "RESTORE_OBJECT_BUCKET=garrison-restore-test-fixture\n"),
+    ):
+        path = tmp_path / name
+        path.write_text(contents)
+        path.chmod(0o600)
+        fixture.env[name] = str(path)
+    fixture.env["RECOVERY_PORTAL_RESTORE_CONTAINER"] = "isolated-fixture"
+    fixture.env["FIXTURE_PORTAL_ACTION"] = "restore"
+
+    result = fixture.run(failure)
+    progress = json.loads((portal / "status/progress.json").read_bytes())
+    assert (result.returncode == 0) == (not failure), result.stderr
+    assert progress["failed"] is bool(failure)
+    if failure:
+        assert progress["stage"] == "preflight"
+        assert fixture.events.read_text() == "finish:preflight\n"
+    else:
+        assert progress["stage"] == "verified"
+        assert fixture.events.read_text() == "restore:isolated\nfinish:verified\n"
     assert json.loads(fixture.writer_state.read_text()) == fixture.before
 
 
