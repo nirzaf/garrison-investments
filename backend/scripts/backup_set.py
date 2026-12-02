@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -29,7 +30,7 @@ from minio.error import S3Error
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import or_, select, text
 from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 from app.config import get_settings
 from app.models.document import DocumentVersion
@@ -62,6 +63,7 @@ from scripts.backup_set_contract import (
     CaptureEvidence,
     CaptureInventoryIdentity,
     DestinationIdentity,
+    NeonRestoreTarget,
     PublicationReceipt,
     RecoveryPolicy,
     RestoreDrillReceipt,
@@ -99,6 +101,7 @@ if TYPE_CHECKING:
 MANIFEST = "manifest.json"
 SIGNATURE = "manifest.signature.json"
 ARCHIVE_INVENTORY = "archive-inventory.json"
+NEON_RESTORE_TLS = {"sslmode": "verify-full", "sslrootcert": "system"}
 
 
 class Artifact(BaseModel):
@@ -216,8 +219,30 @@ def database_identity(url: str) -> str:
     return f"{host}:{parsed.port or 5432}/{parsed.database}"
 
 
-def require_disposable_database(url: str, source: str | None) -> None:
+def require_disposable_database(
+    url: str,
+    source: str | None,
+    *,
+    neon: NeonRestoreTarget | None = None,
+    database: str | None = None,
+) -> None:
     parsed = make_url(url)
+    if neon is not None:
+        if (
+            parsed.drivername not in {"postgresql", "postgresql+asyncpg"}
+            or parsed.host != neon.host
+            or parsed.port not in (None, 5432)
+            or database is None
+            or parsed.database != database
+            or parsed.username != neon.role
+            or not parsed.password
+            or dict(parsed.query) != NEON_RESTORE_TLS
+            or database_identity(url) == source
+        ):
+            raise BackupSetError(
+                "Restore requires the exact approved Neon database with verified TLS."
+            )
+        return
     if parsed.drivername not in {"postgresql", "postgresql+asyncpg"} or (
         parsed.host not in LOOPBACK
         or not (parsed.database or "").startswith("garrison_restore_test_")
@@ -246,6 +271,16 @@ def require_disposable_bucket(endpoint: str, bucket: str, source_bucket: str) ->
 
 def async_database_url(url: str):
     return make_url(url).set(drivername="postgresql+asyncpg")
+
+
+def restore_database_engine(url: str) -> AsyncEngine:
+    target = async_database_url(url)
+    if dict(target.query) == NEON_RESTORE_TLS:
+        return create_async_engine(
+            target.difference_update_query(NEON_RESTORE_TLS),
+            connect_args={"ssl": ssl.create_default_context()},
+        )
+    return create_async_engine(target)
 
 
 async def references(connection: AsyncConnection, as_of: datetime) -> set[str]:
@@ -927,7 +962,6 @@ def publish_attempt(
     source: Path, policy_data: tuple[RecoveryPolicy, str], inventory_path: Path
 ) -> None:
     policy, policy_sha256 = policy_data
-    destination = require_s3_destination(policy)
     try:
         attempt = ScheduledAttempt.model_validate_json(
             metadata_bytes(source, MAX_SCHEDULED_ATTEMPT_BYTES)
@@ -951,7 +985,14 @@ def publish_attempt(
         raise BackupSetError("Scheduled backup attempt or inventory is invalid.") from None
     key_file, key_id = key_settings()
     raw = sign_scheduled_attempt(receipt, key=authentication_key(key_file, key_id), key_id=key_id)
-    RecoveryStore(destination).put_scheduled_attempt(raw)
+    if isinstance(policy.destination_identity, SharePointRecoveryDestinationIdentity):
+        from scripts.sharepoint_recovery_store import SharePointRecoveryStore
+
+        with open_recovery_store(policy, policy_sha256, timeout=60) as store:
+            assert isinstance(store, SharePointRecoveryStore)
+            store.put_scheduled_attempt(raw, completed_at=receipt.completed_at_utc)
+    else:
+        RecoveryStore(policy.destination_identity).put_scheduled_attempt(raw)
     print("Published and independently verified scheduled backup attempt status.")
 
 
@@ -1181,10 +1222,18 @@ def decrypt(source: Path, artifact: Artifact, destination: Path, password: str) 
     return path
 
 
-async def check_empty_database(url: str) -> None:
-    engine = create_async_engine(async_database_url(url))
+async def check_empty_database(url: str, *, postgres_major: int | None = None) -> None:
+    engine = restore_database_engine(url)
     try:
         async with engine.connect() as connection:
+            if postgres_major is not None:
+                version = await connection.scalar(
+                    text("SELECT current_setting('server_version_num')::integer")
+                )
+                if type(version) is not int or version // 10000 != postgres_major:
+                    raise BackupSetError(
+                        "Restore PostgreSQL major differs from the approved policy."
+                    )
             # information_schema hides objects the restore role cannot access.
             existing = await connection.scalar(
                 text("""
@@ -1220,7 +1269,7 @@ async def check_empty_database(url: str) -> None:
 async def verify_database(
     url: str, manifest: BackupManifest, archive_inventory: list[ColdVersion] | None = None
 ) -> None:
-    engine = create_async_engine(async_database_url(url))
+    engine = restore_database_engine(url)
     try:
         async with engine.connect() as connection:
             if await schema_heads(connection) != sorted(manifest.alembic_heads):
@@ -1287,6 +1336,9 @@ async def restore(
     configuration_destination: Path | None = None,
 ) -> dict[str, object]:
     started = datetime.now(UTC)
+    neon = policy.neon_restore if policy is not None else None
+    if neon is not None and not isinstance(manifest, AuthenticatedManifest):
+        raise BackupSetError("Neon restore requires an authenticated format-2 backup set.")
     if configuration_destination and (
         not isinstance(manifest, AuthenticatedManifest)
         or configuration_destination.exists()
@@ -1299,14 +1351,24 @@ async def restore(
     grafana_url = os.getenv("RESTORE_GRAFANA_DATABASE_URL")
     endpoint = os.environ["RESTORE_OBJECT_ENDPOINT"]
     bucket = os.environ["RESTORE_OBJECT_BUCKET"]
-    require_disposable_database(database_url, manifest.source_database)
+    require_disposable_database(
+        database_url,
+        manifest.source_database,
+        neon=neon,
+        database=neon.application_database if neon else None,
+    )
     require_disposable_bucket(endpoint, bucket, manifest.source_bucket)
     if bool(grafana_url) != bool(manifest.grafana_dump):
         raise BackupSetError(
             "The Grafana backup and its separate restore database must be provided together."
         )
     if grafana_url:
-        require_disposable_database(grafana_url, manifest.source_grafana_database)
+        require_disposable_database(
+            grafana_url,
+            manifest.source_grafana_database,
+            neon=neon,
+            database=neon.grafana_database if neon else None,
+        )
         if database_identity(grafana_url) in {
             database_identity(database_url),
             manifest.source_database,
@@ -1314,10 +1376,12 @@ async def restore(
             raise BackupSetError(
                 "The Grafana restore database must be distinct from the application databases."
             )
-        await check_empty_database(grafana_url)
+        await check_empty_database(
+            grafana_url, postgres_major=neon.postgres_major if neon else None
+        )
     if manifest.source_grafana_database == database_identity(database_url):
         raise BackupSetError("The application restore database matches the Grafana source.")
-    await check_empty_database(database_url)
+    await check_empty_database(database_url, postgres_major=neon.postgres_major if neon else None)
     target = Minio(
         endpoint,
         access_key=os.environ["RESTORE_OBJECT_ACCESS_KEY"],
@@ -1406,9 +1470,9 @@ async def restore(
             temporary,
             max(app_size, grafana_size, max((item.size_bytes for item, _ in files), default=0)),
         )
-        restore_backup(app_dump, database_url, quiet=True)
+        restore_backup(app_dump, database_url, quiet=True, verified_remote=neon is not None)
         if grafana_url and grafana_dump:
-            restore_backup(grafana_dump, grafana_url, quiet=True)
+            restore_backup(grafana_dump, grafana_url, quiet=True, verified_remote=neon is not None)
         await verify_database(database_url, manifest, archive_inventory)
         database_restored = datetime.now(UTC)
         target.make_bucket(bucket)
@@ -1486,6 +1550,7 @@ def main() -> None:
     stage_args.add_argument("--policy", type=Path, required=True)
     policy_args = subcommands.add_parser("policy-check")
     policy_args.add_argument("--policy", type=Path, required=True)
+    policy_args.add_argument("--verify-destination", action="store_true")
     schedule_args = subcommands.add_parser("schedule")
     schedule_args.add_argument("--policy", type=Path, required=True)
     schedule_args.add_argument("--output", type=Path, required=True)
@@ -1535,6 +1600,9 @@ def main() -> None:
             )
         policy = read_policy(args.policy, local_only=args.local_only) if args.policy else None
         if args.command == "policy-check" and policy:
+            if args.verify_destination:
+                with open_recovery_store(*policy, timeout=25):
+                    pass
             print(
                 policy[0].maximum_capture_pause_seconds, policy[0].maximum_publication_delay_minutes
             )
@@ -1649,7 +1717,8 @@ def main() -> None:
 
 
 def render_timer(policy: RecoveryPolicy) -> str:
-    require_s3_destination(policy)
+    if policy.local_only:
+        raise BackupSetError("Scheduling requires an independent D-29 recovery policy.")
     interval = policy.backup_interval_minutes
     if interval > 1440:
         raise BackupSetError("Use an approved external scheduler for intervals beyond one day.")

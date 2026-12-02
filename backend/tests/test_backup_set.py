@@ -26,6 +26,7 @@ from scripts.backup_set import (
     require_disposable_bucket,
     require_disposable_database,
 )
+from scripts.backup_set_contract import NeonRestoreTarget
 from tests.concurrency_helpers import require_database
 
 
@@ -113,6 +114,42 @@ def test_restore_database_guard_rejects_shared_or_external_targets(destination: 
         "postgresql+asyncpg://127.0.0.1/garrison_restore_test_app",
         "127.0.0.1:5432/garrison_restore_test_source",
     )
+
+
+@pytest.mark.parametrize(
+    ("original", "replacement"),
+    [
+        ("ep-recovery", "ep-other"),
+        (".neon.tech/", ".neon.tech:6432/"),
+        ("garrison_restore:", "unapproved:"),
+        (":fixture_only@", "@"),
+        ("test_application", "test_grafana"),
+        ("sslmode=verify-full", "sslmode=require"),
+        ("sslrootcert=system", "sslrootcert=system&hostaddr=127.0.0.1"),
+    ],
+)
+def test_approved_neon_restore_rejects_target_or_tls_drift(original: str, replacement: str) -> None:
+    target = NeonRestoreTarget(
+        host="ep-recovery.c-5.ap-southeast-1.aws.neon.tech",
+        role="garrison_restore",
+        postgres_major=19,
+        application_database="garrison_restore_test_application",
+        grafana_database="garrison_restore_test_grafana",
+    )
+    url = (
+        f"postgresql://{target.role}:fixture_only@{target.host}/{target.application_database}"
+        "?sslmode=verify-full&sslrootcert=system"
+    )
+    require_disposable_database(url, None, neon=target, database=target.application_database)
+    with pytest.raises(BackupSetError, match="loopback test database"):
+        require_disposable_database(url, None)
+    with pytest.raises(BackupSetError, match="exact approved Neon database"):
+        require_disposable_database(
+            url.replace(original, replacement),
+            None,
+            neon=target,
+            database=target.application_database,
+        )
 
 
 async def test_restore_preflight_rejects_objects_in_any_schema() -> None:

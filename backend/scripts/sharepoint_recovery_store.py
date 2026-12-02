@@ -1,4 +1,4 @@
-"""Manual, create-only publication into the approved Recovery Backups library."""
+"""Create-only publication into the approved Recovery Backups library."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import hmac
 import os
 import re
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from typing import BinaryIO
@@ -14,6 +15,7 @@ from typing import BinaryIO
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.services.sharepoint_graph import (
+    RECOVERY_ATTEMPTS_FOLDER,
     GraphArchiveClient,
     GraphArchiveError,
     SharePointDestination,
@@ -23,8 +25,15 @@ from scripts.backup_set_contract import (
     HEX_SHA256,
     SET_ID,
     BackupSetError,
+    ScheduledAttemptReceipt,
     SharePointRecoveryDestinationIdentity,
+    verify_scheduled_attempt,
 )
+from scripts.backup_set_storage import MAX_SCHEDULED_ATTEMPT_BYTES
+
+
+def _attempt_name(completed_at: datetime, digest: str) -> str:
+    return f"attempt-{completed_at.astimezone(UTC):%Y%m%d%H%M%S%f}-{digest}.json"
 
 
 class RecoveryConnection(BaseModel):
@@ -47,8 +56,10 @@ class SharePointRecoveryStore:
         self.publication_expires_at: float | None = None
 
     def key(self, set_id: str, name: str) -> str:
-        if not re.fullmatch(SET_ID, set_id) or not re.fullmatch(
-            r"[a-zA-Z0-9][a-zA-Z0-9_.-]+", name
+        if (
+            set_id == RECOVERY_ATTEMPTS_FOLDER
+            or not re.fullmatch(SET_ID, set_id)
+            or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]+", name)
         ):
             raise BackupSetError("Unsafe SharePoint recovery artifact identity.")
         return f"{self.destination.prefix}/{set_id}/{name}"
@@ -128,9 +139,36 @@ class SharePointRecoveryStore:
 
     def complete_keys(self) -> Iterator[str]:
         for set_id in self.graph.list_sets():
+            if set_id == RECOVERY_ATTEMPTS_FOLDER:
+                continue
             key = self.key(set_id, "complete.json")
             if self.exists(key):
                 yield key
+
+    def put_scheduled_attempt(self, raw: bytes, *, completed_at: datetime) -> None:
+        if not 0 < len(raw) <= MAX_SCHEDULED_ATTEMPT_BYTES:
+            raise BackupSetError("Scheduled backup attempt metadata exceeds its allowed size.")
+        digest = hashlib.sha256(raw).hexdigest()
+        self.graph.upload_verified(
+            _attempt_name(completed_at, digest),
+            BytesIO(raw),
+            size=len(raw),
+            sha256=digest,
+            set_id=RECOVERY_ATTEMPTS_FOLDER,
+        )
+
+    def read_scheduled_attempt(
+        self, *, key_file: Path, key_id: str
+    ) -> ScheduledAttemptReceipt | None:
+        item = self.graph.latest_recovery_attempt()
+        if item is None:
+            return None
+        target = BytesIO()
+        digest = self.graph.read_content(item, target, limit=MAX_SCHEDULED_ATTEMPT_BYTES)
+        receipt = verify_scheduled_attempt(target.getvalue(), key_file=key_file, key_id=key_id)
+        if item.name != _attempt_name(receipt.completed_at_utc, digest):
+            raise BackupSetError("SharePoint scheduled backup attempt identity differs.")
+        return receipt
 
 
 def configured_recovery_client(

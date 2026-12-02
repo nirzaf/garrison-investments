@@ -132,6 +132,7 @@ class BackupCheck(StrictModel):
     configuration_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     rpo_minutes: PositiveInt
     alert_margin_minutes: PositiveInt
+    require_scheduled_attempt: bool = False
 
     @model_validator(mode="after")
     def validate_backup(self) -> BackupCheck:
@@ -646,7 +647,9 @@ def check_backup(
             return Result(ok=False, category="backup_policy_mismatch")
         with deadline(timeout):
             attempt = None
-            if not isinstance(policy.destination_identity, SharePointRecoveryDestinationIdentity):
+            if profile.require_scheduled_attempt or not isinstance(
+                policy.destination_identity, SharePointRecoveryDestinationIdentity
+            ):
                 # Attempt status tracks scheduler failures independently of the recovery point.
                 try:
                     attempt = read_latest_scheduled_attempt(

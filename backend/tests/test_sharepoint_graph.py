@@ -16,6 +16,7 @@ import pytest
 
 from app.services import sharepoint_graph as graph
 from app.services.sharepoint_graph import (
+    RECOVERY_ATTEMPTS_FOLDER,
     GraphArchiveClient,
     GraphArchiveError,
     GraphItem,
@@ -75,6 +76,7 @@ class GraphFixture:
     purpose: str = "archive"
     contents: bytes = PDF
     expected_name: str = NAME
+    recovery_folder: str = SET
     available: bool = False
     folder_exists: bool = False
     drive_status: int = 200
@@ -125,14 +127,14 @@ class GraphFixture:
     def folder(self) -> dict[str, object]:
         return {
             "id": "recovery-set",
-            "name": SET,
+            "name": self.recovery_folder,
             "parentReference": {"driveId": DRIVE, "id": ROOT},
             "folder": {},
         }
 
     @property
     def set_id(self) -> str | None:
-        return None if self.purpose == "archive" else SET
+        return None if self.purpose == "archive" else self.recovery_folder
 
     def connection(self, *, override_tenant: str = TENANT) -> GraphArchiveClient:
         return GraphArchiveClient(
@@ -184,7 +186,7 @@ class GraphFixture:
                 200,
                 json={"id": ROOT, "folder": {}, "parentReference": {"driveId": DRIVE}},
             )
-        if path == f"{DRIVE_PATH}/{ROOT}:/{SET}":
+        if path == f"{DRIVE_PATH}/{ROOT}:/{self.recovery_folder}":
             return (
                 httpx.Response(200, json=self.folder) if self.folder_exists else httpx.Response(404)
             )
@@ -192,7 +194,7 @@ class GraphFixture:
             assert self.purpose == "recovery"
             self.folder_creates += 1
             assert json.loads(request.content) == {
-                "name": SET,
+                "name": self.recovery_folder,
                 "folder": {},
                 "@microsoft.graph.conflictBehavior": "fail",
             }
@@ -203,6 +205,11 @@ class GraphFixture:
             if self.pagination_cursor is not None:
                 response["@odata.nextLink"] = self.pagination_cursor
             return httpx.Response(200, json=response)
+        if path == f"{DRIVE_PATH}/{self.parent}/children":
+            assert self.recovery_folder == RECOVERY_ATTEMPTS_FOLDER
+            assert request.url.params["$top"] == "1"
+            assert request.url.params["$orderby"] == "name desc"
+            return httpx.Response(200, json={"value": [self.item] if self.available else []})
         if path == f"{DRIVE_PATH}/{self.parent}:/{self.expected_name}":
             return httpx.Response(200, json=self.item) if self.available else httpx.Response(404)
         if path == f"{DRIVE_PATH}/{self.parent}:/{self.expected_name}:/createUploadSession":
@@ -586,6 +593,7 @@ def test_retry_after_and_exhaustion_are_bounded(
 ) -> None:
     delays: list[float] = []
     monkeypatch.setattr(graph, "sleep", delays.append)
+    monkeypatch.setattr(graph, "uniform", lambda _low, _high: 0.2)
     provider.available = True
     provider.transfer_status = 429
     provider.retry_after = "2"
@@ -628,6 +636,22 @@ def test_recovery_uses_exact_set_folder_and_size_limited_unknown_hash(
             client.list_sets()
     assert provider.folder_creates == 1
     assert provider.sessions == 1
+
+
+def test_latest_scheduled_attempt_uses_bounded_approved_folder_listing(
+    provider: GraphFixture,
+) -> None:
+    provider.purpose = "recovery"
+    provider.recovery_folder = RECOVERY_ATTEMPTS_FOLDER
+    provider.contents = b"synthetic signed receipt"
+    provider.expected_name = f"attempt-20261201123456000000-{'a' * 64}.json"
+    with provider.connection() as client:
+        assert client.latest_recovery_attempt() is None
+        item = upload(client, provider)
+        assert client.latest_recovery_attempt() == item
+        provider.expected_name = "unexpected.json"
+        with pytest.raises(GraphArchiveError, match="GRAPH_INVALID_IDENTIFIER"):
+            client.latest_recovery_attempt()
 
 
 def test_secret_file_mode_owner_symlink_and_fifo_fail_closed(provider: GraphFixture) -> None:
