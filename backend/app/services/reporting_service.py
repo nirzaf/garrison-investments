@@ -826,7 +826,8 @@ class ReportingService:
             raise NotFoundException("Project")
         if actor.role in COMPANY_RESOURCE_ROLES:
             return
-        if await self.projects.get_member(project_id, actor.id) is None:
+        members = await self.projects.list_members(project_id)
+        if not any(member.user_id == actor.id for member in members):
             raise NotFoundException("Project")
 
     def _validate_previous_date(self, payload: SupervisorUpdateCreateRequest, actor: User) -> None:
