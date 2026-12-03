@@ -10,7 +10,7 @@ import io
 import json
 from collections.abc import AsyncIterator
 from copy import deepcopy
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -38,7 +38,6 @@ from app.models.hr import (
 )
 from app.models.user import User
 from app.utils.permissions import ROLE_PERMISSIONS
-from app.utils.security import utc_now
 from scripts import garrisonctl
 from tests.password_fixtures import hash_fixture_password
 from tests.test_hr import _auth, _client, _login
@@ -46,6 +45,7 @@ from tests.test_hr import hr_fernet_env as hr_fernet_env
 from tests.test_hr import isolated_engine_pool as isolated_engine_pool
 
 DAY = date(2026, 11, 29)
+HISTORY_AT = datetime.combine(DAY - timedelta(days=3), time(hour=12), tzinfo=UTC)
 PASSWORD = "Synthetic-HR09-only!"
 BASE = "/api/v1/hr"
 
@@ -124,7 +124,7 @@ async def leave_cli_api(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Simple
                     created_by_id=users["hr"].id,
                     submitted_by_id=users["hr"].id,
                     approved_by_id=users["reviewer"].id,
-                    published_at=utc_now(),
+                    published_at=HISTORY_AT,
                 )
                 unpaid = HrLeaveType(
                     id=uuid4(),
@@ -172,7 +172,7 @@ async def leave_cli_api(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Simple
                     status="approved",
                     created_by_id=users["hr"].id,
                     approved_by_id=users["reviewer"].id,
-                    approved_at=utc_now() - timedelta(days=3),
+                    approved_at=HISTORY_AT,
                     effective_from=date(2024, 1, 1),
                     effective_to=date(2027, 12, 31),
                     entitlement_rules={
@@ -204,7 +204,7 @@ async def leave_cli_api(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Simple
                         days_delta=Decimal("3.00"),
                         reason="Synthetic existing credit",
                         actor_user_id=users["hr"].id,
-                        created_at=utc_now() - timedelta(days=3),
+                        created_at=HISTORY_AT,
                     )
                 )
                 await session.commit()
