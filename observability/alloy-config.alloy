@@ -53,6 +53,12 @@ loki.source.docker "containers" {
 }
 
 loki.process "container_logs" {
+  // Match Loki's reject_old_samples_max_age for Docker backlog replay.
+  stage.drop {
+    older_than          = "168h"
+    drop_counter_reason = "loki_sample_too_old"
+  }
+
   stage.replace {
     expression = "(?i)(?:access[_-]?token|api[_-]?key|auth(?:orization)?|cookie|jwt|otp|pass(?:word)?|secret|session|token|x[_-]amz[_-](?:credential|signature|security[_-]token))=([^&\\s\\\"]+)"
     replace    = "<redacted>"

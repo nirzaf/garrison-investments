@@ -186,6 +186,12 @@ def test_loki_retention_storage_and_alloy_labels_match_policy() -> None:
     assert loki["limits_config"]["max_query_lookback"] == "336h"
 
     alloy = (ROOT / "observability/alloy-config.alloy").read_text()
+    local_pipeline = alloy.split('loki.process "container_logs" {', 1)[1]
+    age_filter = local_pipeline.split("stage.drop {", 1)[1].split("}", 1)[0]
+    assert loki["limits_config"]["reject_old_samples"] is True
+    max_age = loki["limits_config"]["reject_old_samples_max_age"]
+    assert re.search(rf'older_than\s*=\s*"{re.escape(max_age)}"', age_filter)
+    assert 'drop_counter_reason = "loki_sample_too_old"' in age_filter
     for label in ("environment", "compose_project", "service", "container", "severity"):
         assert re.search(rf'target_label\s*=\s*"{label}"', alloy) or re.search(
             rf"^\s*{label}\s*=", alloy, re.MULTILINE

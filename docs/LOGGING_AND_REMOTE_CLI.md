@@ -196,6 +196,16 @@ Tested the local patch based on `f3987c5` with digest-pinned Alloy v1.18.0, Loki
 
 Live Cloud ingestion, Cloud alert state, and read-only OAuth query acceptance are pending. The available MCP identity reported an organization Admin role and its OAuth grant was unverified. No production deployment or Cloud write was performed.
 
+### Docker backlog replay
+
+The local Alloy pipeline filters Docker entries older than Loki's seven-day
+ingestion limit before batching. This keeps old output replayed from idle,
+long-lived containers from causing a rejected batch when Alloy restarts.
+The drop counter is `loki_process_dropped_lines_total` with reason
+`loki_sample_too_old`. Keep the Alloy threshold aligned with Loki's
+`reject_old_samples_max_age`. The filter uses the original timestamp.
+Loki retains accepted logs for 14 days.
+
 ### Incident fallback
 
 Use rotated Docker logs while the collection pipeline is being restored. On production, define the [active Compose helper](OPERATIONS_AND_DEPLOYMENT.md#host-bootstrap-and-runner-maintenance), then run:
