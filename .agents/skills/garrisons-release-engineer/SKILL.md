@@ -41,10 +41,19 @@ Rebuild the production frontend before running focused browser tests with
 build for a formatting-only change, compare all built files by hash and
 rerun the focused test on the same bytes.
 
+When verification crosses a business-date boundary, check tests with a fixed
+review date and persisted historical fixtures. Seed ledger and approval times
+relative to the fixed date. Keep session authentication on its real clock.
+
 Inspect the failed job and its JUnit report or Playwright trace before selecting
 a recovery. Reproduce deterministic failures and verify the focused correction
 before pushing a new candidate. Use the runbook's retry path for transient runner
 failures and verify the resulting run for the exact main SHA.
+
+When several deployment runs list the candidate SHA, match the host log's
+`Deployed <sha> from CI run <id>` receipt to the successful push CI. A skipped
+deployment listing can carry the newer default-branch SHA. After the receipt,
+check public readiness and the frontend asset named in the receipt.
 
 ## Learn from each release
 

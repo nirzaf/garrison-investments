@@ -4295,7 +4295,7 @@ async def site_attendance_pdf(
                         row.submission.engineer_decision, row.submission.hr_decision,
                         row.submission.submission_revision,
                     ) for row in page.items),
-                    column_weights=(3, 3, 2, 2, 2, 3, 4, 4, 2, 2, 1),
+                    column_weights=(6, 6, 5, 4, 5, 6, 8, 8, 5, 4, 5),
                 ),
             ),
             wide=True,

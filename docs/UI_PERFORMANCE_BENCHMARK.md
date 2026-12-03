@@ -800,3 +800,20 @@ The second backend shard was the longest job in each sample. Different test
 inventories, browser selection and runner timings prevent a matched speed
 claim. Workflows, dependency pins and shard assignment remain unchanged.
 The current change selector requests all browser specs.
+
+### Dashboard initial-summary follow-up, 3 December 2026
+
+Three matched 390 px Chrome navigations used the authenticated director
+fixture and measured no-input layout-shift entries through network settlement.
+The comparison build from `b632e454` produced sums of 0.1924, 0.1980, and 0.1980.
+The local dashboard follow-up produced zero in all three probes. A separate
+delayed-summary regression confirms birthdays and anniversaries still fetch
+in parallel. The sample describes cold dashboard navigation in this fixture.
+It does not cover later changes to project lists, all roles, or production
+field measurements.
+
+The same-build measurement reported business startup closure growth from
+182,570 to 182,590 gzip bytes and support closure growth from 88,482 to
+88,497 gzip bytes. The support closure held at 289,232 raw bytes. The
+comparison is a bundle-size observation. First-use and render timings for
+other route families remain open.

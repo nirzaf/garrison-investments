@@ -188,7 +188,10 @@ async def test_site_attendance_requires_independent_engineer_and_hr_checks(
         pdf_path = f"{site_path}/report.pdf"
         allowed_pdf = await client.get(pdf_path, params=counts_params, headers=reviewer)
         assert allowed_pdf.status_code == 200, allowed_pdf.text
-        printed = "".join(re.findall(r"\(([^()]*)\) Tj", pdf_text(allowed_pdf.content)))
+        operators = pdf_text(allowed_pdf.content)
+        for heading in ("Attendance", "Overtime", "Revision"):
+            assert f"({heading}) Tj" in operators
+        printed = "".join(re.findall(r"\(([^()]*)\) Tj", operators))
         assert employee.employee_code in printed
         assert "pending_engineer" in printed
         assert (await client.get(pdf_path, params=counts_params, headers=outsider)).status_code in (

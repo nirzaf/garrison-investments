@@ -245,3 +245,37 @@ narrow wrapped headers and still needs readability review with larger datasets.
 The full long-text, maximum-row, and per-adapter delivery stress matrix remains
 open. Captures used existing synthetic authorization and verified any returned
 document checksum before rasterizing the bytes.
+
+### Attendance and streamed delivery follow-up, 3 December 2026
+
+The site-attendance table gives its Attendance, Overtime, and Revision
+columns enough space to keep each heading readable. The
+[site-attendance tests](../backend/tests/test_site_attendance.py)
+assert those headings print unbroken for the two existing authorized
+reviewer roles. The binding and stored attendance data are unchanged.
+
+The [project BOQ stream cases](../backend/tests/test_pdf_documents.py)
+change project membership or the source snapshot after production of the
+first chunk at the response iterator. Both cases interrupt the transfer
+before the iterator emits another chunk and preserve the existing audit
+record for transfer initiation. The cases use synthetic data and do not
+change delivery limits or cache headers.
+
+A separate authenticated BOQ probe used a managing director, a synthetic
+100-line priced BOQ, and disposable PostgreSQL 19. It called the actual ASGI
+route in one process on a Mac16,11 running macOS 27.2.1. After two warm-up
+requests, each concurrency level ran five batches. The observer measured the
+existing render call without adjusting its slots or timeouts. Every response
+contained the 100 expected item codes, matched its SHA-256 header, and carried
+`private, no-store`. The 55 measured requests and two warm-ups produced 57
+delivery audit records. Output was approximately 14.8 kB per request.
+
+| Concurrent requests | Samples | Total median / p95 (ms) | Render median (ms) | Slot wait and dispatch median (ms) | Requests/s |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 5 | 63.02 / 181.84 | 44.78 | 0.10 | 11.44 |
+| 2 | 10 | 112.66 / 138.58 | 72.22 | 8.32 | 16.60 |
+| 8 | 40 | 497.42 / 570.77 | 79.98 | 53.20 | 15.27 |
+
+These nearest-rank p95s describe the sampled batches. The probe shared the
+machine with other local tests and measured one adapter with no image or
+object-store I/O. Heap profiling and broader adapter capacity remain open.

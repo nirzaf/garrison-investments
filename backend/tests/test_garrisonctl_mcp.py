@@ -8,15 +8,21 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from sqlalchemy import delete
 
 from app.database import AsyncSessionLocal
 from app.models.hr import HrEmployee
+from app.models.support_cases import SupportOperatorGrant
 from scripts import garrisonctl_mcp
 from scripts.garrisonctl_common import CLIError
 from scripts.garrisonctl_support import ORIGIN
 from tests.test_daily_reports import setup_project_team
 from tests.test_documents import pdf_bytes
 from tests.test_garrisonctl_documents import asgi_bridge, cli, technical_file
+from tests.test_garrisonctl_hr_leave_api import _leave
+from tests.test_garrisonctl_hr_leave_api import leave_cli_api as leave_cli_api
+from tests.test_hr_recruitment_existing_behavior import _offer, _reissue
+from tests.test_hr_recruitment_existing_behavior import recruitment_context as recruitment_context
 from tests.test_quotations import auth, create, payload, pdf
 from tests.test_quotations import client as client
 from tests.test_support_company_admin import grant_capabilities
@@ -304,6 +310,67 @@ async def test_mcp_document_metadata_rechecks_current_project_membership(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("isolated_engine_pool")
+async def test_mcp_hr_offer_uses_current_record_actions_and_read_permission(
+    recruitment_context, monkeypatch: pytest.MonkeyPatch
+):
+    memory = pytest.importorskip("mcp.shared.memory")
+    context = recruitment_context
+    offer = await _offer(context)
+    options = garrisonctl_mcp.build_parser().parse_args(["--base-url", "http://127.0.0.1"])
+    server = garrisonctl_mcp.build_server(options, transport=asgi_bridge(context.client))
+    async with memory.create_connected_server_and_client_session(server) as mcp:
+        args = {"offer_id": offer["id"]}
+        monkeypatch.setenv("GARRISON_ACCESS_TOKEN", context.tokens["maker"])
+        current = await mcp.call_tool("garrisons_hr_offer_status", args)
+        assert not current.isError
+        assert current.structuredContent["data"]["id"] == offer["id"]
+        assert "reissue" in current.structuredContent["data"]["allowed_actions"]
+        assert offer["proposed_title"] not in str(current)
+
+        await _reissue(context, offer)
+        prior = await mcp.call_tool("garrisons_hr_offer_status", args)
+        assert not prior.isError
+        assert prior.structuredContent["data"]["status"] == "superseded"
+        assert prior.structuredContent["data"]["allowed_actions"] == []
+
+        monkeypatch.setenv("GARRISON_ACCESS_TOKEN", context.tokens["unrelated"])
+        denied = await mcp.call_tool("garrisons_hr_offer_status", args)
+        assert denied.isError and denied.structuredContent["data"] is None
+        assert denied.structuredContent["errors"][0]["details"]["error_code"] == "PERMISSION_DENIED"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("isolated_engine_pool")
+async def test_mcp_hr_leave_status_obeys_existing_hr_decision_view(
+    leave_cli_api, monkeypatch: pytest.MonkeyPatch
+):
+    memory = pytest.importorskip("mcp.shared.memory")
+    context = leave_cli_api
+    leave = await _leave(context)
+    options = garrisonctl_mcp.build_parser().parse_args(["--base-url", "http://127.0.0.1"])
+    server = garrisonctl_mcp.build_server(options, transport=asgi_bridge(context.client))
+    async with memory.create_connected_server_and_client_session(server) as mcp:
+        args = {"request_id": leave["id"]}
+        monkeypatch.setenv("GARRISON_ACCESS_TOKEN", context.tokens["hr"])
+        current = await mcp.call_tool("garrisons_hr_leave_review_status", args)
+        assert not current.isError
+        assert current.structuredContent["data"] == {
+            "id": leave["id"],
+            "status": "submitted",
+            "record_revision": 1,
+            "approval_route": "supervisor",
+            "route_status": leave["route_status"],
+            "allowed_actions": ["refresh_route", "route_to_hr_fallback"],
+        }
+
+        monkeypatch.setenv("GARRISON_ACCESS_TOKEN", context.tokens["supervisor"])
+        denied = await mcp.call_tool("garrisons_hr_leave_review_status", args)
+        assert denied.isError and denied.structuredContent["data"] is None
+        assert denied.structuredContent["errors"][0]["details"]["error_code"] == "PERMISSION_DENIED"
+
+
+@pytest.mark.asyncio
 @pytest.mark.usefixtures("isolated_engine_pool", "enabled")
 async def test_mcp_technical_recovery_status_retry_and_sole_operator(
     owner_and_catalog, tmp_path: Path
@@ -362,6 +429,20 @@ async def test_mcp_technical_recovery_status_retry_and_sole_operator(
                     assert "Super Admin" in result["confirm_in"]
                     assert catalog.isolated_restore is not None
                     assert catalog.isolated_restore.label not in json.dumps(result)
+                    async with AsyncSessionLocal.begin() as db:
+                        await db.execute(
+                            delete(SupportOperatorGrant).where(
+                                SupportOperatorGrant.operator_id == owner[0],
+                                SupportOperatorGrant.capability == "backups.read",
+                            )
+                        )
+                    who = await mcp.call_tool("garrisons_session", {})
+                    assert who.structuredContent["data"]["recovery_available"] is False
+                    denied = await mcp.call_tool("garrisons_recovery_status", {})
+                    assert denied.isError and denied.structuredContent["data"] is None
+                    assert denied.structuredContent["errors"][0]["details"]["error_code"] == (
+                        "SUPPORT_RECOVERY_OPERATOR_REQUIRED"
+                    )
                 else:
                     assert first.structuredContent["errors"][0]["details"]["error_code"] == (
                         "SUPPORT_RECOVERY_OPERATOR_REQUIRED"

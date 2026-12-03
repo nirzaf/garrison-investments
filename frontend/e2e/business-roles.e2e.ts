@@ -492,6 +492,14 @@ test('site registration posts stock only after assigned engineer review and mate
 
     await directorPage.goto(`/materials?materialRequestId=${material.id}`);
     const fulfillment = directorPage.getByRole('article').filter({ hasText: material.request_number });
+    const inventoryGuide = directorPage.getByRole('button', { name: 'Guide: Inventory and stores', exact: true });
+    const steps = directorPage.getByRole('region', { name: 'What to do next' });
+    const expectTrackingOnly = async () => {
+      await inventoryGuide.click();
+      await expect(steps).toContainText('Request lifecycle');
+      await expect(steps).not.toContainText(/Reserve selected|Issue selected|Cancel request/);
+      await steps.getByRole('button', { name: 'Close guide' }).click();
+    };
     await expect(fulfillment).toBeVisible();
     const requestRead = /\/api\/v1\/inventory\/requests\?/;
     await directorPage.route(requestRead, async (route) => {
@@ -511,6 +519,7 @@ test('site registration posts stock only after assigned engineer review and mate
     await legacyRead;
     await expect(fulfillment).toBeVisible();
     await expect(fulfillment.getByRole('button', { name: 'Cancel request' })).toHaveCount(0);
+    await expectTrackingOnly();
     await directorPage.unroute(requestRead);
     await directorPage.route(requestRead, async (route) => {
       const id = new URL(route.request().url()).searchParams.get('request_id');
@@ -526,13 +535,12 @@ test('site registration posts stock only after assigned engineer review and mate
     await directorPage.reload();
     await concealedRead;
     await expect(fulfillment).toHaveCount(0);
+    await expectTrackingOnly();
     await directorPage.unroute(requestRead);
     await directorPage.reload();
     await fulfillment.getByText('Request lines', { exact: true }).click();
     await expect(fulfillment.getByRole('button', { name: 'Issue selected' })).toHaveCount(0);
     await expect(fulfillment.getByRole('button', { name: 'Reserve selected' })).toBeVisible();
-    const inventoryGuide = directorPage.getByRole('button', { name: 'Guide: Inventory and stores', exact: true });
-    const steps = directorPage.getByRole('region', { name: 'What to do next' });
     await inventoryGuide.click();
     await expect(steps).toContainText('Reserve selected');
     await expect(steps).not.toContainText('Issue selected');
@@ -550,6 +558,7 @@ test('site registration posts stock only after assigned engineer review and mate
     await quantity.fill('2');
     await fulfillment.getByRole('button', { name: 'Issue selected' }).click();
     await expect(fulfillment).toContainText('2.000 issued');
+    await expectTrackingOnly();
   } finally {
     await Promise.all([directorPage.close(), engineerPage.close(), managerPage.close()]);
   }
@@ -2251,6 +2260,7 @@ test('HR staff draft, approve and publish a calendar and download the aggregate 
     }
   });
   expect(employee.status()).toBe(201);
+  const { id: employeeId } = await employee.json() as { id: string };
   await page.getByRole('link', { name: 'HR & Workforce', exact: true }).click();
   const summaryButton = page.getByRole('button', { name: 'Download summary (XLSX)', exact: true });
   await expect(summaryButton).toBeEnabled();
@@ -2386,8 +2396,19 @@ test('HR staff draft, approve and publish a calendar and download the aggregate 
 
     await approvalPage.reload();
     await approvalPage.getByRole('button', { name: 'Attendance', exact: true }).click();
-    const attendance = approvalPage.getByText(new RegExp(`Synthetic ${employeeCode}.*2027-01-04`));
+    // The attendance register displays the ID if the employee is outside the directory page.
+    const attendance = approvalPage.getByText(
+      new RegExp(`^(?:Synthetic ${employeeCode}|${employeeId}) · 2027-01-04 · present · 7\\.50 h`)
+    );
+    await expect(attendance).toContainText('submitted');
+    const decisionResponse = approvalPage.waitForResponse((response) =>
+      response.request().method() === 'POST' &&
+      /\/api\/v1\/hr\/attendance\/[^/]+\/decision$/.test(new URL(response.url()).pathname)
+    );
     await attendance.locator('..').getByRole('button', { name: 'Approve attendance' }).click();
+    const result = await decisionResponse;
+    expect(result.status()).toBe(200);
+    expect(await result.json()).toMatchObject({ employee_id: employeeId, status: 'approved' });
     await expect(attendance).toContainText('approved');
   } finally {
     await reviewerContext.close();

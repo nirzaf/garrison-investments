@@ -1748,3 +1748,68 @@ with two old tabs retained one draft and uploaded its queued file once.
   It passed 151 of 153 collected scenarios in 5.8 minutes, with the two
   intentional custody skips passed in their separate run. The worktree
   selector included all 22 browser specs.
+
+## December 3 acceptance follow-up
+
+The local continuation starts from `3cbf23ee3fe1ec0de3c0061607e3f4feccb1c014`.
+The release candidate contains the verified engineering audit fixes plus a
+test-only date repair. The first [CI run](https://github.com/nirzaf/garrison-investments/actions/runs/47023475067)
+failed the HR leave baseline CLI receipt test when ledger fixture timestamps
+derived from wall time moved beyond its fixed review date. The same failure
+reproduced locally. Anchoring historical fixture timestamps to the review date
+preserved the existing authorization, review cutoff, and replay assertions.
+
+The corrected candidate's [push CI](https://github.com/nirzaf/garrison-investments/actions/runs/47024784247)
+passed all five jobs. Its reports record 3,274 backend passes and 14 skips
+(six Docker opt-ins and eight MCP cases requiring the separate locked
+environment), 165 Vitest passes, and 151 Chrome passes with two custody
+scenarios deferred to the separate mode. The browser selector ran all 22 specs.
+The [production deployment](https://github.com/nirzaf/garrison-investments/actions/runs/47027073890)
+recorded the exact candidate and triggering CI run after live image and
+readiness verification. Independent HTTPS checks at 06:23 Qatar time returned
+HTTP 200 from liveness, readiness and login, with the database connected.
+The login loaded the recorded frontend asset. The served service worker
+matched the candidate bytes. Those hosted results apply to `3cbf23ee`.
+The checks below qualify the follow-up separately.
+
+| Acceptance area | Local evidence | Remaining acceptance |
+| --- | --- | --- |
+| Dashboard and contextual guidance | Delayed-summary Chrome regression and three matched mobile trials. Median unexpected initial shift fell from 0.198 to 0. The material-request guide withholds reserve, issue, and cancel when the record is concealed, final, or lacks projected actions. | Role and state coverage for the remaining guide and tooltip routes, native assistive technology and device checks. See [UI refinement](UI_UX_REFINEMENT.md) and [performance measurements](UI_PERFORMANCE_BENCHMARK.md). |
+| PDF layout and delivery | Two authorized site-attendance PDFs rasterized at 110 DPI. Attendance, Overtime, and Revision remain on one line. In separate BOQ tests, membership revocation and a source change stopped delivery after the first 128 bytes at the stream producer. | Per-adapter maximum payloads and authorization boundaries, and matched endpoint load tests. See [PDF documents](PDF_DOCUMENTS.md). |
+| CLI, MCP, and authorization | Pinned MCP tests exercised removal of the reissue action after offer supersession, reviewer-scoped leave actions, and recovery status after capability revocation. The browser calendar test identifies the approved attendance entry using the employee created by that scenario, including when the register displays its ID. | Remaining per-command and worker equivalence classes, repeated comparable hosted timings. |
+| Recovery and storage | Existing local test fixtures and deployed recovery configuration remain applicable. | Live tenant access and hold inventory, signed publication, and off-site restore acceptance. |
+
+The local changes require no migration or generated API change. Roll back the
+dashboard behavior with its frontend build and its focused test. Roll back the
+attendance PDF column widths with the associated layout assertions. Existing
+retained versions, checksums, offline drafts and recovery state continue to use
+their existing formats. The release skill records the fixed-date fixture lesson.
+
+### Local follow-up checks
+
+The backend and frontend source diff against the deployed commit has SHA-256
+`9d02ab6013c457bdd7879494b1340cdd2501fb259299758449e62fb14982f91e`.
+The checks used Python 3.14.7, Node 24.19.0, Bun 1.4.5, Chrome 158, and
+fresh disposable PostgreSQL 19 databases migrated to `202605310122`.
+
+- `pytest --collect-only -q` collected 3,292 backend cases. The same command
+  with `--garrison-shard 1` and `--garrison-shard 2` collected 1,882 and 1,410
+  unique cases. Their union equals the full collection with zero overlap.
+- `pytest -q -rs --garrison-shard 1` passed 1,876 cases in 343.83s with six
+  Docker opt-in skips. `pytest -q -rs --garrison-shard 2` passed 1,410 in
+  523.69s. These runs used the locked MCP environment, including stdio.
+  The separate `RUN_SYNTHETIC_MAINTENANCE_NGINX=1 RUN_FORWARD097_STACK=1`
+  ingress and forward-stack selection passed 15 in 183.42s, including
+  all six skipped nodes. Each command exited successfully.
+- `bun run test` passed 165 cases. Lint, generated API types, the production
+  frontend build, and the browser selector passed. The selector included
+  all 22 browser specs. Standard Chrome passed 152 and skipped two custody
+  cases. The dedicated single-owner Chrome run passed both, including the
+  synthetic backup and isolated restore workflow.
+- Firefox 159 passed 10 offline scenarios on the same production build. The
+  two Chromium-specific cases use Background Sync dispatch and Chromium
+  network throttling and passed in the ordinary Chrome run.
+- Ruff, Mypy, OpenAPI drift, the role and navigation file comparisons,
+  Compose, Bash syntax, relative links, and `git diff --check` passed.
+  Graphify rebuilt the source graph. The permission, navigation, dependency,
+  migration, and workflow files match the deployed commit.

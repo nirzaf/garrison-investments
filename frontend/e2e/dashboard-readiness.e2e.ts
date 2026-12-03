@@ -111,3 +111,35 @@ test('a successful connection check keeps the portal content in place', async ({
     confirmReady();
   }
 });
+
+test('dashboard keeps independently fetched dates below the first summary layout', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 820 });
+  let finishSummary!: () => void;
+  const pending = new Promise<void>((resolve) => { finishSummary = resolve; });
+  await page.route('**/api/v1/dashboard/summary', async (route) => {
+    await pending;
+    await route.continue();
+  });
+  const birthdayRequest = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === '/api/v1/dashboard/birthdays' && response.ok()
+  );
+  const anniversaryRequest = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === '/api/v1/dashboard/anniversaries' && response.ok()
+  );
+  const birthdays = page.getByRole('region', { name: /Upcoming birthdays/ });
+  const anniversaries = page.getByRole('region', { name: /Work anniversaries/ });
+
+  try {
+    await signIn(page);
+    await Promise.all([birthdayRequest, anniversaryRequest]);
+    await expect(page.getByRole('link', { name: 'Open reports' })).toBeVisible();
+    expect(await birthdays.count()).toBe(0);
+    expect(await anniversaries.count()).toBe(0);
+    finishSummary();
+    await expect(page.getByText('Active projects', { exact: true })).toBeVisible();
+    await expect(birthdays).toBeVisible();
+    await expect(anniversaries).toBeVisible();
+  } finally {
+    finishSummary();
+  }
+});

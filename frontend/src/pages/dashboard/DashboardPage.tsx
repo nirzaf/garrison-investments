@@ -62,6 +62,8 @@ function DashboardContent() {
   });
   const denied = accessDenied(summary.error);
   const data = denied ? undefined : summary.data;
+  // Keep fetched date cards below the first summary layout. Their requests still run in parallel.
+  const showCelebrations = summary.isFetched || !summary.isLoading;
   const visible = visibleNavigation(user?.permissions ?? [], user?.role ?? '');
   const destination = (id: string) => visible.find((item) => item.id === id)?.to;
   const approvalDestination = destination('approvals');
@@ -174,7 +176,7 @@ function DashboardContent() {
         </div>
       </DashboardData>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      {showCelebrations && <div className="grid gap-4 lg:grid-cols-2">
         <CelebrationCard
           title="Upcoming birthdays — 7 days"
           query={birthdayQuery}
@@ -201,7 +203,7 @@ function DashboardContent() {
             </li>
           )}
         />
-      </div>
+      </div>}
 
     </section>
   );

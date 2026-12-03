@@ -374,6 +374,25 @@ job names, triggers, check dependencies, caches, tool pins and uploads
 were preserved. Rollback reverts the test module weights only.
 [Candidate verification](role-parity-audit.md#engineering-completion-verification)
 
+On 3 December, [exact-main CI 47024784247](https://github.com/nirzaf/garrison-investments/actions/runs/47024784247)
+passed all five required jobs for `3cbf23ee3fe1ec0de3c0061607e3f4feccb1c014`
+in 17m22s on `ubuntu-24.04`. The first job started 20s after run creation.
+The conservative selector chose all 22 Chrome specs because the changed test
+path was unmapped. The frontend job took 17m00s, including 15m36s for the
+browser step. Backend shards took 9m39s and 13m08s. The
+[preceding full-selection reference](https://github.com/nirzaf/garrison-investments/actions/runs/46915950047)
+took 18m43s with backend shard 2 on the critical path. The exact intake
+[run on `8214ce5`](https://github.com/nirzaf/garrison-investments/actions/runs/46940155237)
+used selective Chrome coverage and took 15m20s. These are individual runs
+with different source and coverage. A repeated matched comparison is still
+needed to establish a speed improvement.
+
+The [matching production deployment](https://github.com/nirzaf/garrison-investments/actions/runs/47027073890)
+took 57s from creation to completion. Its receipt names `3cbf23ee` and
+CI `47024784247` and records live image and readiness verification. Independent
+public checks verified readiness, database connectivity, the asset referenced
+by the login page, and the service worker's exact source bytes.
+
 Three earlier successful seven-job main runs establish the historical comparison:
 
 | CI run | First-job queue | Workflow wall time | Slowest job |

@@ -396,3 +396,14 @@ overlay acceptance still requires a dedicated pass. The measured cold
 dashboard shift also included summary cards moving the separately loaded
 celebration panel. That loading layout remains outside the connection-status
 fix.
+
+### Dashboard loading follow-up, 3 December 2026
+
+[The dashboard](../frontend/src/pages/dashboard/DashboardPage.tsx) continues
+to fetch birthdays and anniversaries in parallel with the operations summary.
+On initial online load, the date cards appear after the first summary layout
+settles, so a faster date response does not place interactive content where
+the summary will move it. A settled summary failure still permits the date
+cards, and later summary refetches keep previously rendered cards mounted.
+The [delayed response regression](../frontend/e2e/dashboard-readiness.e2e.ts)
+exercises both independent reads at 390 CSS px before releasing the summary.

@@ -9,12 +9,14 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select
+from starlette.types import Message, Send
 
 from app.config import get_settings
 from app.database import AsyncSessionLocal, engine
 from app.models.activity_log import ActivityLog
 from app.models.boq_item import BoqItem
 from app.models.finance import Invoice
+from app.models.project import Project
 from app.models.project_member import ProjectMember
 from app.models.report_export import ReportExport
 from app.services import pdf_delivery
@@ -178,6 +180,71 @@ async def test_live_member_revocation_stops_rendered_project_document(monkeypatc
                 )
             )
             is None
+        )
+
+
+@pytest.mark.parametrize("change", ["membership", "source"])
+async def test_project_pdf_stops_between_chunks_when_access_or_snapshot_changes(
+    monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    director, _ = await finance_user("managing_director")
+    mep, password = await finance_user("mep_project_manager")
+    project, _ = await create_project_and_supplier(director)
+    async with AsyncSessionLocal.begin() as session:
+        member = ProjectMember(project_id=project.id, user_id=mep.id)
+        session.add(member)
+        await session.flush()
+        member_id = member.id
+
+    chunk_size = 128
+    monkeypatch.setattr(pdf_delivery, "_CHUNK_BYTES", chunk_size)
+    chunks: list[bytes] = []
+    headers: dict[bytes, bytes] = {}
+    original_stream = pdf_delivery._PdfStream.stream_response
+
+    async def observe(stream: pdf_delivery._PdfStream, send: Send) -> None:
+        async def capture(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers.update(message["headers"])
+            if message["type"] == "http.response.body" and message.get("body"):
+                chunks.append(message["body"])
+                await send(message)
+                if len(chunks) == 1:
+                    async with AsyncSessionLocal.begin() as session:
+                        if change == "membership":
+                            current_member = await session.get_one(ProjectMember, member_id)
+                            current_member.deleted_at = utc_now()
+                        else:
+                            current_project = await session.get_one(Project, project.id)
+                            current_project.name = "Updated synthetic project"
+                return
+            await send(message)
+
+        await original_stream(stream, capture)
+
+    # Observe the stream itself so middleware buffering cannot run ahead of the change.
+    monkeypatch.setattr(pdf_delivery._PdfStream, "stream_response", observe)
+    async with create_test_client() as client:
+        token = await finance_login(client, mep, password)
+        with pytest.raises(RuntimeError, match="Document transfer interrupted"):
+            await client.get(
+                f"/api/v1/projects/{project.id}/boq.pdf",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+
+    assert len(chunks) == 1
+    assert len(chunks[0]) == chunk_size and chunks[0].startswith(b"%PDF-")
+    assert int(headers[b"content-length"]) > chunk_size
+    assert headers[b"cache-control"] == b"private, no-store"
+    async with AsyncSessionLocal() as session:
+        assert (
+            await session.scalar(
+                select(func.count(ActivityLog.id)).where(
+                    ActivityLog.entity_id == project.id,
+                    ActivityLog.action == "pdf_documents.delivered",
+                )
+            )
+            == 1
         )
 
 
