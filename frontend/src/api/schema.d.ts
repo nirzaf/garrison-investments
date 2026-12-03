@@ -19718,6 +19718,11 @@ export interface components {
              */
             eligible_for_report: boolean;
             /**
+             * Gpm Confirmation
+             * @default false
+             */
+            gpm_confirmation: boolean;
+            /**
              * Id
              * Format: uuid
              */
@@ -19759,6 +19764,8 @@ export interface components {
              * Format: uuid
              */
             supervisor_id: string;
+            /** Supervisor Name */
+            supervisor_name?: string | null;
             /**
              * Update Date
              * Format: date
@@ -19797,6 +19804,11 @@ export interface components {
             engineer_id: string;
             /** Evidence Ids */
             evidence_ids: string[];
+            /**
+             * Gpm Confirmation
+             * @default false
+             */
+            gpm_confirmation: boolean;
             /** Qs Comments */
             qs_comments: string | null;
             /** Qs Decided At */
@@ -39184,11 +39196,14 @@ export interface operations {
     list_supervisor_updates_api_v1_supervisor_updates_get: {
         parameters: {
             query?: {
+                /** @description Required for Quantity Surveyor review listings. */
                 project_id?: string | null;
                 status?: string | null;
                 limit?: number;
                 offset?: number;
                 review_only?: boolean;
+                reporting_date?: string | null;
+                supervisor_search?: string | null;
                 update_id?: string | null;
             };
             header?: never;

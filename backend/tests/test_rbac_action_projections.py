@@ -326,7 +326,8 @@ async def test_supervisor_update_allowed_actions_parity_and_query_bound() -> Non
         team = await setup_project_team(client, confirm_progress=False, quantities=True)
         sup_headers = {"Authorization": f"Bearer {team['supervisor_token']}"}
         qs_headers = {"Authorization": f"Bearer {team['engineer_token']}"}
-        eng_headers = {"Authorization": f"Bearer {team['progress_reviewer_token']}"}
+        mep_headers = {"Authorization": f"Bearer {team['progress_reviewer_token']}"}
+        eng_headers = {"Authorization": f"Bearer {team['manager_token']}"}
         update_id = team["supervisor_update_id"]
         base = "/api/v1/supervisor-updates"
 
@@ -357,7 +358,7 @@ async def test_supervisor_update_allowed_actions_parity_and_query_bound() -> Non
 
         qs_view = await client.get(
             base,
-            params={"update_id": update_id, "review_only": "true"},
+            params={"update_id": update_id, "project_id": team["project_id"], "review_only": True},
             headers=qs_headers,
         )
         assert qs_view.status_code == 200, qs_view.text
@@ -373,7 +374,7 @@ async def test_supervisor_update_allowed_actions_parity_and_query_bound() -> Non
         assert premature.json()["error_code"] == "PERMISSION_DENIED"
         unchanged = await client.get(
             base,
-            params={"update_id": update_id, "review_only": "true"},
+            params={"update_id": update_id, "project_id": team["project_id"], "review_only": True},
             headers=qs_headers,
         )
         assert unchanged.status_code == 200
@@ -390,6 +391,9 @@ async def test_supervisor_update_allowed_actions_parity_and_query_bound() -> Non
 
         eng_view2 = await client.get(base, params={"update_id": update_id}, headers=eng_headers)
         assert eng_view2.json()["items"][0]["allowed_actions"] == ["review_engineer"]
+
+        mep_view = await client.get(base, params={"update_id": update_id}, headers=mep_headers)
+        assert mep_view.json()["items"][0]["allowed_actions"] == []
 
         eng_rev = await client.post(
             f"{base}/{update_id}/review",

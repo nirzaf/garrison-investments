@@ -91,7 +91,15 @@ function manualFor(role: string, permissions: string[]): Manual | undefined {
       id: 'project-engineer-reviews',
       title: 'Engineering reviews',
       icon: '🏗️',
-      content: 'Review assigned material requests, supervisor updates, inventory registrations, and site attendance in their respective workspaces. New technical assignments prefer an eligible MEP Project Manager. A different Group Project Manager must decide the manager stage of a material request if you verified the technical stage.'
+      content: 'Review assigned material requests, supervisor updates, inventory registrations, and site attendance in their respective workspaces. Standard technical assignments prefer an eligible MEP Project Manager. For new site progress that requires QS verification, the assigned Group Project Manager handles final confirmation. A different Group Project Manager must decide the manager stage of a material request if you verified the technical stage.'
+    });
+  }
+  if (role === 'quantity_surveyor' && granted.has('reports:submit')) {
+    sections.push({
+      id: 'site-progress-verification',
+      title: 'Site Progress Verification',
+      icon: '📋',
+      content: 'Choose an assigned project to see its pending submissions. Use date, supervisor, and status filters to find other updates. Check quantities, areas, and photos before forwarding to the assigned Group Project Manager. Enter a reason to return or reject. Earlier submissions may retain an assigned Site Engineer.'
     });
   }
   if (granted.has('quotations:view')) {

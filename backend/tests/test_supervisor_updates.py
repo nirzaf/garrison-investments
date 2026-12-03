@@ -1,9 +1,11 @@
+import asyncio
 from datetime import timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
 
+from app.config import get_settings
 from app.database import AsyncSessionLocal, check_database, engine
 from app.main import create_app
 from app.models.user import User
@@ -127,12 +129,13 @@ async def setup_assigned_supervisor_project(client: httpx.AsyncClient):
     ],
 )
 async def test_supervisor_requires_photo_and_separate_site_confirmations(
-    supervisor_role: str, reviewer_role: str,
+    supervisor_role: str, reviewer_role: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await skip_if_database_unavailable()
     from tests.test_daily_reports import report_payload, setup_project_team
     from tests.test_photos import jpeg_bytes
 
+    monkeypatch.setattr(get_settings(), "frontend_base_url", "http://localhost:4325")
     async with create_test_client() as client:
         team = await setup_project_team(
             client,
@@ -144,6 +147,10 @@ async def test_supervisor_requires_photo_and_separate_site_confirmations(
         owner = {"Authorization": f"Bearer {team['supervisor_token']}"}
         qs = {"Authorization": f"Bearer {team['engineer_token']}"}
         engineer = {"Authorization": f"Bearer {team['progress_reviewer_token']}"}
+        gpm = (
+            {"Authorization": f"Bearer {team['manager_token']}"}
+            if reviewer_role == "mep_project_manager" else engineer
+        )
         director = {"Authorization": f"Bearer {team['op_token']}"}
         project_id = team["project_id"]
         update_id = team["supervisor_update_id"]
@@ -171,13 +178,27 @@ async def test_supervisor_requires_photo_and_separate_site_confirmations(
         assert submitted.status_code == 200, submitted.text
         assert submitted.json()["status"] == "pending_qs"
 
-        pending = await client.get(
+        assert submitted.json()["gpm_confirmation"] is True
+        missing = await client.get(
             "/api/v1/supervisor-updates", params={"review_only": "true"}, headers=qs
         )
+        assert missing.status_code == 422
+        assert missing.json()["error_code"] == "SUPERVISOR_UPDATE_PROJECT_REQUIRED"
+        pending = await client.get(
+            "/api/v1/supervisor-updates",
+            params={"review_only": "true", "project_id": project_id, "limit": 1,
+                    "status": "pending_qs", "reporting_date": str(business_today()),
+                    "supervisor_search": supervisor_role.upper()},
+            headers=qs,
+        )
+        assert pending.status_code == 200, pending.text
+        assert pending.json()["total"] == 1
         assert [row["id"] for row in pending.json()["items"]] == [update_id]
+        assert pending.json()["items"][0]["supervisor_name"] == f"{supervisor_role} User"
+        assert pending.json()["items"][0]["allowed_actions"] == ["review_qs"]
         decision = {"expected_submission_revision": 1, "decision": "approved"}
         for headers, stage in (
-            (engineer, "engineer"),
+            (gpm, "engineer"),
             (owner, "qs"),
             (director, "engineer"),
             (qs, "engineer"),
@@ -186,11 +207,26 @@ async def test_supervisor_requires_photo_and_separate_site_confirmations(
                 f"{path}/review", json={**decision, "stage": stage}, headers=headers
             )
             assert forbidden.status_code in {403, 409}, forbidden.text
-        verified_qs = await client.post(
-            f"{path}/review", json={**decision, "stage": "qs"}, headers=qs
-        )
-        assert verified_qs.status_code == 200, verified_qs.text
+        decisions = await asyncio.gather(*(
+            client.post(f"{path}/review", json={**decision, "stage": "qs"}, headers=qs)
+            for _ in range(2)
+        ))
+        assert sorted(response.status_code for response in decisions) == [200, 403]
+        verified_qs = next(response for response in decisions if response.is_success)
         assert verified_qs.json()["status"] == "pending_engineer"
+
+        if reviewer_role == "mep_project_manager":
+            wrong_receiver = await client.post(
+                f"{path}/review", json={**decision, "stage": "engineer"}, headers=engineer
+            )
+            assert wrong_receiver.status_code == 403
+        gpm_id = (await client.get("/api/v1/auth/me", headers=gpm)).json()["id"]
+        assert verified_qs.json()["pending_reviewer_id"] == gpm_id
+        inbox = await client.get("/api/v1/notifications", headers=gpm)
+        matching = [row for row in inbox.json()["items"] if row["reference_id"] == update_id]
+        assert len(matching) == 1
+        assert matching[0]["title"] == "Site progress awaiting GPM confirmation"
+        assert f"updateId={update_id}" in matching[0]["body"]
 
         report = await client.post(
             "/api/v1/reports", json=report_payload(project_id, update_id), headers=qs
@@ -208,7 +244,7 @@ async def test_supervisor_requires_photo_and_separate_site_confirmations(
                 "decision": "returned",
                 "comments": "Check the work scope.",
             },
-            headers=engineer,
+            headers=gpm,
         )
         assert returned.status_code == 200, returned.text
         history = await client.get(f"{path}/submissions", headers=owner)
@@ -239,7 +275,7 @@ async def test_supervisor_requires_photo_and_separate_site_confirmations(
         stale = await client.post(f"{path}/review", json={**decision, "stage": "qs"}, headers=qs)
         assert stale.status_code == 409
         assert stale.json()["error_code"] == "SUBMISSION_REVISION_CONFLICT"
-        for stage, headers in (("qs", qs), ("engineer", engineer)):
+        for stage, headers in (("qs", qs), ("engineer", gpm)):
             approved = await client.post(
                 f"{path}/review",
                 json={**decision, "expected_submission_revision": 2, "stage": stage},
@@ -248,6 +284,14 @@ async def test_supervisor_requires_photo_and_separate_site_confirmations(
             assert approved.status_code == 200, approved.text
         history = await client.get(f"{path}/submissions", headers=owner)
         assert [row["engineer_decision"] for row in history.json()] == ["approved", "returned"]
+        assert [row["gpm_confirmation"] for row in history.json()] == [True, True]
+        for headers in (owner, qs):
+            notices = await client.get("/api/v1/notifications", headers=headers)
+            decisions = [
+                row["title"] for row in notices.json()["items"]
+                if row["reference_id"] == update_id
+            ]
+            assert "Site progress confirmed" in decisions
         from tests.test_blocking_io_offload import pdf_text
 
         eligible = history.json()[0]["evidence_ids"]
@@ -440,3 +484,163 @@ async def test_previous_date_update_is_blocked_for_supervisor() -> None:
         )
 
         assert response.status_code == 409
+
+
+async def test_qs_review_isolates_five_projects_and_retains_legacy_assignments() -> None:
+    from app.models.supervisor_update import SupervisorUpdateSubmission
+    from tests.test_daily_reports import setup_project_team
+    from tests.test_photos import jpeg_bytes
+
+    await skip_if_database_unavailable()
+    async with create_test_client() as client:
+        teams = [
+            await setup_project_team(client, confirm_progress=False, quantities=True)
+            for _ in range(5)
+        ]
+
+        def auth(team: dict[str, str], key: str) -> dict[str, str]:
+            return {"Authorization": f"Bearer {team[key]}"}
+
+        async def submit(team: dict[str, str]) -> httpx.Response:
+            update_id = team["supervisor_update_id"]
+            owner = auth(team, "supervisor_token")
+            photo = await client.post(
+                "/api/v1/photos/upload",
+                files={"files": ("progress.jpg", jpeg_bytes(), "image/jpeg")},
+                data={
+                    "entity_type": "supervisor_update", "entity_id": update_id,
+                    "classification": "operational",
+                },
+                headers=owner,
+            )
+            assert photo.status_code == 201, photo.text
+            return await client.post(
+                f"/api/v1/supervisor-updates/{update_id}/submit",
+                json={"expected_revision": 1}, headers=owner,
+            )
+
+        first, second, third, legacy, unstaffed = teams
+        qs = auth(first, "engineer_token")
+        qs_id = (await client.get("/api/v1/auth/me", headers=qs)).json()["id"]
+        second_project = f"/api/v1/projects/{second['project_id']}"
+        director = auth(second, "op_token")
+        second_revision = (await client.get(second_project, headers=director)).json()["revision"]
+        assigned = await client.post(
+            f"{second_project}/members",
+            json={"user_id": qs_id, "role_in_project": "quantity_surveyor",
+                  "expected_revision": second_revision},
+            headers=director,
+        )
+        assert assigned.status_code == 201, assigned.text
+
+        for team in (first, second, third, legacy):
+            submitted = await submit(team)
+            assert submitted.status_code == 200, submitted.text
+            assert submitted.json()["status"] == "pending_qs"
+
+        endpoint = "/api/v1/supervisor-updates"
+        for team, status, expected_ids in (
+            (first, 200, [first["supervisor_update_id"]]),
+            (second, 200, []),
+            (third, 404, []),
+        ):
+            listing = await client.get(
+                endpoint,
+                params={
+                    "review_only": True, "project_id": team["project_id"], "status": "pending_qs",
+                },
+                headers=qs,
+            )
+            assert listing.status_code == status, listing.text
+            if status == 200:
+                assert listing.json()["total"] == len(expected_ids)
+                assert [row["id"] for row in listing.json()["items"]] == expected_ids
+
+        hidden_id = second["supervisor_update_id"]
+        forged = await client.get(
+            endpoint,
+            params={"review_only": True, "project_id": first["project_id"], "update_id": hidden_id},
+            headers=qs,
+        )
+        assert forged.status_code == 200
+        assert forged.json() == {"items": [], "total": 0}
+        history = await client.get(f"{endpoint}/{hidden_id}/submissions", headers=qs)
+        assert history.status_code == 404
+        denied = await client.post(
+            f"{endpoint}/{hidden_id}/review",
+            json={"expected_submission_revision": 1, "stage": "qs", "decision": "approved"},
+            headers=qs,
+        )
+        assert denied.status_code == 404
+
+        third_id = third["supervisor_update_id"]
+        third_review = f"{endpoint}/{third_id}/review"
+        third_qs = auth(third, "engineer_token")
+        third_gpm = auth(third, "manager_token")
+        rejected = await client.post(
+            third_review, headers=third_qs,
+            json={"expected_submission_revision": 1, "stage": "qs", "decision": "rejected"},
+        )
+        assert rejected.status_code == 422
+        assert rejected.json()["error_code"] == "DECISION_REASON_REQUIRED"
+        verified = await client.post(
+            third_review, headers=third_qs,
+            json={"expected_submission_revision": 1, "stage": "qs", "decision": "approved"},
+        )
+        assert verified.status_code == 200, verified.text
+        rejected = await client.post(
+            third_review, headers=third_gpm,
+            json={"expected_submission_revision": 1, "stage": "engineer", "decision": "rejected",
+                  "comments": "The submitted photograph does not support the completed area."},
+        )
+        assert rejected.status_code == 200, rejected.text
+        assert rejected.json()["status"] == "rejected"
+        for headers in (third_qs, auth(third, "supervisor_token")):
+            notifications = await client.get("/api/v1/notifications", headers=headers)
+            assert any(
+                row["title"] == "Site progress rejected" and row["reference_id"] == third_id
+                for row in notifications.json()["items"]
+            )
+
+        # Pre-change snapshots recorded the engineer but lacked a confirmation-role marker.
+        legacy_id = legacy["supervisor_update_id"]
+        mep = auth(legacy, "progress_reviewer_token")
+        mep_id = (await client.get("/api/v1/auth/me", headers=mep)).json()["id"]
+        async with AsyncSessionLocal() as session:
+            snapshot = await session.get(SupervisorUpdateSubmission, (UUID(legacy_id), 1))
+            assert snapshot is not None
+            snapshot.requirements = {
+                key: value for key, value in snapshot.requirements.items()
+                if key != "confirmation_role"
+            }
+            snapshot.engineer_id = UUID(mep_id)
+            await session.commit()
+        legacy_qs = auth(legacy, "engineer_token")
+        for stage, headers in (("qs", legacy_qs), ("engineer", mep)):
+            decided = await client.post(
+                f"{endpoint}/{legacy_id}/review",
+                json={"expected_submission_revision": 1, "stage": stage, "decision": "approved"},
+                headers=headers,
+            )
+            assert decided.status_code == 200, decided.text
+            assert decided.json()["gpm_confirmation"] is False
+            if stage == "qs":
+                assert decided.json()["pending_reviewer_id"] == mep_id
+
+        project = f"/api/v1/projects/{unstaffed['project_id']}"
+        director = auth(unstaffed, "op_token")
+        gpm = auth(unstaffed, "manager_token")
+        gpm_id = (await client.get("/api/v1/auth/me", headers=gpm)).json()["id"]
+        revision = (await client.get(project, headers=director)).json()["revision"]
+        revoked = await client.delete(
+            f"{project}/members/{gpm_id}", params={"expected_revision": revision}, headers=director
+        )
+        assert revoked.status_code == 200, revoked.text
+        unavailable = await submit(unstaffed)
+        assert unavailable.status_code == 409, unavailable.text
+        assert unavailable.json()["error_code"] == "SITE_PROGRESS_GPM_REQUIRED"
+        unchanged = await client.get(
+            f"{endpoint}/{unstaffed['supervisor_update_id']}/submissions",
+            headers=auth(unstaffed, "supervisor_token"),
+        )
+        assert unchanged.json() == []

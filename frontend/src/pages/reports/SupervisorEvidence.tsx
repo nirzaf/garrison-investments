@@ -81,30 +81,36 @@ export function SupervisorSubmissionHistory({ updateId }: { updateId: string }) 
   if (history.isError) {
     return <p role="alert">{formatApiError(history.error, 'Unable to load submitted revisions.')}</p>;
   }
-  return history.data.map((row) => (
+  return [...history.data].reverse().map((row) => (
     <section key={row.submission_revision} className="my-2 border-l border-theme-border pl-3">
       <h4 className="font-medium">Submission {row.submission_revision}</h4>
       <p>{row.requirements.activity_scope}</p>
       <p>{row.requirements.progress_notes}</p>
       <p>Remaining work — {row.requirements.remaining_work}</p>
-      <p>QS — {row.qs_decision ?? (row.qs_id ? 'Pending' : 'Not required')}</p>
+      <p>QS — {row.qs_decision ?? (row.qs_id ? 'Pending' : 'Not required')}
+        {row.qs_decided_at && ` · ${new Date(row.qs_decided_at).toLocaleString()}`}
+      </p>
       {row.qs_comments && <p>{row.qs_comments}</p>}
-      <p>Site Engineer — {row.engineer_decision ?? 'Pending'}</p>
+      <p>{row.gpm_confirmation ? 'Group Project Manager' : 'Site Engineer'} — {
+        row.engineer_decision ?? (row.qs_decision && row.qs_decision !== 'approved' ? 'Not reached' : 'Pending')
+      }{row.engineer_decided_at && ` · ${new Date(row.engineer_decided_at).toLocaleString()}`}</p>
       {row.engineer_comments && <p>{row.engineer_comments}</p>}
     </section>
   ));
 }
 
-export function SupervisorUpdateDetails({ update, children }: {
+export function SupervisorUpdateDetails({ update, children, initiallyOpen }: {
   update: SupervisorUpdateRecord;
   children?: ReactNode;
+  initiallyOpen?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(Boolean(initiallyOpen));
   const statusLabels: Record<string, string> = {
     draft: 'Draft',
     submitted: 'Legacy submission awaiting correction',
     pending_qs: 'Pending QS verification',
-    pending_engineer: 'Pending Site Engineer confirmation',
+    pending_engineer: update.gpm_confirmation
+      ? 'Pending Group Project Manager confirmation' : 'Pending Site Engineer confirmation',
     returned: 'Returned for correction',
     rejected: 'Rejected',
     verified: 'Confirmed'
@@ -112,10 +118,11 @@ export function SupervisorUpdateDetails({ update, children }: {
   return (
     <details
       className="rounded-md border border-theme-border p-3 text-sm"
+      open={initiallyOpen}
       onToggle={(event) => setExpanded(event.currentTarget.open)}
     >
       <summary className="cursor-pointer font-medium">
-        {update.update_date} · {update.work_location} · {statusLabels[update.status] ?? update.status}
+        {update.update_date} · {update.supervisor_name && `${update.supervisor_name} · `}{update.work_location} · {statusLabels[update.status] ?? update.status}
       </summary>
       <div className="mt-3 space-y-2">
         {update.activity_scope && <p>Scope — {update.activity_scope}</p>}

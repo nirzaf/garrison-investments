@@ -33680,6 +33680,11 @@
             "title": "Eligible For Report",
             "type": "boolean"
           },
+          "gpm_confirmation": {
+            "default": false,
+            "title": "Gpm Confirmation",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -33795,6 +33800,17 @@
             "format": "uuid",
             "title": "Supervisor Id",
             "type": "string"
+          },
+          "supervisor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supervisor Name"
           },
           "update_date": {
             "format": "date",
@@ -33940,6 +33956,11 @@
             },
             "title": "Evidence Ids",
             "type": "array"
+          },
+          "gpm_confirmation": {
+            "default": false,
+            "title": "Gpm Confirmation",
+            "type": "boolean"
           },
           "qs_comments": {
             "anyOf": [
@@ -74558,6 +74579,7 @@
         "operationId": "list_supervisor_updates_api_v1_supervisor_updates_get",
         "parameters": [
           {
+            "description": "Required for Quantity Surveyor review listings.",
             "in": "query",
             "name": "project_id",
             "required": false,
@@ -74571,6 +74593,7 @@
                   "type": "null"
                 }
               ],
+              "description": "Required for Quantity Surveyor review listings.",
               "title": "Project Id"
             }
           },
@@ -74621,6 +74644,40 @@
               "default": false,
               "title": "Review Only",
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reporting_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reporting Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "supervisor_search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Supervisor Search"
             }
           },
           {

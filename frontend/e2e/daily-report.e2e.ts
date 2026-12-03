@@ -127,13 +127,17 @@ test('offline report photos and verified supervisor evidence survive rejection a
   expect(surveyorResponse.ok()).toBe(true);
   const { items }: { items: Array<{ id: string }> } = await surveyorResponse.json();
   expect(items).toHaveLength(1);
-  const assignedProject = await request.get(`/api/v1/projects/${account.projectId}`, { headers });
-  expect(assignedProject.ok()).toBe(true);
-  const assignment = await request.post(`/api/v1/projects/${account.projectId}/members`, {
-    headers, data: { user_id: items[0].id, role_in_project: 'quantity_surveyor',
-      expected_revision: (await assignedProject.json()).revision }
-  });
-  expect(assignment.status()).toBe(201);
+  const secondProject = seed('seed');
+  const foreignProject = seed('seed');
+  for (const projectId of [account.projectId, secondProject.projectId]) {
+    const assignedProject = await request.get(`/api/v1/projects/${projectId}`, { headers });
+    expect(assignedProject.ok()).toBe(true);
+    const assignment = await request.post(`/api/v1/projects/${projectId}/members`, {
+      headers, data: { user_id: items[0].id, role_in_project: 'quantity_surveyor',
+        expected_revision: (await assignedProject.json()).revision }
+    });
+    expect(assignment.status()).toBe(201);
+  }
 
   const supervisorPage = await browser.newPage();
   await signIn(supervisorPage, supervisor);
@@ -173,20 +177,116 @@ test('offline report photos and verified supervisor evidence survive rejection a
   await expect(engineerPage.getByRole('button', { name: 'Confirm technical progress' })).toHaveCount(0);
 
   const surveyorPage = await browser.newPage();
-  await signIn(surveyorPage, surveyor);
-  await surveyorPage.goto('/reports/supervisor-update');
-  await surveyorPage.locator('summary').filter({ hasText: 'Linked supervisor evidence' }).click();
-  await surveyorPage.getByLabel('QS verification comments').fill('Measured the east wing slab.');
-  await surveyorPage.getByRole('button', { name: 'Verify quantities and area' }).click();
-  await expect(surveyorPage.getByRole('button', { name: 'Verify quantities and area' })).toHaveCount(0);
-  await surveyorPage.close();
+  const qsHeaders = await signIn(surveyorPage, surveyor);
+  const requestedProjects: Array<string | null> = [];
+  surveyorPage.on('request', (req) => {
+    const url = new URL(req.url());
+    if (url.pathname === '/api/v1/supervisor-updates') {
+      requestedProjects.push(url.searchParams.get('project_id'));
+    }
+  });
+  try {
+    await surveyorPage.getByRole('link', { name: 'Site Progress Verification', exact: true }).click();
+    await expect(surveyorPage.getByRole('heading', { name: 'Site Progress Verification' })).toBeVisible();
+    const picker = surveyorPage.getByLabel('Project', { exact: true });
+    await expect(picker.locator('option')).toHaveCount(3);
+    await expect(picker.locator(`option[value="${foreignProject.projectId}"]`)).toHaveCount(0);
+    await expect(picker).toHaveValue('');
+    await expect(surveyorPage.getByLabel('Status', { exact: true })).toHaveValue('pending_qs');
+    expect(requestedProjects).toEqual([]);
 
-  await engineerPage.reload();
-  await expect(pending).toContainText('Pending Site Engineer confirmation');
-  await pending.click();
-  await engineerPage.getByRole('button', { name: 'Confirm technical progress' }).click();
-  await expect(pending).toContainText('Confirmed');
-  await engineerPage.close();
+    await picker.selectOption(account.projectId);
+    const update = surveyorPage.locator('summary').filter({ hasText: 'Linked supervisor evidence' });
+    await expect(update).toContainText('Pending QS verification');
+    await expect(surveyorPage.getByText('Pending QS verification: 1', { exact: true })).toBeVisible();
+    await surveyorPage.getByLabel('Supervisor name').fill('No matching supervisor');
+    await expect(surveyorPage.getByText('No matching updates.')).toBeVisible();
+    await expect(surveyorPage.getByText('Pending QS verification: 1', { exact: true })).toBeVisible();
+    await surveyorPage.getByLabel('Supervisor name').clear();
+    await expect(update).toBeVisible();
+    let releaseSecond!: () => void;
+    const waitForSecond = new Promise<void>((resolve) => { releaseSecond = resolve; });
+    await surveyorPage.route('**/api/v1/supervisor-updates?*', async (route) => {
+      if (new URL(route.request().url()).searchParams.get('project_id') === secondProject.projectId) {
+        await waitForSecond;
+      }
+      await route.continue();
+    });
+    try {
+      await picker.selectOption(secondProject.projectId);
+      await expect(update).toHaveCount(0);
+      await expect(surveyorPage.getByText('Loading site updates…')).toBeVisible();
+    } finally {
+      releaseSecond();
+    }
+    await expect(surveyorPage.getByText('No matching updates.')).toBeVisible();
+    const denied = await request.get('/api/v1/supervisor-updates', {
+      headers: qsHeaders, params: { review_only: true, project_id: foreignProject.projectId }
+    });
+    expect(denied.status()).toBe(404);
+
+    for (const width of [390, 768, 1280]) {
+      await surveyorPage.setViewportSize({ width, height: 900 });
+      await expect(picker).toBeVisible();
+      expect(await surveyorPage.evaluate(() =>
+        document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    }
+    await picker.selectOption(account.projectId);
+    await update.click();
+    await expect(surveyorPage.getByRole('button', { name: 'Return for Correction' })).toBeDisabled();
+    await expect(surveyorPage.getByRole('button', { name: 'Reject Submission' })).toBeDisabled();
+    await surveyorPage.getByLabel('QS verification comments').fill('Measured the east wing slab.');
+    const decision = surveyorPage.waitForResponse((response) =>
+      /\/api\/v1\/supervisor-updates\/[^/]+\/review$/.test(response.url()) && response.ok());
+    await surveyorPage.getByRole('button', { name: 'Verify & Forward to Group Project Manager' }).click();
+    const { id: updateId } = await (await decision).json();
+    await expect(update).toHaveCount(0);
+    expect(requestedProjects.every((id) =>
+      id === account.projectId || id === secondProject.projectId)).toBe(true);
+
+    await engineerPage.reload();
+    await expect(pending).toContainText('Pending Group Project Manager confirmation');
+    await pending.click();
+    await expect(engineerPage.getByRole('button', { name: 'Confirm site progress' })).toHaveCount(0);
+
+    const managerPage = await browser.newPage();
+    try {
+      await signIn(managerPage, projectManager);
+      await managerPage.goto('/notifications');
+      const handoff = managerPage.getByText('Site progress awaiting GPM confirmation', { exact: true });
+      await expect(handoff).toBeVisible();
+      await managerPage.getByRole('link', { name: 'Open site progress' }).click();
+      await expect(managerPage).toHaveURL(new RegExp(`updateId=${updateId}$`));
+      await expect(managerPage.getByText(/^Project · /)).toBeVisible();
+      await managerPage.getByRole('button', { name: 'Confirm site progress' }).click();
+      await expect(managerPage.locator('summary').filter({ hasText: 'Linked supervisor evidence' }))
+        .toContainText('Confirmed');
+    } finally {
+      await managerPage.close();
+    }
+
+    await surveyorPage.goto('/notifications');
+    const qsNotice = surveyorPage.locator('article').filter({ hasText: 'Site progress confirmed' });
+    await qsNotice.getByRole('link', { name: 'Open site progress' }).click();
+    await expect(surveyorPage).toHaveURL(new RegExp(`updateId=${updateId}$`));
+    await expect(surveyorPage.getByText(/^Project · /)).toBeVisible();
+    await expect(update).toContainText('Confirmed');
+    await expect(surveyorPage.getByText(/Group Project Manager — approved/)).toBeVisible();
+
+    const outsider = await browser.newPage();
+    try {
+      await signIn(outsider, seed('seed', '--role', 'quantity_surveyor'));
+      await outsider.goto(`/reports/supervisor-update?projectId=${account.projectId}&updateId=${updateId}`);
+      await expect(outsider.getByRole('alert').filter({ hasText: 'This submission is unavailable.' }))
+        .toBeVisible();
+      await expect(outsider.getByText('Linked supervisor evidence')).toHaveCount(0);
+    } finally {
+      await outsider.close();
+    }
+  } finally {
+    await surveyorPage.close();
+    await engineerPage.close();
+  }
 
   const getReports = async () => {
     const response = await request.get('/api/v1/reports', {

@@ -12,6 +12,17 @@ describe('portal navigation', () => {
     expect(resolveScreen('/unknown').title).toBe('Not found');
   });
 
+  it('shows site progress verification to a QS with the existing submit grant', () => {
+    const reviewEntry = (permissions: string[], role: string) =>
+      visibleNavigation(permissions, role).find((item) => item.id === 'supervisor-updates');
+    expect(reviewEntry(['reports:submit'], 'quantity_surveyor')).toMatchObject({
+      label: 'Site Progress Verification', to: '/reports/supervisor-update'
+    });
+    expect(reviewEntry([], 'quantity_surveyor')).toBeUndefined();
+    expect(reviewEntry(['reports:submit'], 'site_supervisor')).toBeUndefined();
+    expect(reviewEntry(['reports:view'], 'mep_project_manager')?.label).toBe('Supervisor updates');
+  });
+
   it.each(['//example.org', '/login', '/hr/%2e%2e/dashboard', '/finance#token', '/\\evil.test'])(
     'rejects an unsafe return target %s', (value) => expect(safeReturnPath(value)).toBe('/dashboard')
   );

@@ -81,7 +81,8 @@ export function visibleNavigation(permissions: string[], role: string) {
       ...item,
       to: ['senior_site_supervisor', 'site_supervisor'].includes(role)
         ? '/reports/supervisor-update' : '/reports/daily'
-    } : item
+    } : item.id === 'supervisor-updates' && role === 'quantity_surveyor'
+      ? { ...item, label: 'Site Progress Verification' } : item
   );
 }
 

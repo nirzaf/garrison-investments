@@ -62,6 +62,8 @@ class SupervisorUpdateResponse(BaseModel):
     id: UUID
     project_id: UUID
     supervisor_id: UUID
+    supervisor_name: str | None = None
+    gpm_confirmation: bool = False
     update_date: date
     day_type: str
     work_location: str
@@ -103,6 +105,7 @@ class SupervisorUpdateSubmissionResponse(BaseModel):
 
     submission_revision: int
     requirements: SupervisorUpdateCreateRequest
+    gpm_confirmation: bool = False
     evidence_ids: list[UUID]
     created_at: datetime
     engineer_id: UUID

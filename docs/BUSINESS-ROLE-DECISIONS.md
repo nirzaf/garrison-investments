@@ -300,6 +300,14 @@ site-attendance checking belongs to HR Manager. HR Manager no longer has
 site-report read or approval grants. These are implementation decisions for
 the specified flows, with no change to the historical checkbox source.
 
+The project-wise site progress workflow requires an assigned, active Group
+Project Manager for new submissions with completed quantities or areas. The
+assigned Quantity Surveyor verifies first and can only open one assigned project
+at a time. The final reviewer can confirm, return, or reject. An existing
+submission snapshot keeps its original assignment. New progress without a QS
+stage, inventory registration, materials, and attendance retain their existing
+reviewer rules under D14. The workflow adds no permissions to the role catalogue.
+
 A material request has two versions. The submitted requirements and both
 decisions share `submission_revision`. A correction creates a new submission
 and restarts engineer and Group Project Manager review. The operational

@@ -149,9 +149,9 @@ export const guideContent = {
   supervisorReview: {
     label: 'Supervisor update review',
     steps: {
-      read: 'Filter site updates by project or status and review an accessible update.',
-      qs: 'Review quantities and supporting evidence before recording the available QS decision.',
-      engineer: 'Check the update and any QS review before recording the engineer decision.'
+      read: 'Choose a project to focus the list, then filter by status, date, or supervisor.',
+      qs: 'Check quantities, areas, and photos. Verify to forward to the assigned reviewer, or give a reason to return or reject.',
+      engineer: 'Review the update and any QS decision before confirming. Give a reason to return or reject.'
     }
   },
   inventory: {

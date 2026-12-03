@@ -62,7 +62,7 @@ def test_navigation_preserves_report_and_supervisor_links(role: str) -> None:
     assert visibility["quotations"] is ("quotations:view" in permissions)
     assert visibility["supervisor-updates"] is (
         role not in {"senior_site_supervisor", "site_supervisor"}
-        and "reports:view" in permissions
+        and bool(permissions & {"reports:view", "reports:submit"})
     )
 
 

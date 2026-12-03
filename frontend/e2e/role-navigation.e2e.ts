@@ -17,6 +17,7 @@ const guardedLinks = {
   Projects: '/projects',
   Reports: '/reports/daily',
   'Supervisor updates': '/reports/supervisor-update',
+  'Site Progress Verification': '/reports/supervisor-update',
   Materials: '/materials',
   Suppliers: '/suppliers',
   Finance: '/finance',
@@ -125,7 +126,7 @@ const cases: RoleCase[] = [
   {
     role: 'quantity_surveyor',
     label: 'Quantity Surveyor',
-    links: ['Reports', 'Materials', 'Suppliers', 'Analytics', 'Documents', 'Users'],
+    links: ['Reports', 'Site Progress Verification', 'Materials', 'Suppliers', 'Analytics', 'Documents', 'Users'],
     inbox: false,
     feature: 'Documents',
     heading: 'Document Library',

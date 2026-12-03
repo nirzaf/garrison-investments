@@ -75,3 +75,18 @@ The local engineering candidate on `588432049b7e` retained CLI 1.1.0,
 inventories. The eight separately pinned MCP tests passed, including the
 stdio process. This candidate introduces no CLI or MCP contract update.
 [Current execution receipts and remaining scenarios](role-parity-audit.md#engineering-completion-verification)
+
+## Portal · pending release
+
+- **Site Progress Verification** gives Quantity Surveyors a project-first
+  review queue with pending counts, filters, and paginated results. Notification
+  links open one authorized submission in its project context.
+- For new site progress with completed quantities or areas, the assigned Group
+  Project Manager confirms after QS verification. Returns and rejections require
+  reasons. The supervisor and QS receive the final decision. Existing reviewer
+  assignments and non-QS workflows are preserved.
+- Clients calling `GET /api/v1/supervisor-updates` as a QS with
+  `review_only=true` must supply an assigned `project_id`. Responses add
+  `supervisor_name` and `gpm_confirmation`. The existing final-review wire
+  stage `engineer` and status `pending_engineer` also represent the GPM stage
+  for snapshots marked for GPM confirmation. No migration or grant changes.

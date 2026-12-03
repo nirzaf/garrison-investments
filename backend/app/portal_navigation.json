@@ -18,7 +18,8 @@
   },
   "supervisor-updates": {
     "any_permissions": [
-      "reports:view"
+      "reports:view",
+      "reports:submit"
     ],
     "excluded_roles": [
       "senior_site_supervisor",

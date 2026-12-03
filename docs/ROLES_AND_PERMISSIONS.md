@@ -261,13 +261,18 @@ current portal role. [Permission definitions and grants](../backend/app/utils/pe
   Group and MEP Project Managers. The service rejects a
   self-approval and requires project membership for non-director decisions.
   [Role eligibility](../backend/app/utils/permissions.py) · [Report service](../backend/app/services/report_service.py) · [Supervisor service](../backend/app/services/reporting_service.py)
-- Assigned Quantity Surveyors review applicable area and quantity evidence and
-  the assigned site engineer confirms technical progress and reviews staged inventory
-  and site attendance. New submissions prefer an eligible MEP Project Manager and can
-  select an eligible Group Project Manager when needed. Pending submissions retain
-  their reviewer assignments. An independent HR Manager verifies
-  attendance after the engineer. Site attendance access does not grant access to
-  other employees’ personnel records or change payroll policy.
+- Quantity Surveyors select an assigned project in **Site Progress Verification**.
+  The review queue only returns submissions assigned to that QS for the current
+  revision. For new submissions with completed quantities or areas, an assigned,
+  active Group Project Manager confirms after QS verification. Both reviewers
+  must be independent of the submitter and of each other. Returns and rejections
+  require reasons. In-flight assignments are retained.
+- Non-QS site progress, staged inventory and site attendance keep the existing
+  technical reviewer order. New technical assignments prefer an eligible MEP
+  Project Manager, with an eligible Group Project Manager as fallback. An
+  independent HR Manager verifies attendance after the technical reviewer.
+  Site attendance access does not grant access to other employees’ personnel
+  records or change payroll policy.
 - Approval visibility and action eligibility differ. Normal self-approval and
   former global override powers are denied. Each owning workflow service applies its
   own transition and scope checks.

@@ -1,3 +1,4 @@
+from datetime import date
 from functools import partial
 from typing import Annotated
 from uuid import UUID
@@ -46,11 +47,15 @@ async def supervisor_progress_pdf(
 async def list_supervisor_updates(
     current_user: CurrentUser,
     session: DbSession,
-    project_id: Annotated[UUID | None, Query()] = None,
+    project_id: Annotated[
+        UUID | None, Query(description="Required for Quantity Surveyor review listings.")
+    ] = None,
     status: Annotated[str | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
     review_only: bool = False,
+    reporting_date: date | None = None,
+    supervisor_search: Annotated[str | None, Query(max_length=100)] = None,
     update_id: UUID | None = None,
 ) -> SupervisorUpdateListResponse:
     service = ReportingService(session)
@@ -61,6 +66,8 @@ async def list_supervisor_updates(
         limit=limit,
         offset=offset,
         review_only=review_only,
+        reporting_date=reporting_date,
+        supervisor_search=supervisor_search,
         update_id=update_id,
     )
     return SupervisorUpdateListResponse(
@@ -127,7 +134,12 @@ async def supervisor_submission_history(
     update_id: UUID, current_user: CurrentUser, session: DbSession
 ) -> list[SupervisorUpdateSubmissionResponse]:
     history = await ReportingService(session).supervisor_submission_history(update_id, current_user)
-    responses = [SupervisorUpdateSubmissionResponse.model_validate(row) for row in history]
+    responses = [
+        SupervisorUpdateSubmissionResponse.model_validate(row).model_copy(
+            update={"gpm_confirmation": ReportingService.uses_gpm_confirmation(row)}
+        )
+        for row in history
+    ]
     if has_permission(current_user, PERMISSION_FINANCIAL_VIEW):
         return responses
     photo_ids = [photo_id for response in responses for photo_id in response.evidence_ids]

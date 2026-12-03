@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from uuid import UUID
 
 from sqlalchemy import select
@@ -32,6 +32,7 @@ from app.utils.permissions import (
     PERMISSION_REPORTS_SUBMIT,
     PERMISSION_REPORTS_VIEW,
     PROJECT_ENGINEER_REVIEW_ROLES,
+    ROLE_GROUP_PROJECT_MANAGER,
     ROLE_QUANTITY_SURVEYOR,
     SUPERVISOR_ROLES,
     ensure_permission,
@@ -96,6 +97,12 @@ class ReportingService:
         )
 
     @staticmethod
+    def uses_gpm_confirmation(submission: SupervisorUpdateSubmission | None) -> bool:
+        return submission is not None and submission.requirements.get("confirmation_role") == (
+            ROLE_GROUP_PROJECT_MANAGER
+        )
+
+    @staticmethod
     def _can_review_update(
         update: SupervisorUpdate,
         submission: SupervisorUpdateSubmission | None,
@@ -106,6 +113,9 @@ class ReportingService:
         is_member: bool,
     ) -> bool:
         roles = (ROLE_QUANTITY_SURVEYOR,) if stage == "qs" else PROJECT_ENGINEER_REVIEW_ROLES
+        gpm_stage = stage == "engineer" and ReportingService.uses_gpm_confirmation(submission)
+        if gpm_stage:
+            roles = (ROLE_GROUP_PROJECT_MANAGER,)
         if (
             actor.role not in roles
             or not project_active
@@ -120,6 +130,7 @@ class ReportingService:
             return (
                 submission.qs_decision == "approved"
                 and submission.qs_decided_at is not None
+                and (not gpm_stage or submission.qs_id != actor.id)
             )
         return True
 
@@ -127,11 +138,12 @@ class ReportingService:
         self, updates: list[SupervisorUpdate], *, actor: User | None = None
     ) -> list[SupervisorUpdateResponse]:
         verifier_ids = {update.verified_by for update in updates if update.verified_by is not None}
+        named_ids = verifier_ids | {update.supervisor_id for update in updates}
         names: dict[UUID, str] = {}
-        if verifier_ids:
+        if named_ids:
             result = await self.session.execute(
                 select(User.id, User.full_name).where(
-                    User.id.in_(verifier_ids), business_user_visibility()
+                    User.id.in_(named_ids), business_user_visibility()
                 )
             )
             names = {user_id: full_name for user_id, full_name in result}
@@ -258,6 +270,8 @@ class ReportingService:
                     "verified_by_name": names.get(update.verified_by)
                     if update.verified_by is not None
                     else None,
+                    "supervisor_name": names.get(update.supervisor_id),
+                    "gpm_confirmation": self.uses_gpm_confirmation(reviewers.get(update.id)),
                     "pending_reviewer_id": self._pending_reviewer(update, reviewers.get(update.id)),
                     "eligible_for_report": update.id in linkable,
                     "allowed_actions": actions_by_id.get(update.id, []),
@@ -505,24 +519,31 @@ class ReportingService:
                 error_code="SITE_PROGRESS_PHOTO_REQUIRED",
             )
         reviewers = ApprovalService(self.session)
-        engineer = await reviewers.require_project_reviewer(
-            update.project_id, PROJECT_ENGINEER_REVIEW_ROLES, excluded_user_ids={actor.id}
-        )
-        qs = None
-        if update.completed_quantity is not None or update.completed_area:
+        needs_qs = update.completed_quantity is not None or bool(update.completed_area)
+        if needs_qs:
+            engineer = await self._require_progress_gpm(update.project_id, reviewers, {actor.id})
             qs = await reviewers.require_project_reviewer(
                 update.project_id, ROLE_QUANTITY_SURVEYOR, excluded_user_ids={actor.id, engineer.id}
             )
+        else:
+            engineer = await reviewers.require_project_reviewer(
+                update.project_id, PROJECT_ENGINEER_REVIEW_ROLES, excluded_user_ids={actor.id}
+            )
+            qs = None
         update.submission_revision = (update.submission_revision or 0) + 1
         update.revision += 1
         update.status = "pending_qs" if qs else "pending_engineer"
         update.submitted_at = utc_now()
         snapshot = SupervisorUpdateCreateRequest.model_validate(update, from_attributes=True)
+        requirements = snapshot.model_dump(mode="json", exclude={"expected_revision"})
+        if qs:
+            # Older snapshots keep their Site Engineer assignment and wire stage.
+            requirements["confirmation_role"] = ROLE_GROUP_PROJECT_MANAGER
         self.session.add(
             SupervisorUpdateSubmission(
                 update_id=update.id,
                 submission_revision=update.submission_revision,
-                requirements=snapshot.model_dump(mode="json", exclude={"expected_revision"}),
+                requirements=requirements,
                 evidence_ids=[str(photo) for photo in photos],
                 engineer_id=engineer.id,
                 qs_id=qs.id if qs else None,
@@ -546,6 +567,27 @@ class ReportingService:
         )
         await self.session.commit()
         return update
+
+    @staticmethod
+    async def _require_progress_gpm(
+        project_id: UUID, reviewers: ApprovalService, excluded: set[UUID],
+        approver_id: UUID | None = None,
+    ) -> User:
+        try:
+            return await reviewers.require_project_reviewer(
+                project_id, ROLE_GROUP_PROJECT_MANAGER,
+                excluded_user_ids=excluded, approver_id=approver_id,
+            )
+        except AppException as exc:
+            if exc.error_code != "APPROVER_NOT_CONFIGURED":
+                raise
+            raise AppException(
+                "Assign an active Group Project Manager to this project before submitting "
+                "progress requiring QS verification. If an assigned reviewer has lost access, "
+                "contact the project administrator.",
+                status_code=409,
+                error_code="SITE_PROGRESS_GPM_REQUIRED",
+            ) from exc
 
     async def review_supervisor_update(
         self, update_id: UUID, payload: SupervisorUpdateDecisionRequest, actor: User
@@ -578,12 +620,23 @@ class ReportingService:
                 error_code="SUPERVISOR_REVIEW_STAGE_INVALID",
             )
         await self._ensure_active_project(update.project_id)
-        await ApprovalService(self.session).require_project_reviewer(
+        reviewers = ApprovalService(self.session)
+        uses_gpm = self.uses_gpm_confirmation(submission)
+        if uses_gpm and payload.stage == "engineer":
+            roles = (ROLE_GROUP_PROJECT_MANAGER,)
+            if actor.role not in roles or actor.id == submission.qs_id:
+                raise PermissionDeniedException("confirm this supervisor submission")
+        await reviewers.require_project_reviewer(
             update.project_id,
             roles,
             approver_id=actor.id,
             excluded_user_ids={update.supervisor_id},
         )
+        if uses_gpm and payload.stage == "qs" and payload.decision == "approved":
+            await self._require_progress_gpm(
+                update.project_id, reviewers, {update.supervisor_id, actor.id},
+                approver_id=submission.engineer_id,
+            )
         comments = (payload.comments or "").strip() or None
         if payload.decision != "approved" and comments is None:
             raise AppException(
@@ -618,7 +671,8 @@ class ReportingService:
             await self._notify(
                 update,
                 submission.engineer_id,
-                "Site progress awaiting technical confirmation",
+                "Site progress awaiting GPM confirmation" if uses_gpm
+                else "Site progress awaiting technical confirmation",
                 "The independent quantity and area check is complete.",
             )
         else:
@@ -630,7 +684,14 @@ class ReportingService:
                 update,
                 update.supervisor_id,
                 "Site progress confirmed",
-                "The independent technical review is complete.",
+                "The Group Project Manager confirmed the submitted progress." if uses_gpm
+                else "The independent technical review is complete.",
+            )
+        if uses_gpm and payload.stage == "engineer" and submission.qs_id is not None:
+            outcome = "confirmed" if update.status == "verified" else update.status
+            await self._notify(
+                update, submission.qs_id, f"Site progress {outcome}",
+                "The Group Project Manager recorded a decision on progress you verified.",
             )
         update.revision += 1
         await self.audit.record(
@@ -694,6 +755,8 @@ class ReportingService:
         limit: int,
         offset: int,
         review_only: bool = False,
+        reporting_date: date | None = None,
+        supervisor_search: str | None = None,
         update_id: UUID | None = None,
     ) -> tuple[list[SupervisorUpdate], int]:
         self._validate_status(status)
@@ -702,7 +765,13 @@ class ReportingService:
         project_ids: list[UUID] | None = None
         reviewer_id = None
         if review_only and current_user.role == ROLE_QUANTITY_SURVEYOR:
-            project_ids = await accessible_project_ids(self.session, current_user) or []
+            if project_id is None:
+                raise AppException(
+                    "Choose an assigned project to verify site progress.",
+                    status_code=422,
+                    error_code="SUPERVISOR_UPDATE_PROJECT_REQUIRED",
+                )
+            await self._ensure_project_member(project_id, current_user)
             reviewer_id = current_user.id
         elif is_supervisor:
             project_ids = await self.projects.list_project_ids_for_user(current_user.id)
@@ -746,6 +815,8 @@ class ReportingService:
             offset=max(offset, 0),
             project_ids=project_ids,
             qs_reviewer_id=reviewer_id,
+            reporting_date=reporting_date,
+            supervisor_search=supervisor_search,
             update_id=update_id,
         )
 
@@ -755,8 +826,7 @@ class ReportingService:
             raise NotFoundException("Project")
         if actor.role in COMPANY_RESOURCE_ROLES:
             return
-        members = await self.projects.list_members(project_id)
-        if not any(member.user_id == actor.id for member in members):
+        if await self.projects.get_member(project_id, actor.id) is None:
             raise NotFoundException("Project")
 
     def _validate_previous_date(self, payload: SupervisorUpdateCreateRequest, actor: User) -> None:

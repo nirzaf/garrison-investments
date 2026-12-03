@@ -1,10 +1,14 @@
+from datetime import date
 from uuid import UUID
 
 from sqlalchemy import CTE, Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.project import Project
+from app.models.project_member import ProjectMember
 from app.models.supervisor_update import SupervisorUpdate, SupervisorUpdateSubmission
+from app.models.user import User
+from app.repositories.user_repository import business_user_visibility
 
 
 class SupervisorUpdateRepository:
@@ -145,6 +149,8 @@ class SupervisorUpdateRepository:
         project_ids: list[UUID] | None = None,
         qs_reviewer_id: UUID | None = None,
         update_id: UUID | None = None,
+        reporting_date: date | None = None,
+        supervisor_search: str | None = None,
     ) -> tuple[list[SupervisorUpdate], int]:
         query: Select = (
             select(SupervisorUpdate)
@@ -157,6 +163,11 @@ class SupervisorUpdateRepository:
             query = query.where(SupervisorUpdate.id == update_id)
         if qs_reviewer_id is not None:
             query = query.where(
+                select(ProjectMember.id).where(
+                    ProjectMember.project_id == SupervisorUpdate.project_id,
+                    ProjectMember.user_id == qs_reviewer_id,
+                    ProjectMember.deleted_at.is_(None),
+                ).exists(),
                 select(SupervisorUpdateSubmission.update_id)
                 .where(
                     SupervisorUpdateSubmission.update_id == SupervisorUpdate.id,
@@ -172,6 +183,17 @@ class SupervisorUpdateRepository:
             query = query.where(SupervisorUpdate.supervisor_id == supervisor_id)
         else:
             query = query.where(SupervisorUpdate.status != "draft")
+        if reporting_date is not None:
+            query = query.where(SupervisorUpdate.update_date == reporting_date)
+        if supervisor_search and supervisor_search.strip():
+            query = query.where(
+                SupervisorUpdate.supervisor_id.in_(
+                    select(User.id).where(
+                        User.full_name.icontains(supervisor_search.strip(), autoescape=True),
+                        business_user_visibility(),
+                    )
+                )
+            )
         if status:
             query = query.where(SupervisorUpdate.status == status)
         total = await self.session.scalar(
@@ -180,6 +202,8 @@ class SupervisorUpdateRepository:
             )
         )
         result = await self.session.execute(
-            query.order_by(SupervisorUpdate.update_date.desc()).limit(limit).offset(offset)
+            query.order_by(SupervisorUpdate.update_date.desc(), SupervisorUpdate.id)
+            .limit(limit)
+            .offset(offset)
         )
         return list(result.scalars().all()), int(total or 0)

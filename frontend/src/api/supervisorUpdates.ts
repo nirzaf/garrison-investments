@@ -16,6 +16,8 @@ export async function listSupervisorUpdates(params: {
   limit?: number;
   offset?: number;
   review_only?: boolean;
+  reporting_date?: string;
+  supervisor_search?: string;
   update_id?: string;
 }, signal?: AbortSignal): Promise<SupervisorUpdateListResponse> {
   const response = await apiClient.get<SupervisorUpdateListResponse>('/supervisor-updates', {
@@ -95,9 +97,18 @@ export async function reviewSupervisorUpdate(
   return data;
 }
 
-export async function listSupervisorSubmissionHistory(updateId: string) {
+export async function listSupervisorSubmissionHistory(updateId: string, signal?: AbortSignal) {
   const { data } = await apiClient.get<components['schemas']['SupervisorUpdateSubmissionResponse'][]>(
-    `/supervisor-updates/${updateId}/submissions`
+    `/supervisor-updates/${updateId}/submissions`, { signal }
+  );
+  return data;
+}
+
+export async function resolveSupervisorReviewProject(updateId: string, signal: AbortSignal) {
+  const [submission] = await listSupervisorSubmissionHistory(updateId, signal);
+  if (!submission) return undefined;
+  const { data } = await apiClient.get<components['schemas']['ProjectOption']>(
+    `/reports/project-options/${submission.requirements.project_id}`, { signal }
   );
   return data;
 }
