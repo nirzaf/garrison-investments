@@ -1531,7 +1531,9 @@ def test_final_requires_the_ci_attempt_used_by_deployment(
         ("Service worker SHA-256", "e" * 64, "Host deployment receipt differs"),
         ("Backend image", "sha256:" + "f" * 64, "Host deployment receipt differs"),
         ("Schema heads", "other", "Host deployment receipt differs"),
-        ("UTC", NOW.isoformat(), "Host deployment receipt differs"),
+        pytest.param(
+            "UTC", NOW.isoformat(), "Host deployment receipt differs", id="different-utc-timestamp"
+        ),
         ("Frontend asset", "/assets/../index-fixture.js", "Invalid host deployment frontend asset"),
         ("CI run", "11\nCI run: 11", "duplicate host deployment receipt field"),
     ],

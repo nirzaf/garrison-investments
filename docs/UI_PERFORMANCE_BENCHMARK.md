@@ -707,3 +707,96 @@ Revert affected UI, guide or offline modules as a group with their existing
 worker assets where relevant. Leave IndexedDB, queued payloads and dismissed
 hints in place. Revert the offboarding SELECT and serializer change together;
 no database schema rollback is involved.
+
+## Focused audit follow-up
+
+The clean intake on `main` and remote `main` were both
+`8214ce5eff8c22bf620cb478ee2a515091ff54f0`. Rebuilding that source and the local
+candidate with Node 24.19.0, Bun 1.4.5, and the existing
+[production startup measurement](../frontend/scripts/measure-startup.mjs) gave
+these static entry sizes. The technical closure has the same raw size.
+
+| Entry | Intake raw / gzip bytes | Candidate raw / gzip bytes |
+| --- | ---: | ---: |
+| Business | 577,609 / 182,178 | 578,852 / 182,575 |
+| Technical | 289,232 / 88,494 | 289,232 / 88,484 |
+
+### Authenticated PostgreSQL register profiles
+
+Run the [opt-in profile](../backend/tests/profile_registers.py) from `backend/`
+with `.venv/bin/python -m pytest -q -s tests/profile_registers.py` on a fresh
+disposable PostgreSQL database named `garrison_backend_test`, loopback object
+storage, and `APP_ENV=test`. The database must be at Alembic head. The test seeds
+two projects, 1,000 items, 3,000 movements, 800 material requests with approvals,
+and 1,200 documents with 3,600 versions. Document fixtures include foreign and
+financial records that the scoped role must never see.
+
+On PostgreSQL 19.0 with Python 3.14.7, each read used three warmups and 20
+measured samples. Counts include authorization. Queries on the five paginated
+registers had the same counts at 1, 25, and 100 rows. Every repeat verified the
+serialized response hash. The fixture also checks the expected project and
+classification of scoped record rows.
+
+| Request | Statements | Median / p95 at 100 rows or unpaged, ms |
+| --- | ---: | ---: |
+| Inventory locations | 5 | 5.20 / 6.37 |
+| Low stock | 5 | 5.10 / 5.39 |
+| Items | 5 | 7.40 / 9.45 |
+| Movements | 7 | 10.72 / 31.72 |
+| Material requests | 9 | 17.87 / 29.27 |
+| Searched documents | 9 | 18.52 / 26.73 |
+| Document versions | 8 | 5.03 / 5.61 |
+| Approval inbox | 6 | 8.99 / 12.18 |
+| Approval outbox | 7 | 8.38 / 8.95 |
+| Dashboard | 8 | 11.63 / 15.45 |
+| Project-scoped analytics | 5 | 7.51 / 8.19 |
+
+The disposable run writes `register-profiles.json` under pytest's temporary
+directory. It contains raw request samples, response hashes, transaction spans,
+and `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` results for the actual reads. The
+100-row document search plan returned 100 rows in one root loop with 132 shared
+buffer hits and zero shared reads. Movement and inbox queries returned 100 rows
+in one root loop with 50 and 22 shared hits respectively.
+
+Five receipt, approval, and document-version writes had median request times of
+11.72, 9.53, and 24.45 ms. Medians for the summed SQL spans to commit or rollback
+request were 6.86, 5.32, and 18.80 ms. Median repeated requests took 7.02,
+6.89, and 13.47 ms respectively. The receipt and upload repeats returned the
+same records, and the approval repeat returned 409. Each new version made one
+storage call with an open SQL transaction. Replaying the stored receipt made
+none. The upload service holds the document lock to allocate the version and
+publish the matching receipt with the record. The profile records both the
+storage overlap and the open transaction so a future change can be compared
+against exact-replay and durable version-count assertions.
+
+A separate session held a stock row for 21.10 ms after the write reached its
+locking statement. The locking statement took 21.47 ms and the write committed
+exactly one quantity increase after release. The measurement includes statement
+execution as well as the wait. Neither the bounded reads nor the current write
+evidence justified changing an index, storage staging, or lock order.
+
+### Layout and pipeline observations
+
+A matched 390 px Chrome probe captured no-input layout-shift entries through
+network settlement on 22 authorized director routes. The raw per-route sums
+were 0.2337 to 0.1924 for Dashboard, 0.1398 to 0.0985 for Daily Report, and
+0.0420 to 0.0006 for Materials. These are single lab navigation samples.
+The deterministic readiness test isolates a 37 CSS px movement of the main
+content at initial connection confirmation. Dashboard still has an
+independent summary-loading shift.
+
+Five successful hosted push runs had the same five check names. Recorded job
+durations differed with the commits and selected browser work.
+
+| CI run | Backend shard 1 | Backend shard 2 | Frontend job |
+| --- | ---: | ---: | ---: |
+| [46940155237](https://github.com/nirzaf/garrison-investments/actions/runs/46940155237) | 559 s | 896 s | 231 s |
+| [46915950047](https://github.com/nirzaf/garrison-investments/actions/runs/46915950047) | 767 s | 1,119 s | 950 s |
+| [46909003492](https://github.com/nirzaf/garrison-investments/actions/runs/46909003492) | 647 s | 1,588 s | 1,056 s |
+| [46870452594](https://github.com/nirzaf/garrison-investments/actions/runs/46870452594) | 445 s | 1,167 s | 213 s |
+| [46727375908](https://github.com/nirzaf/garrison-investments/actions/runs/46727375908) | 478 s | 1,047 s | 997 s |
+
+The second backend shard was the longest job in each sample. Different test
+inventories, browser selection and runner timings prevent a matched speed
+claim. Workflows, dependency pins and shard assignment remain unchanged.
+The current change selector requests all browser specs.

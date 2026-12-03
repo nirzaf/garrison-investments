@@ -295,7 +295,7 @@ async def seed():
         session.add(Project(
             id=project_id,
             code=f"E2P-{suffix}",
-            name=f"E2E Tower {suffix}",
+            name=f"E2E Tower {suffix} — Synthetic access review with a long project name",
             status="active",
             scope_of_work="E2E verification tower",
             target_end_date=date(2029, 12, 31),
@@ -376,6 +376,14 @@ print(json.dumps(asyncio.run(seed())))
   // Switch to Access tab and confirm effective access explanations
   await profile.getByRole('tab', { name: 'Access' }).click();
   await expect(profile.getByText(/Self-approval prohibited/i)).toBeVisible();
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 820 });
+  const projectPicker = profile.getByRole('combobox', { name: 'Select project to diagnose' });
+  await expect(projectPicker.locator('option').filter({ hasText: fixture.projectCode })).toHaveCount(1);
+  const right = await projectPicker.evaluate((picker) => picker.getBoundingClientRect().right);
+  expect(right).toBeLessThanOrEqual(320);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.setViewportSize(desktop);
   const roleSelect = profile.getByLabel('Target business role');
   await expect(roleSelect.locator('option[value="site_supervisor"]')).toHaveCount(0);
   await roleSelect.selectOption('quantity_surveyor');

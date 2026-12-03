@@ -4,7 +4,6 @@ import { ChangeEvent, FormEvent, Suspense, useEffect, useRef, useState } from 'r
 import { lazyWithRetry } from '../../components/shared/lazyWithRetry';
 
 import {
-  applyHrWorkbook,
   createDepartment,
   createEmployee,
   createLeaveType,
@@ -28,7 +27,6 @@ import {
   listLeaveRequests,
   listServiceRequestAssignees,
   listServiceRequests,
-  previewHrWorkbook,
   resolveServiceRequest,
   setEmployeeManagerReview,
   transitionEmployeeStatus,
@@ -39,9 +37,7 @@ import {
   type EmployeeDetailRecord,
   type EmployeeSensitiveRecord,
   type HrServiceRequestType,
-  type HrSchemas,
-  type WorkbookApplyResponse,
-  type WorkbookPreviewResponse
+  type HrSchemas
 } from '../../api/hr';
 import { downloadProtectedBlob } from '../../api/fileUrls';
 import { formatApiError as errMsg } from '../../api/errors';
@@ -51,6 +47,8 @@ import { HRAccessForms, hrInputClass } from './HRAccessForms';
 import { HREmployeePicker } from './HREmployeePicker';
 import { HRSummaryPanel } from './HRSummaryPanel';
 import { HRDirectoryPanel } from './HRDirectoryPanel';
+import { HRWorkbookPanel } from './HRWorkbookPanel';
+import { useHRWorkbook } from './useHRWorkbook';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
 import { useAuth } from '../../context/useAuth';
 
@@ -190,12 +188,6 @@ export function HRWorkspacePage() {
   const [vaultPending, setVaultPending] = useState(false);
   const employeeSelection = useRef(0);
 
-  const [wbFile, setWbFile] = useState<File | null>(null);
-  const [wbOverrides, setWbOverrides] = useState('{}');
-  const [wbPreview, setWbPreview] = useState<WorkbookPreviewResponse | null>(null);
-  const [wbApplyResult, setWbApplyResult] = useState<WorkbookApplyResponse | null>(null);
-  const [wbPending, setWbPending] = useState(false);
-
   const [leaveStatus, setLeaveStatus] = useState('');
   const [leaveNeedsAttention, setLeaveNeedsAttention] = useState(false);
   const [leaveOffset, setLeaveOffset] = useState(0);
@@ -259,6 +251,7 @@ export function HRWorkspacePage() {
     tab, userId: user?.id, role: user?.role, permissions: perms, employeeOffset,
     employeeSearch, debouncedEmployeeSearch
   });
+  const workbook = useHRWorkbook(loadCore, setError, setNotice);
   const [pending, setPending] = useState(false);
   const [docDecisionNotes, setDocDecisionNotes] = useState<Record<string, string>>({});
   const [leaveDecisionNotes, setLeaveDecisionNotes] = useState<Record<string, string>>({});
@@ -451,57 +444,6 @@ export function HRWorkspacePage() {
         setError(errMsg(err, 'Could not reload the private vault.'));
     } finally {
       if (selection === employeeSelection.current) setVaultPending(false);
-    }
-  }
-
-  async function handleWorkbookPreview(e: FormEvent) {
-    e.preventDefault();
-    if (!wbFile || wbPending) return;
-    setWbPending(true);
-    setError(null);
-    setNotice(null);
-    setWbPreview(null);
-    setWbApplyResult(null);
-    try {
-      const parsed = JSON.parse(wbOverrides || '{}') as Record<string, string>;
-      setWbPreview(await previewHrWorkbook(wbFile, parsed));
-    } catch (err) {
-      setError(errMsg(err, 'Workbook preview failed. Ensure valid CSV/XLSX and JSON overrides.'));
-    } finally {
-      setWbPending(false);
-    }
-  }
-
-  async function handleWorkbookApply() {
-    if (!wbPreview || wbPending) return;
-    setWbPending(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const parsed = JSON.parse(wbOverrides || '{}') as Record<string, string>;
-      const res = await applyHrWorkbook({
-        rows: wbPreview.rows.map((r) => ({
-          user_name: r.user_name,
-          email_source: r.email_source,
-          portal_access_required: r.portal_access_required_raw,
-          role_to_assign: r.role_source,
-          role_description_auto: r.role_description_auto,
-          privileges_auto: r.privileges_auto,
-          access_scope_auto: r.access_scope_auto
-        })),
-        explicit_role_overrides: parsed,
-        allow_missing_email_draft: true,
-        create_access_requests: true
-      });
-      setWbApplyResult(res);
-      setNotice(
-        `Applied workbook: ${res.employees_created} created, ${res.access_requests_created} access requests queued.`
-      );
-      await loadCore();
-    } catch (err) {
-      setError(errMsg(err, 'Workbook apply failed.'));
-    } finally {
-      setWbPending(false);
     }
   }
 
@@ -1294,78 +1236,7 @@ export function HRWorkspacePage() {
             />
           )}
 
-          {hasPerm('hr:employees:manage') && (
-            <div className="rounded-lg border border-theme-border bg-theme-card p-5 space-y-4">
-              <h3 className="text-base font-semibold">Workbook Reconciliation</h3>
-              <form className="space-y-3" onSubmit={(e) => void handleWorkbookPreview(e)}>
-                <input
-                  accept=".csv,.xlsx"
-                  aria-label="Personnel workbook"
-                  disabled={wbPending}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => {
-                    setWbFile(e.target.files?.[0] ?? null);
-                    setWbPreview(null);
-                    setWbApplyResult(null);
-                  }}
-                  required
-                  type="file"
-                />
-                <textarea
-                  aria-label="Role mappings"
-                  className="w-full rounded border border-theme-border bg-theme-input px-2.5 py-1.5 font-mono text-xs"
-                  disabled={wbPending}
-                  onChange={(e) => {
-                    setWbOverrides(e.target.value);
-                    setWbPreview(null);
-                    setWbApplyResult(null);
-                  }}
-                  placeholder='{"Quantity Surveyor": "quantity_surveyor"}'
-                  rows={2}
-                  value={wbOverrides}
-                />
-                <button
-                  className="rounded bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white"
-                  disabled={wbPending}
-                  type="submit"
-                >
-                  Preview workbook
-                </button>
-              </form>
-              {wbPreview && (
-                <div className="space-y-3 text-xs">
-                  <p>
-                    Rows: {wbPreview.total_rows} · Ready: {wbPreview.ready_employee_rows} · Missing
-                    Email: {wbPreview.blocked_missing_email_rows} · Unmapped Titles:{' '}
-                    {wbPreview.unmapped_role_rows}
-                  </p>
-                  <ul className="space-y-2" aria-label="Workbook issues">
-                    {wbPreview.rows.filter((row) => (row.issues?.length ?? 0) > 0).map((row) => (
-                      <li key={row.row_number}>
-                        <strong>{row.user_name || `Entry ${row.row_number}`}</strong>
-                        <ul className="ml-4 list-disc">
-                          {row.issues?.map((issue) => <li key={issue}>{issue}</li>)}
-                        </ul>
-                      </li>
-                    ))}
-                  </ul>
-                  <button
-                    className="rounded border border-brand-600 px-3 py-1.5 font-semibold text-brand-600"
-                    disabled={wbPending}
-                    onClick={() => void handleWorkbookApply()}
-                    type="button"
-                  >
-                    Apply workbook reconciliation
-                  </button>
-                </div>
-              )}
-              {wbApplyResult && (
-                <p className="text-xs text-theme-text-secondary">
-                  Applied: {wbApplyResult.employees_created} created,{' '}
-                  {wbApplyResult.access_requests_created} access requests queued.
-                </p>
-              )}
-            </div>
-          )}
+          {hasPerm('hr:employees:manage') && <HRWorkbookPanel workbook={workbook} />}
         </div>
       )}
 

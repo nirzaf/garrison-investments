@@ -98,8 +98,9 @@ export function OfflineIndicator({ scope }: { scope?: string }) {
   return (
     <div role="status">
       {connection !== 'connected' && (
-        <p className={`border-b px-4 py-2 text-center text-sm font-medium ${connection === 'checking'
-          ? 'alert-info border-theme-status-info-border' : 'alert-warning border-theme-status-warning-border'}`}>
+        <p className={connection === 'checking'
+          ? 'sr-only'
+          : 'alert-warning border-b border-theme-status-warning-border px-4 py-2 text-center text-sm font-medium'}>
           {messages[connection]}
         </p>
       )}

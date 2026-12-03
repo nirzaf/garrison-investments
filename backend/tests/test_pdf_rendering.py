@@ -102,8 +102,10 @@ def test_snapshot_fingerprint_preserves_decimal_precision_and_order() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("abandon", ["cancel", "timeout"])
 async def test_abandoned_renders_hold_capacity_and_close_their_output(
     monkeypatch: pytest.MonkeyPatch,
+    abandon: str,
 ) -> None:
     started = threading.Barrier(3)
     release = threading.Event()
@@ -119,12 +121,22 @@ async def test_abandoned_renders_hold_capacity_and_close_their_output(
         return output
 
     monkeypatch.setattr(pdf_delivery, "render_document", long_render)
+    if abandon == "timeout":
+        monkeypatch.setattr(pdf_delivery, "_RENDER_SECONDS", 0.25)
     tasks = [asyncio.create_task(pdf_delivery.render_pdf_with_limits(spec)) for _ in range(2)]
     try:
         await asyncio.to_thread(started.wait, 3)
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        if abandon == "cancel":
+            for task in tasks:
+                task.cancel()
+        for result in await asyncio.gather(*tasks, return_exceptions=True):
+            if abandon == "cancel":
+                assert isinstance(result, asyncio.CancelledError)
+            else:
+                assert isinstance(result, AppException)
+                assert result.status_code == 503
+                assert result.error_code == "PDF_GENERATION_BUSY"
+                assert result.headers == {"Retry-After": "5"}
         monkeypatch.setattr(pdf_delivery, "_QUEUE_SECONDS", 0.01)
         waiting = await asyncio.gather(
             *(pdf_delivery.render_pdf_with_limits(spec) for _ in range(6)),
@@ -139,3 +151,8 @@ async def test_abandoned_renders_hold_capacity_and_close_their_output(
     async with asyncio.timeout(3):
         while len(outputs) != 2 or any(not result.stream.closed for result in outputs):
             await asyncio.sleep(0.01)
+    monkeypatch.setattr(pdf_delivery, "render_document", render_document)
+    monkeypatch.setattr(pdf_delivery, "_QUEUE_SECONDS", 3)
+    monkeypatch.setattr(pdf_delivery, "_RENDER_SECONDS", 3)
+    with (await pdf_delivery.render_pdf_with_limits(spec)).stream as recovered:
+        assert recovered.read(5) == b"%PDF-"

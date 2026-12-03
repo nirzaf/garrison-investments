@@ -354,3 +354,45 @@ See the [candidate verification](role-parity-audit.md#engineering-completion-ver
 for the combined run. Revert the report page and its resource section together,
 or the inventory page and its creation forms together. The stored draft format
 and retained document versions need no changes during rollback.
+
+## Focused audit follow-up
+
+The [connection indicator](../frontend/src/components/shared/OfflineIndicator.tsx)
+announces a pending readiness check in its status region. The pending message
+occupies no visual space. Offline and unavailable conditions still display a
+visible notice. The [dashboard readiness regression](../frontend/e2e/dashboard-readiness.e2e.ts)
+held a synthetic successful response and measured the main content moving from
+106 to 69 CSS px on the previous build. The same check passed after the change.
+
+The [User 360 project diagnostic picker](../frontend/src/pages/support/SupportUserDetailPage.tsx)
+now fits the access panel. With a long synthetic project name, the picker
+extended to x=618 on a 320 px viewport before the change.
+The [technical portal regression](../frontend/e2e/support-company-control.e2e.ts)
+checks the picker and page width while preserving the subsequent permission
+revocation and account-action assertions.
+
+The [workbook panel](../frontend/src/pages/hr/HRWorkbookPanel.tsx) names its file
+and role-mapping controls and uses the shared buttons. The mounted HR workspace
+owns one [workbook operation](../frontend/src/pages/hr/useHRWorkbook.ts) across
+tab changes. A pending preview or apply has one request owner.
+
+Daily Report now composes an
+[evidence panel](../frontend/src/pages/reports/DailyReportEvidencePanel.tsx)
+and [report-history loader](../frontend/src/pages/reports/useDailyReportHistory.ts).
+The page still owns form, draft, and upload orchestration. The history loader
+cancels superseded list requests and scopes deep-link detail to the current
+account and offline generation.
+
+Recruitment guides use current server-projected offer actions and onboarding
+task eligibility. The [HR browser cases](../frontend/e2e/business-roles.e2e.ts)
+exercise opening draft-offer help, withholding it after supersession, and
+withholding completion help from the subject of an onboarding checklist.
+
+The [director navigation reflow case](../frontend/e2e/role-navigation.e2e.ts)
+covers 22 authorized routes at 320, 375, 390, 768, 1024, and 1440 CSS px.
+Existing keyboard, dialog, tooltip, and permission cases remain in the browser
+suite. Application-wide native screen-reader, technical route and legacy
+overlay acceptance still requires a dedicated pass. The measured cold
+dashboard shift also included summary cards moving the separately loaded
+celebration panel. That loading layout remains outside the connection-status
+fix.

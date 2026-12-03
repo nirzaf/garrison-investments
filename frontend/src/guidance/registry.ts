@@ -216,6 +216,24 @@ export const guideContent = {
       reroute: 'Check the current route before changing it.'
     }
   },
+  hrOffer: {
+    label: 'Recruitment offer',
+    steps: {
+      pending_approval: 'Review the saved draft before sending it for approval.',
+      approved: 'Approve the reviewed offer before recording its issue.',
+      issued: 'Mark the offer issued when it has been sent to the candidate.',
+      accepted: 'Record acceptance after the candidate confirms it.',
+      expired: 'Mark the offer expired if the response deadline has passed.',
+      reissue: 'Reissue the offer to save a new version and keep the prior version in the record.',
+      convert: 'Enter the verified employee details to start onboarding from this accepted offer.'
+    }
+  },
+  hrOnboarding: {
+    label: 'Onboarding checklist',
+    steps: {
+      complete: 'Add evidence before completing an outstanding onboarding task.'
+    }
+  },
   hrPayroll: {
     label: 'Payroll',
     steps: {
@@ -289,6 +307,8 @@ export const guideSources = {
   finance: 'services/finance_service.py:budget_summary, _deny_finance_write',
   hrWorkspace: 'HRWorkspacePage.tsx:tabs',
   hrLeave: 'services/hr_workforce_service.py:leave_request_allowed_actions',
+  hrOffer: 'HRHiringPanel.tsx:OfferRecord.allowed_actions',
+  hrOnboarding: 'HRHiringPanel.tsx:OnboardingCaseRecord.can_complete_tasks',
   hrPayroll: 'HRPayroll.tsx:canRead, readPayrollSnapshot',
   myHr: 'HRMePage.tsx:sectionResources, editLeave; schemas/hr.py:LeaveRequestAllowedAction',
   quotations: 'schemas/quotations.py:QuotationResponse.can_edit'

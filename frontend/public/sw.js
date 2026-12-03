@@ -18,6 +18,7 @@ const LEGACY_CACHES = new Set([
 ]);
 const DB_NAME = 'garrisons-offline';
 const DB_VERSION = 3;
+const OFFLINE_OPEN_WAIT_MS = 3000;
 const REPORT_DRAFTS = 'ownedReportDrafts';
 const PHOTO_QUEUE = 'ownedPhotoQueue';
 const SUPERVISOR_DRAFTS = 'ownedSupervisorDrafts';
@@ -125,7 +126,10 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
+let blockedOfflineOpen;
+
 function openOfflineDb() {
+  if (blockedOfflineOpen) return Promise.reject(new Error('Offline storage upgrade is blocked.'));
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = (event) => {
@@ -143,17 +147,30 @@ function openOfflineDb() {
       db.createObjectStore(SESSION_STORE, { keyPath: 'namespace' });
     };
     let blocked = false;
-    request.onblocked = () => {
+    const rejectWhileWaiting = () => {
+      clearTimeout(timeout);
       blocked = true;
+      blockedOfflineOpen = request;
       reject(new Error('Offline storage upgrade is blocked.'));
     };
+    // A request behind another upgrade will not necessarily receive "blocked".
+    const timeout = setTimeout(rejectWhileWaiting, OFFLINE_OPEN_WAIT_MS);
+    const finish = () => {
+      clearTimeout(timeout);
+      if (blockedOfflineOpen === request) blockedOfflineOpen = undefined;
+    };
+    request.onblocked = rejectWhileWaiting;
     request.onsuccess = () => {
+      finish();
       const db = request.result;
       db.onversionchange = () => db.close();
       if (blocked) db.close();
       else resolve(db);
     };
-    request.onerror = () => reject(request.error);
+    request.onerror = () => {
+      finish();
+      reject(request.error);
+    };
   });
 }
 

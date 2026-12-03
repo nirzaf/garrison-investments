@@ -1,0 +1,104 @@
+import { useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+
+import { getBrowserSession } from '../../api/browserSession';
+import { formatApiError, isAccessDenied } from '../../api/errors';
+import { sameScope, type OfflineScope } from '../../api/offlineDb';
+import { getDailyReport, listDailyReports, type DailyReportRecord } from '../../api/reports';
+
+const emptyReports: DailyReportRecord[] = [];
+
+export function useDailyReportHistory(
+  scope: OfflineScope | undefined,
+  projectId: string,
+  focusedReportId: string | null,
+  setError: (message: string) => void
+) {
+  const [reportResult, setReportResult] = useState<{
+    scope: OfflineScope;
+    projectId: string;
+    items: DailyReportRecord[];
+  }>();
+  const visibleReportResult =
+    reportResult?.projectId === projectId && sameScope(scope, reportResult.scope)
+      ? reportResult
+      : undefined;
+  const reportList = visibleReportResult?.items ?? emptyReports;
+  const reportRequest = useRef<AbortController | null>(null);
+  const currentProject = useRef(projectId);
+  useLayoutEffect(() => {
+    currentProject.current = projectId;
+  }, [projectId]);
+  const focusedReport = useQuery({
+    queryKey: [
+      'daily-report',
+      'detail',
+      scope?.namespace,
+      scope?.ownerUserId,
+      scope?.generation,
+      focusedReportId
+    ],
+    queryFn: ({ signal }) => getDailyReport(focusedReportId!, scope, signal),
+    enabled: Boolean(
+      scope && focusedReportId && !reportList.some((report) => report.id === focusedReportId)
+    ),
+    retry: false
+  });
+  const linkedReport = scope && focusedReport.isSuccess ? focusedReport.data : null;
+  const reports = useMemo(
+    () =>
+      linkedReport && !reportList.some((report) => report.id === linkedReport.id)
+        ? [linkedReport, ...reportList]
+        : reportList,
+    [linkedReport, reportList]
+  );
+  const linkedReportError = focusedReport.isError
+    ? formatApiError(focusedReport.error, 'Unable to open linked report.')
+    : null;
+
+  const loadReports = useCallback(
+    async (projectId = '') => {
+      if (!scope || currentProject.current !== projectId) return;
+      reportRequest.current?.abort();
+      const controller = new AbortController();
+      reportRequest.current = controller;
+      try {
+        const response = await listDailyReports(
+          { project_id: projectId || undefined },
+          controller.signal
+        );
+        if (!controller.signal.aborted && sameScope(getBrowserSession()?.scope, scope)) {
+          setReportResult({ scope, projectId, items: response.items });
+        }
+      } catch (failure) {
+        if (controller.signal.aborted || !sameScope(getBrowserSession()?.scope, scope)) return;
+        if (isAccessDenied(failure)) setReportResult(undefined);
+        throw failure;
+      }
+    },
+    [scope]
+  );
+
+  useEffect(() => {
+    let active = true;
+    void loadReports(projectId).catch((failure) => {
+      if (active) setError(formatApiError(failure, 'Unable to load reports.'));
+    });
+    return () => {
+      active = false;
+      reportRequest.current?.abort();
+    };
+  }, [projectId, loadReports, setError]);
+
+  const removeProjectReports = useCallback((deniedProject: string) => {
+    setReportResult(
+      (result) =>
+        result && {
+          ...result,
+          items: result.items.filter((row) => row.project_id !== deniedProject)
+        }
+    );
+  }, []);
+
+  return { reports, linkedReportError, visibleReportResult, loadReports, removeProjectReports };
+}

@@ -597,13 +597,13 @@ export function SupportUserDetailPage({
               <div className="space-y-2 rounded border border-theme-border p-3 text-xs">
                 <h4 className="font-semibold">Why can’t this person access a project?</h4>
                 <div className="flex flex-wrap items-end gap-2">
-                  <label className="block">
+                  <label className="block min-w-0 max-w-full">
                     Select project to diagnose
                     <select
                       aria-label="Select project to diagnose"
                       value={explainProjectId}
                       onChange={(e) => void explainProjectAccess(e.target.value)}
-                      className="mt-1 block rounded border border-theme-border bg-theme-card px-2 py-1 text-xs"
+                      className="mt-1 block max-w-full rounded border border-theme-border bg-theme-card px-2 py-1 text-xs"
                     >
                       <option value="">Select a project…</option>
                       {access.eligible_projects.map((p) => (

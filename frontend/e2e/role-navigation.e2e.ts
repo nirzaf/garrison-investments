@@ -197,6 +197,34 @@ const cases: RoleCase[] = [
   }
 ];
 
+test('director navigation surfaces reflow across phone, tablet, and desktop widths', async ({ page }) => {
+  test.setTimeout(120_000);
+  const director = cases.find(({ role }) => role === 'managing_director')!;
+  const destinations = [
+    ...Object.values(commonLinks),
+    ...director.links.map((link) => guardedLinks[link]),
+    '/hr/site-attendance',
+    '/notifications'
+  ];
+  await signIn(page, director.role);
+  for (const path of destinations) {
+    await page.goto(path);
+    await expect(page.getByRole('main')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Access denied', exact: true })).toHaveCount(0);
+    await page.waitForLoadState('networkidle');
+    for (const width of [320, 375, 390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 820 });
+      const scrollWidth = await page.evaluate(async () => {
+        await new Promise<void>((resolve) => requestAnimationFrame(() =>
+          requestAnimationFrame(() => resolve())
+        ));
+        return document.documentElement.scrollWidth;
+      });
+      expect(scrollWidth, `${path} at ${width}px`).toBeLessThanOrEqual(width);
+    }
+  }
+});
+
 test.use({ trace: 'off' });
 
 function browserFixture(...args: string[]) {

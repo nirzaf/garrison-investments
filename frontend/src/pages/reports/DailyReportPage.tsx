@@ -1,5 +1,4 @@
 import { WorkflowTimeline } from '../../components/shared/WorkflowTimeline';
-import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Check, Save, Send } from 'lucide-react';
 import { FormEvent, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -7,7 +6,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { getBrowserSession } from '../../api/browserSession';
 import { sameScope, type OfflineScope } from '../../api/offlineDb';
 import { formatApiError, isAccessDenied, normalizeApiError } from '../../api/errors';
-import { MAX_REPORT_PHOTOS, PDF_IMAGE_ACCEPT, REPORT_PHOTO_ACCEPT } from '../../api/fileValidation';
+import { MAX_REPORT_PHOTOS } from '../../api/fileValidation';
 import {
   clearReportDraft,
   checkReportDraftAccess,
@@ -37,7 +36,6 @@ import { listReportProjectOptions, type ProjectOption } from '../../api/projects
 import {
   getDailyReport,
   downloadReportPdf,
-  listDailyReports,
   submitDailyReport,
   type DailyReportPayload,
   type DailyReportRecord
@@ -53,15 +51,14 @@ import { GuideHint } from '../../components/help/GuideHint';
 import { HelpTooltip } from '../../components/help/HelpTooltip';
 import { PageGuide } from '../../components/help/PageGuide';
 import { StatusBadge } from '../../components/shared/StatusBadge';
-import {
-  EvidenceClassificationField,
-  type EvidenceClassification
-} from '../../components/evidence/EvidenceClassificationField';
+import type { EvidenceClassification } from '../../components/evidence/EvidenceClassificationField';
 import { useAuth } from '../../context/useAuth';
 import { createEmptyPayload, emptyPayload, extraValue, formHasDraftContent, parseRefs, reportForm,
   withManpowerTotals, type ReportExtraField } from './dailyReportForm';
 import { Field, ReportMetadata, ReportResourceRows, SectionHeader, type OnResourceRowsChange } from './DailyReportFormSections';
 import { DailyReportDraftStatus, type DraftStatus } from './DailyReportDraftStatus';
+import { DailyReportEvidencePanel } from './DailyReportEvidencePanel';
+import { useDailyReportHistory } from './useDailyReportHistory';
 
 const ReportPdfCopyBody = lazy(() => import('./PdfEvidenceActions')
   .then(({ ReportPdfCopyBody }) => ({ default: ReportPdfCopyBody })));
@@ -70,7 +67,6 @@ const storageFullMessage =
   'Browser storage is full. Your changes are still in this form. Free space and retry before closing this page.';
 
 const t = (str: string) => str;
-const emptyReports: DailyReportRecord[] = [];
 
 function ReportPdfCopy({ reportId, revision }: { reportId: string; revision: number }) {
   const [open, setOpen] = useState(false);
@@ -100,31 +96,6 @@ export function DailyReportPage() {
   const projectInput = useRef<HTMLSelectElement>(null);
   const reportFormElement = useRef<HTMLFormElement>(null);
   const focusInvalid = useRef(false);
-  const [reportResult, setReportResult] = useState<{ scope: OfflineScope; projectId: string; items: DailyReportRecord[] }>();
-  const visibleReportResult = reportResult?.projectId === form.project_id && sameScope(scope, reportResult.scope)
-    ? reportResult : undefined;
-  const reportList = visibleReportResult?.items ?? emptyReports;
-  const reportRequest = useRef<AbortController | null>(null);
-  const currentProject = useRef(form.project_id);
-  useLayoutEffect(() => { currentProject.current = form.project_id; }, [form.project_id]);
-  const focusedReport = useQuery({
-    queryKey: ['daily-report', 'detail', currentUserId, focusedReportId],
-    queryFn: ({ signal }) => getDailyReport(focusedReportId!, scope, signal),
-    enabled: Boolean(
-      currentUserId && focusedReportId && !reportList.some((report) => report.id === focusedReportId)
-    ),
-    retry: false
-  });
-  const linkedReport = focusedReport.isSuccess ? focusedReport.data : null;
-  const reports = useMemo(
-    () => linkedReport && !reportList.some((report) => report.id === linkedReport.id)
-      ? [linkedReport, ...reportList]
-      : reportList,
-    [linkedReport, reportList]
-  );
-  const linkedReportError = focusedReport.isError
-    ? formatApiError(focusedReport.error, 'Unable to open linked report.')
-    : null;
   const [photoNames, setPhotoNames] = useState('');
   const [attachmentNames, setAttachmentNames] = useState('');
   const [uploadedFiles, setUploadedFiles] = useState<PhotoRecord[]>([]);
@@ -152,6 +123,8 @@ export function DailyReportPage() {
   }, [errors]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { reports, linkedReportError, visibleReportResult, loadReports, removeProjectReports } =
+    useDailyReportHistory(scope, form.project_id, focusedReportId, setError);
   const [savedReportId, setSavedReportId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [draftStatus, setDraftStatus] = useState<DraftStatus>('idle');
@@ -203,23 +176,6 @@ export function DailyReportPage() {
     }
   }, []);
 
-  const loadReports = useCallback(async (projectId = '') => {
-    if (!scope || currentProject.current !== projectId) return;
-    reportRequest.current?.abort();
-    const controller = new AbortController();
-    reportRequest.current = controller;
-    try {
-      const response = await listDailyReports({ project_id: projectId || undefined }, controller.signal);
-      if (!controller.signal.aborted && sameScope(getBrowserSession()?.scope, scope)) {
-        setReportResult({ scope, projectId, items: response.items });
-      }
-    } catch (failure) {
-      if (controller.signal.aborted || !sameScope(getBrowserSession()?.scope, scope)) return;
-      if (isAccessDenied(failure)) setReportResult(undefined);
-      throw failure;
-    }
-  }, [scope]);
-
   useEffect(() => {
     if (!scope) return;
     const controller = new AbortController();
@@ -233,14 +189,6 @@ export function DailyReportPage() {
       });
     return () => controller.abort();
   }, [scope]);
-
-  useEffect(() => {
-    let active = true;
-    void loadReports(form.project_id).catch((failure) => {
-      if (active) setError(formatApiError(failure, 'Unable to load reports.'));
-    });
-    return () => { active = false; reportRequest.current?.abort(); };
-  }, [form.project_id, loadReports]);
 
   useEffect(() => {
     if (!scope) return;
@@ -291,7 +239,7 @@ export function DailyReportPage() {
           setAttachmentNames('');
           setUploadedFiles([]);
           setFailedUpload(null);
-          setReportResult((result) => result && { ...result, items: result.items.filter((row) => row.project_id !== deniedProject) });
+          removeProjectReports(deniedProject);
           setProjects((rows) => rows.filter((row) => row.id !== deniedProject));
           setQueuedDraftPhotos(0);
           setQueuedUploadIssues([]);
@@ -314,7 +262,7 @@ export function DailyReportPage() {
       controller.abort();
       window.removeEventListener('online', recheck);
     };
-  }, [scope, draftAccessAttempt]);
+  }, [scope, draftAccessAttempt, removeProjectReports]);
 
   useEffect(() => {
     if (!draftHydrated || !scope) return;
@@ -1300,98 +1248,27 @@ export function DailyReportPage() {
             onRowsChange={changeResourceRows}
           />
 
-          <section className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">
-            <SectionHeader title="Photos And Attachments" />
-            <p className="mb-3 text-sm text-theme-text-muted">
-              {uploadedFiles.filter((file) => file.kind === 'photo').length} of 5 photos saved
-              {queuedDraftPhotos > 0 ? ` · ${queuedDraftPhotos} photos queued for this draft` : ''}.
-              JPEG, PNG and HEIC photos or PDF, JPEG and PNG attachments, up to 10 MiB per file.
-            </p>
-            <EvidenceClassificationField
-              disabled={isSaving || uploadPending}
-              onChange={setEvidenceClassification}
-              value={evidenceClassification}
-            />
-            <div className="grid gap-4 md:grid-cols-2">
-              <Field label="Upload photos">
-                <input
-                  accept={REPORT_PHOTO_ACCEPT}
-                  capture="environment"
-                  className="form-field"
-                  disabled={isSaving || uploadPending}
-                  multiple
-                  onChange={(event) => {
-                    void uploadFiles(event.target.files, 'photo');
-                    event.target.value = '';
-                  }}
-                  type="file"
-                />
-              </Field>
-              <Field label="Upload attachments">
-                <input
-                  accept={PDF_IMAGE_ACCEPT}
-                  className="form-field"
-                  disabled={isSaving || uploadPending}
-                  multiple
-                  onChange={(event) => {
-                    void uploadFiles(event.target.files, 'attachment');
-                    event.target.value = '';
-                  }}
-                  type="file"
-                />
-              </Field>
-              <Field label="Photo file names">
-                <textarea
-                  className="form-field min-h-20"
-                  onChange={(event) => {
-                    const names = event.target.value;
-                    setPhotoNames(names);
-                    setForm((current) => ({ ...current, photo_refs: parseRefs(names, 'photo') }));
-                  }}
-                  placeholder="zone-a.jpg"
-                  value={photoNames}
-                />
-              </Field>
-              <Field label="Attachment file names">
-                <textarea
-                  className="form-field min-h-20"
-                  onChange={(event) => {
-                    const names = event.target.value;
-                    setAttachmentNames(names);
-                    setForm((current) => ({
-                      ...current,
-                      attachment_refs: parseRefs(names, 'file')
-                    }));
-                  }}
-                  placeholder="inspection.pdf"
-                  value={attachmentNames}
-                />
-              </Field>
-            </div>
-            {failedUpload ? (
-              <button
-                className="form-field mt-3"
-                disabled={uploadPending || !isOnline}
-                onClick={() => void retryMediaUploads()}
-                type="button"
-              >
-                Retry {failedUpload.items.length} failed file(s)
-              </button>
-            ) : null}
-            {uploadedFiles.length > 0 ? (
-              <div className="mt-4 grid gap-2 text-sm text-theme-text-secondary">
-                {uploadedFiles.map((file) => (
-                  <div
-                    className="flex items-center justify-between rounded-md border border-theme-border px-3 py-2"
-                    key={file.id}
-                  >
-                    <span>{file.restricted ? 'Restricted evidence receipt' : file.original_name ?? 'Evidence file'}</span>
-                    <StatusBadge tone={file.restricted ? 'warning' : 'success'}>{file.processing_status}</StatusBadge>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-          </section>
+          <DailyReportEvidencePanel
+            uploadedFiles={uploadedFiles}
+            queuedDraftPhotos={queuedDraftPhotos}
+            evidenceClassification={evidenceClassification}
+            photoNames={photoNames}
+            attachmentNames={attachmentNames}
+            busy={isSaving || uploadPending}
+            failedUploadCount={failedUpload?.items.length ?? 0}
+            retryDisabled={uploadPending || !isOnline}
+            onClassification={setEvidenceClassification}
+            onUpload={(files, kind) => void uploadFiles(files, kind)}
+            onPhotoNames={(names) => {
+              setPhotoNames(names);
+              setForm((current) => ({ ...current, photo_refs: parseRefs(names, 'photo') }));
+            }}
+            onAttachmentNames={(names) => {
+              setAttachmentNames(names);
+              setForm((current) => ({ ...current, attachment_refs: parseRefs(names, 'file') }));
+            }}
+            onRetry={() => void retryMediaUploads()}
+          />
 
           <div data-help-avoid="" className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 flex flex-wrap gap-3 rounded-lg border border-theme-border bg-theme-card p-3 sm:justify-end lg:static lg:border-0 lg:bg-transparent lg:p-0">
             <button

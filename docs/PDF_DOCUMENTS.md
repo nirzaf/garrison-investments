@@ -189,3 +189,59 @@ end-to-end render latency and revocation matrix remains open. This change
 keeps `garrisons-print-v1`, limits, hashes and already-issued bytes. Reverting
 the formatter and compatible tests requires no regeneration or restoration
 of retained files. [Candidate checks](role-parity-audit.md#engineering-completion-verification)
+
+## Focused audit follow-up
+
+The [authorized delivery fixtures](../backend/tests/test_pdf_documents.py)
+produced seven synthetic documents for raster review. The review inspected both
+pages of the official daily report and evidence copy, plus one-page invoice,
+payment, BOQ, project status and project-progress documents. Headings, tables,
+financial disclaimers, footers and page numbering were visible in the reviewed
+pages. The fixtures assert retained-report identity, classified and scoped
+content, and loss of project membership while rendering.
+
+The shared renderer was also exercised with synthetic 1-, 100-, and 1,000-row
+tables and mixed portrait and landscape evidence. The table outputs had 1, 6,
+and 51 pages and measured 2,301, 11,513, and 94,420 bytes respectively. The
+first and last pages retained their table headers and final values. The
+two-page evidence fixture measured 5,025 bytes. Five alternating intake and
+candidate trials warmed the renderer before each sample. All samples within
+each fixture had identical SHA-256 digests across both builds.
+
+| Renderer fixture | Intake median (range), ms | Candidate median (range), ms | Candidate peak Python allocations |
+| --- | ---: | ---: | ---: |
+| 1 row | 1.73 (1.64–2.04) | 1.67 (1.65–1.86) | 381,922 bytes |
+| 100 rows | 38.28 (37.81–39.72) | 39.86 (38.24–55.66) | 1,891,364 bytes |
+| 1,000 rows | 499.25 (462.94–501.64) | 485.39 (454.90–497.59) | 18,486,478 bytes |
+| Two-page evidence | 4.72 (4.34–5.00) | 4.80 (4.51–6.05) | 650,882 bytes |
+
+The peak allocation sample was measured separately from elapsed time.
+The observed intervals overlap. The renderer has no source changes.
+
+The [renderer capacity test](../backend/tests/test_pdf_rendering.py) holds both
+render slots during cancellation and after a caller timeout. All six queued
+requests return the existing 503 with `PDF_GENERATION_BUSY` and `Retry-After`.
+The abandoned streams close when their workers settle and a new request
+successfully acquires capacity. Application rendering, templates, and retained
+bytes have no changes in this pass. A per-template visual and timing matrix
+remains open for adapters beyond these samples.
+
+Authenticated ASGI request timing was recorded separately under synthetic
+fixtures. The observations include 15.67–35.44 ms for invoice records,
+12.88–13.85 ms for nested payment records, 73.02–84.39 ms for the canonical
+daily report, and 20.71 ms for the report evidence copy. These timings
+include request authorization and handler work. The sample sizes are one
+or two per route, so they do not estimate production tail latency.
+
+In a supplemental pass, the existing inventory, HR, site-attendance, and
+quotation integration cases plus scoped supervisor and analytics fixtures
+produced 16 more raster examples. These span management, supervisor progress,
+HR summary, draft offer, staff and employee issued letter, published payslip,
+payroll snapshot, attendance, stock and movement, material request,
+registration, and quotation summary, preview, and retained generated content.
+The review checked headers, footer placement, visible quantities, and the
+preview and issued-document markings. The site-attendance sample has very
+narrow wrapped headers and still needs readability review with larger datasets.
+The full long-text, maximum-row, and per-adapter delivery stress matrix remains
+open. Captures used existing synthetic authorization and verified any returned
+document checksum before rasterizing the bytes.

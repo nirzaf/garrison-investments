@@ -1675,3 +1675,76 @@ All eight tests in the pinned MCP environment passed in 5.58 seconds.
 These additions leave the existing authorization and HTTP contracts in place.
 The measured production build closures were 182,198 gzip bytes for business
 and 88,487 for technical, compared with 182,143 and 88,514 at intake.
+
+## Focused engineering audit follow-up, 2 December 2026
+
+The local intake and read-only remote main were
+`8214ce5eff8c22bf620cb478ee2a515091ff54f0` on a clean worktree. The runtime
+inventory still reports 576 HTTP operations, 564 OpenAPI operations, 32
+business routes, eight technical sections, nine technical tools, 325 CLI
+leaves and 22 worker registrations. MCP discovery exposes seven business
+and two technical tools. Role and capability catalogues, the independent
+role matrix, navigation mirrors, generated contracts, dependency locks,
+migration lineage, and CI workflows match intake.
+
+| Finding | Candidate evidence | Open boundary |
+| --- | --- | --- |
+| TASK-00 | Inspected exact local and remote intake, rebuilt its frontend separately, and recorded disposable test and candidate measurements. | Hosted checks attach to the intake SHA. |
+| TASK-01 | Reflow, mobile readiness, workbook labels, and the User 360 project picker covered in Chrome. The readiness and long-project-name regressions failed before their fixes and passed afterward. | Native assistive technology and a route-by-overlay acceptance matrix. |
+| TASK-02 | One workbook mutation owner, report evidence presentation and scoped history loading extracted. Existing page owns the report draft and submission lifecycle. | Other proposed extraction boundaries require separate behavioral comparisons. |
+| TASK-03 | Authenticated read, write, replay, and observed stock-lock profiles on synthetic PostgreSQL. | No database optimization was justified by this workload. |
+| TASK-04 | Queued IndexedDB upgrade regression, draft retention and worker upgrade replay. | The full browser/version/claim-outcome matrix remains open. |
+| TASK-05 | Offer and onboarding guidance follows current server actions. The affected browser cases assert both withheld and permitted copy. | Full per-action state coverage for materials, supervisor review, quotation and payroll, and per-route layout-shift closure. |
+| TASK-06 | Raster reviewed 23 authorized endpoint examples. Shared rendering capacity tested after cancellation and timeout. | Full long-text, maximum-row, and authorized-delivery stress evidence per adapter. |
+| TASK-07 | MCP document metadata succeeds on an assigned project and returns `DOCUMENT_NOT_FOUND` after a real membership revocation. Stable release-test case ID gives an exact shard partition. | Per-leaf CLI, tool and worker behavior matrices and matched hosted acceleration evidence. |
+| TASK-08 | Existing production baseline readback and disposable custody scenarios. | Live tenant permissions, holds, signed publication, and off-site restore acceptance. |
+
+The PDF and release test changes exercise existing contracts. The renderer
+test preserves both occupied slots until abandoned workers close their
+streams. The release test names the mismatched UTC parameter explicitly.
+Its assertion and dynamic fixture timestamp remain the same, and 1,880
+plus 1,408 unique shard nodes now equal full collection, with no overlap.
+
+The previous release has successful [CI](https://github.com/nirzaf/garrison-investments/actions/runs/46940155237)
+and [deployment](https://github.com/nirzaf/garrison-investments/actions/runs/46943698109)
+for the intake SHA. At 22:26 Qatar time, public liveness, login and readiness
+returned HTTP 200 and the public worker matched that SHA. The hosted
+deployment and runtime evidence applies to the intake only.
+
+Rollback for the local runtime changes is a source revert of the report
+and HR feature modules, guide steps, connection indicator and worker
+change, followed by a matched frontend build. The worker changes keep the
+same cache name and IndexedDB version and require no draft or evidence
+migration. Continue to use the existing backup and archive policy.
+
+The blocked offline-storage test queues a second IndexedDB upgrade behind
+a tab holding the version-1 database. The intake worker stayed activating
+because its pending request did not receive a blocked event. The candidate
+closes late connections and completes activation with the existing storage
+failure handling. The verification code remains usable, and the legacy
+unowned row stays quarantined. Chrome and Firefox passed this regression.
+A separate Chrome comparison used the actual intake and candidate builds.
+A failed install kept the prior controller and cached shell, and recovery
+with two old tabs retained one draft and uploaded its queued file once.
+
+### Local verification
+
+- The two `pytest -q -rs --garrison-shard` runs used the pinned MCP environment
+  and independent disposable stacks at Alembic `202605310122`. Shard 1 had
+  1,874 passes and six documented Docker skips. Shard 2 had 1,408 passes.
+  The six skipped nodes were covered in the separate Docker opt-in command,
+  which passed all 15 maintenance-ingress and forward-stack scenarios.
+- The release, rollback, launch-evidence, observability, and capture-wrapper
+  selection passed 319 tests. The focused authenticated CLI/MCP and browser
+  selector selection passed 54 tests. These selections overlap other suites.
+- Firefox 159 passed blocked-upgrade, cross-tab sign-out, and lost-response
+  draft recovery. The separate Chrome custody run passed both the protected
+  account action and the synthetic backup and isolated restore workflows.
+- Ruff, Mypy, OpenAPI drift, frontend lint, generated API types, 165 Vitest
+  tests, the production frontend build, Compose validation, Bash syntax,
+  navigation mirror comparison and `git diff --check` passed. Graphify
+  rebuilt the code graph.
+- The final prebuilt Chrome run used `bun run test:browser --workers=2`.
+  It passed 151 of 153 collected scenarios in 5.8 minutes, with the two
+  intentional custody skips passed in their separate run. The worktree
+  selector included all 22 browser specs.

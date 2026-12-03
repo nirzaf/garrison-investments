@@ -305,6 +305,13 @@ test('a blocked offline storage upgrade leaves the verification code usable', as
       })
   );
 
+  await page.goto('/__offline_fixture');
+  await page.evaluate(() => navigator.serviceWorker.register('/sw.js', { type: 'module' }));
+  // The worker is behind the version 2 request, so it does not get its own blocked event.
+  await expect.poll(() => page.evaluate(async () =>
+    (await navigator.serviceWorker.getRegistration())?.active?.state
+  ), { timeout: 10_000 }).toBe('activated');
+
   await page.goto('/login');
   await page.getByLabel('Email', { exact: true }).fill(account.email);
   await page.getByLabel('Password', { exact: true }).fill(account.password);

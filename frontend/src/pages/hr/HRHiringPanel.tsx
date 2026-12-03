@@ -30,6 +30,7 @@ import {
   type RequisitionRecord
 } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
+import { PageGuide } from '../../components/help/PageGuide';
 import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 import { HRApplicationWithdrawal } from './HRApplicationWithdrawal';
 import { HRApplicationRejection } from './HRApplicationRejection';
@@ -52,6 +53,7 @@ const offerDecisions = [
   'expired'
 ] as const satisfies readonly OfferStatus[];
 const applicationPageSize = 25;
+const outstandingTask = (status: string) => status !== 'completed' && status !== 'waived';
 const applicationStages = [
   'applied',
   'screening',
@@ -596,6 +598,16 @@ export function HRHiringPanel({
                 {row.offer_code} · {row.proposed_title} · v{row.version_number} · {row.status}
                 {row.valid_until ? ` · Valid until ${row.valid_until}` : ''}
               </p>
+              <PageGuide
+                view="hrOffer"
+                authorized={hiring.fetchStatus === 'idle' && hiring.isSuccess}
+                freshAt={hiring.dataUpdatedAt}
+                steps={[
+                  ...offerDecisions.filter((action) => hasOfferAction(row, action)),
+                  hasOfferAction(row, 'reissue') && 'reissue',
+                  hasOfferAction(row, 'convert') && 'convert'
+                ]}
+              />
               <div className="flex flex-wrap gap-2">
                 <PdfRecordActions label="draft offer PDF"
                   authorized={hiring.isSuccess && canManageCVs && row.status === 'draft' && !row.superseded_by_id}
@@ -765,6 +777,13 @@ export function HRHiringPanel({
               {row.probation_end_date && row.employee_status === 'active' && (
                 <p>Employment active</p>
               )}
+              <PageGuide
+                view="hrOnboarding"
+                authorized={hiring.fetchStatus === 'idle' && hiring.isSuccess}
+                freshAt={hiring.dataUpdatedAt}
+                steps={[row.can_complete_tasks === true &&
+                  Boolean(row.tasks?.some((task) => outstandingTask(task.status))) && 'complete']}
+              />
               {row.status === 'completed' && canApprove && row.employee_revision != null && (
                 <>
                   {row.employee_status === 'onboarding' && (
@@ -817,7 +836,7 @@ export function HRHiringPanel({
                     {task.title} · {task.status}
                   </p>
                   {hiring.isSuccess && row.can_complete_tasks === true &&
-                    !['completed', 'waived'].includes(task.status) && (
+                    outstandingTask(task.status) && (
                     <form
                       className="flex items-end gap-2"
                       onSubmit={(event) => {

@@ -86,3 +86,28 @@ test('readiness requires the database field and verifies reconnect', async ({ pa
   await expect(page.getByText('Portal temporarily unavailable')).toHaveCount(0);
   await expect(page.getByText('Checking connection…')).toHaveCount(0);
 });
+
+test('a successful connection check keeps the portal content in place', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 820 });
+  let confirmReady!: () => void;
+  const ready = new Promise<void>((resolve) => { confirmReady = resolve; });
+  await page.route('**/health/readiness', async (route) => {
+    await ready;
+    await route.fulfill({ json: { status: 'ready', database: 'connected' } });
+  });
+
+  try {
+    await signIn(page);
+    await expect(page.locator('header').getByRole('status').filter({
+      hasText: 'Checking connection…'
+    })).toHaveCount(1);
+    const main = page.getByRole('main');
+    const checking = await main.evaluate((element) => element.getBoundingClientRect().top);
+    confirmReady();
+    await expect(page.getByText('Checking connection…')).toHaveCount(0);
+    const connected = await main.evaluate((element) => element.getBoundingClientRect().top);
+    expect(connected).toBe(checking);
+  } finally {
+    confirmReady();
+  }
+});

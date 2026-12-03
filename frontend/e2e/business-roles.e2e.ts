@@ -1728,6 +1728,12 @@ test('HR Manager creates a multi-headcount requisition, rejects it with a reason
     .getByRole('article')
     .filter({ hasText: `OFR-UI-${unique} · Junior MEP Lead` });
   await expect(v1Card).toContainText(`v1 · draft · Valid until ${deadline}`);
+  await v1Card.getByRole('button', { name: 'Guide: Recruitment offer' }).click();
+  const offerGuide = v1Card.getByRole('region', { name: 'What to do next' });
+  await expect(offerGuide).toContainText('Review the saved draft before sending it for approval.');
+  await expect(offerGuide).toContainText('Reissue the offer');
+  await expect(offerGuide).not.toContainText('Record acceptance');
+  await offerGuide.getByRole('button', { name: 'Close guide' }).click();
   const secondPdf = Buffer.from('%PDF-1.4\nReplacement offer terms\n%%EOF');
   const uploadSecond = await request.post(`/api/v1/hr/documents/${docId}/versions`, {
     headers,
@@ -1774,6 +1780,7 @@ test('HR Manager creates a multi-headcount requisition, rejects it with a reason
     .filter({ hasText: `OFR-UI2-${unique} · Senior MEP Lead` });
   await expect(v2Card).toContainText('v2 · draft');
   await expect(v1Card).toContainText('v1 · superseded');
+  await expect(v1Card.getByRole('button', { name: 'Guide: Recruitment offer' })).toHaveCount(0);
   for (const [card, bytes] of [
     [v1Card, firstPdf],
     [v2Card, secondPdf]
@@ -1946,12 +1953,17 @@ test('HR cannot complete their own onboarding checklist', async ({ browser, page
   await page.getByRole('button', { name: 'Recruitment', exact: true }).click();
   await expect(caseCard(page)).toContainText('· open');
   await expect(caseCard(page).getByRole('button', { name: 'Complete task' })).toHaveCount(0);
+  await expect(caseCard(page).getByRole('button', { name: 'Guide: Onboarding checklist' })).toHaveCount(0);
 
   const reviewerPage = await browser.newPage();
   const reviewer = await signIn(reviewerPage, seedAccount('hr_manager'));
   await reviewerPage.getByRole('link', { name: 'HR & Workforce', exact: true }).click();
   await reviewerPage.getByRole('button', { name: 'Recruitment', exact: true }).click();
   const card = caseCard(reviewerPage);
+  await card.getByRole('button', { name: 'Guide: Onboarding checklist' }).click();
+  const checklistGuide = card.getByRole('region', { name: 'What to do next' });
+  await expect(checklistGuide).toContainText('Add evidence before completing an outstanding onboarding task.');
+  await checklistGuide.getByRole('button', { name: 'Close guide' }).click();
   await card.getByLabel('Evidence', { exact: true }).first().fill(payload.evidence_notes);
   await card.getByRole('button', { name: 'Complete task' }).first().click();
   await expect(card).toContainText('· in_progress');

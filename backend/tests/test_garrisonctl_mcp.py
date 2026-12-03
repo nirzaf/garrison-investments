@@ -14,6 +14,8 @@ from app.models.hr import HrEmployee
 from scripts import garrisonctl_mcp
 from scripts.garrisonctl_common import CLIError
 from scripts.garrisonctl_support import ORIGIN
+from tests.test_daily_reports import setup_project_team
+from tests.test_documents import pdf_bytes
 from tests.test_garrisonctl_documents import asgi_bridge, cli, technical_file
 from tests.test_quotations import auth, create, payload, pdf
 from tests.test_quotations import client as client
@@ -248,6 +250,57 @@ async def test_mcp_and_cli_hr_quality_same_sensitive_read_gate(
         result = await mcp.call_tool("garrisons_hr_data_quality_summary", {})
         assert result.isError and result.structuredContent["data"] is None
         assert result.structuredContent["errors"][0]["details"]["http_status"] == 403
+
+
+@pytest.mark.asyncio
+async def test_mcp_document_metadata_rechecks_current_project_membership(
+    client, monkeypatch: pytest.MonkeyPatch
+):
+    memory = pytest.importorskip("mcp.shared.memory")
+    team = await setup_project_team(client, confirm_progress=False)
+    project_id = team["project_id"]
+    operator = {"Authorization": f"Bearer {team['op_token']}"}
+    assigned = {"Authorization": f"Bearer {team['manager_token']}"}
+    created = await client.post(
+        "/api/v1/documents",
+        headers=operator,
+        data={
+            "title": "Synthetic document scope",
+            "document_type": "wir",
+            "project_id": project_id,
+            "classification": "operational",
+        },
+        files={"file": ("synthetic.pdf", pdf_bytes("MCP scope test"), "application/pdf")},
+    )
+    assert created.status_code == 201
+    document = created.json()
+    monkeypatch.setenv("GARRISON_ACCESS_TOKEN", team["manager_token"])
+    opts = garrisonctl_mcp.build_parser().parse_args(["--base-url", "http://127.0.0.1"])
+    server = garrisonctl_mcp.build_server(opts, transport=asgi_bridge(client))
+    async with memory.create_connected_server_and_client_session(server) as mcp:
+        args = {"document_id": document["id"]}
+        result = await mcp.call_tool("garrisons_document_status", args)
+        assert not result.isError
+        data = result.structuredContent["data"]
+        assert data["id"] == document["id"]
+        assert data["versions"][0]["id"] == document["versions"][0]["id"]
+        assert document["title"] not in str(result)
+        assert "storage_path" not in str(result)
+
+        actor = await client.get("/api/v1/auth/me", headers=assigned)
+        project = await client.get(f"/api/v1/projects/{project_id}", headers=operator)
+        assert actor.status_code == project.status_code == 200
+        revoked = await client.delete(
+            f"/api/v1/projects/{project_id}/members/{actor.json()['id']}",
+            headers=operator,
+            params={"expected_revision": project.json()["revision"]},
+        )
+        assert revoked.status_code == 200
+        rejected = await mcp.call_tool("garrisons_document_status", args)
+        assert rejected.isError and rejected.structuredContent["data"] is None
+        details = rejected.structuredContent["errors"][0]["details"]
+        assert details["http_status"] == 404
+        assert details["error_code"] == "DOCUMENT_NOT_FOUND"
 
 
 @pytest.mark.asyncio
