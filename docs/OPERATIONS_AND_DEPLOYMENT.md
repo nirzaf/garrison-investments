@@ -393,6 +393,27 @@ CI `47024784247` and records live image and readiness verification. Independent
 public checks verified readiness, database connectivity, the asset referenced
 by the login page, and the service worker's exact source bytes.
 
+On 4 December, exact-main CI run
+[47313139831](https://github.com/nirzaf/garrison-investments/actions/runs/47313139831)
+passed all five required jobs for `610e7f489ab9df03b0d485dc3f5f8c187167c494`
+in 16m37s. The first job started two seconds after dispatch. Frontend was the
+critical path at 16m34s and ran all 22 Chrome specs: 153 passed and two
+single-owner custody cases were skipped for their separate mode. The backend
+shards took 12m55s and 13m07s; lint/types took 1m07s and Compose validation
+17s. Summed job elapsed time was 44m00s. The previous 3 December full-suite
+run took 17m22s; this single 45-second difference is run-to-run variation, not
+a repeatable speedup claim. No CI or test-selection logic changed in this
+candidate.
+
+Production deployment
+[47315786217](https://github.com/nirzaf/garrison-investments/actions/runs/47315786217)
+completed successfully in 68s and recorded the receipt identifying
+`610e7f489ab9df03b0d485dc3f5f8c187167c494` and CI run `47313139831`. The host
+verified frontend asset `/assets/index-h7PDZ9yB.js`. A subsequent public
+check returned readiness `ready` with database `connected`, and the portal
+root and referenced asset returned HTTP 200. This verifies public health and
+the deployed asset; no signed-in production workflow was exercised.
+
 Three earlier successful seven-job main runs establish the historical comparison:
 
 | CI run | First-job queue | Workflow wall time | Slowest job |

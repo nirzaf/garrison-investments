@@ -36,6 +36,13 @@ to the verified remote tip and `head` to the candidate commit.
 python3 backend/scripts/select_browser_tests.py --event push --base "$base" --head "$head"
 ```
 
+Use full 40-character SHAs for both refs. If the selector reports that
+`git diff` is unavailable or returns an empty `changed_paths` list for a
+non-empty candidate, correct the ref input and rerun it; the conservative full-suite
+fallback is safe, but does not confirm that the intended changes were mapped.
+Check that `changed_paths` contains the candidate's actual files before
+interpreting the selected suite.
+
 Read `mode` and `reason`, then confirm both in the CI selection artifact.
 Project skill descriptors at `.agents/skills/garrisons-*/agents/openai.yaml`
 follow documentation selection. Changes to shared code, workflows, generated
