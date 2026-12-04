@@ -76,7 +76,26 @@ inventories. The eight separately pinned MCP tests passed, including the
 stdio process. This candidate introduces no CLI or MCP contract update.
 [Current execution receipts and remaining scenarios](role-parity-audit.md#engineering-completion-verification)
 
-## Portal · pending release
+## Portal · 3 December 2026
+
+Hostinger released `46e7e5123a76b6314dd057016f5d281b566abd23` at 22:27 Doha.
+All five push jobs passed. The reports recorded 3,277 backend passes with
+16 skips, 166 Vitest passes, and 152 Chrome passes with two skips for the
+dedicated custody mode. Independent probes verified database readiness, the
+login entry asset `/assets/index-BFTHTV9j.js`, service worker delivery, and
+HTTP 401 with `AUTH_REQUIRED` for the review API without a session. [CI](https://github.com/nirzaf/garrison-investments/actions/runs/47181663072) · [Deployment](https://github.com/nirzaf/garrison-investments/actions/runs/47184862398).
+
+The first push exposed a shared supervisor membership-call mismatch in
+`test_business_role_transitions.py`. The correction preserved the prior
+repository call and passed the 59-test focused rerun before the second push.
+The release skill now includes that suite when shared authorization repository
+calls change. [First push CI](https://github.com/nirzaf/garrison-investments/actions/runs/47177666320).
+
+The successful CI took 17m07s with a two-second queue and 2,563 runner seconds.
+The frontend job was the critical path at 17m02s, including 15m31s for Chrome.
+Bun and pip cache hits were confirmed. The previous successful full 22-spec
+push took 18m28s, with 15m15s for Chrome. These timings show run-to-run variation
+and do not establish a repeatable speedup. [Comparable CI](https://github.com/nirzaf/garrison-investments/actions/runs/47158821145).
 
 - **Site Progress Verification** gives Quantity Surveyors a project-first
   review queue with pending counts, filters, and paginated results. Notification

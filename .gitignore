@@ -49,3 +49,6 @@ nginx/ssl/*
 /graphify-out/cache/
 /graphify-out/
 graphify-out/20??-??-??/
+
+# Local training videos and generated media
+/videos/

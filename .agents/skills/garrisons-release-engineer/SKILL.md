@@ -24,6 +24,11 @@ added entry points. Run both suites from `backend/` against the [disposable veri
 .venv/bin/pytest -q -rs tests/test_rbac_operation_parity.py tests/test_rbac_domain_parity.py
 ```
 
+When changing how a business service calls its project or authorization
+repository, include `tests/test_business_role_transitions.py` in the focused
+preflight. Run that suite alongside the database-backed RBAC tests. Its service
+fixtures exercise caller contracts that the end-to-end cases may not cover.
+
 Before pushing, preview browser coverage from the repository root. Set `base`
 to the verified remote tip and `head` to the candidate commit.
 
@@ -46,8 +51,10 @@ review date and persisted historical fixtures. Seed ledger and approval times
 relative to the fixed date. Keep session authentication on its real clock.
 
 Inspect the failed job and its JUnit report or Playwright trace before selecting
-a recovery. Reproduce deterministic failures and verify the focused correction
-before pushing a new candidate. Use the runbook's retry path for transient runner
+a recovery. If the workflow is still running, check for the completed job’s
+JUnit artifact first. It can identify the failing test and traceback before
+GitHub makes the full log available. Reproduce deterministic failures and verify
+the focused correction before pushing a new candidate. Use the runbook's retry path for transient runner
 failures and verify the resulting run for the exact main SHA.
 
 When several deployment runs list the candidate SHA, match the host log's
