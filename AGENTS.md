@@ -85,6 +85,8 @@ restoration procedure in the owning guide before making the skill discoverable.
 
 ## UI/UX engineering
 
+Use [DESIGN.md](DESIGN.md) for the portal design tokens and component patterns.
+
 Use the [portal design guide](docs/UI_UX_REFINEMENT.md#portal-design-system-and-skill-workflow)
 for existing tokens, shared components, verification, and restoration of the
 reviewed design skills. Load only the skills relevant to the change.

@@ -7,15 +7,9 @@ screen a clear purpose and make the next authorized action easy to find. Keep
 registers dense enough for comparison and give validation and recovery messages
 enough space to be understood.
 
-| Area | Project guidance |
-| --- | --- |
-| Stack and theme | React and TypeScript use Vite, Tailwind v4, and the repository's own components. Reuse the light and dark surface, text, border, focus, link, and status tokens from [the theme stylesheet](../frontend/src/styles/index.css) and [Tailwind mappings](../frontend/tailwind.config.ts). |
-| Typography and spacing | Use the existing Inter-first system stack, established text sizes, and Tailwind spacing. Match nearby shared control and surface spacing. Align comparable figures and use tabular numbers for changing counts or amounts. |
-| Composition | Prefer shared Button, Dialog, Drawer, FilterBar, DataTable, Pagination, MetricCard, StatusBadge, and DataState. Keep one primary action per task and use feature-local composition where business fields differ. |
-| Dashboards and registers | Put actionable summaries first and retain visible units and statuses. Use headers and aligned values for comparable columns. Use the existing mobile card pattern where useful, or provide a named keyboard-accessible scroll region for wide tables. |
-| Forms and navigation | Use persistent labels, preserve input after recoverable failures, and associate errors with the relevant fields. Use existing page titles, active navigation, safe return paths, and role or project guards. Confirm consequential actions with the established dialog. |
-| Responsive and accessible behavior | Target WCAG 2.2 AA. Verify keyboard navigation, visible focus, labels, announcements, contrast in both themes, and responsive reflow on phone, tablet, and desktop. Prefer 44 CSS px touch targets for primary actions and icon controls. Check dense controls against applicable WCAG size and spacing requirements. |
-| Interaction and motion | Use clear pending, disabled, confirmed, and recovery states. Keep motion short and tied to feedback or orientation. Prefer interruptible property-specific transitions and honor reduced motion. Preserve focus on dialogs and after route changes. |
+[DESIGN.md](../DESIGN.md) is the reference for design tokens, component patterns,
+responsive layout, accessibility and motion. This guide records the skill
+workflow and verification evidence.
 
 Follow the sequence in [AGENTS.md](../AGENTS.md#uiux-engineering). For each
 relevant change, exercise the real workflow with existing Playwright fixtures
@@ -407,3 +401,25 @@ the summary will move it. A settled summary failure still permits the date
 cards, and later summary refetches keep previously rendered cards mounted.
 The [delayed response regression](../frontend/e2e/dashboard-readiness.e2e.ts)
 exercises both independent reads at 390 CSS px before releasing the summary.
+
+### Shared register alignment and pagination
+
+The Projects register reproduced a left-aligned Progress heading even though the
+column was marked numeric. The [shared table](../frontend/src/components/shared/DataTable.tsx)
+aligns numeric headings and tabular, unsplit values on the right. Long text can
+wrap within the existing named scroll region. The [shared paginator](../frontend/src/components/shared/Pagination.tsx)
+exposes the visible range as a status and defers its announcement while the
+request is pending. The existing paging lock and filter state remain in use.
+
+The new Playwright case checks the Projects register against the real fixture API,
+both themes, and 768, 1024, 1440, and 1920 CSS px. The audit paging regression checks
+the announced range. Native assistive-technology announcements and physical devices
+still require direct testing.
+
+Verification against the local production build on 4 December 2026 passed
+153 ordinary Chrome scenarios. The two custody-mode skips passed in the
+dedicated run. The suite includes the ten business-role navigation cases and
+technical operator workflows. The separate focused run passed 48 scenarios and
+the backend authorization selection passed 157 tests. Both themes were sampled
+in the shared register and selected shell checks. This evidence does not cover
+every route at every viewport.

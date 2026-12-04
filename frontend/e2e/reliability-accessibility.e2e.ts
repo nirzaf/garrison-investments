@@ -83,7 +83,7 @@ asyncio.run(main())
 
   await expect(page.getByText('1–50 of 155')).toBeVisible();
   await page.getByRole('button', { name: 'Next page' }).click();
-  await expect(page.getByText('51–100 of 155')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: '51–100 of 155' })).toBeVisible();
   await page.getByRole('button', { name: 'Next page' }).click();
   await expect(page.getByText('101–150 of 155')).toBeVisible();
 
@@ -390,4 +390,24 @@ test('responsive viewports, themes, reduced motion, modal keyboard flow, and sta
     warmMs.push(Date.now() - t0);
   }
   console.log('PERF_TIMINGS', JSON.stringify({ coldMs, warmMs }));
+});
+
+test('project register keeps comparable progress values aligned in both themes', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page, seedDirector());
+  await page.getByRole('link', { name: 'Projects', exact: true }).first().click();
+  const register = page.getByRole('region', { name: 'Projects', exact: true });
+  const progress = register.getByRole('columnheader', { name: 'Progress', exact: true });
+  const value = register.getByRole('cell', { name: /^\d+(\.\d+)?%$/ }).first();
+  await expect(value).toBeVisible();
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
+    for (const width of [768, 1024, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(progress).toHaveCSS('text-align', 'right');
+      await expect(value).toHaveCSS('text-align', 'right');
+      await expect(value).toHaveCSS('white-space', 'nowrap');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+  }
 });

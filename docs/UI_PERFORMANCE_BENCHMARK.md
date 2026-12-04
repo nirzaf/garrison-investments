@@ -817,3 +817,29 @@ The same-build measurement reported business startup closure growth from
 88,497 gzip bytes. The support closure held at 289,232 raw bytes. The
 comparison is a bundle-size observation. First-use and render timings for
 other route families remain open.
+
+## Shared register refresh on 4 December 2026
+
+The intake was `076eb73a`. Matched production builds used Node 24 and Bun
+1.4.5 with the existing lockfile. The same startup measurement script reported:
+
+| Static JavaScript closure | Intake gzip bytes | Candidate gzip bytes |
+| --- | ---: | ---: |
+| Business | 183,528 | 183,514 |
+| Technical support | 88,484 | 88,488 |
+
+Both byte differences are below 0.02%. The changes adjust shared table
+formatting and pagination announcements.
+
+One isolated Chrome DevTools trace of the candidate login page measured LCP
+at 357 ms and CLS at 0.01 on loopback with no CPU or network throttling.
+This sample covers the public login surface. Representative mobile, authenticated
+route, interaction latency, long-task, and repeated-navigation heap measurements
+remain outstanding. The trace contains no production data.
+
+The existing five-sample browser probe measured median time to the login email
+field at 67 ms on intake and 64 ms on the candidate. Median time to the
+dashboard heading was 115 ms on intake and 116 ms on the candidate. These
+loopback samples were collected during separate test runs with different
+parallel activity. Treat the navigation-to-element timings as descriptive
+samples with uncontrolled background load.
