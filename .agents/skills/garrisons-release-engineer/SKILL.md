@@ -73,6 +73,12 @@ When several deployment runs list the candidate SHA, match the host log's
 deployment listing can carry the newer default-branch SHA. After the receipt,
 check public readiness and the frontend asset named in the receipt.
 
+For photo-processing changes, include a synthetic phone JPEG with EXIF
+orientation in the variant-generation regression and inspect both display and
+thumbnail outputs. A successful upload, stored variant path, or thumbnail URL
+does not prove that portrait photos render upright. Run storage and browser
+integration checks only against the documented disposable services.
+
 ## Learn from each release
 
 Review every release and any failed attempt using the actual CI, deployment and

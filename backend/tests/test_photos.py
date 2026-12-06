@@ -50,6 +50,24 @@ def jpeg_bytes() -> bytes:
     return buffer.getvalue()
 
 
+async def test_photo_variants_apply_phone_exif_orientation() -> None:
+    source = Image.new("RGB", (120, 80), color=(80, 120, 160))
+    exif = Image.Exif()
+    exif[274] = 6
+    encoded = BytesIO()
+    source.save(encoded, format="JPEG", exif=exif)
+
+    display, thumbnail, width, height = PhotoService.__new__(PhotoService)._create_photo_variants(
+        encoded.getvalue(), "image/jpeg"
+    )
+
+    assert (width, height) == (80, 120)
+    with Image.open(BytesIO(display)) as image:
+        assert image.size == (80, 120)
+    with Image.open(BytesIO(thumbnail)) as image:
+        assert image.size == (80, 120)
+
+
 async def test_photo_upload_download_url_and_delete_lock() -> None:
     await skip_if_database_unavailable()
 

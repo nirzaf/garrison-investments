@@ -109,3 +109,10 @@ and do not establish a repeatable speedup. [Comparable CI](https://github.com/ni
   `supervisor_name` and `gpm_confirmation`. The existing final-review wire
   stage `engineer` and status `pending_engineer` also represent the GPM stage
   for snapshots marked for GPM confirmation. No migration or grant changes.
+
+## Portal · 6 December 2026
+
+JPEG photo previews and thumbnails now honor phone-camera EXIF orientation, so
+portrait images display upright. The original upload, access checks, watermark,
+and HEIC original-only behavior are unchanged. A synthetic orientation fixture
+checks both generated variants.

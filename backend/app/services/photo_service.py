@@ -10,7 +10,7 @@ import structlog
 from fastapi import UploadFile
 from minio import Minio
 from minio.error import S3Error
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -1095,7 +1095,7 @@ class PhotoService:
 
     def _create_photo_variants(self, data: bytes, mime_type: str) -> tuple[bytes, bytes, int, int]:
         with Image.open(BytesIO(data)) as source:
-            image = source.convert("RGB")
+            image = ImageOps.exif_transpose(source).convert("RGB")
             width, height = image.size
             display = image.copy()
             display.thumbnail((1600, 1600))
