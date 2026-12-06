@@ -13,8 +13,8 @@ integrity, migration, incident-response, or production authorization controls.
 ## Routine beta release
 
 An explicit owner request to release authorizes the routine beta workflow,
-including automatic deployment after push CI. No separate codeword or manual
-approval stage is required. Use the routine path for application changes and
+including automatic deployment after push CI. No separate manual approval
+stage is required. Use the routine path for application changes and
 forward-compatible migrations supported by the installed launcher.
 
 1. Keep the change focused and review the affected behavior.

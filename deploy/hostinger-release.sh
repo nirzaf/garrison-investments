@@ -1579,7 +1579,7 @@ CI run: $run_id
 Independent off-host database-and-object backup: waived, not verified.
 Isolated restore of an independent backup set: waived, not verified.
 Original PostgreSQL 18 data volume: preserved as the pre-cutover rollback source.
-Authorization record: owner confirmation in the release conversation; no secret or codeword stored.
+Authorization record: owner approval recorded in the release conversation; no credential material stored.
 EOF
   if (( postgres19_retry )); then
     cat >> "$candidate/RECOVERY_EXCEPTION" <<EOF

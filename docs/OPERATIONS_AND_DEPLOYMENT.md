@@ -121,7 +121,7 @@ The installed [host release script](../deploy/hostinger-release.sh) checks root 
 
 The routine path runs automatically after a successful push CI on `main`.
 An explicit owner release request authorizes the normal beta path. The pipeline
-requires no separate confirmation codeword or formal acceptance record.
+requires no separate manual approval or formal acceptance record.
 
 - Push CI runs backend lint and typing, OpenAPI verification, frontend
   checks and build, Compose validation, and both backend integration shards.
@@ -714,7 +714,7 @@ Pending Alembic revisions and changes to PostgreSQL, Redis, the S3 service, its 
 
 ### Emergency NGINX-only maintenance while the forward-097 hold is open
 
-This procedure changes only the NGINX container. It does not switch the application `current` symlink, start or stop backend/worker/beat/PostgreSQL, run Alembic, edit `forward097.*`, close the incident, or enable normal CD. Run it only after the designated production confirmation codeword and under the existing deployment lock. Record actual UTC start/end times and retain the host command output.
+This procedure changes only the NGINX container. It does not switch the application `current` symlink, start or stop backend/worker/beat/PostgreSQL, run Alembic, edit `forward097.*`, close the incident, or enable normal CD. Run it only with explicit owner authorization for this exact NGINX-only change, during its approved maintenance window, and under the existing deployment lock. Record actual UTC start/end times and retain the host command output.
 
 Before activation, verify the portal VM, active release, schema `202605310097`, NGINX container ID/image/version, the exact source paths mounted at `/etc/nginx/conf.d/default.conf`, `/etc/nginx/templates/grafana.conf.template`, and `/etc/nginx/conf.d/support.conf`, the TLS mount, and the support allowlist. Hash the incident records and allowlist. Confirm `forward097.attempt` remains present. If the marker, active release, source mounts, schema, or allowlist differs from the reviewed state, stop; do not adapt the procedure by clearing the hold.
 
@@ -1708,10 +1708,10 @@ mailbox with two registered passkeys. In either mode, record the actual
 Nginx-observed office/VPN source CIDRs with explicit owner approval, the certificate fingerprint/SAN/expiry
 and chain/key checks, tested virtual-host and allowlist hashes, DNS-only A
 target, and allowed/denied access plus business-portal health results. Mark a
-check successful only after observing its result. Never put the confirmation
-codeword, OTPs, passkey material, invitations or private keys in this record;
-the owner still supplies the codeword immediately before irreversible
-production actions.
+check successful only after observing its result. Never put OTPs, passkey
+material, invitations or private keys in this record. Before each irreversible
+production action, verify that it is within the recorded owner-approved scope
+and maintenance window.
 
 Keep the existing bootstrap input strict and separate from the broader
 activation record. Store its exact `version: 1`,
@@ -1836,10 +1836,11 @@ denials on both hostnames before opening an authenticated support session.
 
 The owner-approved local preparation accepts permanent data loss for this exact
 exception; it must not add backup, restore or independent-destination requirements
-to this exception. Existing backups/audit remain retained. A fresh designated
-owner codeword is required before commit/push, privileged installation, live permit,
-migration or deployment. The modified candidate needs a NEW exact-main CI run:
-CI44463432841 validates only d8e147c, not these local edits.
+to this exception. Existing backups/audit remain retained. That preparation
+approval does not authorize production execution. The host currently refuses
+this mode before activation; any future implementation must pass a new exact-main
+CI run and the applicable owner-approved maintenance and host-permit checks.
+CI44463432841 validates only d8e147c, not later local edits.
 
 The manual workflow selector and host event check are prepared, but the host rejects
 this mode before source staging/activation. Do not remove that refusal until the
@@ -1935,8 +1936,9 @@ must be honored on process restart by the operator-controlled ingress/runtime pa
 merely by this Python process. Tested local journaling alone cannot stop a Docker restart
 policy from reviving a writer. The concrete host adapter, startup persistence mechanism,
 beat/in-flight job draining and post-crash operator recovery remain unenrolled. The existing
-host refusal is intentionally unchanged; no codeword is appropriate for this nonrunnable
-candidate. No backup prerequisite is reintroduced for the specifically approved exception.
+host refusal is intentionally unchanged until this nonrunnable candidate's implementation
+gaps are closed and reviewed. No backup prerequisite is reintroduced for the specifically
+approved exception.
 
 #### Concrete isolated Compose commands
 
@@ -1998,7 +2000,8 @@ verifies served frontend hashes/readiness and unchanged Super Admin denial, then
 writers/ingress and records the real deployed receipt. Failure containment must attach
 before the first stop and must never select old-image rollback after migration. These
 functions have not yet been assembled/tested as a single host-specific implementation.
-Root installation alone would NOT fix this gap; do not request codeword for current patch.
+Root installation alone would NOT fix this gap; the concrete host dispatcher and guarded
+execution sequence remain unimplemented.
 
 #### Assembled executable isolated dispatcher
 
@@ -2043,7 +2046,7 @@ These use stubbed host command boundaries for production shell sequencing. The s
 assembled synthetic dispatcher passed3real Docker/Postgres/TLS positive/failure cases.
 These are complementary, NOT a full actual-production-Compose execution of this new shell
 extension. Independent review, lint cleanup/hash resealing and shadow-topology qualification
-remain outstanding. Do not install these files or request an execution codeword yet.
+remain outstanding. Do not install these files until those checks are complete.
 
 ### Prepared forward097 durable serving commit (local review candidate)
 
