@@ -87,6 +87,14 @@ them earlier. Compare [pipeline timings](../../../docs/OPERATIONS_AND_DEPLOYMENT
 with runs that exercised the same checks. Identify the slowest verified job or
 step.
 
+For documentation-only policy or terminology requests, trace matching
+runtime-script text to an actual guard before changing it. If it is only
+informational receipt wording, keep the change in the owning documentation
+unless the request explicitly includes that record text. An unmapped change to
+`deploy/hostinger-release.sh` conservatively selects all browser specs; check
+the selector's mode, reason and `changed_paths`, and preserve the full suite
+when that fallback applies.
+
 Turn each reusable lesson into a focused check in this skill or an existing
 regression. State when to apply it and how to verify the result. Preserve the
 same authorization and required CI coverage. Record release-specific facts in
