@@ -102,6 +102,113 @@ test('report resource labels keep row identity, validation focus, and submitted 
   });
 });
 
+test('daily report material validation retains queued photos until save succeeds', async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const account = seed('seed');
+  const headers = await signIn(page, account);
+  await page.goto('/reports/daily');
+  await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption(account.projectId);
+  for (const [label, value] of [
+    ['Work area / location', 'East wing'], ['Work completed', 'Installed formwork.'],
+    ['Next-day plan', 'Inspect formwork.'], ['Weather', 'Sunny'], ['Site visitors', 'None'],
+    ['Subcontractors', 'None'], ['WIR number', 'Not required']
+  ]) {
+    await page.getByLabel(label, { exact: true }).fill(value);
+  }
+  await page.getByLabel('Trade for Manpower row 1').fill('Carpenter');
+  await page.getByRole('button', { name: 'Add material', exact: true }).click();
+  await page.getByRole('button', { name: 'Add material', exact: true }).click();
+  await page.getByLabel('Material for Material row 2').fill('Grinding Disc');
+  await page.getByLabel('Unit for Material row 2').fill('   ');
+  await page.getByLabel('Quantity for Material row 2').fill('3');
+  await page.getByLabel('Evidence classification').selectOption('operational');
+
+  let reportPosts = 0;
+  const uploadedPaths: string[] = [];
+  await page.route('**/api/v1/reports', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    reportPosts += 1;
+    if (reportPosts === 1) {
+      return route.fulfill({
+        status: 422,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          detail: 'One or more request fields are invalid.',
+          error_code: 'VALIDATION_ERROR',
+          errors: [{
+            loc: ['body', 'material_consumption', 0, 'unit'],
+            msg: 'Value error, Enter a unit for this material.',
+            type: 'value_error'
+          }]
+        })
+      });
+    }
+    return route.continue();
+  });
+  page.on('request', (browserRequest) => {
+    const url = new URL(browserRequest.url());
+    if (browserRequest.method() === 'POST' && url.pathname === '/api/v1/photos/upload') {
+      uploadedPaths.push(url.pathname);
+    }
+  });
+  const file = {
+    name: 'grinding-disc-evidence.jpg',
+    mimeType: 'image/jpeg',
+    buffer: photo
+  };
+  await page.getByLabel('Upload photos').setInputFiles(file);
+  const unit = page.getByLabel('Unit for Material row 2');
+  await expect(unit).toHaveAttribute('aria-invalid', 'true');
+  await expect(unit).toBeFocused();
+  await expect(page.getByText('Enter a unit for this material', { exact: true })).toBeVisible();
+  await expect(page.getByText('1 photos queued for this draft')).toBeVisible();
+  expect(reportPosts).toBe(0);
+  expect(uploadedPaths).toEqual([]);
+
+  await page.reload();
+  const restoredUnit = page.getByLabel('Unit for Material row 2');
+  await expect(restoredUnit).toHaveValue('   ');
+  await expect(page.getByText('1 photos queued for this draft')).toBeVisible();
+  await restoredUnit.fill('box');
+  const rejectedSave = page.waitForResponse((response) =>
+    response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/reports'
+  );
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  expect((await rejectedSave).status()).toBe(422);
+  await expect(restoredUnit).toHaveAttribute('aria-invalid', 'true');
+  await expect(restoredUnit).toBeFocused();
+  await expect(page.getByText('Enter a unit for this material', { exact: true })).toBeVisible();
+  await expect(page.getByText('1 photos queued for this draft')).toBeVisible();
+  expect(reportPosts).toBe(1);
+  expect(uploadedPaths).toEqual([]);
+
+  await restoredUnit.fill('piece');
+  const acceptedSave = page.waitForResponse((response) =>
+    response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/reports'
+  );
+  const acceptedUpload = page.waitForResponse((response) =>
+    response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/photos/upload'
+  );
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  const savedResponse = await acceptedSave;
+  expect(savedResponse.status()).toBe(201);
+  expect(savedResponse.request().postDataJSON()).toMatchObject({
+    material_consumption: [{ material_name: 'Grinding Disc', unit: 'piece', quantity: '3' }]
+  });
+  const uploadResponse = await acceptedUpload;
+  expect(uploadResponse.status()).toBe(201);
+  const report = await savedResponse.json();
+  const filesResponse = await request.get('/api/v1/photos', {
+    headers,
+    params: { entity_type: 'daily_report', entity_id: report.id }
+  });
+  expect(filesResponse.ok()).toBe(true);
+  const files: Photos = await filesResponse.json();
+  expect(files.items.map((item) => item.original_name)).toContain('grinding-disc-evidence.jpg');
+  expect(reportPosts).toBe(2);
+  expect(uploadedPaths).toEqual(['/api/v1/photos/upload']);
+});
+
 test('offline report photos and verified supervisor evidence survive rejection and resubmission', async ({
   browser,
   page,

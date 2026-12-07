@@ -179,12 +179,14 @@ export const ReportResourceRows = memo(function ReportResourceRows({
   equipment,
   materials,
   manpowerError,
+  fieldErrors = {},
   onRowsChange
 }: {
   manpower: ResourceRows['manpower_entries'];
   equipment: ResourceRows['equipment_entries'];
   materials: ResourceRows['material_consumption'];
   manpowerError?: string;
+  fieldErrors?: Record<string, string>;
   onRowsChange: OnResourceRowsChange;
 }) {
   const rows = {
@@ -218,7 +220,8 @@ export const ReportResourceRows = memo(function ReportResourceRows({
             <Field
               label="Trade"
               context={context}
-              error={!entry.trade.trim() ? manpowerError : undefined}
+              error={fieldErrors[`manpower_entries.${index}.trade`] ??
+                (!entry.trade.trim() ? manpowerError : undefined)}
             >
               <input
                 className="form-field"
@@ -228,7 +231,7 @@ export const ReportResourceRows = memo(function ReportResourceRows({
                 value={entry.trade}
               />
             </Field>
-            <Field label="Count" context={context}>
+            <Field label="Count" context={context} error={fieldErrors[`manpower_entries.${index}.count`]}>
               <input
                 className="form-field"
                 min="0"
@@ -242,7 +245,8 @@ export const ReportResourceRows = memo(function ReportResourceRows({
                 value={entry.count}
               />
             </Field>
-            <Field label="Overtime hours" context={context}>
+            <Field label="Overtime hours" context={context}
+              error={fieldErrors[`manpower_entries.${index}.overtime_hours`]}>
               <input
                 className="form-field"
                 min="0"
@@ -275,7 +279,8 @@ export const ReportResourceRows = memo(function ReportResourceRows({
         onRemove={(index) => removeRow('equipment_entries', index)}
         render={(entry, index, context) => (
           <>
-            <Field label="Equipment" context={context}>
+            <Field label="Equipment" context={context}
+              error={fieldErrors[`equipment_entries.${index}.equipment_name`]}>
               <input
                 className="form-field"
                 onChange={(event) =>
@@ -287,7 +292,8 @@ export const ReportResourceRows = memo(function ReportResourceRows({
                 value={entry.equipment_name}
               />
             </Field>
-            <Field label="Quantity" context={context}>
+            <Field label="Quantity" context={context}
+              error={fieldErrors[`equipment_entries.${index}.quantity`]}>
               <input
                 className="form-field"
                 min="0"
@@ -301,7 +307,8 @@ export const ReportResourceRows = memo(function ReportResourceRows({
                 value={entry.quantity}
               />
             </Field>
-            <Field label="Hours used" context={context}>
+            <Field label="Hours used" context={context}
+              error={fieldErrors[`equipment_entries.${index}.hours_used`]}>
               <input
                 className="form-field"
                 min="0"
@@ -315,7 +322,8 @@ export const ReportResourceRows = memo(function ReportResourceRows({
                 value={entry.hours_used}
               />
             </Field>
-            <Field label="Remarks" context={context}>
+            <Field label="Remarks" context={context}
+              error={fieldErrors[`equipment_entries.${index}.remarks`]}>
               <input
                 className="form-field"
                 onChange={(event) =>
@@ -346,7 +354,8 @@ export const ReportResourceRows = memo(function ReportResourceRows({
         onRemove={(index) => removeRow('material_consumption', index)}
         render={(entry, index, context) => (
           <>
-            <Field label="Material" context={context}>
+            <Field label="Material" context={context}
+              error={fieldErrors[`material_consumption.${index}.material_name`]}>
               <input
                 className="form-field"
                 onChange={(event) =>
@@ -358,7 +367,8 @@ export const ReportResourceRows = memo(function ReportResourceRows({
                 value={entry.material_name}
               />
             </Field>
-            <Field label="Unit" context={context}>
+            <Field label="Unit" context={context}
+              error={fieldErrors[`material_consumption.${index}.unit`]}>
               <input
                 className="form-field"
                 onChange={(event) =>
@@ -370,7 +380,8 @@ export const ReportResourceRows = memo(function ReportResourceRows({
                 value={entry.unit}
               />
             </Field>
-            <Field label="Quantity" context={context}>
+            <Field label="Quantity" context={context}
+              error={fieldErrors[`material_consumption.${index}.quantity`]}>
               <input
                 className="form-field"
                 min="0"
@@ -384,7 +395,8 @@ export const ReportResourceRows = memo(function ReportResourceRows({
                 value={entry.quantity}
               />
             </Field>
-            <Field label="Remarks" context={context}>
+            <Field label="Remarks" context={context}
+              error={fieldErrors[`material_consumption.${index}.remarks`]}>
               <input
                 className="form-field"
                 onChange={(event) =>
@@ -472,7 +484,7 @@ export const ReportMetadata = memo(function ReportMetadata({
             value={form.progress_percentage}
           />
         </Field>
-        <Field label="Day type">
+        <Field label="Day type" error={errors.day_type}>
           <select
             className="form-field"
             onChange={(event) => onExtraChange('day_type', event.target.value)}

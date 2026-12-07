@@ -2,9 +2,15 @@
 export function reportPayload(payload) {
   return {
     ...payload,
-    manpower_entries: payload.manpower_entries.filter((entry) => entry.trade.trim()),
-    equipment_entries: payload.equipment_entries.filter((entry) => entry.equipment_name.trim()),
-    material_consumption: payload.material_consumption.filter((entry) => entry.material_name.trim())
+    manpower_entries: (payload.manpower_entries ?? []).filter(
+      (entry) => typeof entry?.trade === 'string' && entry.trade.trim()
+    ),
+    equipment_entries: (payload.equipment_entries ?? []).filter(
+      (entry) => typeof entry?.equipment_name === 'string' && entry.equipment_name.trim()
+    ),
+    material_consumption: (payload.material_consumption ?? []).filter(
+      (entry) => typeof entry?.material_name === 'string' && entry.material_name.trim()
+    )
   };
 }
 
@@ -29,9 +35,18 @@ export function reportDraftErrors(payload) {
   if (!Number.isFinite(progress) || progress < 0 || progress > 100) {
     errors.progress_percentage = 'Progress must be between 0 and 100.';
   }
-  if (payload.manpower_entries.some((entry) => !entry.trade.trim())) {
+  if ((payload.manpower_entries ?? []).some(
+    (entry) => typeof entry?.trade !== 'string' || !entry.trade.trim()
+  )) {
     errors.manpower_entries = 'Every manpower row needs a trade.';
   }
+  (payload.material_consumption ?? []).forEach((entry, index) => {
+    const name = typeof entry?.material_name === 'string' ? entry.material_name : '';
+    const unit = typeof entry?.unit === 'string' ? entry.unit : '';
+    if (name.trim() && !unit.trim()) {
+      errors[`material_consumption.${index}.unit`] = 'Enter a unit for this material';
+    }
+  });
   return errors;
 }
 
@@ -74,6 +89,14 @@ export async function persistOwnedDraft(draft, adapter) {
     const status = adapter.status(error);
     if (status === 401 || status === 403 || adapter.cancelled(error)) return 'suspended';
     if (status === 404 || status === 409) return 'conflict';
+    if (status === 422 && adapter.validationCode?.(error) === 'VALIDATION_ERROR') {
+      try {
+        await adapter.recordValidation?.(error);
+      } catch {
+        // A failed local error receipt must still stop automatic retries of invalid input.
+      }
+      return 'blocked';
+    }
     if (status !== undefined && status < 500 && status !== 408 && status !== 429) return 'blocked';
     adapter.recordRetry?.(error);
     return 'retry';

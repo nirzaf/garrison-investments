@@ -1,4 +1,5 @@
 import type { DailyReportPayload, DailyReportRecord } from '../../api/reports';
+import type { ApiFieldIssue } from '../../api/errors';
 import { businessDate } from '../../businessDate';
 
 export const emptyPayload: DailyReportPayload = {
@@ -36,6 +37,73 @@ export function createEmptyPayload(): DailyReportPayload {
 
 export type ReportExtraField =
   'day_type' | 'weather_condition' | 'site_visitors' | 'subcontractors' | 'wir_number';
+
+export type MappedReportValidation = {
+  fieldErrors: Record<string, string>;
+  unmappedCount: number;
+};
+
+const reportFields = new Set([
+  'project_id', 'report_date', 'work_location', 'work_completed', 'progress_percentage',
+  'safety_incidents', 'safety_notes', 'wir_status', 'inspection_status', 'delay_notes',
+  'next_day_plan'
+]);
+const extraFields = new Set<ReportExtraField>([
+  'day_type', 'weather_condition', 'site_visitors', 'subcontractors', 'wir_number'
+]);
+const rowFields: Record<string, { rows: (form: DailyReportPayload) => Array<{ name: string }>; fields: Set<string> }> = {
+  manpower_entries: {
+    rows: (form) => (form.manpower_entries ?? []).map((entry) => ({ name: entry?.trade ?? '' })),
+    fields: new Set(['trade', 'count', 'overtime_hours'])
+  },
+  equipment_entries: {
+    rows: (form) => (form.equipment_entries ?? []).map((entry) => ({ name: entry?.equipment_name ?? '' })),
+    fields: new Set(['equipment_name', 'quantity', 'hours_used', 'remarks'])
+  },
+  material_consumption: {
+    rows: (form) => (form.material_consumption ?? []).map((entry) => ({ name: entry?.material_name ?? '' })),
+    fields: new Set(['material_name', 'unit', 'quantity', 'remarks'])
+  }
+};
+
+/** Map sanitized server paths back to controls after blank resource rows were omitted on submit. */
+export function mapReportValidationIssues(
+  form: DailyReportPayload,
+  issues: ApiFieldIssue[]
+): MappedReportValidation {
+  const fieldErrors: Record<string, string> = {};
+  let unmappedCount = 0;
+  for (const issue of issues) {
+    const path = issue.field.replace(/^body\./, '');
+    if (reportFields.has(path)) {
+      fieldErrors[path] = issue.message;
+      continue;
+    }
+    const extraMatch = /^extra_fields\.([A-Za-z_][A-Za-z0-9_]*)$/.exec(path);
+    if (extraMatch && extraFields.has(extraMatch[1] as ReportExtraField)) {
+      fieldErrors[extraMatch[1]] = issue.message;
+      continue;
+    }
+    const rowMatch = /^(manpower_entries|equipment_entries|material_consumption)\.(\d+)\.([A-Za-z_][A-Za-z0-9_]*)$/.exec(path);
+    if (rowMatch) {
+      const [, collection, submittedIndexText, field] = rowMatch;
+      const row = rowFields[collection];
+      const submittedIndex = Number(submittedIndexText);
+      const visibleIndexes = row.rows(form)
+        .flatMap((entry, index) => typeof entry.name === 'string' && entry.name.trim() ? [index] : []);
+      const formIndex = visibleIndexes[submittedIndex];
+      if (row.fields.has(field) && formIndex !== undefined) {
+        const message = collection === 'material_consumption' && field === 'unit'
+          ? 'Enter a unit for this material'
+          : issue.message;
+        fieldErrors[`${collection}.${formIndex}.${field}`] = message;
+        continue;
+      }
+    }
+    unmappedCount += 1;
+  }
+  return { fieldErrors, unmappedCount };
+}
 
 export function extraValue(form: DailyReportPayload, key: ReportExtraField) {
   const value = form.extra_fields?.[key];
@@ -125,9 +193,9 @@ export function formHasDraftContent(payload: DailyReportPayload) {
     payload.supervisor_update_ids.length > 0 ||
     payload.photo_refs.length > 0 ||
     payload.attachment_refs.length > 0 ||
-    payload.equipment_entries.length > 0 ||
-    payload.material_consumption.length > 0 ||
-    payload.manpower_entries.some(
+    (payload.equipment_entries?.length ?? 0) > 0 ||
+    (payload.material_consumption?.length ?? 0) > 0 ||
+    (payload.manpower_entries ?? []).some(
       (entry) =>
         entry.trade.trim() || Number(entry.count || 0) > 0 || Number(entry.overtime_hours || 0) > 0
     ) ||

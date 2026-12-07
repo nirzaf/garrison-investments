@@ -9,7 +9,7 @@ import type { UploadIntent } from '../../public/report-file-sync.js';
 import { getReportDraftSync, getReportFileSync } from './reportDraftSync';
 import { getMe } from './auth';
 import { getBrowserSession, isActiveOfflineScope } from './browserSession';
-import { normalizeApiError } from './errors';
+import { normalizeApiError, type ApiFieldIssue } from './errors';
 import {
   ownerKey,
   OWNER_INDEX,
@@ -85,6 +85,8 @@ export type LocalReportDraft = SyncDraft & {
   attempts: number;
   retryAfter: number;
   serverRetryAfter?: number;
+  /** Sanitized server field errors; an empty list marks a 422 that needs manual review. */
+  validationIssues?: ApiFieldIssue[];
   claim?: { id: string; generation: string; expiresAt: number };
 };
 
@@ -144,16 +146,16 @@ export async function saveReportDraft(
   payload: DailyReportPayload,
   localDraftId: string,
   serverReport?: SavedReportReference,
-  serverSnapshot = false
+  serverSnapshot = false,
+  retryValidation = false
 ): Promise<boolean> {
   const saved = await editReportDraft(scope, localDraftId, (previous) => {
-    if (
-      previous &&
-      !serverSnapshot &&
-      JSON.stringify(previous.payload) === JSON.stringify(payload)
-    ) {
+    const samePayload = previous && JSON.stringify(previous.payload) === JSON.stringify(payload);
+    const retryingValidation = Boolean(retryValidation && previous?.validationIssues !== undefined);
+    if (previous && !serverSnapshot && samePayload && !retryingValidation) {
       return previous;
     }
+    const changedPayload = Boolean(previous && !samePayload);
     const localRevision = (previous?.localRevision ?? 0) + 1;
     return {
       ...previous,
@@ -178,7 +180,13 @@ export async function saveReportDraft(
           : 'local',
       attempts: 0,
       retryAfter: 0,
-      pendingCreate: serverSnapshot ? undefined : previous?.pendingCreate
+      pendingCreate: serverSnapshot || retryingValidation ||
+        (changedPayload && previous?.validationIssues !== undefined)
+        ? undefined
+        : previous?.pendingCreate,
+      validationIssues: serverSnapshot || retryingValidation || changedPayload
+        ? undefined
+        : previous?.validationIssues
     };
   });
   return saved !== undefined;
@@ -300,31 +308,43 @@ export async function clearSupervisorDraft(scope: OfflineScope): Promise<void> {
 
 export async function queueFiles(
   scope: OfflineScope,
-  args: {
+  args: ({
     entityType: string;
     entityId: string;
     localDraftId: string;
+  } & (
+    | { items: Array<{ id?: string; file: File; kind: 'photo' | 'attachment'; classification: EvidenceClassification }> }
+    | { files: FileList | File[]; kind: 'photo' | 'attachment'; classification: EvidenceClassification }
+  ))
+): Promise<boolean> {
+  const inputs: Array<{
+    id?: string;
+    file: File;
     kind: 'photo' | 'attachment';
     classification: EvidenceClassification;
-    files: FileList | File[];
-  }
-): Promise<boolean> {
+  }> = 'items' in args
+    ? args.items
+    : Array.from(args.files).map((file) => ({
+        file,
+        kind: args.kind,
+        classification: args.classification
+      }));
   const queued = await withOwnedOfflineData<boolean>(
     scope,
     PHOTO_QUEUE,
     'readwrite',
     (queue, result) => {
-      for (const file of args.files) {
+      for (const input of inputs) {
         queue.add({
-          id: crypto.randomUUID(),
+          id: input.id ?? crypto.randomUUID(),
           namespace: scope.namespace,
           ownerUserId: scope.ownerUserId,
           localDraftId: args.localDraftId,
           entityType: args.entityType,
           entityId: args.entityId,
-          kind: args.kind,
-          classification: args.classification,
-          file,
+          kind: input.kind,
+          classification: input.classification,
+          file: input.file,
           createdAt: new Date().toISOString(),
           claimedAt: '',
           status: 'queued'
@@ -628,6 +648,15 @@ async function persistReportDraft(
           }));
         },
         status: (error) => (axios.isAxiosError(error) ? error.response?.status : undefined),
+        validationCode: (error) => normalizeApiError(error, '').code,
+        recordValidation: async (error) => {
+          const issues = normalizeApiError(error, '').fieldIssues;
+          await patch((draft) => ({
+            ...draft,
+            pendingCreate: undefined,
+            validationIssues: issues
+          }));
+        },
         recordRetry: (error) => {
           const delay = axios.isAxiosError(error) ? error.response?.headers['retry-after'] : undefined;
           if (typeof delay === 'string') serverDelay = delay;

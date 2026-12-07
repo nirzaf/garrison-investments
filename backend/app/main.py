@@ -1,5 +1,7 @@
+import re
 from contextlib import asynccontextmanager
 from time import perf_counter
+from typing import get_args, get_origin
 from uuid import uuid4
 
 import structlog
@@ -7,6 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 from app.api.v1.router import api_router
 from app.config import get_settings
@@ -21,6 +24,132 @@ from app.utils.request import get_client_ip, trusted_correlation_ids
 from app.utils.security import validate_signing_keys
 
 logger = structlog.get_logger("app.api")
+
+_SAFE_VALIDATION_PATH_SEGMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]{0,79}$")
+_SAFE_VALIDATION_TYPE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
+_VALIDATION_LOCATION_PREFIXES = {"body", "query", "path", "header", "cookie"}
+
+
+def _validation_field_names(
+    route_context: object, route_template: str, method: str
+) -> set[str]:
+    """Collect declared route/model fields so request data cannot become a logged path."""
+    names: set[str] = set()
+    visited: set[type[BaseModel]] = set()
+
+    def visit(annotation: object) -> None:
+        origin = get_origin(annotation)
+        if origin is not None:
+            for argument in get_args(annotation):
+                if argument is not type(None):
+                    visit(argument)
+            return
+        if not isinstance(annotation, type) or not issubclass(annotation, BaseModel):
+            return
+        if annotation in visited:
+            return
+        visited.add(annotation)
+        for name, field in annotation.model_fields.items():
+            names.add(name)
+            alias = field.alias
+            if isinstance(alias, str):
+                names.add(alias)
+            visit(field.annotation)
+
+    def collect(dependant: object) -> None:
+        parameter_groups = (
+            "body_params", "path_params", "query_params", "header_params", "cookie_params"
+        )
+        for parameter_group in parameter_groups:
+            for parameter in getattr(dependant, parameter_group, ()):
+                name = getattr(parameter, "name", None)
+                if isinstance(name, str):
+                    names.add(name)
+                annotation = getattr(parameter, "annotation", None)
+                if annotation is None:
+                    annotation = getattr(parameter, "type_", None)
+                if annotation is None:
+                    annotation = getattr(
+                        getattr(parameter, "field_info", None), "annotation", None
+                    )
+                visit(annotation)
+
+    dependant = getattr(route_context, "dependant", None)
+
+    # FastAPI's included-router context does not expose the matched APIRoute's
+    # dependant on every supported version. Resolve that route from the static
+    # router tree using its exact template and method before accepting field names.
+    def collect_route(router: object, prefix: str) -> bool:
+        for route in getattr(router, "routes", ()):
+            route_dependant = getattr(route, "dependant", None)
+            route_path = getattr(route, "path", None)
+            methods = getattr(route, "methods", ())
+            if route_dependant is not None and isinstance(route_path, str):
+                full_path = f"{prefix.rstrip('/')}{route_path}"
+                if full_path == route_template and method in methods:
+                    collect(route_dependant)
+                    return True
+                continue
+            included_router = getattr(route, "original_router", None)
+            include_context = getattr(route, "include_context", None)
+            included_router = included_router or getattr(
+                include_context, "included_router", None
+            )
+            include_prefix = getattr(include_context, "prefix", "")
+            if included_router is not None and collect_route(
+                included_router, f"{prefix}{include_prefix}"
+            ):
+                return True
+        return False
+
+    matched = collect_route(api_router, get_settings().api_v1_prefix)
+    if not matched and dependant is not None:
+        collect(dependant)
+    return names
+
+
+def _safe_validation_diagnostics(
+    exc: RequestValidationError, declared_fields: set[str]
+) -> list[dict[str, str]]:
+    """Return bounded declared paths and Pydantic type codes, never request values/messages."""
+    diagnostics: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for issue in exc.errors()[:20]:
+        location = issue.get("loc")
+        if not isinstance(location, (tuple, list)) or len(location) > 16:
+            continue
+        parts: list[str] = []
+        safe = True
+        for part in location:
+            if isinstance(part, int) and 0 <= part <= 999_999:
+                parts.append(str(part))
+            elif (
+                isinstance(part, str)
+                and _SAFE_VALIDATION_PATH_SEGMENT.fullmatch(part)
+            ):
+                if not parts and part in _VALIDATION_LOCATION_PREFIXES:
+                    continue
+                if part in declared_fields:
+                    parts.append(part)
+                else:
+                    safe = False
+                    break
+            else:
+                safe = False
+                break
+        field_path = ".".join(parts)
+        if not safe or not field_path or len(field_path) > 160:
+            continue
+        error_type = issue.get("type")
+        safe_type = "unknown"
+        if isinstance(error_type, str) and _SAFE_VALIDATION_TYPE.fullmatch(error_type):
+            safe_type = error_type
+        identity = (field_path, safe_type)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        diagnostics.append({"field": field_path, "type": safe_type})
+    return diagnostics
 
 
 @asynccontextmanager
@@ -207,7 +336,27 @@ def create_app() -> FastAPI:
     app.middleware("http")(request_context_middleware)
 
     @app.exception_handler(RequestValidationError)
-    async def validation_error_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
+    async def validation_error_handler(
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        route_context = request.scope.get("fastapi", {}).get("effective_route_context")
+        route_context = route_context or request.scope.get("route")
+        route_template = getattr(route_context, "path", "unmatched")
+        declared_fields = _validation_field_names(
+            route_context, route_template, request.method
+        )
+        user_id = getattr(request.state, "business_user_id", None)
+        logger.warning(
+            "request_validation_failed",
+            event_type="validation_error",
+            request_id=getattr(request.state, "request_id", None),
+            user_id=str(user_id) if user_id is not None else None,
+            method=request.method,
+            route_template=route_template,
+            status_code=422,
+            error_code="VALIDATION_ERROR",
+            invalid_fields=_safe_validation_diagnostics(exc, declared_fields),
+        )
         issues = [
             ValidationIssue(
                 loc=list(issue["loc"]), msg=redact_text(issue["msg"]), type=issue["type"]

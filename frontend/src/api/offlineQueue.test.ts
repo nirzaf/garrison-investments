@@ -44,6 +44,55 @@ describe('planSyncBatches', () => {
     expect(planSyncBatches([item])[0].items[0]).toEqual(item);
   });
 
+  it('keeps a named material with a missing unit local and blocks its photo until correction', async () => {
+    const payload = {
+      project_id: '11111111-1111-1111-1111-111111111111',
+      report_date: '2026-11-17',
+      work_location: 'Block A',
+      work_completed: 'Slab pour',
+      next_day_plan: 'Curing',
+      progress_percentage: 45,
+      manpower_total: 0,
+      overtime_hours: '0',
+      safety_incidents: 0,
+      wir_status: 'not_required',
+      inspection_status: 'pending',
+      supervisor_update_ids: [],
+      photo_refs: [],
+      attachment_refs: [],
+      extra_fields: {
+        weather_condition: 'Clear', site_visitors: 'None', subcontractors: 'None',
+        wir_number: 'WIR-101'
+      },
+      manpower_entries: [],
+      equipment_entries: [],
+      material_consumption: [
+        { material_name: '', unit: '', quantity: '0' },
+        { material_name: 'Grinding Disc', unit: '  ', quantity: '3' }
+      ]
+    };
+    expect(draftSync.reportPayload(payload).material_consumption).toEqual([
+      { material_name: 'Grinding Disc', unit: '  ', quantity: '3' }
+    ]);
+    expect(draftSync.reportDraftErrors(payload)).toEqual({
+      'material_consumption.1.unit': 'Enter a unit for this material'
+    });
+    let creates = 0;
+    const outcome = await draftSync.persistOwnedDraft(
+      { localDraftId: 'draft-material', localRevision: 1, lastSyncedLocalRevision: 0, payload },
+      {
+        create: async () => { creates += 1; throw new Error('invalid payload was sent'); },
+        update: async () => { throw new Error('unexpected update'); },
+        rememberCreate: async () => true,
+        acknowledge: async () => {},
+        status: () => undefined,
+        cancelled: () => false
+      }
+    );
+    expect(outcome).toBe('local');
+    expect(creates).toBe(0);
+  });
+
   it('skips blocked, superseded, and already uploaded files', () => {
     const pending = photo({ status: 'failed' });
     const batches = planSyncBatches([
@@ -247,5 +296,47 @@ describe('queued report draft sync invariants shared with the worker', () => {
       cancelled: () => false
     });
     expect(retryOutcome).toBe('retry');
+  });
+
+  it('records a server validation response and blocks automatic report retries', async () => {
+    const validationError = {
+      response: {
+        status: 422,
+        data: {
+          error_code: 'VALIDATION_ERROR',
+          errors: [{
+            loc: ['body', 'material_consumption', 0, 'unit'],
+            msg: 'Value error, Enter a unit for this material.',
+            type: 'value_error'
+          }]
+        }
+      }
+    };
+    const recorded: unknown[] = [];
+    let attempts = 0;
+    const outcome = await draftSync.persistOwnedDraft(
+      {
+        localDraftId: 'draft-server-validation',
+        localRevision: 1,
+        lastSyncedLocalRevision: 0,
+        payload: {
+          ...validPayload,
+          material_consumption: [{ material_name: 'Grinding Disc', unit: 'piece', quantity: '3' }]
+        }
+      },
+      {
+        create: async () => { attempts += 1; throw validationError; },
+        update: async () => { throw new Error('unexpected update'); },
+        rememberCreate: async () => true,
+        acknowledge: async () => {},
+        status: (error) => (error as typeof validationError).response.status,
+        validationCode: (error) => (error as typeof validationError).response.data.error_code,
+        recordValidation: async (error) => { recorded.push(error); },
+        cancelled: () => false
+      }
+    );
+    expect(outcome).toBe('blocked');
+    expect(attempts).toBe(1);
+    expect(recorded).toEqual([validationError]);
   });
 });

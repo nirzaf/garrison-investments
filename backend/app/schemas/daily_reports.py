@@ -26,6 +26,13 @@ class ReportMaterialConsumptionInput(BaseModel):
     quantity: Decimal = Field(gt=0)
     remarks: str | None = None
 
+    @field_validator("unit")
+    @classmethod
+    def unit_must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Enter a unit for this material.")
+        return value
+
 
 class ReportFileRef(BaseModel):
     name: str = Field(min_length=1, max_length=255)

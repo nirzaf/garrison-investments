@@ -6,6 +6,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { getBrowserSession } from '../../api/browserSession';
 import { sameScope, type OfflineScope } from '../../api/offlineDb';
 import { formatApiError, isAccessDenied, normalizeApiError } from '../../api/errors';
+import type { ApiFieldIssue } from '../../api/errors';
 import { MAX_REPORT_PHOTOS } from '../../api/fileValidation';
 import {
   clearReportDraft,
@@ -54,7 +55,7 @@ import { StatusBadge } from '../../components/shared/StatusBadge';
 import type { EvidenceClassification } from '../../components/evidence/EvidenceClassificationField';
 import { useAuth } from '../../context/useAuth';
 import { createEmptyPayload, emptyPayload, extraValue, formHasDraftContent, parseRefs, reportForm,
-  withManpowerTotals, type ReportExtraField } from './dailyReportForm';
+  mapReportValidationIssues, withManpowerTotals, type ReportExtraField } from './dailyReportForm';
 import { Field, ReportMetadata, ReportResourceRows, SectionHeader, type OnResourceRowsChange } from './DailyReportFormSections';
 import { DailyReportDraftStatus, type DraftStatus } from './DailyReportDraftStatus';
 import { DailyReportEvidencePanel } from './DailyReportEvidencePanel';
@@ -93,6 +94,8 @@ export function DailyReportPage() {
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [supervisorUpdates, setSupervisorUpdates] = useState<SupervisorUpdateRecord[]>([]);
   const [form, setForm] = useState(createEmptyPayload);
+  const currentForm = useRef(form);
+  currentForm.current = form;
   const projectInput = useRef<HTMLSelectElement>(null);
   const reportFormElement = useRef<HTMLFormElement>(null);
   const focusInvalid = useRef(false);
@@ -108,7 +111,22 @@ export function DailyReportPage() {
   const [uploadPending, setUploadPending] = useState(false);
   const uploadInProgress = useRef(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const applyServerValidation = useCallback((payload: DailyReportPayload, issues: ApiFieldIssue[]) => {
+    const mapped = mapReportValidationIssues(payload, issues);
+    focusInvalid.current = Object.keys(mapped.fieldErrors).length > 0;
+    setErrors(mapped.fieldErrors);
+    setError(mapped.unmappedCount || issues.length === 0
+      ? 'The server rejected this report. Review the form fields, correct the issue, and save again.'
+      : null);
+  }, []);
   const changeResourceRows = useCallback<OnResourceRowsChange>((key, rows) => {
+    const prefix = `${key}.`;
+    setErrors((current) => Object.fromEntries(
+      Object.entries(current).filter(([field]) => !field.startsWith(prefix) &&
+        !(key === 'manpower_entries' && field === 'manpower_entries'))
+    ));
     setForm((current) => {
       const next = { ...current, [key]: rows };
       const editingManpower = key === 'manpower_entries' && rows.length <= current.manpower_entries.length;
@@ -121,8 +139,6 @@ export function DailyReportPage() {
       reportFormElement.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
     }
   }, [errors]);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const { reports, linkedReportError, visibleReportResult, loadReports, removeProjectReports } =
     useDailyReportHistory(scope, form.project_id, focusedReportId, setError);
   const [savedReportId, setSavedReportId] = useState<string | null>(null);
@@ -203,6 +219,15 @@ export function DailyReportPage() {
         const draft = await getReportDraft(scope);
         if (!active()) return;
         if (draft?.payload && formHasDraftContent(draft.payload)) {
+          const restoredPayload: DailyReportPayload = {
+            ...draft.payload,
+            material_consumption: Array.isArray(draft.payload.material_consumption)
+              ? draft.payload.material_consumption.map((entry) => ({
+                  ...entry,
+                  unit: typeof entry?.unit === 'string' ? entry.unit : ''
+                }))
+              : []
+          };
           const localOnly = !draft.serverReport && !draft.pendingCreate &&
             draft.authoredGeneration === scope.generation;
           if (!(localOnly && (!navigator.onLine || !draft.payload.project_id))) {
@@ -219,11 +244,14 @@ export function DailyReportPage() {
             draftKey.current = draft.localDraftId;
             setSavedReportId(draft.serverReport?.id ?? null);
             baseRevision.current = draft.baseServerRevision;
-            setForm(draft.payload);
-            setPhotoNames(draft.payload.photo_refs.map(({ name }) => name).join('\n'));
-            setAttachmentNames(draft.payload.attachment_refs.map(({ name }) => name).join('\n'));
-            persistedDraftSnapshot.current = JSON.stringify(draft.payload);
+            setForm(restoredPayload);
+            setPhotoNames(restoredPayload.photo_refs.map(({ name }) => name).join('\n'));
+            setAttachmentNames(restoredPayload.attachment_refs.map(({ name }) => name).join('\n'));
+            persistedDraftSnapshot.current = JSON.stringify(restoredPayload);
             setDraftStatus(draft.syncState);
+            if (draft.validationIssues !== undefined) {
+              applyServerValidation(restoredPayload, draft.validationIssues);
+            }
           }
         }
         setDraftAccessMessage(null);
@@ -262,7 +290,7 @@ export function DailyReportPage() {
       controller.abort();
       window.removeEventListener('online', recheck);
     };
-  }, [scope, draftAccessAttempt, removeProjectReports]);
+  }, [scope, draftAccessAttempt, removeProjectReports, applyServerValidation]);
 
   useEffect(() => {
     if (!draftHydrated || !scope) return;
@@ -348,6 +376,12 @@ export function DailyReportPage() {
               serverSavedSnapshot.current = JSON.stringify(draft.payload);
             }
           }
+          if (
+            draft.validationIssues !== undefined &&
+            JSON.stringify(draft.payload) === JSON.stringify(currentForm.current)
+          ) {
+            applyServerValidation(draft.payload, draft.validationIssues);
+          }
         })
         .catch(() => {});
     };
@@ -384,7 +418,7 @@ export function DailyReportPage() {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('photo-queue-sync-complete', handleSync);
     };
-  }, [scope]);
+  }, [scope, applyServerValidation]);
 
   useEffect(() => {
     if (!scope || !savedReportId) return;
@@ -492,6 +526,12 @@ export function DailyReportPage() {
     if (form.manpower_entries.some((entry) => !entry.trade.trim())) {
       nextErrors.manpower_entries = 'Every manpower row needs a trade.';
     }
+    (form.material_consumption ?? []).forEach((entry, index) => {
+      if (typeof entry?.material_name === 'string' && entry.material_name.trim() &&
+          (typeof entry.unit !== 'string' || !entry.unit.trim())) {
+        nextErrors[`material_consumption.${index}.unit`] = 'Enter a unit for this material';
+      }
+    });
     focusInvalid.current = Object.keys(nextErrors).length > 0;
     setErrors(nextErrors);
     return !focusInvalid.current;
@@ -502,7 +542,9 @@ export function DailyReportPage() {
       ...form,
       manpower_entries: form.manpower_entries.filter((entry) => entry.trade.trim()),
       equipment_entries: form.equipment_entries.filter((entry) => entry.equipment_name.trim()),
-      material_consumption: form.material_consumption.filter((entry) => entry.material_name.trim())
+      material_consumption: (form.material_consumption ?? []).filter(
+        (entry) => typeof entry?.material_name === 'string' && entry.material_name.trim()
+      )
     };
   }
 
@@ -604,11 +646,13 @@ export function DailyReportPage() {
       const payload = buildPayload();
       const saved = await saveReportDraft(
         scope,
-        payload,
+        form,
         localDraftId,
         savedReportId
           ? { id: savedReportId, engineerId: scope.ownerUserId, revision: baseRevision.current }
-          : undefined
+          : undefined,
+        false,
+        true
       );
       if (!saved) return null;
       if (!navigator.onLine) {
@@ -621,6 +665,10 @@ export function DailyReportPage() {
       const result = await getReportDraft(scope, localDraftId);
       if (!result || !sameScope(getBrowserSession()?.scope, scope)) return null;
       setDraftStatus(result.syncState);
+      if (result.validationIssues !== undefined) {
+        applyServerValidation(result.payload, result.validationIssues);
+        return null;
+      }
       if (result.syncState !== 'saved' || !result.serverReport) {
         setError(
           result.syncState === 'conflict'
@@ -633,7 +681,7 @@ export function DailyReportPage() {
       setSavedReportId(reportId);
       baseRevision.current = result.baseServerRevision;
       serverSavedSnapshot.current = JSON.stringify(payload);
-      persistedDraftSnapshot.current = JSON.stringify(payload);
+      persistedDraftSnapshot.current = JSON.stringify(form);
       setNotice('Daily report draft saved.');
       await loadReports(payload.project_id);
       return reportId;
@@ -873,36 +921,40 @@ export function DailyReportPage() {
       );
       if (errors.length) setError(errors.join(' '));
       if (!items.length) return;
-      if (!navigator.onLine) {
-        if (!validate()) return;
-        const payload = buildPayload();
-        const entityId = savedReportId ?? localDraftId;
-        if (!(await saveLocalDraft(payload))) return;
-        let queuedFilesCount = 0;
-        for (const entry of items) {
-          const saved = await queueFiles(scope, {
-            entityType: 'daily_report',
-            entityId,
-            localDraftId,
-            kind: entry.kind,
-            classification: entry.classification,
-            files: [entry.file]
-          });
-          if (saved) queuedFilesCount += 1;
-        }
-        if (!queuedFilesCount || !sameScope(getBrowserSession()?.scope, scope)) return;
-        void flushAfterQueueWrite(scope).catch(() => {});
-        void registerBackgroundSync();
-        setQueuedUploads(await queuedPhotoCount(scope));
-        setQueuedDraftPhotos(await queuedDraftPhotoCount(scope, localDraftId));
-        setDraftStatus('local');
-        setNotice(
-          `${queuedFilesCount} file${queuedFilesCount === 1 ? '' : 's'} queued for upload.`
-        );
+      const queuedSelection = await queueFiles(scope, {
+        entityType: 'daily_report',
+        entityId: localDraftId,
+        localDraftId,
+        items: items.map((item) => ({
+          id: item.key,
+          file: item.file,
+          kind: item.kind,
+          classification: item.classification
+        }))
+      });
+      if (!queuedSelection) {
+        setError('The selected files could not be saved on this device. Keep this page open and try again.');
         return;
       }
-      const reportId = savedReportId ?? (await saveDraft());
-      if (reportId) await recordUploads(reportId, items, errors);
+      if (!(await saveLocalDraft(form))) {
+        setError('The selected files are queued. Save the report draft locally before uploading them.');
+        return;
+      }
+      setQueuedUploads(await queuedPhotoCount(scope));
+      setQueuedDraftPhotos(await queuedDraftPhotoCount(scope, localDraftId));
+      if (!navigator.onLine) {
+        if (!sameScope(getBrowserSession()?.scope, scope)) return;
+        void flushAfterQueueWrite(scope).catch(() => {});
+        void registerBackgroundSync();
+        setDraftStatus('local');
+        setNotice(
+          `${items.length} file${items.length === 1 ? '' : 's'} queued for upload.`
+        );
+        if (errors.length) setError(errors.join(' '));
+        return;
+      }
+      const reportId = await saveDraft();
+      if (reportId && errors.length) setError(errors.join(' '));
     } catch (failure) {
       setError(formatApiError(failure, 'Unable to process the selected files.'));
     } finally {
@@ -1145,21 +1197,30 @@ export function DailyReportPage() {
               <Field label="Work completed" error={errors.work_completed}>
                 <textarea
                   className="form-field min-h-28"
-                  onChange={(event) => setForm({ ...form, work_completed: event.target.value })}
+                  onChange={(event) => {
+                    clearFieldError('work_completed');
+                    setForm({ ...form, work_completed: event.target.value });
+                  }}
                   value={form.work_completed}
                 />
               </Field>
-              <Field label="Delays">
+              <Field label="Delays" error={errors.delay_notes}>
                 <textarea
                   className="form-field min-h-20"
-                  onChange={(event) => setForm({ ...form, delay_notes: event.target.value })}
+                  onChange={(event) => {
+                    clearFieldError('delay_notes');
+                    setForm({ ...form, delay_notes: event.target.value });
+                  }}
                   value={form.delay_notes ?? ''}
                 />
               </Field>
               <Field label="Next-day plan" error={errors.next_day_plan}>
                 <textarea
                   className="form-field min-h-24"
-                  onChange={(event) => setForm({ ...form, next_day_plan: event.target.value })}
+                  onChange={(event) => {
+                    clearFieldError('next_day_plan');
+                    setForm({ ...form, next_day_plan: event.target.value });
+                  }}
                   value={form.next_day_plan}
                 />
               </Field>
@@ -1187,21 +1248,25 @@ export function DailyReportPage() {
           <section className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">
             <SectionHeader title="Safety And Inspection" />
             <div className="grid gap-4 md:grid-cols-2">
-              <Field label="Safety incidents">
+              <Field label="Safety incidents" error={errors.safety_incidents}>
                 <input
                   className="form-field"
                   min="0"
-                  onChange={(event) =>
-                    setForm({ ...form, safety_incidents: Number(event.target.value) })
-                  }
+                  onChange={(event) => {
+                    clearFieldError('safety_incidents');
+                    setForm({ ...form, safety_incidents: Number(event.target.value) });
+                  }}
                   type="number"
                   value={form.safety_incidents}
                 />
               </Field>
-              <Field label="WIR status">
+              <Field label="WIR status" error={errors.wir_status}>
                 <select
                   className="form-field"
-                  onChange={(event) => setForm({ ...form, wir_status: event.target.value })}
+                  onChange={(event) => {
+                    clearFieldError('wir_status');
+                    setForm({ ...form, wir_status: event.target.value });
+                  }}
                   value={form.wir_status}
                 >
                   <option value="pending">Pending</option>
@@ -1210,10 +1275,13 @@ export function DailyReportPage() {
                   <option value="not_required">Not required</option>
                 </select>
               </Field>
-              <Field label="Inspection status">
+              <Field label="Inspection status" error={errors.inspection_status}>
                 <select
                   className="form-field"
-                  onChange={(event) => setForm({ ...form, inspection_status: event.target.value })}
+                  onChange={(event) => {
+                    clearFieldError('inspection_status');
+                    setForm({ ...form, inspection_status: event.target.value });
+                  }}
                   value={form.inspection_status}
                 >
                   <option value="pending">Pending</option>
@@ -1230,10 +1298,13 @@ export function DailyReportPage() {
                   value={extraValue(form, 'wir_number')}
                 />
               </Field>
-              <Field label="Safety notes">
+              <Field label="Safety notes" error={errors.safety_notes}>
                 <textarea
                   className="form-field min-h-20"
-                  onChange={(event) => setForm({ ...form, safety_notes: event.target.value })}
+                  onChange={(event) => {
+                    clearFieldError('safety_notes');
+                    setForm({ ...form, safety_notes: event.target.value });
+                  }}
                   value={form.safety_notes ?? ''}
                 />
               </Field>
@@ -1245,6 +1316,7 @@ export function DailyReportPage() {
             equipment={form.equipment_entries}
             materials={form.material_consumption}
             manpowerError={errors.manpower_entries}
+            fieldErrors={errors}
             onRowsChange={changeResourceRows}
           />
 

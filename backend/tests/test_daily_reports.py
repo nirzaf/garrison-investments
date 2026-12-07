@@ -1,4 +1,5 @@
 import asyncio
+import json
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -474,6 +475,60 @@ async def test_non_engineer_cannot_create_daily_report() -> None:
         )
 
         assert response.status_code == 403
+
+
+async def test_material_unit_validation_is_logged_without_submitted_values(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    await skip_if_database_unavailable()
+
+    async with create_test_client() as client:
+        setup = await setup_project_team(client)
+        payload = report_payload(setup["project_id"])
+        payload["material_consumption"][0]["unit"] = "   "
+        payload["material_consumption"][0]["quantity"] = "SENSITIVE-REPORT-VALUE"
+        headers = {
+            "Authorization": f"Bearer {setup['engineer_token']}",
+            "X-Request-ID": f"dr-validation-{uuid4().hex[:12]}",
+        }
+        response = await client.post("/api/v1/reports", json=payload, headers=headers)
+        events = []
+        for line in capsys.readouterr().err.splitlines():
+            try:
+                events.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+
+        assert response.status_code == 422
+        body = response.json()
+        assert set(body) == {"detail", "error_code", "errors"}
+        assert body["error_code"] == "VALIDATION_ERROR"
+        assert any(
+            issue["loc"] == ["body", "material_consumption", 0, "unit"]
+            for issue in body["errors"]
+        )
+        event = next(
+            event
+            for event in events
+            if event.get("message") == "request_validation_failed"
+            and event.get("request_id") == response.headers["X-Request-ID"]
+        )
+        assert event["request_id"] == response.headers["X-Request-ID"]
+        assert event["route_template"] == "/api/v1/reports"
+        assert event["status_code"] == 422
+        assert {
+            (issue["field"], issue["type"]) for issue in event["invalid_fields"]
+        } >= {
+            ("material_consumption.0.unit", "value_error"),
+            ("material_consumption.0.quantity", "decimal_parsing"),
+        }
+        assert "SENSITIVE-REPORT-VALUE" not in repr(events)
+        assert "SENSITIVE-REPORT-VALUE" not in response.text
+        async with AsyncSessionLocal() as session:
+            report = await session.scalar(
+                select(DailyReport).where(DailyReport.project_id == UUID(setup["project_id"]))
+            )
+            assert report is None
 
 
 async def test_rejected_report_can_resubmit_its_verified_supervisor_evidence(
