@@ -1089,6 +1089,7 @@ async def test_request_project_lookup_and_write_share_active_role_and_membership
                         category="Materials",
                         item_type="consumable",
                         unit="Nos",
+                        unit_cost=Decimal("17.50"),
                     ),
                 ]
             )
@@ -1115,6 +1116,51 @@ async def test_request_project_lookup_and_write_share_active_role_and_membership
             headers=director_headers,
         )
         assert location.status_code == 201, location.text
+        revoked_project = await create_project(pm, other_site_supervisor)
+        async with AsyncSessionLocal() as session:
+            session.add(
+                ProjectMember(
+                    project_id=revoked_project.id,
+                    user_id=surveyor.id,
+                    deleted_at=utc_now(),
+                )
+            )
+            await session.commit()
+        project_location = await client.post(
+            "/api/v1/inventory/locations",
+            json={
+                "name": "Default-scope project store",
+                "code": f"QS-{uuid4().hex[:8]}",
+                "location_type": "project_site",
+                "project_id": str(other.id),
+            },
+            headers=director_headers,
+        )
+        revoked_location = await client.post(
+            "/api/v1/inventory/locations",
+            json={
+                "name": "Revoked-scope project store",
+                "code": f"QS-{uuid4().hex[:8]}",
+                "location_type": "project_site",
+                "project_id": str(revoked_project.id),
+            },
+            headers=director_headers,
+        )
+        assert project_location.status_code == 201, project_location.text
+        assert revoked_location.status_code == 201, revoked_location.text
+        location_options = await client.get(
+            "/api/v1/inventory/locations", headers=surveyor_headers
+        )
+        assert location_options.status_code == 200, location_options.text
+        visible_location_ids = {row["id"] for row in location_options.json()}
+        assert location.json()["id"] in visible_location_ids
+        assert project_location.json()["id"] in visible_location_ids
+        assert revoked_location.json()["id"] not in visible_location_ids
+        item_options = await client.get("/api/v1/inventory/items", headers=surveyor_headers)
+        assert item_options.status_code == 200, item_options.text
+        qs_item = next(row for row in item_options.json() if row["id"] == str(item.id))
+        assert qs_item["is_active"] is True
+        assert qs_item["unit_cost"] is None
         payload = {
             "project_id": str(other.id),
             "from_location_id": location.json()["id"],

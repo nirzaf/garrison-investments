@@ -1896,3 +1896,39 @@ Release verification for `b44848aef143e0bd4cb76eaec74172006228b0e4`:
 Rollback reverts the effective-scope predicate, selector allowlist, and their
 paired regressions/documentation. Existing authorization checks and retained
 records remain on the same schema and formats.
+
+## Quantity Surveyor material selectors follow-up, 7 December 2026
+
+The material request form allowed shared locations (`project_id IS NULL`), and
+its writer accepts them, but the scoped `InventoryService.list_locations()`
+query filtered only by effective project IDs. A Quantity Surveyor therefore
+could not see a valid shared store. The query now returns active shared locations
+plus project locations in the actor's existing scope; soft-deleted locations and
+locations in explicitly revoked projects remain excluded. The inventory role
+grants and item cost masking are unchanged.
+
+The form now distinguishes loading, request failure, and an empty active option
+catalogue for locations and items. It tells the user when inventory master data
+needs an existing inventory manager. It does not create or activate catalogue
+data or give QS inventory-management authority. Production catalogue contents
+were not inspected or changed.
+
+Verification on this local candidate:
+
+- `test_request_project_lookup_and_write_share_active_role_and_membership_scope`
+  passed against disposable PostgreSQL. It checks shared and in-scope project
+  locations, a location in an explicitly revoked project, active item selection,
+  and masked item cost.
+- `test_quantity_surveyor_submits_material_request_for_independent_review`
+  passed, preserving the current independent review workflow.
+- The production-build Playwright scenario
+  `a Quantity Surveyor submits an active-project request from a shared store`
+  passed. It selected a shared store and item, submitted the request, then
+  verified clear location/item empty-state messages.
+- Vitest passed 166 tests; frontend lint, API type check and production build
+  passed. Ruff, targeted Mypy, and OpenAPI drift check passed. No public API
+  contract or permission catalogue changed.
+
+The change is isolated to the inventory location scope predicate, its API/UI
+regressions, and the current behavior notes. Rollback reverts that predicate and
+its paired tests and documentation; it needs no data or schema rollback.

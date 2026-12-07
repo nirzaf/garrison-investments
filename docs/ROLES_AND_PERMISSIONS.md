@@ -247,7 +247,12 @@ current portal role. [Permission definitions and grants](../backend/app/utils/pe
   Directors and assigned Administrative Executives can
   process approved requests within their scope. Directors retain cancellation
   authority. Assigned Quantity Surveyors can read submitted registrations.
-  General catalogue and stock permissions remain separate.
+  General catalogue and stock permissions remain separate. Inventory viewers,
+  including Quantity Surveyors, can select active shared locations and project
+  locations within their current scope; revoked-project locations remain hidden.
+  Item options come from the active inventory catalogue and retain existing cost
+  masking. If no active location or item is configured, an inventory manager must
+  maintain that master data; this does not grant QS inventory-management access.
   [Inventory routes](../backend/app/api/v1/inventory.py) · [Inventory service](../backend/app/services/inventory_service.py)
 - Company dashboard access does not imply company-wide project, report, document,
   audit, or financial access. Those paths enforce their own permission and scope.

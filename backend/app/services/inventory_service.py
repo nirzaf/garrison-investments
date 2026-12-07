@@ -110,9 +110,14 @@ class InventoryService:
             query = query.where(StorageLocation.id.in_(location_ids))
         project_ids = await self._inventory_project_scope(actor)
         if project_ids is not None:
-            if not project_ids:
-                return []
-            query = query.where(StorageLocation.project_id.in_(project_ids))
+            # Shared locations have no project owner and are valid request sources
+            # for inventory viewers. Keep project-owned rows within current scope.
+            query = query.where(
+                or_(
+                    StorageLocation.project_id.is_(None),
+                    StorageLocation.project_id.in_(project_ids),
+                )
+            )
         return list((await self.session.scalars(query.order_by(StorageLocation.name.asc()))).all())
 
     async def create_item(self, payload: InventoryItemCreateRequest, actor: User) -> InventoryItem:

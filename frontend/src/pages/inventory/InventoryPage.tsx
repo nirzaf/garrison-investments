@@ -36,7 +36,11 @@ import { useBusinessPolicy } from '../../api/businessPolicy';
 import { businessDate } from '../../businessDate';
 import { InventoryAssetForm, InventoryItemForm, InventoryLocationForm } from './InventoryCreateForms';
 import { InventoryRegistrationPanel } from './InventoryRegistrationPanel';
-import { MaterialRequestForm, MaterialRequestReview } from './MaterialRequestControls';
+import {
+  MaterialRequestForm,
+  MaterialRequestReview,
+  type MaterialOptionStatus
+} from './MaterialRequestControls';
 
 const inventoryPageSize = 20;
 const movementPageSize = 8;
@@ -96,6 +100,22 @@ export function InventoryPage() {
     enabled: canManageInventory
   });
   const items = useQuery({ queryKey: ['inventory-items'], queryFn: () => listInventoryItems() });
+  const materialOptionStatus: MaterialOptionStatus = {
+    locations: {
+      loading: locations.isPending,
+      loaded: locations.isSuccess,
+      error: locations.isError
+        ? formatApiError(locations.error, 'Unable to load source locations.')
+        : undefined
+    },
+    items: {
+      loading: items.isPending,
+      loaded: items.isSuccess,
+      error: items.isError
+        ? formatApiError(items.error, 'Unable to load inventory items.')
+        : undefined
+    }
+  };
   const visibleItems = useQuery({
     queryKey: ['inventory-items', committedSearch, itemOffset],
     queryFn: ({ signal }) =>
@@ -610,6 +630,7 @@ export function InventoryPage() {
           <MaterialRequestForm
             items={items.data ?? []}
             locations={locations.data ?? []}
+            optionStatus={materialOptionStatus}
             onSuccess={refreshInventory}
           />
         )}
@@ -654,6 +675,7 @@ export function InventoryPage() {
                     request={request}
                     items={items.data ?? []}
                     locations={locations.data ?? []}
+                    optionStatus={materialOptionStatus}
                     requestScope={requestScope}
                     authorityPending={materialRequests.isFetching ||
                       focusedRequest.isFetching || cancelRequestMutation.isPending}

@@ -661,7 +661,7 @@ test('quantity_surveyor submits daily reports via report-options without reports
   }
 });
 
-test('a Quantity Surveyor submits a material request from an active project by default', async ({
+test('a Quantity Surveyor submits an active-project request from a shared store', async ({
   browser, page, request
 }) => {
   const [director, qs, engineer, manager] = seedProjectAccounts(
@@ -693,8 +693,8 @@ test('a Quantity Surveyor submits a material request from an active project by d
       }),
       request.post('/api/v1/inventory/locations', {
         headers, data: {
-          name: 'Synthetic project store', code: director.projectCode,
-          location_type: 'project_site', project_id: director.projectId
+          name: 'Synthetic shared store', code: director.projectCode,
+          location_type: 'warehouse'
         }
       })
     ]);
@@ -730,6 +730,31 @@ test('a Quantity Surveyor submits a material request from an active project by d
   expect(await submitted.json()).toMatchObject({
     project_id: director.projectId, status: 'pending_engineer', total_estimated_cost: null
   });
+
+  await page.route('**/api/v1/inventory/locations', async (route) =>
+    route.fulfill({ status: 200, json: [] })
+  );
+  await page.route(/\/api\/v1\/inventory\/items(?:\?.*)?$/, async (route) => {
+    const url = new URL(route.request().url());
+    if (route.request().method() === 'GET' && url.pathname === '/api/v1/inventory/items') {
+      await route.fulfill({ status: 200, headers: { 'X-Total-Count': '0' }, json: [] });
+      return;
+    }
+    await route.continue();
+  });
+  await page.reload();
+  const reloadedForm = page.locator('form').filter({ hasText: 'Search eligible projects' });
+  await reloadedForm.getByLabel('Search eligible projects').fill(director.projectCode);
+  await expect(
+    reloadedForm.getByLabel('Request project').locator(`option[value="${director.projectId}"]`)
+  ).toHaveCount(1);
+  await reloadedForm.getByLabel('Request project').selectOption(director.projectId);
+  await expect(reloadedForm.getByText(
+    'No active source location is configured for this project. Ask an inventory manager to configure one.'
+  )).toBeVisible();
+  await expect(reloadedForm.getByText(
+    'No active inventory items are available. Ask an inventory manager to activate or create the required item.'
+  )).toBeVisible();
 });
 
 test('supervisors navigate to supervisor updates via report-options including mobile navigation', async ({

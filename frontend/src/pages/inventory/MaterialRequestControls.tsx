@@ -58,15 +58,28 @@ type MaterialCorrection = {
   replaceRemainder?: boolean;
 };
 
+export type MaterialOptionLoadState = {
+  loading: boolean;
+  loaded: boolean;
+  error?: string;
+};
+
+export type MaterialOptionStatus = {
+  locations: MaterialOptionLoadState;
+  items: MaterialOptionLoadState;
+};
+
 export function MaterialRequestForm({
   items,
   locations,
+  optionStatus,
   correction,
   authorityPending = false,
   onSuccess
 }: {
   items: InventoryItemRecord[];
   locations: StorageLocationRecord[];
+  optionStatus: MaterialOptionStatus;
   correction?: MaterialCorrection;
   authorityPending?: boolean;
   onSuccess: () => void;
@@ -83,6 +96,10 @@ export function MaterialRequestForm({
   const [project, setProject] = useState<RequestProjectOption>();
   const projectInput = useRef<HTMLSelectElement>(null);
   const projectId = correction?.request.project_id ?? project?.id;
+  const activeLocations = locations.filter(
+    (location) => location.is_active && (!location.project_id || location.project_id === projectId)
+  );
+  const activeItems = items.filter((item) => item.is_active);
   const [locationId, setLocationId] = useState(saved?.from_location_id ?? correction?.request.from_location_id ?? '');
   const [reason, setReason] = useState(saved?.reason ?? '');
   const [notes, setNotes] = useState(saved?.notes ?? snapshot?.notes ?? correction?.request.notes ?? '');
@@ -309,18 +326,33 @@ export function MaterialRequestForm({
           onChange={(event) => setLocationId(event.target.value)}
         >
           <option value="">Select a location</option>
-          {locations
-            .filter(
-              (location) =>
-                location.is_active && (!location.project_id || location.project_id === projectId)
-            )
-            .map((location) => (
-              <option key={location.id} value={location.id}>
-                {location.name}
-              </option>
-            ))}
+          {activeLocations.map((location) => (
+            <option key={location.id} value={location.id}>
+              {location.name}
+            </option>
+          ))}
         </select>
       </label>
+      {optionStatus.locations.error && <p role="alert">{optionStatus.locations.error}</p>}
+      {!optionStatus.locations.error && optionStatus.locations.loading && (
+        <p role="status">Loading source locations…</p>
+      )}
+      {!optionStatus.locations.error && optionStatus.locations.loaded && activeLocations.length === 0 && (
+        <p role="status">
+          {projectId
+            ? 'No active source location is configured for this project. Ask an inventory manager to configure one.'
+            : 'Select a project to see its source locations. A shared location will appear here when one is active.'}
+        </p>
+      )}
+      {optionStatus.items.error && <p role="alert">{optionStatus.items.error}</p>}
+      {!optionStatus.items.error && optionStatus.items.loading && (
+        <p role="status">Loading inventory items…</p>
+      )}
+      {!optionStatus.items.error && optionStatus.items.loaded && activeItems.length === 0 && (
+        <p role="status">
+          No active inventory items are available. Ask an inventory manager to activate or create the required item.
+        </p>
+      )}
       {lines.map((line, index) => (
         <div className="grid gap-2 sm:grid-cols-[2fr_1fr_auto]" key={line.key}>
           <label className="text-sm">
@@ -339,13 +371,11 @@ export function MaterialRequestForm({
               }
             >
               <option value="">Select an item</option>
-              {items
-                .filter((item) => item.is_active)
-                .map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name} · {item.unit}
-                  </option>
-                ))}
+              {activeItems.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name} · {item.unit}
+                </option>
+              ))}
             </select>
           </label>
           <label className="text-sm">
@@ -515,6 +545,7 @@ export function MaterialRequestReview({
   request,
   items,
   locations,
+  optionStatus,
   requestScope,
   authorityPending,
   onSuccess
@@ -522,6 +553,7 @@ export function MaterialRequestReview({
   request: MaterialRequestRecord;
   items: InventoryItemRecord[];
   locations: StorageLocationRecord[];
+  optionStatus: MaterialOptionStatus;
   requestScope: string;
   authorityPending: boolean;
   onSuccess: () => void;
@@ -605,6 +637,7 @@ export function MaterialRequestReview({
         {editing && canCorrect && (
           <MaterialRequestForm
             items={items} locations={locations}
+            optionStatus={optionStatus}
             correction={{ request, snapshot: recent?.requirements, replaceRemainder }}
             authorityPending={authorityPending || history.isError}
             onSuccess={() => { setEditing(false); onSuccess(); }}
