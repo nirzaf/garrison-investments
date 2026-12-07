@@ -1813,3 +1813,60 @@ fresh disposable PostgreSQL 19 databases migrated to `202605310122`.
   Compose, Bash syntax, relative links, and `git diff --check` passed.
   Graphify rebuilt the source graph. The permission, navigation, dependency,
   migration, and workflow files match the deployed commit.
+
+## Quantity Surveyor universal project scope follow-up, 7 December 2026
+
+The local follow-up changes the existing effective-scope rule for
+`quantity_surveyor`: projects that are not soft-deleted are visible in that
+role's already-authorized workflows when no membership history exists. An
+active explicit membership continues to grant scope; a prior membership with
+no active row remains an opt-out. The rule is evaluated from current database
+state and creates no membership rows. Other roles continue to require their
+existing project assignment or company-wide grant.
+
+`ProjectService._list_project_options` now passes the shared
+`accessible_project_ids` result into its bounded repository query. This keeps
+the report and document selectors, their search/count/page behavior, option
+detail reads, and existing report/document record checks on the same current
+scope. The existing material-request selector still returns active projects
+only; its real API regression verifies the QS sees unassigned active/new
+projects while a revoked or deleted project and non-active lifecycle states
+remain absent. Existing lifecycle action checks, report ownership, document
+classification, assigned review, and `projects:read` gates are unchanged.
+
+Local verification on the uncommitted candidate from `a90259aa`:
+
+- The final focused backend selection on this candidate passed 210 tests across
+  scope authorization, dashboard, analytics, the independent authorization
+  matrix, business-role transitions, and RBAC operation/domain parity. This
+  includes the real project-option pages and valid-record denials. Earlier
+  affected-scope/inventory (14), authorization-matrix (102), and RBAC/role
+  transition (45) results overlap this final selection and are not added to its
+  count. The final run emitted 21 existing Celery deprecation warnings.
+  The existing cross-role material request option/write parity case passed
+  separately (1 passed), confirming QS active-only material options and the
+  other roles' existing assignment boundaries.
+- The real production-build browser scenario
+  `quantity_surveyor submits daily reports via report-options without
+  reports:view or projects list` passed. It uses an unassigned QS, submits a
+  report, then selects the same current project in Documents without exposing
+  Upload. The material-request browser scenario also submitted on an
+  unassigned active project. The Site Progress Verification scenario now
+  confirms that a QS can select a visible unassigned project as a filter but
+  receives no review items or decision controls; a direct linked read by an
+  unassigned QS remains concealed. Its old exact option-count assertion and
+  “assigned project” prompt were stale after the scope change, so the UI copy
+  and regression now reflect project visibility separately from assigned
+  reviewer eligibility. The existing offline browser scenario
+  `a revoked member cannot reopen a persisted daily report or replay its queued
+  file` also passed.
+- Vitest passed 166 tests and the production frontend build succeeded after the
+  copy and regression updates. Ruff, Mypy, and OpenAPI drift checks passed. No
+  API schema, permission grant, role matrix, navigation mirror, dependency, or
+  migration changed.
+
+These are focused local results; exact-main CI and the automatic deployment
+receipt are recorded only after they run for the final candidate SHA. Rollback
+reverts the effective-scope predicate, selector allowlist, and their paired
+regressions/documentation. Existing authorization checks and retained records
+remain on the same schema and formats.

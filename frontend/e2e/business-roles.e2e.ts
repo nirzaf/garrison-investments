@@ -599,21 +599,6 @@ test('quantity_surveyor submits daily reports via report-options without reports
 }) => {
   const [director, qs] = seedProjectAccounts('managing_director', 'quantity_surveyor');
 
-  const setupContext = await browser.newContext();
-  try {
-    const setupPage = await setupContext.newPage();
-    const session = await signIn(setupPage, director);
-    await assignUserToProject(
-      setupPage.request,
-      session.accessToken,
-      director.projectId,
-      qs.email,
-      'quantity_surveyor'
-    );
-  } finally {
-    await setupContext.close();
-  }
-
   const qsContext = await browser.newContext();
   try {
     const qsPage = await qsContext.newPage();
@@ -659,6 +644,18 @@ test('quantity_surveyor submits daily reports via report-options without reports
     await expect(
       qsPage.getByRole('status').filter({ hasText: /^Daily report .+ submitted\.$/ })
     ).toBeVisible();
+
+    await qsPage.getByRole('link', { name: 'Documents', exact: true }).click();
+    await expect(qsPage).toHaveURL(/\/documents$/);
+    await expect.poll(() => apiPaths).toContain('/api/v1/documents/project-options');
+    const documentProject = qsPage.getByRole('combobox', {
+      name: 'Filter documents by project', exact: true
+    });
+    await expect(
+      documentProject.locator(`option[value="${director.projectId}"]`)
+    ).toHaveCount(1);
+    await documentProject.selectOption(director.projectId);
+    await expect(qsPage.getByRole('button', { name: 'Upload', exact: true })).toHaveCount(0);
   } finally {
     await qsContext.close();
   }

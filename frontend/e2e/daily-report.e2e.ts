@@ -189,11 +189,22 @@ test('offline report photos and verified supervisor evidence survive rejection a
     await surveyorPage.getByRole('link', { name: 'Site Progress Verification', exact: true }).click();
     await expect(surveyorPage.getByRole('heading', { name: 'Site Progress Verification' })).toBeVisible();
     const picker = surveyorPage.getByLabel('Project', { exact: true });
-    await expect(picker.locator('option')).toHaveCount(3);
-    await expect(picker.locator(`option[value="${foreignProject.projectId}"]`)).toHaveCount(0);
+    // Project visibility is broader than review eligibility: an unassigned project
+    // is available as a filter, but its review queue stays empty for this QS.
+    await expect(picker.locator(`option[value="${account.projectId}"]`)).toHaveCount(1);
+    await expect(picker.locator(`option[value="${secondProject.projectId}"]`)).toHaveCount(1);
+    await expect(picker.locator(`option[value="${foreignProject.projectId}"]`)).toHaveCount(1);
     await expect(picker).toHaveValue('');
     await expect(surveyorPage.getByLabel('Status', { exact: true })).toHaveValue('pending_qs');
     expect(requestedProjects).toEqual([]);
+
+    await picker.selectOption(foreignProject.projectId);
+    await expect(picker).toHaveValue(foreignProject.projectId);
+    await expect.poll(() => requestedProjects).toContain(foreignProject.projectId);
+    await expect(surveyorPage.getByText('No matching updates.', { exact: true })).toBeVisible();
+    await expect(
+      surveyorPage.getByRole('button', { name: 'Verify & Forward to Group Project Manager' })
+    ).toHaveCount(0);
 
     await picker.selectOption(account.projectId);
     const update = surveyorPage.locator('summary').filter({ hasText: 'Linked supervisor evidence' });
@@ -243,7 +254,8 @@ test('offline report photos and verified supervisor evidence survive rejection a
     const { id: updateId } = await (await decision).json();
     await expect(update).toHaveCount(0);
     expect(requestedProjects.every((id) =>
-      id === account.projectId || id === secondProject.projectId)).toBe(true);
+      id === account.projectId || id === secondProject.projectId ||
+      id === foreignProject.projectId)).toBe(true);
 
     await engineerPage.reload();
     await expect(pending).toContainText('Pending Group Project Manager confirmation');

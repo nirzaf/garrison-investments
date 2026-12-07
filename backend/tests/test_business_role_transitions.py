@@ -528,9 +528,11 @@ async def test_supervisor_updates_require_current_supervisor_role_and_ownership(
 
 
 @pytest.mark.asyncio
-async def test_narrow_project_options_do_not_require_projects_read_or_leak_budgets() -> None:
+async def test_narrow_project_options_use_effective_scope_without_projects_read_or_budget_leaks(
+    monkeypatch,
+) -> None:
     service = ProjectService(cast(AsyncSession, _StubSession()))
-    observed_unrestricted: list[bool] = []
+    observed_scope: list[tuple[bool, set[UUID] | None]] = []
     sample_project = Project(
         id=uuid4(),
         name="Lusail Tower",
@@ -548,16 +550,21 @@ async def test_narrow_project_options_do_not_require_projects_read_or_leak_budge
 
     class _ProjRepo:
         async def list_projects(
-            self, *, unrestricted: bool, **kwargs: Any
+            self, *, unrestricted: bool, project_ids: set[UUID] | None, **kwargs: Any
         ) -> tuple[list[tuple[Project, bool]], int]:
             assert not kwargs.get("own_unassigned_statuses")
-            observed_unrestricted.append(unrestricted)
+            observed_scope.append((unrestricted, project_ids))
             return [(sample_project, False)], 1
 
     service.projects = cast(Any, _ProjRepo())
 
     qs = _user("quantity_surveyor")
     ae = _user("administrative_executive")
+
+    async def current_scope(_session, actor):
+        return [sample_project.id] if actor.id in {qs.id, ae.id} else None
+
+    monkeypatch.setattr("app.services.project_service.accessible_project_ids", current_scope)
     qs_options, total = await service.list_report_project_options(
         qs, search=None, limit=50, offset=0
     )
@@ -565,7 +572,7 @@ async def test_narrow_project_options_do_not_require_projects_read_or_leak_budge
     assert len(qs_options) == 1
     assert isinstance(qs_options[0], ProjectOption)
     assert set(qs_options[0].model_dump()) == {"id", "name", "code"}
-    assert observed_unrestricted[-1] is False
+    assert observed_scope[-1] == (False, {sample_project.id})
 
     with pytest.raises(AppException) as ae_report_exc:
         await service.list_report_project_options(ae, search=None, limit=50, offset=0)
@@ -577,7 +584,7 @@ async def test_narrow_project_options_do_not_require_projects_read_or_leak_budge
         )
         assert doc_total == 1
         assert set(doc_options[0].model_dump()) == {"id", "name", "code"}
-        assert observed_unrestricted[-1] is False
+        assert observed_scope[-1] == (False, {sample_project.id})
 
 
 @pytest.mark.asyncio

@@ -1,9 +1,9 @@
 """Shared project/entity authorization helpers.
 
 Only the two director roles have company-wide resource scope. Dashboard grants do
-not grant broad resource access. Other roles require active project membership;
-Quantity Surveyors also receive default scope on active projects unless that
-project has an explicit membership history for them, such as a revoked assignment.
+not grant broad resource access. Other roles require active project membership.
+Quantity Surveyors receive default scope on non-deleted projects unless that
+project has membership history for them; an active membership still grants scope.
 
 Denial conventions (ground rule 6):
 * entity-level denials raise 404 so an out-of-scope id is indistinguishable from a
@@ -54,16 +54,16 @@ async def accessible_project_ids(
 ) -> list[UUID] | None:
     """Return current project scope; ``None`` means company-wide.
 
-    Empty scope is meaningful. Quantity Surveyors have default scope on active
-    projects without a membership record; an explicit revoked membership remains
-    an opt-out. ``project_ids`` bounds page-level eligibility checks.
+    Empty scope is meaningful. Quantity Surveyors have default scope on every
+    non-deleted project without membership history; an explicit revoked membership
+    remains an opt-out. ``project_ids`` bounds page-level eligibility checks.
     """
     _ensure_supported_role(actor)
     if actor.role in COMPANY_WIDE_ROLES:
         return None
     return await ProjectRepository(session).list_project_ids_for_user(
         actor.id,
-        include_active_without_membership=actor.role == ROLE_QUANTITY_SURVEYOR,
+        include_all_without_membership=actor.role == ROLE_QUANTITY_SURVEYOR,
         project_ids=project_ids,
     )
 

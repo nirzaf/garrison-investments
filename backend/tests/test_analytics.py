@@ -114,6 +114,7 @@ async def test_scoped_dashboard_analytics_requires_no_general_project_access() -
     await skip_if_database_unavailable()
     manager, manager_password = await create_user("operations_director")
     engineer, engineer_password = await create_user("quantity_surveyor")
+    supervisor, supervisor_password = await create_user("site_supervisor")
 
     async with create_test_client() as client:
         manager_token = await login_for_token(client, manager, manager_password)
@@ -145,16 +146,30 @@ async def test_scoped_dashboard_analytics_requires_no_general_project_access() -
             assert invalid.status_code == 422
             assert invalid.json()["error_code"] == "INVALID_ANALYTICS_DATE_RANGE"
 
-        # Quantity Surveyors have dashboard:scoped but no general project read. Their
-        # analytics endpoints are allowed and must remain empty without membership.
+        # Quantity Surveyors have dashboard:scoped and inventory:view, but no general
+        # project read. They receive the existing aggregate without project rows or prices.
         scoped_headers = {"Authorization": f"Bearer {engineer_token}"}
         scoped_summary = await client.get(ANALYTICS_PATHS[0], headers=scoped_headers)
         assert scoped_summary.status_code == 200
-        assert scoped_summary.json() == {"projects": [], "material_usage": []}
+        scoped_data = scoped_summary.json()
+        assert scoped_data["projects"] == []
+        assert all(
+            set(row) == {"item_id", "item_name", "issued_quantity", "consumed_quantity"}
+            for row in scoped_data["material_usage"]
+        )
         for path in ANALYTICS_PATHS[1:]:
             scoped_export = await client.get(path, headers=scoped_headers)
             assert scoped_export.status_code == 200, path
             assert scoped_export.content
+
+        # Other scoped roles still require explicit project assignments.
+        supervisor_token = await login_for_token(client, supervisor, supervisor_password)
+        supervisor_headers = {"Authorization": f"Bearer {supervisor_token}"}
+        supervisor_summary = await client.get(
+            ANALYTICS_PATHS[0], headers=supervisor_headers
+        )
+        assert supervisor_summary.status_code == 200
+        assert supervisor_summary.json() == {"projects": [], "material_usage": []}
 
 
 def test_generate_excel_export_requires_actor_id() -> None:

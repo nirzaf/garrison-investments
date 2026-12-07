@@ -277,7 +277,7 @@ describe('App route smoke tests', () => {
       permissions: ['reports:submit']
     });
     expect(quantitySurveyor).toContain('Site Progress Verification');
-    expect(quantitySurveyor).toContain('Choose an assigned project to view submissions.');
+    expect(quantitySurveyor).toContain('Choose a project to view eligible submissions.');
     expect(quantitySurveyor).not.toContain('All accessible projects');
     expect(quantitySurveyor).not.toContain('Supervisor Site Update');
 

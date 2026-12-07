@@ -206,13 +206,14 @@ current portal role. [Permission definitions and grants](../backend/app/utils/pe
 
 - Only Managing Director and Operations Director have company-wide resource scope.
   Other project-scoped reads and writes require current project membership where the
-  owning service enforces it. Quantity Surveyors have effective default membership
-  on active projects that have no membership history for them; an explicit revoked
-  assignment remains an opt-out. Existing explicit QS assignments retain their
-  scope on other non-deleted project states. Membership on a deleted project no
-  longer qualifies. An empty membership set does not mean unrestricted. This scope
-  is computed at request time and does not create project-membership records. It
-  does not add `projects:read` or expose the Projects page.
+  owning service enforces it. Quantity Surveyors have effective default scope on
+  every non-deleted project with no project-membership history for them; an explicit
+  revoked assignment remains an opt-out, and a current active assignment retains
+  access. Deleted projects never qualify. An empty membership set does not mean
+  unrestricted for other roles. This scope is computed at request time and does not
+  create project-membership records. It does not add `projects:read`, expose the
+  Projects page, or replace reviewer assignments, confidentiality checks, permission
+  gates, or project lifecycle rules.
 - The API and service remain authoritative. Hiding a menu or button is not an
   authorization check. Current role, active state, access revision, ownership,
   membership, and workflow state are rechecked on protected actions.

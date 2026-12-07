@@ -127,7 +127,7 @@ export function SupervisorReviewPage() {
                 setOffset(0);
               }}
             >
-              <option value="">{isQs ? 'Choose an assigned project' : 'All accessible projects'}</option>
+              <option value="">{isQs ? 'Choose a project' : 'All accessible projects'}</option>
               {selectedOutsideResults && <option value={selected.id}>{selected.name}</option>}
               {options.map((project) => (
                 <option key={project.id} value={project.id}>
@@ -175,7 +175,7 @@ export function SupervisorReviewPage() {
       {!updateId && projects.isPending && <p role="status">Loading projects…</p>}
       {!updateId && projects.isSuccess && !options.length && <p>No matching projects.</p>}
       {!updateId && projects.isError && <p role="alert">Unable to load projects.</p>}
-      {isQs && !updateId && !projectId && <p>Choose an assigned project to view submissions.</p>}
+      {isQs && !updateId && !projectId && <p>Choose a project to view eligible submissions.</p>}
       {pendingCount !== undefined && <p role="status">Pending QS verification: {pendingCount}</p>}
       {canList && updates.isPending && <p role="status">Loading site updates…</p>}
       {canList && updates.isError && (

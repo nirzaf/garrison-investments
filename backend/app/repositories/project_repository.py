@@ -45,6 +45,7 @@ class ProjectRepository:
         *,
         current_user_id: UUID,
         unrestricted: bool,
+        project_ids: set[UUID] | None = None,
         status: str | None,
         search: str | None,
         limit: int,
@@ -53,7 +54,9 @@ class ProjectRepository:
     ) -> tuple[list[tuple[Project, bool]], int]:
         query: Select = select(Project).where(Project.deleted_at.is_(None))
         assignment_required: ColumnElement[bool] = false()
-        if not unrestricted:
+        if project_ids is not None:
+            query = query.where(Project.id.in_(project_ids))
+        elif not unrestricted:
             membership = select(ProjectMember.id).where(
                 ProjectMember.project_id == Project.id, ProjectMember.user_id == current_user_id
             )
@@ -133,10 +136,10 @@ class ProjectRepository:
         self,
         user_id: UUID,
         *,
-        include_active_without_membership: bool = False,
+        include_all_without_membership: bool = False,
         project_ids: set[UUID] | None = None,
     ) -> list[UUID]:
-        if include_active_without_membership:
+        if include_all_without_membership:
             has_membership = select(ProjectMember.id).where(
                 ProjectMember.project_id == Project.id,
                 ProjectMember.user_id == user_id,
@@ -149,10 +152,7 @@ class ProjectRepository:
                 .where(
                     Project.deleted_at.is_(None),
                     or_(
-                        and_(
-                            Project.status == "active",
-                            ~has_membership.exists(),
-                        ),
+                        ~has_membership.exists(),
                         has_active_membership,
                     ),
                 )

@@ -28,6 +28,7 @@ from app.schemas.projects import (
     ProjectUpdateRequest,
 )
 from app.services.audit_service import AuditService
+from app.services.authorization import accessible_project_ids
 from app.services.idempotency import bind, lock_reservation, request_fingerprint
 from app.services.storage_service import actor_auth_session, reload_verified_actor
 from app.utils.exceptions import (
@@ -140,9 +141,11 @@ class ProjectService:
     async def _list_project_options(
         self, actor: User, *, search: str | None, limit: int, offset: int
     ) -> tuple[list[ProjectOption], int]:
+        scope = await accessible_project_ids(self.session, actor)
         projects, total = await self.projects.list_projects(
             current_user_id=actor.id,
-            unrestricted=actor.role in COMPANY_RESOURCE_ROLES,
+            unrestricted=scope is None,
+            project_ids=set(scope) if scope is not None else None,
             status=None,
             search=search,
             limit=min(limit, 100),

@@ -79,6 +79,13 @@ include every backend test file and browser spec that uses the role as a foreign
 caller, then verify any remaining denial is enforced by a separate permission
 or record-assignment rule.
 
+When an options endpoint expands with effective scope, replace membership-based
+fixed option-count assertions with checks for the expected project IDs under a
+unique search term. In the same browser flow, separately verify that an
+unassigned project may be selected as a filter while its owner-scoped records,
+review assignments, and action controls remain unavailable. This avoids
+mistaking newly visible eligible projects for a leaked record or review duty.
+
 When several deployment runs list the candidate SHA, match the host log's
 `Deployed <sha> from CI run <id>` receipt to the successful push CI. A skipped
 deployment listing can carry the newer default-branch SHA. After the receipt,

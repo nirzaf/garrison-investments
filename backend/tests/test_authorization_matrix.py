@@ -161,8 +161,9 @@ async def _user_id(session: AsyncSession, email: str) -> UUID:
 async def build_matrix() -> dict:
     """Two projects, one report and invoice each, with a token for all ten roles.
 
-    Every matrix role is a member of the *own* project only. The other project has a
-    single outsider engineer so its report exists but belongs to nobody in the matrix.
+    Every matrix role has explicit membership on the *own* project. Quantity
+    Surveyors also have effective default project scope on the other project, but its
+    report belongs to a separate outsider QS so ownership still denies the record.
 
     The result is cached at module level: it is plain strings, so it stays valid across
     the per-test engine disposal and event loops, and parametrised cases share one
@@ -235,6 +236,7 @@ async def test_reports_list_matrix(role: str, scope: str) -> None:
         f"reports list {role}/{scope}: {response.status_code} {response.text}"
     )
     if role == "quantity_surveyor" and scope == "other":
+        # Project scope is broad for QS; report visibility remains owner-scoped.
         assert response.json() == {"items": [], "total": 0}
 
 

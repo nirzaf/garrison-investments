@@ -85,6 +85,17 @@ async def test_dashboard_pending_document_count_uses_document_scope_and_classifi
 
     async with create_test_client() as client:
         setup = await setup_project_team(client)
+        quantity_surveyor_email, quantity_surveyor_password = await create_user(
+            "quantity_surveyor"
+        )
+        quantity_surveyor_token = await login_for_token(
+            client, quantity_surveyor_email, quantity_surveyor_password
+        )
+        quantity_surveyor_headers = {"Authorization": f"Bearer {quantity_surveyor_token}"}
+        quantity_surveyor_before = await client.get(
+            "/api/v1/dashboard/summary", headers=quantity_surveyor_headers
+        )
+        assert quantity_surveyor_before.status_code == 200, quantity_surveyor_before.text
         foreign_project = await client.post(
             "/api/v1/projects",
             json={**project_payload(), "status": "active"},
@@ -201,6 +212,16 @@ async def test_dashboard_pending_document_count_uses_document_scope_and_classifi
         assert scoped.status_code == 200, scoped.text
         assert company.status_code == 200, company.text
         assert scoped.json()["pending_documents"] == 1
+        quantity_surveyor = await client.get(
+            "/api/v1/dashboard/summary", headers=quantity_surveyor_headers
+        )
+        assert quantity_surveyor.status_code == 200, quantity_surveyor.text
+        assert quantity_surveyor.json()["active_projects"] == (
+            quantity_surveyor_before.json()["active_projects"] + 1
+        )
+        assert quantity_surveyor.json()["pending_documents"] == (
+            quantity_surveyor_before.json()["pending_documents"] + 2
+        )
         # The shared disposable test DB may already contain synthetic documents
         # from earlier modules. Assert only this test's visible contribution.
         assert company.json()["pending_documents"] == company_before.json()[

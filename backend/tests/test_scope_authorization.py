@@ -1,21 +1,26 @@
 """Cross-project access regressions: C3 (photo IDOR), H14 (documents/updates), H15.
 
 Each test builds two project teams and checks cross-project scope. Quantity Surveyors
-have default scope on every active project; other scoped actors still require their
-explicit project assignment. The paired success and denial assertions matter equally.
+have default scope on every non-deleted project without membership history; an explicit
+revocation remains an opt-out. Other scoped actors still require assignment. Paired
+success and denial assertions matter equally.
 """
 
 from __future__ import annotations
 
-from uuid import UUID
+from datetime import date
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select
 
 from app.database import AsyncSessionLocal, engine
 from app.models.document import DocumentVersion
+from app.models.project import Project
+from app.models.project_member import ProjectMember
 from app.models.user import User
 from app.services.document_service import DocumentService
+from app.utils.security import utc_now
 from tests.concurrency_helpers import error_codes, race_sessions, require_database, status_counts
 from tests.test_daily_reports import (
     create_test_client,
@@ -45,6 +50,217 @@ def auth(token: str) -> dict[str, str]:
 
 PHOTO_FEED: dict[str, str | int] = {"kind": "photo", "limit": 200}
 LIST_ALL: dict[str, str | int] = {"limit": 200}
+
+
+async def test_quantity_surveyor_scope_and_project_options_cover_live_project_lifecycle() -> None:
+    await skip_if_database_unavailable()
+
+    director_email, director_password = await create_user("operations_director")
+    qs_email, qs_password = await create_user("quantity_surveyor")
+    other_email, other_password = await create_user("group_project_manager")
+    marker = f"QS-SCOPE-{uuid4().hex[:8]}"
+
+    async with create_test_client() as client:
+        director_token = await login_for_token(client, director_email, director_password)
+        director_headers = auth(director_token)
+        qs_headers = auth(await login_for_token(client, qs_email, qs_password))
+        other_headers = auth(await login_for_token(client, other_email, other_password))
+        qs_id = (await client.get("/api/v1/auth/me", headers=qs_headers)).json()["id"]
+
+        async def create_project(name: str) -> dict:
+            response = await client.post(
+                "/api/v1/projects",
+                headers=director_headers,
+                json={
+                    "name": name,
+                    "scope_of_work": "Synthetic project scope",
+                    "target_end_date": "2027-12-31",
+                    "status": "active",
+                    "budget_amount": "765432.10",
+                },
+            )
+            assert response.status_code == 201, response.text
+            return response.json()
+
+        projects: dict[str, dict] = {}
+        for status in ("planning", "active", "on_hold", "completed", "cancelled"):
+            projects[status] = await create_project(f"{marker} {status}")
+            if status != "active":
+                async with AsyncSessionLocal() as session:
+                    row = await session.get(Project, UUID(projects[status]["id"]))
+                    assert row is not None
+                    row.status = status
+                    if status in {"completed", "cancelled"}:
+                        row.actual_end_date = date(2026, 12, 1)
+                    await session.commit()
+
+        # Created after the QS session starts: scope must be resolved from current data.
+        projects["new"] = await create_project(f"{marker} future")
+        revoked = await create_project(f"{marker} revoked")
+        assignment = await client.post(
+            f"/api/v1/projects/{revoked['id']}/members",
+            headers=director_headers,
+            json={
+                "user_id": qs_id,
+                "role_in_project": "quantity_surveyor",
+                "expected_revision": revoked["revision"],
+            },
+        )
+        assert assignment.status_code == 201, assignment.text
+        latest_project = await client.get(
+            f"/api/v1/projects/{revoked['id']}", headers=director_headers
+        )
+        assert latest_project.status_code == 200
+        revoked_membership = await client.delete(
+            f"/api/v1/projects/{revoked['id']}/members/{qs_id}",
+            headers=director_headers,
+            params={"expected_revision": latest_project.json()["revision"]},
+        )
+        assert revoked_membership.status_code == 200, revoked_membership.text
+
+        deleted = await create_project(f"{marker} deleted")
+        async with AsyncSessionLocal() as session:
+            row = await session.get(Project, UUID(deleted["id"]))
+            assert row is not None
+            row.deleted_at = utc_now()
+            await session.commit()
+
+        expected_ids = {
+            projects[status]["id"]
+            for status in ("planning", "active", "on_hold", "completed", "cancelled", "new")
+        }
+        for path in (
+            "/api/v1/reports/project-options",
+            "/api/v1/documents/project-options",
+        ):
+            found: set[str] = set()
+            for offset in (0, 2, 4):
+                response = await client.get(
+                    path,
+                    headers=qs_headers,
+                    params={"search": marker, "limit": 2, "offset": offset},
+                )
+                assert response.status_code == 200, response.text
+                payload = response.json()
+                assert payload["total"] == len(expected_ids)
+                page = payload["items"]
+                assert len(page) == min(2, len(expected_ids) - offset)
+                assert all(set(item) == {"id", "name", "code"} for item in page)
+                found.update(item["id"] for item in page)
+            assert found == expected_ids
+
+        for project_id in expected_ids:
+            response = await client.get(
+                f"/api/v1/reports/project-options/{project_id}", headers=qs_headers
+            )
+            assert response.status_code == 200, response.text
+            assert response.json()["id"] == project_id
+        for project_id in (revoked["id"], deleted["id"]):
+            response = await client.get(
+                f"/api/v1/reports/project-options/{project_id}", headers=qs_headers
+            )
+            assert response.status_code == 404
+
+        # The existing reports:submit grant works on an unassigned new project.
+        report = await client.post(
+            "/api/v1/reports",
+            headers=qs_headers,
+            json=report_payload(projects["new"]["id"]),
+        )
+        assert report.status_code == 201, report.text
+        assert report.json()["project_id"] == projects["new"]["id"]
+        assert report.json()["engineer_id"] == qs_id
+
+        document = await upload_document(
+            client,
+            {"project_id": projects["new"]["id"], "op_token": director_token},
+        )
+        document_id = document["id"]
+        version_id = document["versions"][0]["id"]
+        qs_document = await client.get(f"/api/v1/documents/{document_id}", headers=qs_headers)
+        assert qs_document.status_code == 200, qs_document.text
+        download_link = await client.get(
+            f"/api/v1/documents/{document_id}/download",
+            params={"version_id": version_id},
+            headers=qs_headers,
+        )
+        assert download_link.status_code == 200, download_link.text
+        content = await client.get(download_link.json()["url"], headers=qs_headers)
+        assert content.status_code == 200
+        assert content.content == pdf_bytes("v1")
+        assert (
+            await client.get(f"/api/v1/documents/{document_id}", headers=other_headers)
+        ).status_code == 404
+
+        # Other scoped roles remain assignment-bound, and QS still cannot read the Projects API.
+        other_options = await client.get(
+            "/api/v1/reports/project-options",
+            headers=other_headers,
+            params={"search": marker},
+        )
+        assert other_options.status_code == 200
+        assert other_options.json()["items"] == []
+        assert other_options.json()["total"] == 0
+        material_options = await client.get(
+            "/api/v1/inventory/request-projects",
+            headers=qs_headers,
+            params={"search": marker, "limit": 10},
+        )
+        assert material_options.status_code == 200, material_options.text
+        assert material_options.json()["total"] == 2
+        assert {item["id"] for item in material_options.json()["items"]} == {
+            projects["active"]["id"],
+            projects["new"]["id"],
+        }
+        assert all(
+            set(item) == {"id", "code", "name"}
+            for item in material_options.json()["items"]
+        )
+        other_document_options = await client.get(
+            "/api/v1/documents/project-options",
+            headers=other_headers,
+            params={"search": marker},
+        )
+        assert other_document_options.status_code == 200
+        assert other_document_options.json()["items"] == []
+        assert other_document_options.json()["total"] == 0
+        assert (await client.get("/api/v1/projects", headers=qs_headers)).status_code == 403
+        assert (await client.get("/api/v1/projects", headers=other_headers)).status_code == 200
+        for project_id in expected_ids:
+            project_write = await client.patch(
+                f"/api/v1/projects/{project_id}",
+                headers=qs_headers,
+                json={
+                    "expected_revision": next(
+                        project["revision"]
+                        for project in projects.values()
+                        if project["id"] == project_id
+                    ),
+                    "budget_amount": "1.00",
+                },
+            )
+            assert project_write.status_code == 403
+            assert project_write.json()["error_code"] == "PERMISSION_DENIED"
+
+        # Broad project visibility does not add project-management or budget rights.
+        for project in projects.values():
+            current = await client.get(
+                f"/api/v1/projects/{project['id']}", headers=director_headers
+            )
+            assert current.status_code == 200, current.text
+            assert current.json()["revision"] == project["revision"]
+            assert current.json()["budget_amount"] == "765432.10"
+
+        async with AsyncSessionLocal() as session:
+            visible_memberships = await session.scalar(
+                select(func.count(ProjectMember.id)).where(
+                    ProjectMember.user_id == UUID(qs_id),
+                    ProjectMember.project_id.in_(
+                        [UUID(project_id) for project_id in expected_ids]
+                    ),
+                )
+            )
+        assert visible_memberships == 0
 
 
 async def two_teams(client) -> tuple[dict, dict]:
