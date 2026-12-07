@@ -125,3 +125,9 @@ regression. State when to apply it and how to verify the result. Preserve the
 same authorization and required CI coverage. Record release-specific facts in
 the owning release notes or runbook. Carry any skill follow-up in the next
 planned release.
+
+For retried browser multipart uploads, compare parsed fields, target/revision,
+idempotency key, filename, and file bytes or digest. Browsers generate a new
+multipart boundary per request, so byte-comparing the serialized request body
+does not verify retry equivalence. Keep the regression against the real upload
+request and assert that retries preserve the server-visible intent.

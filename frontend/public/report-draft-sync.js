@@ -62,12 +62,14 @@ export async function persistOwnedDraft(draft, adapter) {
   if (!pendingCreate && Object.keys(reportDraftErrors(draft.payload)).length) return 'local';
   if (serverReport && baseServerRevision == null) return 'conflict';
 
+  let submittedPayload;
   try {
     if (adapter.authorize && !(await adapter.authorize(draft))) return 'conflict';
     if (serverReport) {
+      submittedPayload = reportPayload(draft.payload);
       const report = await adapter.update(
         serverReport.id,
-        reportPayload(draft.payload),
+        submittedPayload,
         baseServerRevision
       );
       if (report.revision !== baseServerRevision + 1 || report.status !== 'draft')
@@ -79,6 +81,7 @@ export async function persistOwnedDraft(draft, adapter) {
         revision: localRevision,
         payload: reportPayload(draft.payload)
       };
+      submittedPayload = attempt.payload;
       if (!(await adapter.rememberCreate(attempt))) return 'suspended';
       const report = await adapter.create(attempt.payload, draft.localDraftId);
       if (report.revision !== 1 || report.status !== 'draft') return 'conflict';
@@ -91,7 +94,7 @@ export async function persistOwnedDraft(draft, adapter) {
     if (status === 404 || status === 409) return 'conflict';
     if (status === 422 && adapter.validationCode?.(error) === 'VALIDATION_ERROR') {
       try {
-        await adapter.recordValidation?.(error);
+        await adapter.recordValidation?.(error, submittedPayload);
       } catch {
         // A failed local error receipt must still stop automatic retries of invalid input.
       }

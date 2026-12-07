@@ -95,14 +95,19 @@ export function DailyReportEvidencePanel({
         </Field>
       </div>
       {failedUploadCount ? (
-        <button
-          className="form-field mt-3"
-          disabled={retryDisabled}
-          onClick={onRetry}
-          type="button"
-        >
-          Retry {failedUploadCount} failed file(s)
-        </button>
+        <>
+          <p role="status" className="mt-3 text-sm text-theme-text-muted">
+            Failed files are retained on this page for retry. Reselect them if you leave or reload before retrying.
+          </p>
+          <button
+            className="form-field mt-2"
+            disabled={retryDisabled}
+            onClick={onRetry}
+            type="button"
+          >
+            Retry {failedUploadCount} failed file(s)
+          </button>
+        </>
       ) : null}
       {uploadedFiles.length > 0 ? (
         <div className="mt-4 grid gap-2 text-sm text-theme-text-secondary">

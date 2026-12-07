@@ -113,8 +113,12 @@ export function DailyReportPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const applyServerValidation = useCallback((payload: DailyReportPayload, issues: ApiFieldIssue[]) => {
-    const mapped = mapReportValidationIssues(payload, issues);
+  const applyServerValidation = useCallback((
+    currentPayload: DailyReportPayload,
+    issues: ApiFieldIssue[],
+    submittedPayload?: DailyReportPayload
+  ) => {
+    const mapped = mapReportValidationIssues(currentPayload, issues, submittedPayload);
     focusInvalid.current = Object.keys(mapped.fieldErrors).length > 0;
     setErrors(mapped.fieldErrors);
     setError(mapped.unmappedCount || issues.length === 0
@@ -250,7 +254,7 @@ export function DailyReportPage() {
             persistedDraftSnapshot.current = JSON.stringify(restoredPayload);
             setDraftStatus(draft.syncState);
             if (draft.validationIssues !== undefined) {
-              applyServerValidation(restoredPayload, draft.validationIssues);
+              applyServerValidation(restoredPayload, draft.validationIssues, draft.validationPayload);
             }
           }
         }
@@ -380,7 +384,7 @@ export function DailyReportPage() {
             draft.validationIssues !== undefined &&
             JSON.stringify(draft.payload) === JSON.stringify(currentForm.current)
           ) {
-            applyServerValidation(draft.payload, draft.validationIssues);
+            applyServerValidation(currentForm.current, draft.validationIssues, draft.validationPayload);
           }
         })
         .catch(() => {});
@@ -666,7 +670,7 @@ export function DailyReportPage() {
       if (!result || !sameScope(getBrowserSession()?.scope, scope)) return null;
       setDraftStatus(result.syncState);
       if (result.validationIssues !== undefined) {
-        applyServerValidation(result.payload, result.validationIssues);
+        applyServerValidation(currentForm.current, result.validationIssues, result.validationPayload);
         return null;
       }
       if (result.syncState !== 'saved' || !result.serverReport) {
@@ -921,6 +925,10 @@ export function DailyReportPage() {
       );
       if (errors.length) setError(errors.join(' '));
       if (!items.length) return;
+      if (navigator.onLine && savedReportId) {
+        await recordUploads(savedReportId, items, errors);
+        return;
+      }
       const queuedSelection = await queueFiles(scope, {
         entityType: 'daily_report',
         entityId: localDraftId,

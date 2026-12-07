@@ -52,18 +52,46 @@ describe('daily report memoized sections', () => {
 });
 
 describe('daily report validation mapping', () => {
-  it('maps compact server row indexes to the matching form row after blank rows are filtered', () => {
-    const form = createEmptyPayload();
-    form.material_consumption = [
+  it('maps a submitted row to its current form row after blank rows were filtered', () => {
+    const current = createEmptyPayload();
+    current.material_consumption = [
       { material_name: '', unit: '', quantity: '0', remarks: '' },
-      { material_name: 'Grinding Disc', unit: 'piece', quantity: '3', remarks: '' }
+      { material_name: 'Grinding Disc', unit: '  ', quantity: '3', remarks: '' }
     ];
-    expect(mapReportValidationIssues(form, [
+    const submitted = createEmptyPayload();
+    submitted.material_consumption = [
+      { material_name: 'Grinding Disc', unit: '  ', quantity: '3', remarks: '' }
+    ];
+    expect(mapReportValidationIssues(current, [
       { field: 'material_consumption.0.unit', message: 'Check this value.' }
-    ])).toEqual({
+    ], submitted)).toEqual({
       fieldErrors: { 'material_consumption.1.unit': 'Enter a unit for this material' },
       unmappedCount: 0
     });
+  });
+
+  it('does not attach a delayed server row error after that row was removed or changed', () => {
+    const submitted = createEmptyPayload();
+    submitted.material_consumption = [
+      { material_name: 'Grinding Disc', unit: '  ', quantity: '3', remarks: '' }
+    ];
+    const current = createEmptyPayload();
+    current.material_consumption = [
+      { material_name: 'Safety Gloves', unit: 'pair', quantity: '5', remarks: '' }
+    ];
+    expect(mapReportValidationIssues(current, [
+      { field: 'material_consumption.0.unit', message: 'Check this value.' }
+    ], submitted)).toEqual({ fieldErrors: {}, unmappedCount: 1 });
+  });
+
+  it('uses the report-level fallback for legacy row errors without a submitted snapshot', () => {
+    const current = createEmptyPayload();
+    current.material_consumption = [
+      { material_name: 'Grinding Disc', unit: '  ', quantity: '3', remarks: '' }
+    ];
+    expect(mapReportValidationIssues(current, [
+      { field: 'material_consumption.0.unit', message: 'Check this value.' }
+    ])).toEqual({ fieldErrors: {}, unmappedCount: 1 });
   });
 
   it('keeps unknown safe server paths in the summary instead of attaching them to a wrong control', () => {

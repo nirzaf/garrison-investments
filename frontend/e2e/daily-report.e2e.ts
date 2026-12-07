@@ -209,6 +209,113 @@ test('daily report material validation retains queued photos until save succeeds
   expect(uploadedPaths).toEqual(['/api/v1/photos/upload']);
 });
 
+test('evidence for a saved report uploads directly without saving later form edits', async ({ page, request }) => {
+  const account = seed('seed');
+  const headers = await signIn(page, account);
+  await page.goto('/reports/daily');
+  await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption(account.projectId);
+  for (const [label, value] of [
+    ['Work area / location', 'East wing'], ['Work completed', 'Saved report content.'],
+    ['Next-day plan', 'Inspect the work.'], ['Weather', 'Sunny'], ['Site visitors', 'None'],
+    ['Subcontractors', 'None'], ['WIR number', 'Not required']
+  ]) {
+    await page.getByLabel(label, { exact: true }).fill(value);
+  }
+  await page.getByLabel('Trade for Manpower row 1').fill('Carpenter');
+
+  const createResponse = page.waitForResponse((response) =>
+    response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/reports'
+  );
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  const saved = await createResponse;
+  expect(saved.status()).toBe(201);
+  const report = await saved.json() as { id: string; revision: number };
+
+  const reportWrites: string[] = [];
+  const uploadAttempts: Array<{
+    entityId: string | undefined;
+    revision: string | undefined;
+    filename: string | undefined;
+    key: string | undefined;
+    containsSelectedFile: boolean;
+  }> = [];
+  page.on('request', (browserRequest) => {
+    const url = new URL(browserRequest.url());
+    if (url.pathname === '/api/v1/reports' && browserRequest.method() !== 'GET') {
+      reportWrites.push(`${browserRequest.method()} ${url.pathname}`);
+    }
+    if (url.pathname === `/api/v1/reports/${report.id}` && ['PUT', 'PATCH'].includes(browserRequest.method())) {
+      reportWrites.push(`${browserRequest.method()} ${url.pathname}`);
+    }
+    if (url.pathname === '/api/v1/photos/upload' && browserRequest.method() === 'POST') {
+      const body = browserRequest.postData() ?? '';
+      uploadAttempts.push({
+        entityId: body.match(/name="entity_id"\r\n\r\n([^\r\n]+)/)?.[1],
+        revision: body.match(/name="expected_report_revision"\r\n\r\n([^\r\n]+)/)?.[1],
+        filename: body.match(/name="files"; filename="([^"]+)"/)?.[1],
+        key: browserRequest.headers()['idempotency-key'],
+        containsSelectedFile: browserRequest.postDataBuffer()?.includes(photo) ?? false
+      });
+    }
+  });
+
+  await page.getByLabel('Work completed').fill('Unsaved text must not be sent with evidence.');
+  await page.getByLabel('Evidence classification').selectOption('operational');
+  let failFirstUpload = true;
+  await page.route('**/api/v1/photos/upload', async (route) => {
+    if (failFirstUpload) {
+      failFirstUpload = false;
+      await route.fulfill({
+        status: 422,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          detail: 'One or more request fields are invalid.', error_code: 'VALIDATION_ERROR', errors: []
+        })
+      });
+      return;
+    }
+    await route.continue();
+  });
+  const file = { name: 'saved-report-evidence.jpg', mimeType: 'image/jpeg', buffer: photo };
+  const rejectedUpload = page.waitForResponse((response) =>
+    response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/photos/upload'
+  );
+  await page.getByLabel('Upload photos').setInputFiles(file);
+  expect((await rejectedUpload).status()).toBe(422);
+  await expect(page.getByRole('button', { name: 'Retry 1 failed file(s)' })).toBeVisible();
+  await expect(page.getByText(/Reselect them if you leave or reload/)).toBeVisible();
+  expect(reportWrites).toEqual([]);
+  await expect(page.getByLabel('Work completed')).toHaveValue('Unsaved text must not be sent with evidence.');
+
+  const acceptedUpload = page.waitForResponse((response) =>
+    response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/photos/upload'
+  );
+  await page.getByRole('button', { name: 'Retry 1 failed file(s)' }).click();
+  expect((await acceptedUpload).status()).toBe(201);
+  expect(uploadAttempts).toHaveLength(2);
+  expect(uploadAttempts[0]).toEqual({
+    entityId: report.id,
+    revision: String(report.revision),
+    filename: file.name,
+    key: expect.any(String),
+    containsSelectedFile: true
+  });
+  expect(uploadAttempts[1]).toEqual(uploadAttempts[0]);
+  expect(reportWrites).toEqual([]);
+  await expect(page.getByLabel('Work completed')).toHaveValue('Unsaved text must not be sent with evidence.');
+
+  const reportsResponse = await request.get('/api/v1/reports', {
+    headers,
+    params: { project_id: account.projectId }
+  });
+  expect(reportsResponse.ok()).toBe(true);
+  const reports = await reportsResponse.json() as Reports;
+  expect(reports.items).toContainEqual(expect.objectContaining({
+    id: report.id,
+    work_completed: 'Saved report content.'
+  }));
+});
+
 test('offline report photos and verified supervisor evidence survive rejection and resubmission', async ({
   browser,
   page,

@@ -24,7 +24,10 @@ export type DraftSyncAdapter = {
   status: (error: unknown) => number | undefined;
   cancelled: (error: unknown) => boolean;
   validationCode?: (error: unknown) => string | null | undefined;
-  recordValidation?: (error: unknown) => void | Promise<void>;
+  recordValidation?: (
+    error: unknown,
+    submittedPayload?: DailyReportPayload
+  ) => void | Promise<void>;
   recordRetry?: (error: unknown) => void;
 };
 

@@ -312,31 +312,99 @@ describe('queued report draft sync invariants shared with the worker', () => {
         }
       }
     };
-    const recorded: unknown[] = [];
+    const recorded: Array<{ error: unknown; payload: unknown }> = [];
+    const payload = {
+      ...validPayload,
+      material_consumption: [
+        { material_name: '', unit: '', quantity: '0' },
+        { material_name: 'Grinding Disc', unit: 'piece', quantity: '3' }
+      ]
+    };
     let attempts = 0;
     const outcome = await draftSync.persistOwnedDraft(
       {
         localDraftId: 'draft-server-validation',
         localRevision: 1,
         lastSyncedLocalRevision: 0,
-        payload: {
-          ...validPayload,
-          material_consumption: [{ material_name: 'Grinding Disc', unit: 'piece', quantity: '3' }]
-        }
+        payload
       },
       {
-        create: async () => { attempts += 1; throw validationError; },
+        create: async (submitted) => { attempts += 1; expect(submitted).toEqual({
+          ...validPayload,
+          material_consumption: [{ material_name: 'Grinding Disc', unit: 'piece', quantity: '3' }]
+        }); throw validationError; },
         update: async () => { throw new Error('unexpected update'); },
         rememberCreate: async () => true,
         acknowledge: async () => {},
         status: (error) => (error as typeof validationError).response.status,
         validationCode: (error) => (error as typeof validationError).response.data.error_code,
-        recordValidation: async (error) => { recorded.push(error); },
+        recordValidation: async (error, submitted) => { recorded.push({ error, payload: submitted }); },
         cancelled: () => false
       }
     );
     expect(outcome).toBe('blocked');
     expect(attempts).toBe(1);
-    expect(recorded).toEqual([validationError]);
+    expect(recorded).toEqual([{
+      error: validationError,
+      payload: {
+        ...validPayload,
+        material_consumption: [{ material_name: 'Grinding Disc', unit: 'piece', quantity: '3' }]
+      }
+    }]);
+  });
+
+  it('retains the exact filtered update body when an existing draft receives 422', async () => {
+    const validationError = {
+      response: {
+        status: 422,
+        data: {
+          error_code: 'VALIDATION_ERROR',
+          errors: [{
+            loc: ['body', 'material_consumption', 0, 'unit'],
+            msg: 'Value error, Enter a unit for this material.',
+            type: 'value_error'
+          }]
+        }
+      }
+    };
+    const submittedBodies: unknown[] = [];
+    const recorded: unknown[] = [];
+    const payload = {
+      ...validPayload,
+      material_consumption: [
+        { material_name: '', unit: '', quantity: '0' },
+        { material_name: 'Grinding Disc', unit: 'piece', quantity: '3' }
+      ]
+    };
+    const outcome = await draftSync.persistOwnedDraft(
+      {
+        localDraftId: 'draft-update-validation',
+        localRevision: 2,
+        lastSyncedLocalRevision: 1,
+        baseServerRevision: 4,
+        serverReport: { id: 'report-update-validation', engineerId: 'engineer-1' },
+        payload
+      },
+      {
+        update: async (_id, submitted, revision) => {
+          expect(revision).toBe(4);
+          submittedBodies.push(submitted);
+          throw validationError;
+        },
+        create: async () => { throw new Error('unexpected create'); },
+        rememberCreate: async () => true,
+        acknowledge: async () => {},
+        status: (error) => (error as typeof validationError).response.status,
+        validationCode: (error) => (error as typeof validationError).response.data.error_code,
+        recordValidation: async (_error, submitted) => { recorded.push(submitted); },
+        cancelled: () => false
+      }
+    );
+    expect(outcome).toBe('blocked');
+    expect(submittedBodies).toEqual([{
+      ...validPayload,
+      material_consumption: [{ material_name: 'Grinding Disc', unit: 'piece', quantity: '3' }]
+    }]);
+    expect(recorded).toEqual(submittedBodies);
   });
 });

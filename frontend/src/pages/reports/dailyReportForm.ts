@@ -51,37 +51,69 @@ const reportFields = new Set([
 const extraFields = new Set<ReportExtraField>([
   'day_type', 'weather_condition', 'site_visitors', 'subcontractors', 'wir_number'
 ]);
-const rowFields: Record<string, { rows: (form: DailyReportPayload) => Array<{ name: string }>; fields: Set<string> }> = {
+type ValidationRow = Record<string, unknown>;
+type RowValidationDefinition = {
+  rows: (form: DailyReportPayload) => ValidationRow[];
+  fields: Set<string>;
+  identityFields: string[];
+};
+
+const rowFields: Record<string, RowValidationDefinition> = {
   manpower_entries: {
-    rows: (form) => (form.manpower_entries ?? []).map((entry) => ({ name: entry?.trade ?? '' })),
-    fields: new Set(['trade', 'count', 'overtime_hours'])
+    rows: (form) => (form.manpower_entries ?? []) as ValidationRow[],
+    fields: new Set(['trade', 'count', 'overtime_hours']),
+    identityFields: ['trade', 'count', 'overtime_hours']
   },
   equipment_entries: {
-    rows: (form) => (form.equipment_entries ?? []).map((entry) => ({ name: entry?.equipment_name ?? '' })),
-    fields: new Set(['equipment_name', 'quantity', 'hours_used', 'remarks'])
+    rows: (form) => (form.equipment_entries ?? []) as ValidationRow[],
+    fields: new Set(['equipment_name', 'quantity', 'hours_used', 'remarks']),
+    identityFields: ['equipment_name', 'quantity', 'hours_used', 'remarks']
   },
   material_consumption: {
-    rows: (form) => (form.material_consumption ?? []).map((entry) => ({ name: entry?.material_name ?? '' })),
-    fields: new Set(['material_name', 'unit', 'quantity', 'remarks'])
+    rows: (form) => (form.material_consumption ?? []) as ValidationRow[],
+    fields: new Set(['material_name', 'unit', 'quantity', 'remarks']),
+    identityFields: ['boq_item_id', 'material_name', 'unit', 'quantity', 'remarks']
   }
 };
 
-/** Map sanitized server paths back to controls after blank resource rows were omitted on submit. */
+function sameRowExceptField(
+  current: ValidationRow,
+  submitted: ValidationRow,
+  identityFields: string[],
+  errorField: string
+): boolean {
+  return identityFields.every((field) =>
+    field === errorField || Object.is(current[field] ?? null, submitted[field] ?? null)
+  );
+}
+
+/** Map sanitized server paths only when the current row still matches the exact rejected body. */
 export function mapReportValidationIssues(
   form: DailyReportPayload,
-  issues: ApiFieldIssue[]
+  issues: ApiFieldIssue[],
+  submittedPayload?: DailyReportPayload
 ): MappedReportValidation {
   const fieldErrors: Record<string, string> = {};
   let unmappedCount = 0;
   for (const issue of issues) {
     const path = issue.field.replace(/^body\./, '');
     if (reportFields.has(path)) {
+      const field = path as keyof DailyReportPayload;
+      if (submittedPayload && !Object.is(form[field], submittedPayload[field])) {
+        unmappedCount += 1;
+        continue;
+      }
       fieldErrors[path] = issue.message;
       continue;
     }
     const extraMatch = /^extra_fields\.([A-Za-z_][A-Za-z0-9_]*)$/.exec(path);
     if (extraMatch && extraFields.has(extraMatch[1] as ReportExtraField)) {
-      fieldErrors[extraMatch[1]] = issue.message;
+      const key = extraMatch[1] as ReportExtraField;
+      if (submittedPayload && !Object.is(form.extra_fields?.[key], submittedPayload.extra_fields?.[key])) {
+        unmappedCount += 1;
+        continue;
+      }
+      fieldErrors[key] = issue.message;
       continue;
     }
     const rowMatch = /^(manpower_entries|equipment_entries|material_consumption)\.(\d+)\.([A-Za-z_][A-Za-z0-9_]*)$/.exec(path);
@@ -89,14 +121,23 @@ export function mapReportValidationIssues(
       const [, collection, submittedIndexText, field] = rowMatch;
       const row = rowFields[collection];
       const submittedIndex = Number(submittedIndexText);
-      const visibleIndexes = row.rows(form)
-        .flatMap((entry, index) => typeof entry.name === 'string' && entry.name.trim() ? [index] : []);
-      const formIndex = visibleIndexes[submittedIndex];
-      if (row.fields.has(field) && formIndex !== undefined) {
+      const rejectedRows = submittedPayload ? row.rows(submittedPayload) : [];
+      const rejectedRow = rejectedRows[submittedIndex];
+      if (row.fields.has(field) && rejectedRow) {
+        const matches = row.rows(form).flatMap((current, index) =>
+          sameRowExceptField(current, rejectedRow, row.identityFields, field) &&
+          Object.is(current[field] ?? null, rejectedRow[field] ?? null)
+            ? [index]
+            : []
+        );
+        if (matches.length !== 1) {
+          unmappedCount += 1;
+          continue;
+        }
         const message = collection === 'material_consumption' && field === 'unit'
           ? 'Enter a unit for this material'
           : issue.message;
-        fieldErrors[`${collection}.${formIndex}.${field}`] = message;
+        fieldErrors[`${collection}.${matches[0]}.${field}`] = message;
         continue;
       }
     }

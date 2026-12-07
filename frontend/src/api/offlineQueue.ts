@@ -87,6 +87,8 @@ export type LocalReportDraft = SyncDraft & {
   serverRetryAfter?: number;
   /** Sanitized server field errors; an empty list marks a 422 that needs manual review. */
   validationIssues?: ApiFieldIssue[];
+  /** Exact filtered body rejected by the server, used to map row paths without guessing. */
+  validationPayload?: DailyReportPayload;
   claim?: { id: string; generation: string; expiresAt: number };
 };
 
@@ -186,7 +188,10 @@ export async function saveReportDraft(
         : previous?.pendingCreate,
       validationIssues: serverSnapshot || retryingValidation || changedPayload
         ? undefined
-        : previous?.validationIssues
+        : previous?.validationIssues,
+      validationPayload: serverSnapshot || retryingValidation || changedPayload
+        ? undefined
+        : previous?.validationPayload
     };
   });
   return saved !== undefined;
@@ -649,12 +654,13 @@ async function persistReportDraft(
         },
         status: (error) => (axios.isAxiosError(error) ? error.response?.status : undefined),
         validationCode: (error) => normalizeApiError(error, '').code,
-        recordValidation: async (error) => {
+        recordValidation: async (error, submittedPayload) => {
           const issues = normalizeApiError(error, '').fieldIssues;
           await patch((draft) => ({
             ...draft,
             pendingCreate: undefined,
-            validationIssues: issues
+            validationIssues: issues,
+            validationPayload: submittedPayload as DailyReportPayload | undefined
           }));
         },
         recordRetry: (error) => {
