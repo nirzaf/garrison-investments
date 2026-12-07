@@ -1948,3 +1948,36 @@ these local checks.
 The change is isolated to the inventory location scope predicate, its API/UI
 regressions, and the current behavior notes. Rollback reverts that predicate and
 its paired tests and documentation; it needs no data or schema rollback.
+
+Final source and release verification for corrected candidate
+`0cf582fa82849005aaab48b8ede460b0fb4d679f`:
+
+- Exact-main CI run [47800910992](https://github.com/nirzaf/garrison-investments/actions/runs/47800910992)
+  passed all five required jobs. The two disjoint backend shards reported
+  3,279 passed, 16 skipped, and zero failures. The skips were the existing local
+  Docker opt-ins and MCP-specific cases whose optional `mcp` package is not in
+  the general backend environment. Vitest passed 166 tests. The selected
+  browser suite ran 20 tests from three inventory/project specs; all passed.
+  Ruff, Mypy, OpenAPI drift, frontend lint, generated types, build, and Compose
+  validation were green.
+- Production run
+  [47804253013](https://github.com/nirzaf/garrison-investments/actions/runs/47804253013)
+  succeeded. Its host receipt states `Deployed
+  0cf582fa82849005aaab48b8ede460b0fb4d679f from CI run 47800910992` and
+  verified `/assets/index-OfwE823U.js`. Backend, worker, beat, Nginx, Loki,
+  Alloy, and Grafana reported healthy.
+- Independent public probes after that receipt returned HTTP 200 for
+  `/health` (`status=ok`, database connected), `/health/readiness`
+  (`status=ready`, database connected), the portal root, its referenced
+  JavaScript and CSS, and `/sw.js`. No signed-in production workflow or
+  production user data was used.
+- Pipeline timing review: this CI run took 20m18s, with backend shard 2 taking
+  20m15s. The preceding `47785486742` run took 14m41s to its last job. This is
+  not a matched performance comparison and does not establish a repeatable
+  regression; shard 2 is the observed critical path for follow-up timing work.
+
+The first pushed commit `6ef96b30` had one CI failure in the existing stock PDF
+scope regression; its deployment was skipped. That failure prompted the
+caller-specific `include_shared` option and the regression check. This
+follow-up also records the reusable release-skill rule to check every caller
+when widening a domain query. It changes no application behavior.

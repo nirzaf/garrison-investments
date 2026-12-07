@@ -86,6 +86,13 @@ unassigned project may be selected as a filter while its owner-scoped records,
 review assignments, and action controls remain unavailable. This avoids
 mistaking newly visible eligible projects for a leaked record or review duty.
 
+When widening a domain query to make an option visible, inspect every caller of
+the owning service method, including PDF, export, and protected-delivery paths.
+Keep the broader result opt-in at the selector endpoint if other callers require
+strict record scope. Pair the positive option test with a valid-record denial
+through each protected downstream caller before pushing; a selector fix alone
+does not prove that the shared query remains safe for exports.
+
 When several deployment runs list the candidate SHA, match the host log's
 `Deployed <sha> from CI run <id>` receipt to the successful push CI. A skipped
 deployment listing can carry the newer default-branch SHA. After the receipt,
