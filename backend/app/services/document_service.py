@@ -18,7 +18,6 @@ from app.database import AsyncSessionLocal
 from app.models.document import Document, DocumentVersion
 from app.models.document_archive import archive_source_fingerprint
 from app.models.project import Project
-from app.models.project_member import ProjectMember
 from app.models.user import User
 from app.repositories.document_repository import DocumentRepository
 from app.schemas.documents import (
@@ -30,6 +29,7 @@ from app.schemas.documents import (
 )
 from app.services.audit_service import AuditService
 from app.services.authorization import (
+    accessible_project_ids,
     document_scope_filter,
     ensure_document_access,
     ensure_entity_access,
@@ -121,16 +121,9 @@ class DocumentService:
                 )
             else:
                 accessible_projects = set(
-                    await self.session.scalars(
-                        select(ProjectMember.project_id)
-                        .join(Project, Project.id == ProjectMember.project_id)
-                        .where(
-                            ProjectMember.project_id.in_(project_ids),
-                            ProjectMember.user_id == actor.id,
-                            ProjectMember.deleted_at.is_(None),
-                            Project.deleted_at.is_(None),
-                        )
-                    )
+                    await accessible_project_ids(
+                        self.session, actor, project_ids=project_ids
+                    ) or []
                 )
         else:
             accessible_projects = set()

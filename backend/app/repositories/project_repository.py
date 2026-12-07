@@ -129,8 +129,42 @@ class ProjectRepository:
         result = await self.session.execute(query.order_by(ProjectMember.assigned_at.asc()))
         return list(result.scalars().all())
 
-    async def list_project_ids_for_user(self, user_id: UUID) -> list[UUID]:
-        result = await self.session.execute(
+    async def list_project_ids_for_user(
+        self,
+        user_id: UUID,
+        *,
+        include_active_without_membership: bool = False,
+        project_ids: set[UUID] | None = None,
+    ) -> list[UUID]:
+        if include_active_without_membership:
+            has_membership = select(ProjectMember.id).where(
+                ProjectMember.project_id == Project.id,
+                ProjectMember.user_id == user_id,
+            )
+            has_active_membership = has_membership.where(
+                ProjectMember.deleted_at.is_(None)
+            ).exists()
+            query = (
+                select(Project.id)
+                .where(
+                    Project.deleted_at.is_(None),
+                    or_(
+                        and_(
+                            Project.status == "active",
+                            ~has_membership.exists(),
+                        ),
+                        has_active_membership,
+                    ),
+                )
+            )
+            if project_ids is not None:
+                query = query.where(Project.id.in_(project_ids))
+            result = await self.session.execute(
+                query.order_by(Project.name.asc(), Project.id.asc())
+            )
+            return list(result.scalars().all())
+
+        query = (
             select(ProjectMember.project_id)
             .join(Project, Project.id == ProjectMember.project_id)
             .where(
@@ -138,8 +172,10 @@ class ProjectRepository:
                 ProjectMember.deleted_at.is_(None),
                 Project.deleted_at.is_(None),
             )
-            .order_by(ProjectMember.assigned_at.asc())
         )
+        if project_ids is not None:
+            query = query.where(ProjectMember.project_id.in_(project_ids))
+        result = await self.session.execute(query.order_by(ProjectMember.assigned_at.asc()))
         return list(result.scalars().all())
 
     async def add_milestone(self, milestone: ProjectMilestone) -> ProjectMilestone:

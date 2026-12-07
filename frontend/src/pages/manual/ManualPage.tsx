@@ -68,7 +68,7 @@ function manualFor(role: string, permissions: string[]): Manual | undefined {
       title: 'Your available workflows',
       icon: '🧭',
       content:
-        'Use the portal navigation to open the areas enabled for your account. Each workflow also checks record ownership, project membership, current status, and your current role on the server.'
+        'Use the portal navigation to open the areas enabled for your account. Each workflow also checks record ownership, your role-specific project scope, current status, and your current role on the server.'
     },
     {
       id: 'role-boundaries',
@@ -99,7 +99,7 @@ function manualFor(role: string, permissions: string[]): Manual | undefined {
       id: 'site-progress-verification',
       title: 'Site Progress Verification',
       icon: '📋',
-      content: 'Choose an assigned project to see its pending submissions. Use date, supervisor, and status filters to find other updates. Check quantities, areas, and photos before forwarding to the assigned Group Project Manager. Enter a reason to return or reject. Earlier submissions may retain an assigned Site Engineer.'
+      content: 'Choose an active project to see submissions currently assigned to you. Use date, supervisor, and status filters to find other updates. Check quantities, areas, and photos before forwarding to the assigned Group Project Manager. Enter a reason to return or reject. Earlier submissions may retain an assigned Site Engineer.'
     });
   }
   if (granted.has('quotations:view')) {

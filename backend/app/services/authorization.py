@@ -1,7 +1,9 @@
 """Shared project/entity authorization helpers.
 
 Only the two director roles have company-wide resource scope. Dashboard grants do
-not grant broad resource access; other roles require active project membership.
+not grant broad resource access. Other roles require active project membership;
+Quantity Surveyors also receive default scope on active projects unless that
+project has an explicit membership history for them, such as a revoked assignment.
 
 Denial conventions (ground rule 6):
 * entity-level denials raise 404 so an out-of-scope id is indistinguishable from a
@@ -44,22 +46,33 @@ INVENTORY_REGISTRATION_READER_ROLES = COMPANY_RESOURCE_ROLES | {
 }
 
 
-async def accessible_project_ids(session: AsyncSession, actor: User) -> list[UUID] | None:
-    """``None`` means unrestricted (company-wide); a list means membership-scoped.
+async def accessible_project_ids(
+    session: AsyncSession,
+    actor: User,
+    *,
+    project_ids: set[UUID] | None = None,
+) -> list[UUID] | None:
+    """Return current project scope; ``None`` means company-wide.
 
-    An empty list is meaningful: the actor belongs to no project and must see nothing.
+    Empty scope is meaningful. Quantity Surveyors have default scope on active
+    projects without a membership record; an explicit revoked membership remains
+    an opt-out. ``project_ids`` bounds page-level eligibility checks.
     """
     _ensure_supported_role(actor)
     if actor.role in COMPANY_WIDE_ROLES:
         return None
-    return await ProjectRepository(session).list_project_ids_for_user(actor.id)
+    return await ProjectRepository(session).list_project_ids_for_user(
+        actor.id,
+        include_active_without_membership=actor.role == ROLE_QUANTITY_SURVEYOR,
+        project_ids=project_ids,
+    )
 
 
 async def ensure_project_access(session: AsyncSession, project_id: UUID, actor: User) -> None:
     _ensure_supported_role(actor)
     if actor.role in COMPANY_WIDE_ROLES:
         return
-    project_ids = await accessible_project_ids(session, actor) or []
+    project_ids = await accessible_project_ids(session, actor, project_ids={project_id}) or []
     if project_id not in project_ids:
         raise AppException(
             "This project is outside your assigned scope.",
@@ -96,7 +109,9 @@ async def ensure_document_access(session: AsyncSession, document: Document, acto
         return
     if document.project_id is None:
         raise NotFoundException("Document")
-    project_ids = await accessible_project_ids(session, actor) or []
+    project_ids = await accessible_project_ids(
+        session, actor, project_ids={document.project_id}
+    ) or []
     if document.project_id not in project_ids:
         raise NotFoundException("Document")
 

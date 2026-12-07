@@ -186,15 +186,22 @@ class ReportingService:
             ).all()
             non_deleted_projects = {pid for pid, _ in project_rows}
             active_projects = {pid for pid, status in project_rows if status == "active"}
-            member_projects = set(
-                await self.session.scalars(
-                    select(ProjectMember.project_id).where(
-                        ProjectMember.project_id.in_(project_ids),
-                        ProjectMember.user_id == actor.id,
-                        ProjectMember.deleted_at.is_(None),
+            if actor.role in COMPANY_RESOURCE_ROLES:
+                member_projects = set(
+                    await self.session.scalars(
+                        select(ProjectMember.project_id).where(
+                            ProjectMember.project_id.in_(project_ids),
+                            ProjectMember.user_id == actor.id,
+                            ProjectMember.deleted_at.is_(None),
+                        )
                     )
                 )
-            )
+            else:
+                member_projects = set(
+                    await accessible_project_ids(
+                        self.session, actor, project_ids=project_ids
+                    ) or []
+                )
             company_wide = actor.role in COMPANY_RESOURCE_ROLES
             verified_owned = [
                 update
@@ -774,7 +781,7 @@ class ReportingService:
             await self._ensure_project_member(project_id, current_user)
             reviewer_id = current_user.id
         elif is_supervisor:
-            project_ids = await self.projects.list_project_ids_for_user(current_user.id)
+            project_ids = await accessible_project_ids(self.session, current_user) or []
             if project_id is not None:
                 await self._ensure_project_member(project_id, current_user)
             elif not project_ids:
@@ -826,9 +833,16 @@ class ReportingService:
             raise NotFoundException("Project")
         if actor.role in COMPANY_RESOURCE_ROLES:
             return
-        members = await self.projects.list_members(project_id)
-        if not any(member.user_id == actor.id for member in members):
-            raise NotFoundException("Project")
+        if actor.role == ROLE_QUANTITY_SURVEYOR:
+            accessible = await accessible_project_ids(
+                self.session, actor, project_ids={project_id}
+            ) or []
+            if project_id not in accessible:
+                raise NotFoundException("Project")
+        else:
+            members = await self.projects.list_members(project_id)
+            if not any(member.user_id == actor.id for member in members):
+                raise NotFoundException("Project")
 
     def _validate_previous_date(self, payload: SupervisorUpdateCreateRequest, actor: User) -> None:
         is_previous_date = payload.update_date < (business_today() - timedelta(days=1))

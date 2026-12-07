@@ -664,7 +664,7 @@ test('quantity_surveyor submits daily reports via report-options without reports
   }
 });
 
-test('a Quantity Surveyor submits a material request from an assigned project', async ({
+test('a Quantity Surveyor submits a material request from an active project by default', async ({
   browser, page, request
 }) => {
   const [director, qs, engineer, manager] = seedProjectAccounts(
@@ -677,7 +677,6 @@ test('a Quantity Surveyor submits a material request from an assigned project', 
   try {
     const session = await signIn(setup, director);
     const headers = { Authorization: `Bearer ${session.accessToken}` };
-    await assignUserToProject(request, session.accessToken, director.projectId, qs.email, 'quantity_surveyor');
     const supplier = await request.post('/api/v1/suppliers', {
       headers, data: {
         name: 'Synthetic material supplier', category: 'Materials', rating: 'A',
@@ -712,6 +711,9 @@ test('a Quantity Surveyor submits a material request from an assigned project', 
   await signIn(page, qs);
   await page.getByRole('link', { name: 'Materials', exact: true }).click();
   const form = page.locator('form').filter({ hasText: 'Search eligible projects' });
+  await expect(
+    form.getByLabel('Request project').locator(`option[value="${director.projectId}"]`)
+  ).toHaveCount(1);
   await form.getByLabel('Request project').selectOption(director.projectId);
   await form.getByLabel('Source location').selectOption(locationId);
   await form.getByLabel('Item 1', { exact: true }).selectOption(itemId);

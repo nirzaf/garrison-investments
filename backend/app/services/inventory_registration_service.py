@@ -144,14 +144,21 @@ class InventoryRegistrationService:
             if candidate_correct_ids
             else set()
         )
-        member_projects = set(
-            await self.session.scalars(
-                select(ProjectMember.project_id).where(
-                    ProjectMember.project_id.in_(project_ids),
-                    ProjectMember.user_id == actor.id,
-                    ProjectMember.deleted_at.is_(None),
+        scoped_projects = await accessible_project_ids(
+            self.session, actor, project_ids=project_ids
+        )
+        member_projects = (
+            set(
+                await self.session.scalars(
+                    select(ProjectMember.project_id).where(
+                        ProjectMember.project_id.in_(project_ids),
+                        ProjectMember.user_id == actor.id,
+                        ProjectMember.deleted_at.is_(None),
+                    )
                 )
             )
+            if scoped_projects is None
+            else set(scoped_projects)
         )
         company_wide = actor.role in COMPANY_RESOURCE_ROLES
         actions: dict[UUID, list[InventoryRegistrationAction]] = {}

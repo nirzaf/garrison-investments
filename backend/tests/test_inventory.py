@@ -977,15 +977,21 @@ async def test_request_project_lookup_and_write_share_active_role_and_membership
     assigned = await create_project(pm, engineer)
     other_site_supervisor, _ = await create_user("site_supervisor")
     other = await create_project(users_by_role["managing_director"][0], other_site_supervisor)
+    future = await create_project(users_by_role["managing_director"][0], other_site_supervisor)
     inactive = await create_project(pm, engineer)
     prefix = f"REQ-{uuid4().hex[:8]}"
     async with AsyncSessionLocal() as session:
-        for project, suffix in ((assigned, "A"), (other, "B"), (inactive, "C")):
+        for project, suffix in (
+            (assigned, "A"),
+            (other, "B"),
+            (future, "D"),
+            (inactive, "C"),
+        ):
             record = await session.get(Project, project.id)
             assert record is not None
             record.code = f"{prefix}-{suffix}"
-            if project.id == inactive.id:
-                record.status = "completed"
+            if project.id in {future.id, inactive.id}:
+                record.status = "planning" if project.id == future.id else "completed"
         await session.commit()
 
     company_creators = {"managing_director", "operations_director"}
@@ -1022,7 +1028,7 @@ async def test_request_project_lookup_and_write_share_active_role_and_membership
             first = await client.get(lookup, params={"search": prefix, "limit": 1}, headers=headers)
             eligible = (
                 {str(assigned.id), str(other.id)}
-                if role in company_creators
+                if role in company_creators | {"quantity_surveyor"}
                 else {str(assigned.id)}
             )
             if role not in inventory_viewers:
@@ -1046,7 +1052,7 @@ async def test_request_project_lookup_and_write_share_active_role_and_membership
                 assert all(set(item) == {"id", "code", "name"} for item in options)
 
             # An unknown source isolates the project guard before a fixture write can occur.
-            for project_id in (assigned.id, other.id, inactive.id, uuid4()):
+            for project_id in (assigned.id, other.id, future.id, inactive.id, uuid4()):
                 result = await client.post(
                     "/api/v1/inventory/requests",
                     headers=headers,
@@ -1067,6 +1073,105 @@ async def test_request_project_lookup_and_write_share_active_role_and_membership
                         else "Eligible request project"
                     )
                     assert expected in result.json()["detail"]
+
+        surveyor, surveyor_password = users_by_role["quantity_surveyor"]
+        managing_director, director_password = users_by_role["managing_director"]
+        mep = users_by_role["mep_project_manager"][0]
+        item_name = f"Default-scope test item {uuid4().hex[:8]}"
+        async with AsyncSessionLocal() as session:
+            session.add_all(
+                [
+                    ProjectMember(project_id=other.id, user_id=pm.id),
+                    ProjectMember(project_id=other.id, user_id=mep.id),
+                    InventoryItem(
+                        name=item_name,
+                        item_code=f"QS-{uuid4().hex[:8]}",
+                        category="Materials",
+                        item_type="consumable",
+                        unit="Nos",
+                    ),
+                ]
+            )
+            await session.commit()
+            item = await session.scalar(
+                select(InventoryItem).where(InventoryItem.name == item_name)
+            )
+            assert item is not None
+
+        director_headers = {
+            "Authorization": "Bearer "
+            + await login_for_token(client, managing_director, director_password)
+        }
+        surveyor_headers = {
+            "Authorization": f"Bearer {await login_for_token(client, surveyor, surveyor_password)}"
+        }
+        location = await client.post(
+            "/api/v1/inventory/locations",
+            json={
+                "name": "Default-scope test warehouse",
+                "code": f"QS-{uuid4().hex[:8]}",
+                "location_type": "warehouse",
+            },
+            headers=director_headers,
+        )
+        assert location.status_code == 201, location.text
+        payload = {
+            "project_id": str(other.id),
+            "from_location_id": location.json()["id"],
+            "requirements": material_requirements(),
+            "lines": [{"item_id": str(item.id), "quantity": "1.000"}],
+        }
+        submitted = await client.post(
+            "/api/v1/inventory/requests", json=payload, headers=surveyor_headers
+        )
+        assert submitted.status_code == 201, submitted.text
+        assert submitted.json()["project_id"] == str(other.id)
+        assert submitted.json()["requester_id"] == str(surveyor.id)
+        assert submitted.json()["status"] == "pending_engineer"
+        read_back = await client.get(
+            "/api/v1/inventory/requests",
+            params={"request_id": submitted.json()["id"]},
+            headers=surveyor_headers,
+        )
+        assert read_back.status_code == 200, read_back.text
+        assert read_back.headers["X-Total-Count"] == "1"
+        assert len(read_back.json()) == 1
+        assert read_back.json()[0]["project_id"] == str(other.id)
+        assert read_back.json()[0]["status"] == "pending_engineer"
+        async with AsyncSessionLocal() as session:
+            assert await session.scalar(
+                select(ProjectMember.id).where(
+                    ProjectMember.project_id == other.id,
+                    ProjectMember.user_id == surveyor.id,
+                    ProjectMember.deleted_at.is_(None),
+                )
+            ) is None
+
+        async with AsyncSessionLocal() as session:
+            future_project = await session.get(Project, future.id)
+            assert future_project is not None
+            future_project.status = "active"
+            await session.commit()
+        refreshed_options = await client.get(
+            "/api/v1/inventory/request-projects",
+            params={"search": prefix, "limit": 10},
+            headers=surveyor_headers,
+        )
+        assert refreshed_options.status_code == 200, refreshed_options.text
+        assert refreshed_options.json()["total"] == 3
+        assert {row["id"] for row in refreshed_options.json()["items"]} == {
+            str(assigned.id),
+            str(other.id),
+            str(future.id),
+        }
+        async with AsyncSessionLocal() as session:
+            assert await session.scalar(
+                select(ProjectMember.id).where(
+                    ProjectMember.project_id == future.id,
+                    ProjectMember.user_id == surveyor.id,
+                    ProjectMember.deleted_at.is_(None),
+                )
+            ) is None
 
 
 @pytest.mark.parametrize("reviewer_role", ["mep_project_manager", "group_project_manager"])

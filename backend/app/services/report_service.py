@@ -26,7 +26,7 @@ from app.schemas.daily_reports import (
     DailyReportUpdateRequest,
 )
 from app.services.audit_service import AuditService
-from app.services.authorization import COMPANY_WIDE_ROLES
+from app.services.authorization import COMPANY_WIDE_ROLES, accessible_project_ids
 from app.services.idempotency import bind, lock_reservation, request_fingerprint
 from app.services.notification_service import NotificationService
 from app.utils.exceptions import AppException, NotFoundException
@@ -39,6 +39,7 @@ from app.utils.permissions import (
     PERMISSION_REPORTS_VIEW,
     REPORT_APPROVER_ROLES,
     ROLE_PERMISSIONS,
+    ROLE_QUANTITY_SURVEYOR,
     has_permission,
 )
 from app.utils.security import utc_now
@@ -116,16 +117,7 @@ class ReportService:
             )
         else:
             accessible_projects = set(
-                await self.session.scalars(
-                    select(ProjectMember.project_id)
-                    .join(Project, Project.id == ProjectMember.project_id)
-                    .where(
-                        ProjectMember.project_id.in_(project_ids),
-                        ProjectMember.user_id == actor.id,
-                        ProjectMember.deleted_at.is_(None),
-                        Project.deleted_at.is_(None),
-                    )
-                )
+                await accessible_project_ids(self.session, actor, project_ids=project_ids) or []
             )
         responses: list[DailyReportResponse] = []
         for report in reports:
@@ -529,7 +521,7 @@ class ReportService:
             if project_id is not None:
                 await self._ensure_project_member(project_id, actor)
             else:
-                project_ids = await self.projects.list_project_ids_for_user(actor.id)
+                project_ids = await accessible_project_ids(self.session, actor) or []
                 if not project_ids:
                     return [], 0
         if not own_work_only and actor.role not in DAILY_REPORT_READ_ROLES:
@@ -664,9 +656,16 @@ class ReportService:
             raise NotFoundException("Project")
         if actor.role in COMPANY_RESOURCE_ROLES:
             return project
-        members = await self.projects.list_members(project_id)
-        if not any(member.user_id == actor.id for member in members):
-            raise NotFoundException("Project")
+        if actor.role == ROLE_QUANTITY_SURVEYOR:
+            accessible = await accessible_project_ids(
+                self.session, actor, project_ids={project_id}
+            ) or []
+            if project_id not in accessible:
+                raise NotFoundException("Project")
+        else:
+            members = await self.projects.list_members(project_id)
+            if not any(member.user_id == actor.id for member in members):
+                raise NotFoundException("Project")
         return project
 
     async def _ensure_report_access(self, report: DailyReport, actor: User) -> None:

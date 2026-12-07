@@ -206,8 +206,13 @@ current portal role. [Permission definitions and grants](../backend/app/utils/pe
 
 - Only Managing Director and Operations Director have company-wide resource scope.
   Other project-scoped reads and writes require current project membership where the
-  owning service enforces it. Membership on a deleted project no longer qualifies.
-  An empty membership set does not mean unrestricted.
+  owning service enforces it. Quantity Surveyors have effective default membership
+  on active projects that have no membership history for them; an explicit revoked
+  assignment remains an opt-out. Existing explicit QS assignments retain their
+  scope on other non-deleted project states. Membership on a deleted project no
+  longer qualifies. An empty membership set does not mean unrestricted. This scope
+  is computed at request time and does not create project-membership records. It
+  does not add `projects:read` or expose the Projects page.
 - The API and service remain authoritative. Hiding a menu or button is not an
   authorization check. Current role, active state, access revision, ownership,
   membership, and workflow state are rechecked on protected actions.
@@ -227,9 +232,11 @@ current portal role. [Permission definitions and grants](../backend/app/utils/pe
 - HR Manager retains existing HR permissions, including attendance review.
   Site-report reading and approval are outside the HR Manager grant.
 - Managing Director and Operations Director retain general inventory management.
-  Quantity Surveyors can submit and correct their own material requests for active,
-  assigned projects. Material requests retain independent engineering and management
-  approval and financial fields follow the existing read permissions.
+  Quantity Surveyors can submit and correct their own material requests for active
+  projects under their default effective scope, or other projects where they have an
+  explicit current assignment. A prior explicit revocation opts that QS out of the
+  default scope for that project. Material requests retain independent engineering
+  and management approval, and financial fields follow the existing read permissions.
   Both supervisor roles can create and correct their own material requests and
   register inventory on assigned projects. They can save and resume private drafts
   and select eligible assets from the registration chain. The assigned site engineer
@@ -261,9 +268,10 @@ current portal role. [Permission definitions and grants](../backend/app/utils/pe
   Group and MEP Project Managers. The service rejects a
   self-approval and requires project membership for non-director decisions.
   [Role eligibility](../backend/app/utils/permissions.py) · [Report service](../backend/app/services/report_service.py) · [Supervisor service](../backend/app/services/reporting_service.py)
-- Quantity Surveyors select an assigned project in **Site Progress Verification**.
-  The review queue only returns submissions assigned to that QS for the current
-  revision. For new submissions with completed quantities or areas, an assigned,
+- Quantity Surveyors select an eligible active project in **Site Progress Verification**.
+  Default project membership does not create a review assignment: the queue only
+  returns submissions assigned to that QS for the current revision. For new
+  submissions with completed quantities or areas, an assigned,
   active Group Project Manager confirms after QS verification. Both reviewers
   must be independent of the submitter and of each other. Returns and rejections
   require reasons. In-flight assignments are retained.

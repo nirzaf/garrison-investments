@@ -47,7 +47,7 @@ REPORTS_LIST: dict[str, dict[str, int]] = {
     "operations_director": {"own": 200, "other": 200, "none": 200},
     "group_project_manager": {"own": 200, "other": 404, "none": 200},
     "mep_project_manager": {"own": 200, "other": 404, "none": 200},
-    "quantity_surveyor": {"own": 200, "other": 404, "none": 200},
+    "quantity_surveyor": {"own": 200, "other": 200, "none": 200},
     "senior_site_supervisor": {"own": 200, "other": 404, "none": 200},
     "site_supervisor": {"own": 200, "other": 404, "none": 200},
     "hr_manager": {"own": 403, "other": 403, "none": 403},
@@ -234,6 +234,8 @@ async def test_reports_list_matrix(role: str, scope: str) -> None:
     assert response.status_code == REPORTS_LIST[role][scope], (
         f"reports list {role}/{scope}: {response.status_code} {response.text}"
     )
+    if role == "quantity_surveyor" and scope == "other":
+        assert response.json() == {"items": [], "total": 0}
 
 
 @pytest.mark.parametrize("role", ROLES)
