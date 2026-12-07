@@ -1,8 +1,8 @@
 """Cross-project access regressions: C3 (photo IDOR), H14 (documents/updates), H15.
 
-Each test builds two disjoint project teams and attacks project A's resources with
-project B's credentials. The paired "owner still succeeds" assertions matter as much as
-the denials: an over-broad scope check that locks out legitimate users is also a bug.
+Each test builds two project teams and checks cross-project scope. Quantity Surveyors
+have default scope on every active project; other scoped actors still require their
+explicit project assignment. The paired success and denial assertions matter equally.
 """
 
 from __future__ import annotations
@@ -343,26 +343,53 @@ async def test_document_read_paths_are_project_scoped() -> None:
         document = await upload_document(client, team_a)
         document_id = document["id"]
         version_id = document["versions"][0]["id"]
-        outsider = team_b["engineer_token"]
+        qs = team_b["engineer_token"]
+        unassigned_manager = team_b["manager_token"]
 
         for path in (
             f"/api/v1/documents/{document_id}",
             f"/api/v1/documents/{document_id}/versions",
             f"/api/v1/documents/{document_id}/download",
+            f"/api/v1/documents/{document_id}/download/content?version_id={version_id}",
         ):
-            response = await client.get(path, headers=auth(outsider))
+            response = await client.get(path, headers=auth(unassigned_manager))
             assert response.status_code == 404, (path, response.status_code, response.text)
+
+        qs_detail = await client.get(
+            f"/api/v1/documents/{document_id}", headers=auth(qs)
+        )
+        assert qs_detail.status_code == 200, qs_detail.text
+        assert qs_detail.json()["id"] == document_id
+        qs_versions = await client.get(
+            f"/api/v1/documents/{document_id}/versions", headers=auth(qs)
+        )
+        assert qs_versions.status_code == 200, qs_versions.text
+        assert [version["id"] for version in qs_versions.json()] == [version_id]
+        qs_download_url = await client.get(
+            f"/api/v1/documents/{document_id}/download",
+            params={"version_id": version_id},
+            headers=auth(qs),
+        )
+        assert qs_download_url.status_code == 200, qs_download_url.text
+        qs_download = await client.get(qs_download_url.json()["url"], headers=auth(qs))
+        assert qs_download.status_code == 200, qs_download.text
+        assert qs_download.content == pdf_bytes("v1")
 
         version_upload = await client.post(
             f"/api/v1/documents/{document_id}/versions",
             files={"file": ("intruder.pdf", pdf_bytes("v2"), "application/pdf")},
-            headers=auth(outsider),
+            headers=auth(qs),
         )
         assert version_upload.status_code == 403, version_upload.text
 
-        listed = await client.get("/api/v1/documents", params=LIST_ALL, headers=auth(outsider))
-        assert listed.status_code == 200
-        assert document_id not in {item["id"] for item in listed.json()["items"]}
+        qs_listed = await client.get("/api/v1/documents", params=LIST_ALL, headers=auth(qs))
+        assert qs_listed.status_code == 200
+        assert document_id in {item["id"] for item in qs_listed.json()["items"]}
+        manager_listed = await client.get(
+            "/api/v1/documents", params=LIST_ALL, headers=auth(unassigned_manager)
+        )
+        assert manager_listed.status_code == 200
+        assert document_id not in {item["id"] for item in manager_listed.json()["items"]}
 
         # Owner and company-wide roles are unaffected.
         assert (

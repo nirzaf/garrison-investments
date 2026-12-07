@@ -220,10 +220,11 @@ test('offline report photos and verified supervisor evidence survive rejection a
       releaseSecond();
     }
     await expect(surveyorPage.getByText('No matching updates.')).toBeVisible();
-    const denied = await request.get('/api/v1/supervisor-updates', {
+    const unassignedReviewQueue = await request.get('/api/v1/supervisor-updates', {
       headers: qsHeaders, params: { review_only: true, project_id: foreignProject.projectId }
     });
-    expect(denied.status()).toBe(404);
+    expect(unassignedReviewQueue.status()).toBe(200);
+    expect(await unassignedReviewQueue.json()).toEqual({ items: [], total: 0 });
 
     for (const width of [390, 768, 1280]) {
       await surveyorPage.setViewportSize({ width, height: 900 });

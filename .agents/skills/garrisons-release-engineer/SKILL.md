@@ -68,6 +68,14 @@ GitHub makes the full log available. Reproduce deterministic failures and verify
 the focused correction before pushing a new candidate. Use the runbook's retry path for transient runner
 failures and verify the resulting run for the exact main SHA.
 
+When a change broadens a role's default record scope, search existing tests for
+that role acting as a foreign or "outsider" actor. Reclassify those fixtures
+before pushing: keep positive cases under the newly scoped role, and preserve
+denial coverage with an actor that remains unauthorized or an explicitly
+revoked assignment. Assert exact returned IDs/counts and run the affected
+domain and browser cases locally so stale scope assumptions are caught before
+CI.
+
 When several deployment runs list the candidate SHA, match the host log's
 `Deployed <sha> from CI run <id>` receipt to the successful push CI. A skipped
 deployment listing can carry the newer default-branch SHA. After the receipt,
