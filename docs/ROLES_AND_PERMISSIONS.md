@@ -248,8 +248,10 @@ current portal role. [Permission definitions and grants](../backend/app/utils/pe
   process approved requests within their scope. Directors retain cancellation
   authority. Assigned Quantity Surveyors can read submitted registrations.
   General catalogue and stock permissions remain separate. Inventory viewers,
-  including Quantity Surveyors, can select active shared locations and project
-  locations within their current scope; revoked-project locations remain hidden.
+  including Quantity Surveyors, can select active shared locations from the
+  location-options endpoint and project locations within their current scope;
+  revoked-project locations remain hidden. Stock and PDF reads keep their
+  project-scoped location check.
   Item options come from the active inventory catalogue and retain existing cost
   masking. If no active location or item is configured, an inventory manager must
   maintain that master data; this does not grant QS inventory-management access.

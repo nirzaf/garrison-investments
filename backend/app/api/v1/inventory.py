@@ -154,7 +154,7 @@ async def current_material_request_response(
 async def list_locations(
     current_user: CanViewInventory, session: DbSession
 ) -> list[LocationResponse]:
-    locations = await InventoryService(session).list_locations(current_user)
+    locations = await InventoryService(session).list_locations(current_user, include_shared=True)
     return [LocationResponse.model_validate(location) for location in locations]
 
 

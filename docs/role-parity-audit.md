@@ -1902,10 +1902,12 @@ records remain on the same schema and formats.
 The material request form allowed shared locations (`project_id IS NULL`), and
 its writer accepts them, but the scoped `InventoryService.list_locations()`
 query filtered only by effective project IDs. A Quantity Surveyor therefore
-could not see a valid shared store. The query now returns active shared locations
-plus project locations in the actor's existing scope; soft-deleted locations and
-locations in explicitly revoked projects remain excluded. The inventory role
-grants and item cost masking are unchanged.
+could not see a valid shared store. The location-options endpoint now asks for
+active shared locations plus project locations in the actor's existing scope;
+soft-deleted locations and locations in explicitly revoked projects remain
+excluded. Other service uses of the location query keep the strict project
+filter, including stock PDF lookup. The inventory role grants and item cost
+masking are unchanged.
 
 The form now distinguishes loading, request failure, and an empty active option
 catalogue for locations and items. It tells the user when inventory master data
@@ -1928,6 +1930,20 @@ Verification on this local candidate:
 - Vitest passed 166 tests; frontend lint, API type check and production build
   passed. Ruff, targeted Mypy, and OpenAPI drift check passed. No public API
   contract or permission catalogue changed.
+
+The first pushed candidate `6ef96b30` passed the local focused checks but its
+full CI exposed an overbroad shared-location lookup in the protected stock PDF
+path: `test_inventory_stock_request_reserve_issue_and_negative_stock_block`
+expected the project-scoped reader to receive the existing concealed 404 and
+received 200. The service helper is now opt-in for shared locations, and only
+the `/api/v1/inventory/locations` option endpoint opts in. This preserves the
+material-request selector while retaining stock/PDF scope. The failed result is
+retained here and is not counted as passing evidence. After narrowing, all three
+focused inventory regressions passed, including the stock PDF denial; the
+production-build Playwright QS request scenario also passed again. Ruff, Mypy,
+OpenAPI drift, and the 259 release rollback/contract tests passed on the
+narrowed local source. Exact-SHA CI/deployment results remain separate from
+these local checks.
 
 The change is isolated to the inventory location scope predicate, its API/UI
 regressions, and the current behavior notes. Rollback reverts that predicate and
