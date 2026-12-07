@@ -1834,7 +1834,8 @@ projects while a revoked or deleted project and non-active lifecycle states
 remain absent. Existing lifecycle action checks, report ownership, document
 classification, assigned review, and `projects:read` gates are unchanged.
 
-Local verification on the uncommitted candidate from `a90259aa`:
+Implementation commit `b44848aef143e0bd4cb76eaec74172006228b0e4`, based on
+`a90259aa`:
 
 - The final focused backend selection on this candidate passed 210 tests across
   scope authorization, dashboard, analytics, the independent authorization
@@ -1865,8 +1866,33 @@ Local verification on the uncommitted candidate from `a90259aa`:
   API schema, permission grant, role matrix, navigation mirror, dependency, or
   migration changed.
 
-These are focused local results; exact-main CI and the automatic deployment
-receipt are recorded only after they run for the final candidate SHA. Rollback
-reverts the effective-scope predicate, selector allowlist, and their paired
-regressions/documentation. Existing authorization checks and retained records
-remain on the same schema and formats.
+Release verification for `b44848aef143e0bd4cb76eaec74172006228b0e4`:
+
+- Exact-main push CI run [47781972729](https://github.com/nirzaf/garrison-investments/actions/runs/47781972729)
+  completed successfully with all five required jobs green. The full browser
+  selector ran 22 specs: 153 passed and 2 skipped, with no failed scenarios.
+  Its selected-browser step took 911 seconds. The existing informational
+  `bun audit` step reported four transitive development-tool advisories and
+  exited nonzero under its configured `continue-on-error`; dependency and lock
+  files were not changed by this candidate.
+- Production deployment run [47784496031](https://github.com/nirzaf/garrison-investments/actions/runs/47784496031)
+  succeeded. The Hostinger receipt states that this SHA was deployed from CI
+  run `47781972729`; backend, worker, beat, Nginx, Loki, Alloy, and Grafana
+  reported healthy. Public `/health` and `/health/readiness` returned HTTP 200
+  with the database connected. The portal root, its referenced JavaScript and
+  CSS assets, and `/sw.js` returned HTTP 200. Served asset SHA-256 values were
+  `a0bb914063d244a4c97b5f4d87afc416e57bce19719955fa6c0e08e90eb9a2b7`
+  (JavaScript), `6bb03988dfa806400983bf78f15c70f14657fc686c5e13cf1634a89c3900c537`
+  (CSS), and `0213d451de2f9a4a74b981c439b6f004941314ebcabe7b76b104c29bf342b723`
+  (service worker). No signed-in production workflow or production user data
+  was used.
+- For timing review, the preceding successful main CI run `47767036032` and
+  this candidate both ran the same 22 browser specs with 153 passes and 2
+  skips. The browser step took 972 seconds on the preceding run and 911 seconds
+  here; the complete five-job wall was approximately 17m25s and 16m12s,
+  respectively. This is one matched pair and does not establish a repeatable
+  speed improvement.
+
+Rollback reverts the effective-scope predicate, selector allowlist, and their
+paired regressions/documentation. Existing authorization checks and retained
+records remain on the same schema and formats.
