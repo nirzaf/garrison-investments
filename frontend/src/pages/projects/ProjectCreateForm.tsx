@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 
 import { normalizeApiError, type NormalizedApiError } from '../../api/errors';
 import {
@@ -68,9 +68,19 @@ export function ProjectCreateForm({
   const [unconfirmed, setUnconfirmed] = useState(false);
   const attempt = useRef<{ key: string; payload: ReturnType<typeof normalizeProjectCreate> }>(null);
   const submitting = useRef(false);
+  const focusAfterApiError = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   const initialStatusHint = useId();
   const plannedTotal = plannedBoqTotal(draft.boq_items);
+
+  useEffect(() => {
+    if (pending || !focusAfterApiError.current) return;
+    focusAfterApiError.current = false;
+    (
+      formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)') ??
+      formRef.current?.querySelector<HTMLElement>('[data-api-error-summary]')
+    )?.focus();
+  }, [error, issues, pending]);
 
   function setField<K extends keyof ProjectSetupDraft>(field: K, value: ProjectSetupDraft[K], changedPaths: string[] = [field]) {
     setDraft((current) => ({ ...current, [field]: value }));
@@ -127,11 +137,6 @@ export function ProjectCreateForm({
 
   const issueFor = (field: string) => issues.find((issue) => projectFieldPath(issue.field) === projectFieldPath(field))?.message;
 
-  function focusIssue() {
-    requestAnimationFrame(() => (formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)') ??
-      formRef.current?.querySelector<HTMLElement>('[data-api-error-summary]'))?.focus());
-  }
-
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current || (unconfirmed && (!error?.retryable || error.retryAfterTooLong ||
@@ -152,6 +157,7 @@ export function ProjectCreateForm({
       if (problem.cancelled) return;
       if (attempt.current && (unconfirmed || problem.status === undefined || problem.retryable ||
           problem.code === 'PROJECT_CREATE_KEY_CONFLICT')) {
+        focusAfterApiError.current = true;
         setUnconfirmed(true);
         setError(problem.code === 'PROJECT_CREATE_KEY_CONFLICT' ||
           (problem.status !== undefined && !problem.retryable) ? problem : {
@@ -159,7 +165,6 @@ export function ProjectCreateForm({
             message: 'Save not confirmed — retry the same attempt or review the project register.',
             retryable: true
           });
-        focusIssue();
         return;
       }
       attempt.current = null;
@@ -168,10 +173,10 @@ export function ProjectCreateForm({
         return (allowFinancialSetup || (path !== 'budget_amount' && !/^boq_items(?:\.|$)/.test(path))) &&
           (!planningOnly || path !== 'status');
       });
+      focusAfterApiError.current = true;
       setIssues(fieldIssues);
       setError({ ...problem, message: fieldIssues.length
         ? 'Correct the project fields below and try again.' : problem.message, fieldIssues: [] });
-      focusIssue();
     } finally {
       submitting.current = false;
       setPending(false);

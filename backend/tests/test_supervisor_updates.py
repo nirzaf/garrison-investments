@@ -542,7 +542,7 @@ async def test_qs_review_isolates_five_projects_and_retains_legacy_assignments()
         for team, status, expected_ids in (
             (first, 200, [first["supervisor_update_id"]]),
             (second, 200, []),
-            (third, 404, []),
+            (third, 200, []),
         ):
             listing = await client.get(
                 endpoint,
@@ -555,6 +555,18 @@ async def test_qs_review_isolates_five_projects_and_retains_legacy_assignments()
             if status == 200:
                 assert listing.json()["total"] == len(expected_ids)
                 assert [row["id"] for row in listing.json()["items"]] == expected_ids
+
+        foreign_manager = auth(second, "manager_token")
+        foreign_review_queue = await client.get(
+            endpoint,
+            params={
+                "review_only": True,
+                "project_id": third["project_id"],
+                "status": "pending_qs",
+            },
+            headers=foreign_manager,
+        )
+        assert foreign_review_queue.status_code == 404
 
         hidden_id = second["supervisor_update_id"]
         forged = await client.get(

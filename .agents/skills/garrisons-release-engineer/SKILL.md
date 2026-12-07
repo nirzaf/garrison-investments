@@ -74,7 +74,10 @@ before pushing: keep positive cases under the newly scoped role, and preserve
 denial coverage with an actor that remains unauthorized or an explicitly
 revoked assignment. Assert exact returned IDs/counts and run the affected
 domain and browser cases locally so stale scope assumptions are caught before
-CI.
+CI. Do not limit the search to touched modules or the first failing shard:
+include every backend test file and browser spec that uses the role as a foreign
+caller, then verify any remaining denial is enforced by a separate permission
+or record-assignment rule.
 
 When several deployment runs list the candidate SHA, match the host log's
 `Deployed <sha> from CI run <id>` receipt to the successful push CI. A skipped

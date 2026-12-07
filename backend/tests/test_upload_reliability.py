@@ -460,7 +460,7 @@ async def test_download_preflight_checks_object_existence_metadata_and_audit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     admin, password = await create_user("managing_director")
-    outsider, outsider_pw = await create_user("quantity_surveyor")
+    outsider, outsider_pw = await create_user("group_project_manager")
     project, supplier = await create_project_and_supplier(admin)
     invoice = await add_invoice(project, Decimal("250.00"), supplier_id=supplier.id)
     settings, client_s3 = _s3_client()

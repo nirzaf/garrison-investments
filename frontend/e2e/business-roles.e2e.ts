@@ -711,6 +711,7 @@ test('a Quantity Surveyor submits a material request from an active project by d
   await signIn(page, qs);
   await page.getByRole('link', { name: 'Materials', exact: true }).click();
   const form = page.locator('form').filter({ hasText: 'Search eligible projects' });
+  await form.getByLabel('Search eligible projects').fill(director.projectCode);
   await expect(
     form.getByLabel('Request project').locator(`option[value="${director.projectId}"]`)
   ).toHaveCount(1);
