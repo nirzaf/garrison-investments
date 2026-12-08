@@ -100,6 +100,13 @@ async def seed():
         session.add(ActivityLog(request_id=request, action="http.request",
             entity_type="request", http_method="GET", status_code=200,
             comments="synthetic-private-marker"))
+        for _ in range(2):
+            session.add(ActivityLog(request_id=uuid4().hex, action="http.request",
+                entity_type="request", endpoint="/api/v1/inventory/catalogue/items/" + str(uuid4()),
+                http_method="PUT", status_code=409, comments="private-diagnostic-sentinel",
+                context_payload={"error_code": "INVENTORY_ITEM_REVISION_CONFLICT",
+                    "route_template": "/api/v1/inventory/catalogue/items/{item_id}",
+                    "release_sha": "a" * 40}))
         await session.flush()
         session.add(SupportCaseMember(case_id=case, operator_id=operator))
         session.add(SupportCaseRequest(case_id=case, request_id=request))
@@ -868,6 +875,13 @@ print(json.dumps({
   const incidents = page.getByRole('region', { name: 'Security incidents summary' });
   await incidents.getByRole('button', { name: 'Load incident summary' }).click();
   await expect(incidents).toContainText('Support authentication failures');
+  const patterns = incidents.getByRole('region', { name: 'Recurring failure patterns' });
+  await expect(patterns).toContainText('Inventory');
+  await expect(patterns).toContainText('INVENTORY_ITEM_REVISION_CONFLICT');
+  await expect(patterns).toContainText('aaaaaaaaaaaa');
+  await expect(patterns).toContainText('2 occurrences');
+  await expect(patterns).toContainText('Refresh the inventory item and use its latest revision');
+  await expect(patterns).not.toContainText('private-diagnostic-sentinel');
 
   const policy = page.getByRole('region', { name: 'Role policy explainer' });
   await policy.getByLabel('Role').selectOption('hr_executive_reader');

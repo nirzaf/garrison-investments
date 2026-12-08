@@ -14,6 +14,22 @@ import {
 
 type IncidentsSummary = components['schemas']['SupportIncidentsSummaryRead'];
 
+function recommendedCheck(module: string, errorCode: string): string {
+  if (errorCode === 'PROJECT_FORBIDDEN') {
+    return 'Review the current project scope in the authorized account controls before changing assignments.';
+  }
+  if (errorCode === 'INVENTORY_ITEM_REVISION_CONFLICT') {
+    return 'Refresh the inventory item and use its latest revision before retrying.';
+  }
+  if (errorCode === 'ITEM_INACTIVE') {
+    return 'Check the catalogue item’s active state; reactivate it only through an authorized workflow.';
+  }
+  if (module === 'inventory') {
+    return 'Check the active catalogue and location prerequisites before changing inventory data.';
+  }
+  return 'Use authorized request evidence to confirm the cause before changing access or business data.';
+}
+
 export function SupportIncidentsPanel({ onExpired }: { onExpired: () => void }) {
   const [hours, setHours] = useState('24');
   const [caseId, setCaseId] = useState('');
@@ -110,6 +126,52 @@ export function SupportIncidentsPanel({ onExpired }: { onExpired: () => void }) 
               </div>
             ))}
           </dl>
+          <section aria-label="Recurring failure patterns" className="space-y-2 pt-2">
+            <h3 className="font-semibold">Recurring failure patterns</h3>
+            {(data.failure_patterns ?? []).length > 0 ? (
+              <ul className="grid gap-2 sm:grid-cols-2">
+                {(data.failure_patterns ?? []).map((pattern) => {
+                  const moduleName = pattern.module === 'hr'
+                    ? 'HR'
+                    : pattern.module.split('_').map((part) =>
+                      part.charAt(0).toUpperCase() + part.slice(1)
+                    ).join(' ');
+                  return (
+                    <li
+                      key={`${pattern.module}:${pattern.error_code}:${pattern.status_code}:${pattern.release_sha}`}
+                      className="rounded border border-theme-border p-2"
+                    >
+                      <p className="font-medium">
+                        {moduleName} · <code>{pattern.error_code}</code>
+                      </p>
+                      <p className="text-theme-text-secondary">
+                        HTTP {pattern.status_code} · release{' '}
+                        <code
+                          title={pattern.release_sha}
+                          aria-label={`release ${pattern.release_sha}`}
+                        >
+                          {pattern.release_sha === 'unknown'
+                            ? 'unknown'
+                            : pattern.release_sha.slice(0, 12)}
+                        </code>{' '}
+                        · {pattern.occurrences} occurrences · latest{' '}
+                        <time dateTime={pattern.latest_at}>
+                          {formatObserved(pattern.latest_at)}
+                        </time>
+                      </p>
+                      <p className="mt-1">
+                        Next check: {recommendedCheck(pattern.module, pattern.error_code)}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="text-theme-text-secondary">
+                No repeated request failures were recorded in this window.
+              </p>
+            )}
+          </section>
         </div>
       )}
     </section>

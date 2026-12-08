@@ -21270,6 +21270,27 @@ export interface components {
             export: components["schemas"]["SupportEvidenceExportRead"];
             public_key: components["schemas"]["SupportPublicKeyOptions"];
         };
+        /** SupportFailurePattern */
+        SupportFailurePattern: {
+            /** Error Code */
+            error_code: string;
+            /**
+             * Latest At
+             * Format: date-time
+             */
+            latest_at: string;
+            /**
+             * Module
+             * @enum {string}
+             */
+            module: "analytics" | "approvals" | "audit" | "authentication" | "dashboard" | "documents" | "finance" | "hr" | "imports" | "inventory" | "logs" | "notifications" | "other" | "photos" | "projects" | "reports" | "supervisor_updates" | "super_admin" | "support" | "suppliers" | "users";
+            /** Occurrences */
+            occurrences: number;
+            /** Release Sha */
+            release_sha: string;
+            /** Status Code */
+            status_code: number;
+        };
         /** SupportFeatureAvailability */
         SupportFeatureAvailability: {
             /** Enabled */
@@ -21354,6 +21375,8 @@ export interface components {
         };
         /** SupportIncidentsSummaryRead */
         SupportIncidentsSummaryRead: {
+            /** Failure Patterns */
+            failure_patterns?: components["schemas"]["SupportFailurePattern"][];
             /**
              * Freshness
              * @enum {string}

@@ -14,6 +14,13 @@ For portal administration and credential-safe JSON log searches, see the [garris
 
 Audit entries can contain actions, state changes, request outcomes, authentication and log-access events, and maintenance events. Available fields include timestamp, severity, user ID, request and session IDs, source service, endpoint, status code, and storage tier. Request health events are disabled by default through `LOG_HEALTHCHECKS`.
 
+Super Admin **Support & Audit** includes a capability-gated incident summary. It
+shows repeated request failures grouped by allowlisted API module, sanitized
+error code, status, and release SHA; it does not return request IDs, record paths,
+or exception details. Groups require at least two events. Older events without
+release metadata appear under `unknown`. For an individual failure, use the
+existing case and exact-request-ID evidence flow when the operator is authorized.
+
 ## Access and CLI setup
 
 Both `GET /api/v1/log-events` and `GET /api/v1/log-events/stream` require an authenticated user with `audit:view`. See [roles and permissions](ROLES_AND_PERMISSIONS.md) for assignments. Access is itself audited. CLI requests carry a CLI session ID and are recorded as `logs.cli.query` or `logs.cli.stream`.

@@ -74,6 +74,13 @@ GitHub makes the full log available. Reproduce deterministic failures and verify
 the focused correction before pushing a new candidate. Use the runbook's retry path for transient runner
 failures and verify the resulting run for the exact main SHA.
 
+When a database-backed test fails after another test module has seeded shared
+fixture data, rerun the owning node against a fresh disposable database before
+attributing the failure to application code. Compare seeded enum/status values
+with the current request and response schemas; invalid synthetic rows can
+contaminate later tests and make their API failures misleading. Fix the fixture,
+then rerun both the owning node and the originally failing downstream node.
+
 When a change broadens a role's default record scope, search existing tests for
 that role acting as a foreign or "outsider" actor. Reclassify those fixtures
 before pushing: keep positive cases under the newly scoped role, and preserve

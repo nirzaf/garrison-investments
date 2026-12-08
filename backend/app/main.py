@@ -1,3 +1,4 @@
+import os
 import re
 from contextlib import asynccontextmanager
 from time import perf_counter
@@ -28,6 +29,32 @@ logger = structlog.get_logger("app.api")
 _SAFE_VALIDATION_PATH_SEGMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]{0,79}$")
 _SAFE_VALIDATION_TYPE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 _VALIDATION_LOCATION_PREFIXES = {"body", "query", "path", "header", "cookie"}
+_GIT_SHA_RE = re.compile(r"^[a-f0-9]{40}$")
+_SAFE_ERROR_CODE_RE = re.compile(r"^[A-Z][A-Z0-9 _-]{0,63}$")
+_SAFE_ROUTE_TEMPLATE_RE = re.compile(r"^[/A-Za-z0-9_{}.-]{1,255}$")
+
+
+def _safe_route_template(request: Request) -> str:
+    route_context = request.scope.get("fastapi", {}).get("effective_route_context")
+    route_context = route_context or request.scope.get("route")
+    route_template = getattr(route_context, "path", "unmatched")
+    if not isinstance(route_template, str) or not _SAFE_ROUTE_TEMPLATE_RE.fullmatch(route_template):
+        return "unmatched"
+    return route_template
+
+
+def _release_sha() -> str:
+    value = os.environ.get("APP_COMMIT_SHA", "").strip().lower()
+    return value if _GIT_SHA_RE.fullmatch(value) else "unknown"
+
+
+def _safe_error_code(value: object, fallback: str) -> str:
+    if not isinstance(value, str):
+        return fallback
+    code = re.sub(r"[ -]+", "_", value.strip().upper())
+    if not _SAFE_ERROR_CODE_RE.fullmatch(value) or not re.fullmatch(r"[A-Z0-9_]{1,64}", code):
+        return fallback
+    return code
 
 
 def _validation_field_names(
@@ -341,11 +368,14 @@ def create_app() -> FastAPI:
     ) -> JSONResponse:
         route_context = request.scope.get("fastapi", {}).get("effective_route_context")
         route_context = route_context or request.scope.get("route")
-        route_template = getattr(route_context, "path", "unmatched")
+        route_template = _safe_route_template(request)
         declared_fields = _validation_field_names(
             route_context, route_template, request.method
         )
         user_id = getattr(request.state, "business_user_id", None)
+        request.state.diagnostic_error_code = "VALIDATION_ERROR"
+        request.state.diagnostic_route_template = route_template
+        request.state.diagnostic_release_sha = _release_sha()
         logger.warning(
             "request_validation_failed",
             event_type="validation_error",
@@ -355,6 +385,7 @@ def create_app() -> FastAPI:
             route_template=route_template,
             status_code=422,
             error_code="VALIDATION_ERROR",
+            release_sha=request.state.diagnostic_release_sha,
             invalid_fields=_safe_validation_diagnostics(exc, declared_fields),
         )
         issues = [
@@ -372,6 +403,12 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(AppException)
     async def app_exception_handler(request: Request, exc: AppException) -> JSONResponse:
+        route_template = _safe_route_template(request)
+        error_code = _safe_error_code(exc.error_code, "APPLICATION_ERROR")
+        release_sha = _release_sha()
+        request.state.diagnostic_error_code = error_code
+        request.state.diagnostic_route_template = route_template
+        request.state.diagnostic_release_sha = release_sha
         logger.warning(
             "handled_application_exception",
             event_type="error",
@@ -380,7 +417,9 @@ def create_app() -> FastAPI:
             session_id=getattr(request.state, "session_id", None),
             method=request.method,
             path=request.url.path,
-            error_code=exc.error_code,
+            route_template=route_template,
+            release_sha=release_sha,
+            error_code=error_code,
             detail=exc.message,
         )
         try:
@@ -395,8 +434,10 @@ def create_app() -> FastAPI:
                     status_code=exc.status_code,
                     comments=exc.message,
                     context_payload={
-                        "error_code": exc.error_code,
+                        "error_code": error_code,
                         "errors": exc.errors,
+                        "route_template": route_template,
+                        "release_sha": release_sha,
                     },
                 )
                 await session.commit()
@@ -419,6 +460,11 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        route_template = _safe_route_template(request)
+        release_sha = _release_sha()
+        request.state.diagnostic_error_code = "UNHANDLED_EXCEPTION"
+        request.state.diagnostic_route_template = route_template
+        request.state.diagnostic_release_sha = release_sha
         logger.error(
             "unhandled_request_exception",
             event_type="error",
@@ -427,6 +473,8 @@ def create_app() -> FastAPI:
             session_id=getattr(request.state, "session_id", None),
             method=request.method,
             path=request.url.path,
+            route_template=route_template,
+            release_sha=release_sha,
             exception_type=type(exc).__name__,
             exception_message=str(exc),
             exc_info=exc,
@@ -446,6 +494,9 @@ def create_app() -> FastAPI:
                     comments=str(exc),
                     context_payload={
                         "exception_type": type(exc).__name__,
+                        "error_code": "UNHANDLED_EXCEPTION",
+                        "route_template": route_template,
+                        "release_sha": release_sha,
                     },
                 )
                 await session.commit()

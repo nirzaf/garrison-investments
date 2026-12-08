@@ -1,6 +1,7 @@
 import { downloadProtectedBlob } from '../../api/fileUrls';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
+import { Link } from 'react-router-dom';
 import { useRef, useState } from 'react';
 
 import { getDocumentVersionDownloadUrl, listDocuments } from '../../api/documents';
@@ -88,6 +89,10 @@ export function MaterialRequestForm({
   const saved = correction?.request.draft_payload;
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const permissions = user?.permissions ?? [];
+  const canReviewProjects = permissions.includes('projects:read');
+  const canManageInventory = permissions.includes('inventory:manage');
+  const canManageCatalogue = permissions.includes('inventory:catalogue:manage');
   const [draft, setDraft] = useState<MaterialRequestRecord | undefined>(
     correction?.request.status === 'draft' ? correction.request : undefined
   );
@@ -100,6 +105,8 @@ export function MaterialRequestForm({
     (location) => location.is_active && (!location.project_id || location.project_id === projectId)
   );
   const activeItems = items.filter((item) => item.is_active);
+  const hasLocationGap = optionStatus.locations.loaded && activeLocations.length === 0;
+  const hasItemGap = optionStatus.items.loaded && activeItems.length === 0;
   const [locationId, setLocationId] = useState(saved?.from_location_id ?? correction?.request.from_location_id ?? '');
   const [reason, setReason] = useState(saved?.reason ?? '');
   const [notes, setNotes] = useState(saved?.notes ?? snapshot?.notes ?? correction?.request.notes ?? '');
@@ -315,7 +322,32 @@ export function MaterialRequestForm({
       {projects.isError && (
         <p role="alert">{formatApiError(projects.error, 'Unable to load eligible projects.')}</p>
       )}
-      {projects.data?.total === 0 && <p>No eligible projects match your search.</p>}
+      {projects.data?.total === 0 && (
+        <div role="status" className="space-y-2 text-sm">
+          {search.trim() ? (
+            <>
+              <p>
+                No active project matches “{search.trim()}”. Material requests are available only
+                for active projects in your current access scope.
+              </p>
+              <button type="button" className="button-secondary" onClick={() => setSearch('')}>
+                Clear project search
+              </button>
+            </>
+          ) : (
+            <p>
+              No active project is available for a material request. This list includes only active
+              projects in your current access scope. If you expected a project here, ask an
+              authorized project manager to check its status and your project access.
+            </p>
+          )}
+          {canReviewProjects && (
+            <Link className="button-secondary inline-flex" to="/projects">
+              Review projects
+            </Link>
+          )}
+        </div>
+      )}
       </>}
       <label className="block text-sm">
         Source location
@@ -337,10 +369,10 @@ export function MaterialRequestForm({
       {!optionStatus.locations.error && optionStatus.locations.loading && (
         <p role="status">Loading source locations…</p>
       )}
-      {!optionStatus.locations.error && optionStatus.locations.loaded && activeLocations.length === 0 && (
+      {!optionStatus.locations.error && hasLocationGap && (
         <p role="status">
           {projectId
-            ? 'No active source location is configured for this project. Ask an inventory manager to configure one.'
+            ? 'No active source location is available for this project. Material requests need an active project or shared location. Ask an inventory manager to add one.'
             : 'Select a project to see its source locations. A shared location will appear here when one is active.'}
         </p>
       )}
@@ -348,10 +380,25 @@ export function MaterialRequestForm({
       {!optionStatus.items.error && optionStatus.items.loading && (
         <p role="status">Loading inventory items…</p>
       )}
-      {!optionStatus.items.error && optionStatus.items.loaded && activeItems.length === 0 && (
+      {!optionStatus.items.error && hasItemGap && (
         <p role="status">
-          No active inventory items are available. Ask an inventory manager to activate or create the required item.
+          No active catalogue items are available. A request needs an active inventory item. Ask an
+          inventory catalogue manager or inventory manager to add or activate one.
         </p>
+      )}
+      {(hasLocationGap || hasItemGap) && (
+        <div className="flex flex-wrap gap-2">
+          {canManageInventory && (
+            <Link className="button-secondary inline-flex" to="/materials#inventory-setup">
+              Open inventory setup
+            </Link>
+          )}
+          {!canManageInventory && canManageCatalogue && hasItemGap && (
+            <Link className="button-secondary inline-flex" to="/inventory/catalogue">
+              Open item catalogue
+            </Link>
+          )}
+        </div>
       )}
       {lines.map((line, index) => (
         <div className="grid gap-2 sm:grid-cols-[2fr_1fr_auto]" key={line.key}>

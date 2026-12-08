@@ -8,6 +8,29 @@ MetricState = Literal["observed", "suppressed", "unknown", "not_configured", "un
 SourceStatus = Literal[
     "operational", "degraded", "partial", "unverified", "unknown", "unavailable"
 ]
+SupportFailureModule = Literal[
+    "analytics",
+    "approvals",
+    "audit",
+    "authentication",
+    "dashboard",
+    "documents",
+    "finance",
+    "hr",
+    "imports",
+    "inventory",
+    "logs",
+    "notifications",
+    "other",
+    "photos",
+    "projects",
+    "reports",
+    "supervisor_updates",
+    "super_admin",
+    "support",
+    "suppliers",
+    "users",
+]
 FreshnessState = Literal["current", "stale", "unknown"]
 OverviewDomain = Literal[
     "company",
@@ -258,6 +281,15 @@ class SupportIncidentsQuery(_StrictModel):
     case_id: UUID | None = None
 
 
+class SupportFailurePattern(_StrictModel):
+    module: SupportFailureModule
+    error_code: str = Field(pattern=r"^[A-Z0-9_]{1,64}$")
+    status_code: int = Field(ge=400, le=599)
+    release_sha: str = Field(pattern=r"^(?:[a-f0-9]{40}|unknown)$")
+    occurrences: int = Field(ge=2)
+    latest_at: AwareDatetime
+
+
 class SupportIncidentsSummaryRead(_StrictModel):
     metric_version: Literal["v1"] = "v1"
     observed_at: AwareDatetime
@@ -266,3 +298,4 @@ class SupportIncidentsSummaryRead(_StrictModel):
     source_status: SourceStatus
     freshness: FreshnessState
     metrics: list[OversightMetric]
+    failure_patterns: list[SupportFailurePattern] = Field(default_factory=list)

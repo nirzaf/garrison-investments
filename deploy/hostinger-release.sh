@@ -1188,7 +1188,7 @@ PY
     cmp -s "$previous/$file" "$candidate/$file" ||
       die 'Storage bootstrap files changed. Prepare a maintenance rollout first.'
   done
-  compose "$candidate" build backend
+  APP_COMMIT_SHA="$sha" compose "$candidate" build backend
   compose "$candidate" pull --policy missing nginx grafana loki alloy
 fi
 

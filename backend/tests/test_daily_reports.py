@@ -479,8 +479,10 @@ async def test_non_engineer_cannot_create_daily_report() -> None:
 
 async def test_material_unit_validation_is_logged_without_submitted_values(
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await skip_if_database_unavailable()
+    monkeypatch.setenv("APP_COMMIT_SHA", "a" * 40)
 
     async with create_test_client() as client:
         setup = await setup_project_team(client)
@@ -525,6 +527,18 @@ async def test_material_unit_validation_is_logged_without_submitted_values(
         assert "SENSITIVE-REPORT-VALUE" not in repr(events)
         assert "SENSITIVE-REPORT-VALUE" not in response.text
         async with AsyncSessionLocal() as session:
+            request_audit = await session.scalar(
+                select(ActivityLog).where(
+                    ActivityLog.action == "http.request",
+                    ActivityLog.request_id == response.headers["X-Request-ID"],
+                )
+            )
+            assert request_audit is not None
+            assert request_audit.context_payload is not None
+            assert request_audit.context_payload["error_code"] == "VALIDATION_ERROR"
+            assert request_audit.context_payload["route_template"] == "/api/v1/reports"
+            assert request_audit.context_payload["release_sha"] == "a" * 40
+            assert "SENSITIVE-REPORT-VALUE" not in repr(request_audit.context_payload)
             report = await session.scalar(
                 select(DailyReport).where(DailyReport.project_id == UUID(setup["project_id"]))
             )

@@ -47,6 +47,8 @@ services:
   backend:
     build:
       context: ./backend
+      args:
+        APP_COMMIT_SHA: ${APP_COMMIT_SHA:-unknown}
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4 --no-access-log --no-proxy-headers
     env_file:
       - .env
@@ -79,6 +81,8 @@ services:
   celery_worker:
     build:
       context: ./backend
+      args:
+        APP_COMMIT_SHA: ${APP_COMMIT_SHA:-unknown}
     command: celery -A app.tasks.celery_app.celery_app worker -Q email,image,report,backup,maintenance --concurrency=4 --loglevel=INFO
     env_file:
       - .env
@@ -96,6 +100,8 @@ services:
   celery_beat:
     build:
       context: ./backend
+      args:
+        APP_COMMIT_SHA: ${APP_COMMIT_SHA:-unknown}
     command: celery -A app.tasks.celery_app.celery_app beat --loglevel=INFO
     env_file:
       - .env

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { ArrowRightLeft } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 
 import {
   cancelMaterialRequest,
@@ -65,14 +65,18 @@ type MovementAttempt = { form: MovementForm; payload: MovementCreatePayload; key
 export function InventoryPage() {
   const { user } = useAuth();
   const requestScope = [user?.id, user?.role, getBrowserSession()?.scope.generation].join(':');
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const view = inventoryViews.find(([key]) => key === searchParams.get('view'))?.[0];
   useEffect(() => {
-    if (!view) return;
-    const destination = document.getElementById(`inventory-${view}`);
+    const destinationId = view
+      ? `inventory-${view}`
+      : location.hash === '#inventory-setup' ? 'inventory-setup' : undefined;
+    if (!destinationId) return;
+    const destination = document.getElementById(destinationId);
     destination?.focus({ preventScroll: true });
     destination?.scrollIntoView({ block: 'start' });
-  }, [view]);
+  }, [location.hash, view]);
   const focusedRequestId = searchParams.get('materialRequestId');
   const queryClient = useQueryClient();
   const [pickedItem, setPickedItem] = useState<InventoryItemRecord>();
@@ -305,7 +309,7 @@ export function InventoryPage() {
       </div>
 
       {canManageInventory ? (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div id="inventory-setup" tabIndex={-1} className="grid gap-4 lg:grid-cols-2">
           <InventoryLocationForm key={requestScope}
             onRefresh={() => void queryClient.invalidateQueries({ queryKey: ['inventory-locations'] })}
           />

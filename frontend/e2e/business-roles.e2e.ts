@@ -753,11 +753,70 @@ test('a Quantity Surveyor submits an active-project request from a shared store'
   ).toHaveCount(1);
   await reloadedForm.getByLabel('Request project').selectOption(director.projectId);
   await expect(reloadedForm.getByText(
-    'No active source location is configured for this project. Ask an inventory manager to configure one.'
+    'No active source location is available for this project. Material requests need an active project or shared location. Ask an inventory manager to add one.'
   )).toBeVisible();
   await expect(reloadedForm.getByText(
-    'No active inventory items are available. Ask an inventory manager to activate or create the required item.'
+    'No active catalogue items are available. A request needs an active inventory item. Ask an inventory catalogue manager or inventory manager to add or activate one.'
   )).toBeVisible();
+  await expect(reloadedForm.getByRole('link', { name: 'Open inventory setup' })).toHaveCount(0);
+  await expect(reloadedForm.getByRole('link', { name: 'Open item catalogue' })).toHaveCount(0);
+
+  await page.route(/\/api\/v1\/inventory\/request-projects(?:\?.*)?$/, async (route) => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ status: 200, json: { items: [], total: 0 } });
+      return;
+    }
+    await route.continue();
+  });
+  await page.reload();
+  const noProjectsForm = page.locator('form').filter({ hasText: 'Search eligible projects' });
+  await expect(noProjectsForm.getByText(
+    /No active project is available for a material request\./
+  )).toBeVisible();
+  await expect(noProjectsForm.getByRole('link', { name: 'Review projects' })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(noProjectsForm.getByText(
+    /No active project is available for a material request\./
+  )).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await noProjectsForm.getByLabel('Search eligible projects').fill('NO-SUCH-ACTIVE-PROJECT');
+  await expect(noProjectsForm.getByText(
+    /No active project matches “NO-SUCH-ACTIVE-PROJECT”\./
+  )).toBeVisible();
+  await noProjectsForm.getByRole('button', { name: 'Clear project search' }).click();
+  await expect(noProjectsForm.getByText(
+    /No active project is available for a material request\./
+  )).toBeVisible();
+
+  const managerContext = await browser.newContext();
+  try {
+    const managerPage = await managerContext.newPage();
+    await managerPage.route('**/api/v1/inventory/request-projects**', (route) =>
+      route.fulfill({ status: 200, json: { items: [], total: 0 } })
+    );
+    await managerPage.route('**/api/v1/inventory/locations**', (route) =>
+      route.fulfill({ status: 200, json: [] })
+    );
+    await managerPage.route(/\/api\/v1\/inventory\/items(?:\?.*)?$/, (route) =>
+      route.fulfill({ status: 200, headers: { 'X-Total-Count': '0' }, json: [] })
+    );
+    await signIn(managerPage, director);
+    await managerPage.getByRole('link', { name: 'Materials', exact: true }).click();
+    const managerForm = managerPage.locator('form').filter({ hasText: 'Search eligible projects' });
+    await expect(managerForm.getByRole('link', { name: 'Review projects' })).toHaveAttribute(
+      'href', '/projects'
+    );
+    const setupLink = managerForm.getByRole('link', { name: 'Open inventory setup' });
+    await expect(setupLink).toHaveAttribute('href', '/materials#inventory-setup');
+    await managerPage.setViewportSize({ width: 390, height: 844 });
+    await expect(setupLink).toBeVisible();
+    expect(await managerPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await setupLink.click();
+    await expect(managerPage).toHaveURL(/\/materials#inventory-setup$/);
+    await expect(managerPage.locator('#inventory-setup')).toBeInViewport();
+  } finally {
+    await managerContext.close();
+  }
 });
 
 test('supervisors navigate to supervisor updates via report-options including mobile navigation', async ({

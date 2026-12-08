@@ -7,6 +7,7 @@ import os
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import cast
 from uuid import UUID
 
 import redis.asyncio as redis
@@ -30,6 +31,8 @@ from app.schemas.support_oversight import (
     SupportBackupReceiptSummary,
     SupportBackupsMonitorRead,
     SupportConfigStatusRead,
+    SupportFailureModule,
+    SupportFailurePattern,
     SupportIncidentsQuery,
     SupportIncidentsSummaryRead,
     SupportJobEventSummary,
@@ -89,6 +92,36 @@ _JOB_ACTION_MAP: dict[str, str] = {
 _BACKUP_SET_MAX_AGE = timedelta(hours=48)
 _RESTORE_DRILL_MAX_AGE = timedelta(days=30)
 _GIT_SHA_RE = re.compile(r"^[a-f0-9]{40}$")
+_SAFE_ERROR_CODE_RE = re.compile(r"^[A-Z0-9_]{1,64}$")
+_INCIDENT_MODULES = {
+    "analytics",
+    "approvals",
+    "audit",
+    "authentication",
+    "dashboard",
+    "documents",
+    "finance",
+    "hr",
+    "imports",
+    "inventory",
+    "logs",
+    "notifications",
+    "photos",
+    "projects",
+    "reports",
+    "supervisor_updates",
+    "super_admin",
+    "support",
+    "suppliers",
+    "users",
+}
+_INCIDENT_MODULE_ALIASES = {
+    "auth": "authentication",
+    "audit-logs": "audit",
+    "log-events": "logs",
+    "super-admin": "super_admin",
+    "supervisor-updates": "supervisor_updates",
+}
 _TLS_CERT_CANDIDATE = Path("/etc/nginx/ssl/support-fullchain.pem")
 
 
@@ -809,6 +842,60 @@ async def read_incidents_summary(
                     source="support_case_requests",
                 )
             )
+        route_module = func.split_part(ActivityLog.endpoint, "/", 4)
+        error_code = func.coalesce(ActivityLog.context_payload["error_code"].astext, "HTTP_ERROR")
+        release_sha = func.coalesce(ActivityLog.context_payload["release_sha"].astext, "unknown")
+        pattern_statement = (
+            select(
+                route_module.label("route_module"),
+                error_code.label("error_code"),
+                ActivityLog.status_code.label("status_code"),
+                release_sha.label("release_sha"),
+                func.count().label("occurrences"),
+                func.max(ActivityLog.created_at).label("latest_at"),
+            )
+            .select_from(ActivityLog)
+            .where(
+                ActivityLog.deleted_at.is_(None),
+                ActivityLog.created_at >= cutoff,
+                ActivityLog.action == "http.request",
+                ActivityLog.endpoint.startswith(f"{get_settings().api_v1_prefix}/"),
+                ActivityLog.status_code >= 400,
+                ActivityLog.status_code < 600,
+            )
+            .group_by(route_module, error_code, ActivityLog.status_code, release_sha)
+            .having(func.count() >= 2)
+            .order_by(func.count().desc(), func.max(ActivityLog.created_at).desc())
+            .limit(50)
+        )
+        if query.case_id is not None:
+            pattern_statement = pattern_statement.join(
+                SupportCaseRequest,
+                SupportCaseRequest.request_id == ActivityLog.request_id,
+            ).where(SupportCaseRequest.case_id == query.case_id)
+        pattern_rows = (await db.execute(pattern_statement)).all()
+        failure_patterns: list[SupportFailurePattern] = []
+        for row in pattern_rows:
+            raw_module = str(row.route_module or "")
+            normalized_module = _INCIDENT_MODULE_ALIASES.get(raw_module, raw_module)
+            module = cast(
+                SupportFailureModule,
+                normalized_module if normalized_module in _INCIDENT_MODULES else "other",
+            )
+            raw_code = str(row.error_code or "")
+            code = raw_code if _SAFE_ERROR_CODE_RE.fullmatch(raw_code) else "HTTP_ERROR"
+            raw_sha = str(row.release_sha or "").strip().lower()
+            sha = raw_sha if _GIT_SHA_RE.fullmatch(raw_sha) else "unknown"
+            failure_patterns.append(
+                SupportFailurePattern(
+                    module=module,
+                    error_code=code,
+                    status_code=int(row.status_code),
+                    release_sha=sha,
+                    occurrences=int(row.occurrences),
+                    latest_at=row.latest_at,
+                )
+            )
         return SupportIncidentsSummaryRead(
             observed_at=now,
             window_hours=query.hours,
@@ -816,6 +903,7 @@ async def read_incidents_summary(
             source_status="operational",
             freshness="current",
             metrics=metrics,
+            failure_patterns=failure_patterns,
         )
 
     def degraded(now: datetime) -> SupportIncidentsSummaryRead:

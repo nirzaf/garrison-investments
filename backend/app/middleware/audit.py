@@ -1,3 +1,5 @@
+import os
+import re
 from uuid import UUID
 
 import structlog
@@ -13,6 +15,9 @@ from app.utils.security import decode_access_token
 logger = structlog.get_logger("app.middleware.audit")
 
 _SKIPPED_PATHS = {"/health", "/health/readiness"}
+_GIT_SHA_RE = re.compile(r"^[a-f0-9]{40}$")
+_SAFE_ERROR_CODE_RE = re.compile(r"^[A-Z0-9_]{1,64}$")
+_SAFE_ROUTE_TEMPLATE_RE = re.compile(r"^[/A-Za-z0-9_{}.-]{1,255}$")
 
 
 def _client_ip(request: Request) -> str | None:
@@ -58,6 +63,25 @@ async def audit_authenticated_request(request: Request, response: Response) -> N
         if response.status_code >= 400
         else "INFO"
     )
+    route_context = request.scope.get("fastapi", {}).get("effective_route_context")
+    route_context = route_context or request.scope.get("route")
+    route_template = getattr(route_context, "path", "unmatched")
+    if not isinstance(route_template, str) or not _SAFE_ROUTE_TEMPLATE_RE.fullmatch(route_template):
+        route_template = "unmatched"
+    diagnostic_fields: dict[str, str] = {}
+    if response.status_code >= 400:
+        raw_code = getattr(request.state, "diagnostic_error_code", None)
+        raw_sha = str(getattr(request.state, "diagnostic_release_sha", "")).strip().lower()
+        if not _GIT_SHA_RE.fullmatch(raw_sha):
+            raw_sha = os.environ.get("APP_COMMIT_SHA", "").strip().lower()
+        diagnostic_fields = {
+            "error_code": (
+                raw_code if isinstance(raw_code, str) and _SAFE_ERROR_CODE_RE.fullmatch(raw_code)
+                else "HTTP_ERROR"
+            ),
+            "route_template": route_template,
+            "release_sha": raw_sha if _GIT_SHA_RE.fullmatch(raw_sha) else "unknown",
+        }
 
     try:
         async with AsyncSessionLocal() as session:
@@ -79,6 +103,7 @@ async def audit_authenticated_request(request: Request, response: Response) -> N
                     "status_code": response.status_code,
                     "request_id": getattr(request.state, "request_id", None),
                     "session_id": getattr(request.state, "session_id", None),
+                    **diagnostic_fields,
                 },
             )
             await session.commit()

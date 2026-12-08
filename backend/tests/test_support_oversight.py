@@ -180,7 +180,7 @@ async def _seed_domain_data(operator_id: UUID) -> dict[str, str]:
         loc = StorageLocation(
             name="Main Site Store",
             code=f"LOC-{uuid4().hex[:4]}",
-            location_type="site",
+            location_type="project_site",
             project_id=p_in_case.id,
             is_active=True,
         )
@@ -314,6 +314,43 @@ async def _seed_domain_data(operator_id: UUID) -> dict[str, str]:
                 comments="Secret stack detail",
             )
         )
+        for release_sha in ("a" * 40, "a" * 40, "b" * 40):
+            session.add(
+                ActivityLog(
+                    request_id=uuid4().hex,
+                    action="http.request",
+                    event_type="api_request",
+                    severity="WARNING",
+                    entity_type="request",
+                    endpoint=f"/api/v1/inventory/catalogue/items/{uuid4()}",
+                    http_method="PUT",
+                    status_code=409,
+                    comments="SYNTHETIC_PRIVATE_DIAGNOSTIC_SENTINEL",
+                    context_payload={
+                        "error_code": "INVENTORY_ITEM_REVISION_CONFLICT",
+                        "route_template": "/api/v1/inventory/catalogue/items/{item_id}",
+                        "release_sha": release_sha,
+                    },
+                )
+            )
+        for _ in range(2):
+            session.add(
+                ActivityLog(
+                    request_id=uuid4().hex,
+                    action="http.request",
+                    event_type="api_request",
+                    severity="ERROR",
+                    entity_type="request",
+                    endpoint=f"/api/v1/inventory/catalogue/items/{uuid4()}",
+                    http_method="PUT",
+                    status_code=500,
+                    comments="SENSITIVE-ERROR-VALUE-SENTINEL",
+                    context_payload={
+                        "error_code": "SENSITIVE ERROR: VALUE",
+                        "release_sha": "SENSITIVE-RELEASE-SENTINEL",
+                    },
+                )
+            )
         session.add(
             ActivityLog(
                 request_id=uuid4().hex,
@@ -600,7 +637,31 @@ async def test_oversight_authorization_suppression_redaction_and_degraded_fallba
         assert inc.status_code == 200
         inc_metrics = {m["key"]: m for m in inc.json()["metrics"]}
         assert inc_metrics["case_linked_error_events"]["value"] == 1
+        assert inc.json()["failure_patterns"] == []
         assert "Secret stack detail" not in inc.text
+
+        company_inc = await actor.get(f"{API}/incidents/summary")
+        assert company_inc.status_code == 200
+        patterns = company_inc.json()["failure_patterns"]
+        inventory_patterns = [
+            row
+            for row in patterns
+            if row["module"] == "inventory"
+            and row["error_code"] == "INVENTORY_ITEM_REVISION_CONFLICT"
+        ]
+        assert len(inventory_patterns) == 1
+        assert inventory_patterns[0]["error_code"] == "INVENTORY_ITEM_REVISION_CONFLICT"
+        assert inventory_patterns[0]["status_code"] == 409
+        assert inventory_patterns[0]["release_sha"] == "a" * 40
+        assert inventory_patterns[0]["occurrences"] == 2
+        assert "SYNTHETIC_PRIVATE_DIAGNOSTIC_SENTINEL" not in company_inc.text
+        assert "SENSITIVE-ERROR-VALUE-SENTINEL" not in company_inc.text
+        assert "SENSITIVE-RELEASE-SENTINEL" not in company_inc.text
+        assert "/api/v1/inventory/catalogue/items/" not in company_inc.text
+        sanitized_patterns = [row for row in patterns if row["error_code"] == "HTTP_ERROR"]
+        assert len(sanitized_patterns) == 1
+        assert sanitized_patterns[0]["release_sha"] == "unknown"
+        assert sanitized_patterns[0]["occurrences"] == 2
 
         # 7. Simulated DB timeout inside oversight read returns explicit unavailable state
         from app.services import support_overview as so
@@ -1478,7 +1539,7 @@ async def test_material_request_and_approval_oversight_reconciliation() -> None:
             loc = StorageLocation(
                 name=f"MR Store {suffix}",
                 code=f"MRS-{suffix}",
-                location_type="site",
+                location_type="project_site",
                 project_id=proj.id,
                 is_active=True,
             )

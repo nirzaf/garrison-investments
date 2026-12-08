@@ -258,8 +258,12 @@ current portal role. [Permission definitions and grants](../backend/app/utils/pe
   revoked-project locations remain hidden. Stock and PDF reads keep their
   project-scoped location check.
   Item options come from the active inventory catalogue and retain existing cost
-  masking. If no active location or item is configured, an inventory manager must
-  maintain that master data; this does not grant QS inventory-management access.
+  masking. The Materials form explains when no active project matches, when a
+  project has no active source location, or when the active catalogue has no items.
+  It offers project and inventory setup links only to actors with the corresponding
+  current management permissions. If no active location or item is configured, an
+  inventory manager must maintain that master data; this does not grant QS
+  inventory-management access.
   [Inventory routes](../backend/app/api/v1/inventory.py) · [Inventory service](../backend/app/services/inventory_service.py)
 - Inventory Catalogue Manager receives only `inventory:catalogue:read` and
   `inventory:catalogue:manage`. Its dedicated catalogue route supports item

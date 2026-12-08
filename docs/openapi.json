@@ -37496,6 +37496,74 @@
         "title": "SupportEvidenceProofOptions",
         "type": "object"
       },
+      "SupportFailurePattern": {
+        "additionalProperties": false,
+        "properties": {
+          "error_code": {
+            "pattern": "^[A-Z0-9_]{1,64}$",
+            "title": "Error Code",
+            "type": "string"
+          },
+          "latest_at": {
+            "format": "date-time",
+            "title": "Latest At",
+            "type": "string"
+          },
+          "module": {
+            "enum": [
+              "analytics",
+              "approvals",
+              "audit",
+              "authentication",
+              "dashboard",
+              "documents",
+              "finance",
+              "hr",
+              "imports",
+              "inventory",
+              "logs",
+              "notifications",
+              "other",
+              "photos",
+              "projects",
+              "reports",
+              "supervisor_updates",
+              "super_admin",
+              "support",
+              "suppliers",
+              "users"
+            ],
+            "title": "Module",
+            "type": "string"
+          },
+          "occurrences": {
+            "minimum": 2.0,
+            "title": "Occurrences",
+            "type": "integer"
+          },
+          "release_sha": {
+            "pattern": "^(?:[a-f0-9]{40}|unknown)$",
+            "title": "Release Sha",
+            "type": "string"
+          },
+          "status_code": {
+            "maximum": 599.0,
+            "minimum": 400.0,
+            "title": "Status Code",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "module",
+          "error_code",
+          "status_code",
+          "release_sha",
+          "occurrences",
+          "latest_at"
+        ],
+        "title": "SupportFailurePattern",
+        "type": "object"
+      },
       "SupportFeatureAvailability": {
         "properties": {
           "enabled": {
@@ -37660,6 +37728,13 @@
       "SupportIncidentsSummaryRead": {
         "additionalProperties": false,
         "properties": {
+          "failure_patterns": {
+            "items": {
+              "$ref": "#/components/schemas/SupportFailurePattern"
+            },
+            "title": "Failure Patterns",
+            "type": "array"
+          },
           "freshness": {
             "enum": [
               "current",
