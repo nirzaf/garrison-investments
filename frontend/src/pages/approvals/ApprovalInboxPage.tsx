@@ -1,4 +1,3 @@
-import { isAxiosError } from 'axios';
 import { AlertTriangle, Check, Forward, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -13,7 +12,7 @@ import {
   type ApprovalDelegate,
   type ApprovalRecord
 } from '../../api/approvals';
-import { formatApiError } from '../../api/errors';
+import { formatApiError, normalizeApiError } from '../../api/errors';
 import {
   approveDailyReport,
   getDailyReport,
@@ -92,6 +91,7 @@ export function ApprovalInboxPage() {
   const requestVersion = useRef(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorReportId, setErrorReportId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const approvalRefs = useRef<Record<string, HTMLElement | null>>({});
   const reportRefs = useRef<Record<string, HTMLElement | null>>({});
@@ -169,6 +169,7 @@ export function ApprovalInboxPage() {
     const version = ++requestVersion.current;
     setIsLoading(true);
     setError(null);
+    setErrorReportId(null);
     try {
       if (tab === 'reports' && canApprove) {
         const response = await listDailyReports({ status: 'submitted' });
@@ -232,22 +233,20 @@ export function ApprovalInboxPage() {
     element?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, [focusedReportId, reports, tab]);
 
-  async function showDecisionError(cause: unknown, fallback: string) {
+  async function showDecisionError(cause: unknown, fallback: string, reportId?: string) {
     const detail = formatApiError(cause, fallback);
-    if (isAxiosError(cause) && cause.response?.status === 409) {
+    const code = normalizeApiError(cause, fallback).code;
+    if (code === 'SUBMISSION_REVISION_CONFLICT' || code === 'APPROVAL_FINAL' ||
+        code === 'DAILY_REPORT_NOT_SUBMITTED') {
       await loadReports();
-      setError((current) =>
-        ['The approval changed while this page was open.', detail, current]
-          .filter(Boolean)
-          .join(' ')
-      );
-      return;
     }
     setError(detail);
+    setErrorReportId(code === 'DAILY_REPORT_MATERIAL_CONSUMPTION_FAILED' ? reportId ?? null : null);
   }
 
   async function approve(report: DailyReportRecord) {
     setError(null);
+    setErrorReportId(null);
     setNotice(null);
     if (!targetCoveredByReport[report.id]) {
       setError('Confirm that the report target was covered before approval.');
@@ -262,12 +261,13 @@ export function ApprovalInboxPage() {
       setNotice(`Approved ${updated.report_number}.`);
       await loadReports();
     } catch (cause) {
-      await showDecisionError(cause, 'Unable to approve the report.');
+      await showDecisionError(cause, 'Unable to approve the report.', report.id);
     }
   }
 
   async function reject(report: DailyReportRecord) {
     setError(null);
+    setErrorReportId(null);
     setNotice(null);
     const comments = commentsByReport[report.id]?.trim();
     if (!comments) {
@@ -279,12 +279,13 @@ export function ApprovalInboxPage() {
       setNotice('Report rejected and returned to draft.');
       await loadReports();
     } catch (cause) {
-      await showDecisionError(cause, 'Unable to reject the report.');
+      await showDecisionError(cause, 'Unable to reject the report.', report.id);
     }
   }
 
   async function approveWorkflow(approval: ApprovalRecord) {
     setError(null);
+    setErrorReportId(null);
     setNotice(null);
     try {
       await approveGenericApproval(
@@ -299,6 +300,7 @@ export function ApprovalInboxPage() {
 
   async function rejectWorkflow(approval: ApprovalRecord, returnForCorrection = false) {
     setError(null);
+    setErrorReportId(null);
     setNotice(null);
     const comments = commentsByApproval[approval.id]?.trim();
     if (!comments) {
@@ -318,6 +320,7 @@ export function ApprovalInboxPage() {
 
   async function delegateWorkflow(approval: ApprovalRecord) {
     setError(null);
+    setErrorReportId(null);
     setNotice(null);
     const payload = delegateByApproval[approval.id];
     if (!payload?.delegated_to_id.trim() || !payload.reason.trim()) {
@@ -468,7 +471,9 @@ export function ApprovalInboxPage() {
           role="alert"
         >
           <AlertTriangle className="h-4 w-4" />
-          <span>{error}</span>
+          <span>{error}{errorReportId && (
+            <> <Link className="font-semibold underline" to={`/reports/daily?reportId=${encodeURIComponent(errorReportId)}`}>Open the report</Link> to review the affected material lines.</>
+          )}</span>
         </div>
       ) : null}
 

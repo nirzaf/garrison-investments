@@ -9,6 +9,8 @@ export type NormalizedApiError = ErrorGuidance & {
   status?: number;
   retryAfter?: number;
   retryAfterTooLong?: boolean;
+  requestId?: string;
+  supportReference?: string;
   cancelled?: boolean;
 };
 
@@ -87,6 +89,201 @@ const guidance: Record<string, ErrorGuidance> = {
     reason: 'The saved report has a newer revision.',
     resolution: 'Review the saved report before submitting any changes.'
   },
+  DAILY_REPORT_REVISION_REQUIRED: {
+    message: 'The report was not saved.',
+    reason: 'The server needs the revision currently saved for this report.',
+    resolution: 'Reload the report and save your changes from the current version.'
+  },
+  DAILY_REPORT_APPROVED_LOCKED: {
+    message: 'The approved report was not changed.',
+    reason: 'Approved reports are locked.',
+    resolution: 'Contact the report owner or an authorized director if a correction is needed.'
+  },
+  DAILY_REPORT_SUBMITTED_LOCKED: {
+    message: 'The submitted report was not changed.',
+    reason: 'Submitted reports are locked while they are under review.',
+    resolution: 'Ask an eligible reviewer to return the report for correction.'
+  },
+  DAILY_REPORT_LOCKED: {
+    message: 'The report was not submitted.',
+    reason: 'Only draft or returned reports can be submitted.',
+    resolution: 'Refresh the report and check its current status.'
+  },
+  DAILY_REPORT_NOT_SUBMITTED: {
+    message: 'The report decision was not recorded.',
+    reason: 'Only a currently submitted report can be approved or rejected.',
+    resolution: 'Refresh the report list and review its current status.'
+  },
+  DAILY_REPORT_TARGET_CONFIRMATION_REQUIRED: {
+    message: 'The report was not approved.',
+    reason: 'The required target coverage confirmation was not recorded.',
+    resolution: 'Confirm the report target was covered, then submit the approval again.'
+  },
+  DAILY_REPORT_REJECTION_REASON_REQUIRED: {
+    message: 'The report was not rejected.',
+    reason: 'A reason is required for this decision.',
+    resolution: 'Enter the reason in the report review form and submit again.'
+  },
+  DAILY_REPORT_NUMBER_CONFLICT: {
+    message: 'The report was not saved.',
+    reason: 'A report already uses the number assigned for this project and date.',
+    resolution: 'Refresh the report register and contact support if the duplicate remains.'
+  },
+  DAILY_REPORT_PAST_DATE_UNSUPPORTED: {
+    message: 'The report was not saved.',
+    reason: 'This workflow does not accept past-dated daily reports.',
+    resolution: 'Choose a supported report date or contact the report owner.'
+  },
+  DAILY_REPORT_ENGINEER_REQUIRED: {
+    message: 'The report was not saved.',
+    reason: 'This account cannot author official daily reports.',
+    resolution: 'Use the report workflow available to your role or contact a project director.'
+  },
+  DAILY_REPORT_FORBIDDEN: {
+    message: 'The report was not opened.',
+    reason: 'Your current report access does not allow this request.',
+    resolution: 'Return to reports you can access or contact the project owner.'
+  },
+  DAILY_REPORT_OVERRIDE_FORBIDDEN: {
+    message: 'The report override was not applied.',
+    reason: 'Overrides are not available under the current role policy.',
+    resolution: 'Use the normal review workflow or contact an authorized director.'
+  },
+  DAILY_REPORT_MATERIAL_CONSUMPTION_FAILED: {
+    message: 'Report approval was not recorded.',
+    reason: 'One or more material lines could not be matched to the catalogue or available project stock.',
+    resolution: 'Ask the report author to correct the listed lines and resubmit. For a catalogue or stock issue, contact the catalogue manager or inventory team.'
+  },
+  INVALID_SUPERVISOR_UPDATE_REFERENCE: {
+    message: 'The report was not saved.',
+    reason: 'A linked supervisor update reference is invalid.',
+    resolution: 'Remove the unavailable update and select a current update from this project.'
+  },
+  SUPERVISOR_UPDATE_PROJECT_MISMATCH: {
+    message: 'The report was not saved.',
+    reason: 'A selected supervisor update belongs to another project.',
+    resolution: 'Select updates from the report’s project only.'
+  },
+  SUPERVISOR_UPDATE_ALREADY_VERIFIED: {
+    message: 'The report was not saved.',
+    reason: 'This update is already retained on another report.',
+    resolution: 'Choose the latest eligible update that is not already linked.'
+  },
+  SUPERVISOR_CORRECTION_REPORT_LINK_FORBIDDEN: {
+    message: 'The report was not saved.',
+    reason: 'Only the latest confirmed correction in an unlinked progress chain can be selected.',
+    resolution: 'Refresh supervisor updates and select the latest eligible correction.'
+  },
+  SUPERVISOR_UPDATE_VERIFICATION_LOCKED: {
+    message: 'The report was not changed.',
+    reason: 'Verified supervisor evidence and its project are locked on this report.',
+    resolution: 'Keep the verified evidence linked or contact the report owner.'
+  },
+  SUPERVISOR_UPDATE_LOCKED: {
+    message: 'The supervisor update was not changed.',
+    reason: 'This update is locked in its current workflow state.',
+    resolution: 'Refresh the update and use an available action.'
+  },
+  SUPERVISOR_UPDATE_FORBIDDEN: {
+    message: 'The supervisor update was not opened.',
+    reason: 'Your current project or review access does not allow this request.',
+    resolution: 'Return to updates available to your account or contact the project owner.'
+  },
+  SUPERVISOR_EVIDENCE_PROJECT_LOCKED: {
+    message: 'The supervisor evidence was not changed.',
+    reason: 'The project is locked for this evidence action.',
+    resolution: 'Refresh the project and check its current status.'
+  },
+  SUPERVISOR_REVIEW_STAGE_INVALID: {
+    message: 'The review was not recorded.',
+    reason: 'This review stage is not currently available.',
+    resolution: 'Refresh the update and continue with the active review stage.'
+  },
+  SITE_UPDATE_REVISION_CONFLICT: {
+    message: 'The supervisor update changed.',
+    reason: 'A newer revision was saved while it was open.',
+    resolution: 'Reload the update and review the current details before deciding.'
+  },
+  SUBMISSION_REVISION_CONFLICT: {
+    message: 'The action was not recorded because this submission changed since you opened it.',
+    reason: 'The submitted revision no longer matches the version open in this page.',
+    resolution: 'Refresh the submission and review its current details before continuing.'
+  },
+  APPROVAL_FINAL: {
+    message: 'The decision was not recorded.',
+    reason: 'This approval already has a final outcome.',
+    resolution: 'Refresh the inbox to see the recorded outcome.'
+  },
+  APPROVAL_FORBIDDEN: {
+    message: 'The approval action was not recorded.',
+    reason: 'Your account is not the eligible reviewer for this step.',
+    resolution: 'Leave the item for its assigned reviewer or contact the workflow owner.'
+  },
+  APPROVAL_REQUIRES_OWNING_WORKFLOW: {
+    message: 'The approval action was not recorded.',
+    reason: 'This record must be decided in its own workflow.',
+    resolution: 'Open the owning report or document workflow and use its review action.'
+  },
+  APPROVAL_ALREADY_OPEN: {
+    message: 'A second approval was not created.',
+    reason: 'An approval workflow is already open for this request.',
+    resolution: 'Refresh the approval inbox and continue with the existing workflow.'
+  },
+  APPROVAL_ALREADY_PENDING: {
+    message: 'A second approval was not created.',
+    reason: 'This request already has a pending approval.',
+    resolution: 'Refresh the approval inbox and open the pending review.'
+  },
+  APPROVER_NOT_CONFIGURED: {
+    message: 'The approval was not submitted.',
+    reason: 'No active eligible reviewer is configured for this step.',
+    resolution: 'Contact the workflow owner to restore the approved reviewer assignment.'
+  },
+  REQUEST_STATUS_INVALID: {
+    message: 'The request action was not recorded.',
+    reason: 'The requested action is not available in this workflow state or review stage.',
+    resolution: 'Refresh the request and use an action shown for its current stage.'
+  },
+  REJECTION_REASON_REQUIRED: {
+    message: 'The rejection was not recorded.',
+    reason: 'A reason is required for this decision.',
+    resolution: 'Enter a reason and submit the decision again.'
+  },
+  INVALID_BOX: {
+    message: 'The approval list was not opened.',
+    reason: 'The selected approval box is not recognized.',
+    resolution: 'Choose an available approval view.'
+  },
+  APPROVAL_STATUS_FILTER_CONFLICT: {
+    message: 'The approval list was not loaded.',
+    reason: 'The requested status filter is not compatible with this view.',
+    resolution: 'Choose a status filter available in this approval box.'
+  },
+  APPROVAL_TYPE_FORBIDDEN: {
+    message: 'The approval was not created.',
+    reason: 'This approval type is not available through this action.',
+    resolution: 'Start the request in its owning workflow.'
+  },
+  DELEGATION_TO_SELF_FORBIDDEN: {
+    message: 'The approval was not delegated.',
+    reason: 'An approver cannot delegate a request to themselves.',
+    resolution: 'Choose an eligible independent reviewer.'
+  },
+  DELEGATION_TO_SUBMITTER_FORBIDDEN: {
+    message: 'The approval was not delegated.',
+    reason: 'The request creator or submitter cannot approve their own request.',
+    resolution: 'Choose an eligible independent reviewer.'
+  },
+  DELEGATION_ROLE_FORBIDDEN: {
+    message: 'The approval was not delegated.',
+    reason: 'The selected person is not eligible for this approval step.',
+    resolution: 'Choose a reviewer with the required role who is independent of earlier decisions.'
+  },
+  DELEGATION_PROJECT_FORBIDDEN: {
+    message: 'The approval was not delegated.',
+    reason: 'The selected reviewer is not eligible for this project.',
+    resolution: 'Choose an authorized reviewer assigned to the project.'
+  },
   VALIDATION_ERROR: {
     message: 'Check the highlighted fields.',
     reason: 'Some request fields are missing or invalid.',
@@ -101,6 +298,326 @@ const guidance: Record<string, ErrorGuidance> = {
     message: 'This record changed.',
     reason: 'The project was updated after you opened it.',
     resolution: 'Compare the saved details with your changes before trying again.'
+  },
+  PROJECT_CONFLICT: {
+    message: 'The project or BOQ item was not saved.',
+    reason: 'Its project code or BOQ item code conflicts with an existing record.',
+    resolution: 'Check the current register and use an unused code.'
+  },
+  PROJECT_MEMBER_EXISTS: {
+    message: 'The team member was not added.',
+    reason: 'This person already has active access to the project.',
+    resolution: 'Refresh the team list and confirm the existing assignment.'
+  },
+  PROJECT_MEMBER_NOT_FOUND: {
+    message: 'The team change was not applied.',
+    reason: 'This membership is no longer active or available.',
+    resolution: 'Refresh the team list and review the current assignments.'
+  },
+  USER_INACTIVE: {
+    message: 'The account action was not completed.',
+    reason: 'Inactive accounts cannot be assigned to projects or receive recovery codes.',
+    resolution: 'Ask an authorized administrator to review the account before continuing.'
+  },
+  INVENTORY_ITEM_CODE_CONFLICT: {
+    message: 'The inventory item was not saved.',
+    reason: 'Another active catalogue item already uses this code.',
+    resolution: 'Choose an unused item code and save again.'
+  },
+  ITEM_CODE_REQUIRED: {
+    message: 'The inventory item was not saved.',
+    reason: 'This item type requires a material code.',
+    resolution: 'Enter a unique code and save again.'
+  },
+  INVENTORY_ITEM_IN_USE: {
+    message: 'The catalogue change was not applied.',
+    reason: 'This item has inventory history or activity that must be retained.',
+    resolution: 'Keep the historical item and deactivate it if it should no longer be selected.'
+  },
+  INVENTORY_ITEM_REVISION_CONFLICT: {
+    message: 'The inventory item changed.',
+    reason: 'A newer catalogue revision was saved while it was open.',
+    resolution: 'Refresh the item and review its current details before saving again.'
+  },
+  ITEM_INACTIVE: {
+    message: 'The material request was not saved.',
+    reason: 'The selected catalogue item is inactive.',
+    resolution: 'Choose an active item or ask the catalogue manager about its status.'
+  },
+  REQUEST_CREATE_FORBIDDEN: {
+    message: 'The material request was not created.',
+    reason: 'Your current role cannot submit this request.',
+    resolution: 'Use an available workflow or contact the project owner.'
+  },
+  REQUEST_REVISION_CONFLICT: {
+    message: 'The material request changed.',
+    reason: 'A newer request revision was saved while it was open.',
+    resolution: 'Reload the request and review the latest details before continuing.'
+  },
+  REQUEST_PROJECT_INVALID: {
+    message: 'The material request was not saved.',
+    reason: 'A correction must remain on the request’s original project.',
+    resolution: 'Restore the original project and submit the correction again.'
+  },
+  REQUEST_HAS_STOCK_ACTIVITY: {
+    message: 'The material request was not changed.',
+    reason: 'Stock has already been reserved or issued against it.',
+    resolution: 'Keep the recorded stock activity and contact the inventory team if it needs review.'
+  },
+  REQUEST_QUANTITY_UNAVAILABLE: {
+    message: 'The selected material quantity was not issued.',
+    reason: 'The quantity exceeds the request line or available stock.',
+    resolution: 'Refresh the request and ask inventory staff to verify the available quantity.'
+  },
+  REQUEST_LINE_INVALID: {
+    message: 'The material request was not updated.',
+    reason: 'A selected line is not part of this request.',
+    resolution: 'Refresh the request and select one of its current lines.'
+  },
+  MATERIAL_REQUEST_AMOUNT_TOO_LARGE: {
+    message: 'The material request was not saved.',
+    reason: 'The request exceeds the configured submission limit.',
+    resolution: 'Review the request with its authorized approver before submitting again.'
+  },
+  MATERIAL_APPROVALS_REQUIRED: {
+    message: 'The material request was not processed.',
+    reason: 'Not every required reviewer has recorded a decision for this submission.',
+    resolution: 'Refresh the approval stages and wait for the remaining eligible reviewers.'
+  },
+  MATERIAL_REQUEST_WORKFLOW_REQUIRED: {
+    message: 'The stock action was not recorded.',
+    reason: 'This request must use its approved material workflow.',
+    resolution: 'Open the material request and follow its current approval and fulfillment actions.'
+  },
+  TRANSFER_SAME_LOCATION: {
+    message: 'The transfer was not created.',
+    reason: 'The source and destination are the same location.',
+    resolution: 'Choose a different destination location.'
+  },
+  IMPORT_FILE_TOO_LARGE: {
+    message: 'The import was not processed.',
+    reason: 'The file or row count exceeds the import limit.',
+    resolution: 'Use a smaller file or split the import into supported batches.'
+  },
+  IMPORT_INVALID_CSV: {
+    message: 'The import was not processed.',
+    reason: 'The CSV file is not valid UTF-8 CSV data.',
+    resolution: 'Export a well-formed CSV using the selected template and upload it again.'
+  },
+  IMPORT_INVALID_XLSX: {
+    message: 'The import was not processed.',
+    reason: 'The spreadsheet could not be read as a valid workbook.',
+    resolution: 'Save a well-formed XLSX workbook from the selected template and upload it again.'
+  },
+  IMPORT_SHEET_NOT_FOUND: {
+    message: 'The import was not processed.',
+    reason: 'The workbook has no readable worksheet.',
+    resolution: 'Add the template worksheet and upload the workbook again.'
+  },
+  IMPORT_SHARED_STRING_INVALID: {
+    message: 'The import was not processed.',
+    reason: 'The workbook contains a cell reference the importer cannot read.',
+    resolution: 'Open and resave the workbook with a spreadsheet application, then upload it again.'
+  },
+  IMPORT_BATCH_NOT_ELIGIBLE: {
+    message: 'The import batch was not run.',
+    reason: 'The batch is no longer in a state that can be processed.',
+    resolution: 'Refresh the import list and review the batch status.'
+  },
+  IMPORT_REPLAY_CONFLICT: {
+    message: 'The import was not repeated.',
+    reason: 'This request key was already used for a different file or template.',
+    resolution: 'Review the import history and start a new import for the corrected file.'
+  },
+  IMPORT_SCOPE_FORBIDDEN: {
+    message: 'The import was not processed.',
+    reason: 'This import type is restricted to an authorized company-level role.',
+    resolution: 'Use an import type available to your role or contact an authorized director.'
+  },
+  IMPORT_ACTOR_ACCESS_REVOKED: {
+    message: 'The import was not processed.',
+    reason: 'Your import access changed while the batch was being prepared.',
+    resolution: 'Refresh your session and confirm your current access before starting another import.'
+  },
+  IMPORT_ACTOR_UNAVAILABLE: {
+    message: 'The queued import was not processed.',
+    reason: 'The account that submitted it is no longer active.',
+    resolution: 'Ask an authorized administrator to confirm the account before starting another import.'
+  },
+  IMPORT_PAYLOAD_UNAVAILABLE: {
+    message: 'The queued import was not processed.',
+    reason: 'The protected upload could not be read for processing.',
+    resolution: 'Contact support with the batch reference before starting another import.'
+  },
+  IMPORT_PAYLOAD_CHECKSUM_MISMATCH: {
+    message: 'The queued import was not processed.',
+    reason: 'The saved upload did not pass its integrity check.',
+    resolution: 'Contact support with the batch reference before starting another import.'
+  },
+  IMPORT_EXECUTION_FAILED: {
+    message: 'The queued import did not complete.',
+    reason: 'The processing service could not finish this batch.',
+    resolution: 'Check the batch status and contact support with its reference before retrying.'
+  },
+  IMPORT_UNKNOWN: {
+    message: 'The import was not processed.',
+    reason: 'The selected template is not available.',
+    resolution: 'Choose a template shown in the import page.'
+  },
+  USER_ROLE_ASSIGNMENT_FORBIDDEN: {
+    message: 'The user import was not completed.',
+    reason: 'Your role cannot assign one or more requested roles.',
+    resolution: 'Correct the role assignments or ask an authorized administrator to review them.'
+  },
+  UPLOAD_BATCH_TOO_LARGE: {
+    message: 'The files were not uploaded.',
+    reason: 'A batch can contain at most 100 files and 60 MiB in total.',
+    resolution: 'Upload a smaller group of files.'
+  },
+  FILE_TOO_LARGE: {
+    message: 'The file was not uploaded.',
+    reason: 'The file exceeds this upload’s size limit.',
+    resolution: 'Choose a smaller file.'
+  },
+  FILE_STORAGE_UNAVAILABLE: {
+    message: 'The file request did not complete.',
+    reason: 'File storage is temporarily unavailable.',
+    resolution: 'Check the record and contact support if the problem continues; verify its state before retrying.'
+  },
+  BLOCKED_FILE_TYPE: {
+    message: 'The file was not uploaded.',
+    reason: 'This file extension is blocked.',
+    resolution: 'Choose a supported evidence file.'
+  },
+  UNSUPPORTED_PHOTO_TYPE: {
+    message: 'The photo was not uploaded.',
+    reason: 'This image format is not supported for photos.',
+    resolution: 'Choose a supported photo file whose contents match its file type.'
+  },
+  UNSUPPORTED_ATTACHMENT_TYPE: {
+    message: 'The attachment was not uploaded.',
+    reason: 'This format is not supported for attachments.',
+    resolution: 'Choose a PDF, JPEG, or PNG file.'
+  },
+  UNSUPPORTED_FILE_TYPE: {
+    message: 'The file was not uploaded.',
+    reason: 'The file contents do not match a supported format.',
+    resolution: 'Choose a valid file in a supported format.'
+  },
+  INVALID_IMAGE: {
+    message: 'The photo was not uploaded.',
+    reason: 'The image data could not be read.',
+    resolution: 'Open the image and export a new JPEG or PNG copy before uploading.'
+  },
+  PHOTO_UPLOAD_LOCKED: {
+    message: 'The file was not uploaded.',
+    reason: 'Evidence can only be added to an editable draft.',
+    resolution: 'Refresh the report and check its current status.'
+  },
+  REPORT_PHOTO_LIMIT_REACHED: {
+    message: 'The photo was not uploaded.',
+    reason: 'This report already has the maximum five active photos.',
+    resolution: 'Keep the existing photos or ask an authorized reviewer to remove an eligible one.'
+  },
+  PHOTO_SAVE_FAILED: {
+    message: 'The file was not confirmed as uploaded.',
+    reason: 'The storage service could not finish saving it.',
+    resolution: 'Keep the local file and check the report before explicitly retrying.'
+  },
+  INVALID_FILE_KIND: {
+    message: 'The file was not uploaded.',
+    reason: 'The selected evidence kind is not supported.',
+    resolution: 'Choose Photo or Attachment using the record’s upload control.'
+  },
+  INVALID_ENTITY_TYPE: {
+    message: 'The file was not uploaded.',
+    reason: 'This record type does not accept evidence uploads.',
+    resolution: 'Open the file control on a supported record.'
+  },
+  ENTITY_ID_REQUIRED: {
+    message: 'The file list was not loaded.',
+    reason: 'Recent files must be requested for a specific record.',
+    resolution: 'Open the record before viewing its files.'
+  },
+  INVALID_VERSIONED_UPLOAD: {
+    message: 'The file was not uploaded.',
+    reason: 'This upload requires a single versioned report file and an upload key.',
+    resolution: 'Reopen the report and add the file using its current upload control.'
+  },
+  IDEMPOTENCY_KEY_TOO_LARGE: {
+    message: 'The files were not uploaded.',
+    reason: 'The upload key exceeds the supported length.',
+    resolution: 'Start a new upload from the portal and check the saved attachments before retrying.'
+  },
+  UPLOAD_REPLAY_UNAVAILABLE: {
+    message: 'The upload result could not be confirmed.',
+    reason: 'The earlier upload receipt is not currently available.',
+    resolution: 'Check the record’s files before explicitly retrying with the same selected content.'
+  },
+  EVIDENCE_CLASSIFICATION_INVALID: {
+    message: 'The evidence classification was not saved.',
+    reason: 'The selected classification is not available for this record.',
+    resolution: 'Refresh the record and choose an available classification.'
+  },
+  EVIDENCE_CLASSIFICATION_CONFLICT: {
+    message: 'The evidence classification was not changed.',
+    reason: 'The file’s classification changed while it was open.',
+    resolution: 'Refresh the file details and review its current classification.'
+  },
+  PHOTO_OWNER_FORBIDDEN: {
+    message: 'The file was not uploaded.',
+    reason: 'This record type does not accept evidence uploads.',
+    resolution: 'Open an eligible record and use its evidence controls.'
+  },
+  SELF_APPROVAL_BLOCKED: {
+    message: 'The request was not approved.',
+    reason: 'The requester or subject cannot approve their own request.',
+    resolution: 'Leave the request for an independent authorized reviewer.'
+  },
+  HR_ACCOUNT_IDENTITY_MISMATCH: {
+    message: 'The account was not linked to the employee.',
+    reason: 'The verified work email does not match an active portal account.',
+    resolution: 'Confirm the employee’s verified work email and use the matching active account.'
+  },
+  EMPLOYEE_PROFILE_NOT_LINKED: {
+    message: 'My HR could not load your employee profile.',
+    reason: 'No active employee profile is linked to this account.',
+    resolution: 'Submit an HR access request or ask HR to confirm the account link.'
+  },
+  EMPLOYEE_ALREADY_LINKED: {
+    message: 'The account was not linked.',
+    reason: 'The employee already has a different portal account linked.',
+    resolution: 'Review the existing link through the approved HR access workflow.'
+  },
+  USER_ALREADY_LINKED: {
+    message: 'The access request was not fulfilled.',
+    reason: 'The account is already linked to another employee.',
+    resolution: 'Review the current account link through the approved HR access workflow.'
+  },
+  NO_LINKED_USER: {
+    message: 'The access request was not fulfilled.',
+    reason: 'This account action requires a linked portal user.',
+    resolution: 'Complete the approved account-linking step before fulfilling this request.'
+  },
+  INVALID_ACCESS_ACTION: {
+    message: 'The access request was not fulfilled.',
+    reason: 'This request type cannot use the selected account action.',
+    resolution: 'Refresh the request and use the action available for its type.'
+  },
+  HR_SERVICE_REQUEST_CONFLICT: {
+    message: 'The HR request was not changed.',
+    reason: 'A newer request revision or workflow state was saved.',
+    resolution: 'Refresh the request and review the current owner and status before continuing.'
+  },
+  HR_SERVICE_REQUEST_ASSIGNED_ELSEWHERE: {
+    message: 'The HR decision was not recorded.',
+    reason: 'Another HR user currently owns this action.',
+    resolution: 'Ask the assigned HR user to act or use the existing reassignment workflow.'
+  },
+  INVALID_STATE: {
+    message: 'The request action was not completed.',
+    reason: 'This action is unavailable in the request’s current state.',
+    resolution: 'Refresh the request and use an action currently shown for it.'
   },
   QUOTATION_REVISION_CONFLICT: {
     message: 'This quotation changed. Reload it before saving.',
@@ -117,15 +634,10 @@ const guidance: Record<string, ErrorGuidance> = {
     reason: 'Your current project access does not permit the action.',
     resolution: 'Return to the project register or contact a director.'
   },
-  PROJECT_MEMBER_EXISTS: {
-    message: 'This person is already on the project team.',
-    reason: 'The project already has an active membership for this person.',
-    resolution: 'Refresh the team before making any more changes.'
-  },
-  PROJECT_MEMBER_NOT_FOUND: {
-    message: 'This membership is unavailable.',
-    reason: 'The current project team may have changed.',
-    resolution: 'Refresh the team and review the current members.'
+  EMPLOYEE_NOT_ELIGIBLE_FOR_PROJECT: {
+    message: 'The assignment was not added.',
+    reason: 'This employee is not eligible for the selected project assignment.',
+    resolution: 'Check the employee’s current eligibility and choose an available assignment.'
   },
   PERMISSION_DENIED: {
     message: 'Your account cannot perform this action.',
@@ -210,6 +722,12 @@ const unavailable: ErrorGuidance = {
   resolution: 'Return to the register and check the records you can open.'
 };
 
+const safeWorkflowNotFound = new Set([
+  'IMPORT_UNKNOWN',
+  'PROJECT_MEMBER_NOT_FOUND',
+  'EMPLOYEE_PROFILE_NOT_LINKED'
+]);
+
 const fieldMessages: Record<string, string> = {
   PROJECT_DATE_ORDER: 'End date must be on or after the start date.',
   PROJECT_MILESTONE_DUPLICATE: 'Milestone names must be unique.',
@@ -257,14 +775,38 @@ const legacyMessageCodes = new Set([
 ]);
 
 const consumptionMessages: Record<string, string> = {
-  item_not_found: 'inventory item could not be matched.',
-  item_ambiguous: 'inventory item name or code matches multiple items.',
-  item_not_consumable: 'item is inactive or is not consumable.',
-  unit_mismatch: 'unit does not match the inventory item.',
+  item_not_found: 'does not match an inventory catalogue item.',
+  item_ambiguous: 'matches more than one inventory item.',
+  item_not_consumable: 'is inactive or cannot be consumed.',
+  unit_mismatch: 'uses a different unit than the inventory catalogue.',
   quantity_invalid: 'quantity must be greater than zero.',
-  project_stock_missing: 'no active stock is recorded at this project.',
-  insufficient_project_stock: 'available project stock is insufficient.'
+  project_stock_missing: 'has no active stock recorded for this project.',
+  insufficient_project_stock: 'exceeds the available project stock.'
 };
+
+const materialCatalogueFailures = new Set(['item_not_found', 'item_ambiguous', 'item_not_consumable', 'unit_mismatch']);
+const materialStockFailures = new Set(['project_stock_missing', 'insufficient_project_stock']);
+
+function materialFailureDetails(entries: unknown[]): ErrorGuidance | undefined {
+  const codes = entries.flatMap((entry) => {
+    if (entry === null || typeof entry !== 'object' || !('message' in entry) ||
+        typeof entry.message !== 'string' || !ownValue(consumptionMessages, entry.message)) return [];
+    return [entry.message];
+  });
+  if (!codes.length) return undefined;
+  const needsCatalogue = codes.some((code) => materialCatalogueFailures.has(code));
+  const needsStock = codes.some((code) => materialStockFailures.has(code));
+  const resolution = [
+    needsCatalogue ? 'Use the exact catalogue item and unit, or ask the catalogue manager to correct the item.' : '',
+    needsStock ? 'Ask the inventory team to check active stock for this project.' : '',
+    'Then ask the report author to correct the material lines and resubmit.'
+  ].filter(Boolean).join(' ');
+  return {
+    message: 'Report approval was not recorded.',
+    reason: 'One or more submitted material lines could not be matched to the catalogue or available project stock.',
+    resolution
+  };
+}
 
 function safeLegacyMessage(detail: unknown): string | undefined {
   if (typeof detail !== 'string') return undefined;
@@ -302,6 +844,19 @@ function retryWindow(value: unknown): Pick<NormalizedApiError, 'retryAfter' | 'r
   if (!Number.isFinite(delay)) return {};
   if (delay > MAX_RETRY_AFTER_MS) return { retryAfterTooLong: true };
   return { retryAfter: now + Math.max(0, delay) };
+}
+
+const safeRequestIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+function responseRequestId(error: unknown): string | undefined {
+  if (!isAxiosError(error)) return undefined;
+  const headers = error.response?.headers;
+  const value = typeof headers?.get === 'function'
+    ? headers.get('x-request-id')
+    : headers?.['x-request-id'];
+  return typeof value === 'string' && safeRequestIdPattern.test(value.trim())
+    ? value.trim()
+    : undefined;
 }
 
 function fieldIssue(entry: unknown, code: string | null): ApiFieldIssue[] {
@@ -351,17 +906,36 @@ export function normalizeApiError(error: unknown, fallback: string): NormalizedA
     responseStatus >= 100 && responseStatus <= 599 ? responseStatus : undefined;
   const code = typeof data?.error_code === 'string' && /^[A-Z0-9_ ]{1,80}$/.test(data.error_code)
     ? data.error_code : null;
-  if (status === 404) return { ...normalized, ...unavailable, status, code };
+  const requestId = responseRequestId(error);
+  if (status === 404 && !safeWorkflowNotFound.has(code ?? '')) return {
+    ...normalized,
+    ...unavailable,
+    status,
+    code,
+    ...(requestId ? { requestId, supportReference: requestId } : {})
+  };
   const entries = Array.isArray(data?.errors) ? data.errors
     : Array.isArray(data?.detail) ? data.detail : [];
   const fieldIssues = entries.slice(0, 50).flatMap((entry) => fieldIssue(entry, code));
-  const known = ownValue(guidance, code);
-  const fallbackGuidance = status === 401 ? guidance.AUTH_REQUIRED
+  const materialGuidance = code === 'DAILY_REPORT_MATERIAL_CONSUMPTION_FAILED'
+    ? materialFailureDetails(entries)
+    : undefined;
+  const known = materialGuidance ?? ownValue(guidance, code);
+  const allowedMessage = (!code || legacyMessageCodes.has(code)) ? safeLegacyMessage(data?.detail) : undefined;
+  const mappedFieldMessage = ownValue(fieldMessages, code);
+  const recognizedCause = Boolean(known || mappedFieldMessage || allowedMessage || fieldIssues.length);
+  const fallbackGuidance = recognizedCause ? {
+    ...normalized,
+    resolution: allowedMessage
+      ? 'Review the affected record or field and correct the issue before trying again.'
+      : fieldIssues.length ? 'Correct the highlighted fields and submit again.' : ''
+  } : status === 401 ? guidance.AUTH_REQUIRED
     : status === 403 ? guidance.PERMISSION_DENIED
     : status === 409 ? {
         ...normalized,
-        reason: 'The current record or its state may have changed.',
-        resolution: 'Refresh the saved record and review it before retrying.'
+        message: 'The request was not completed.',
+        reason: 'The server returned a conflict without a recognized cause.',
+        resolution: 'Refresh the record and confirm its current state before deciding whether to retry.'
       }
     : status === 422 ? guidance.VALIDATION_ERROR
     : status === 429 ? guidance.RATE_LIMITED
@@ -372,10 +946,8 @@ export function normalizeApiError(error: unknown, fallback: string): NormalizedA
         resolution: 'Check your connection. Refresh to confirm any save before you retry.'
       } : normalized;
 
-  const allowedMessage = (!code || legacyMessageCodes.has(code)) ? safeLegacyMessage(data?.detail) : undefined;
-  const mappedFieldMessage = ownValue(fieldMessages, code);
-  const message = code === 'DAILY_REPORT_MATERIAL_CONSUMPTION_FAILED' && fieldIssues.length
-    ? fieldIssues.map((issue) => issue.message).join(' ')
+  const message = materialGuidance
+    ? [materialGuidance.message, ...fieldIssues.map((issue) => issue.message)].join(' ')
     : (known?.message ?? mappedFieldMessage ?? allowedMessage ?? fallbackGuidance.message);
   return {
     ...(known ?? fallbackGuidance),
@@ -383,6 +955,8 @@ export function normalizeApiError(error: unknown, fallback: string): NormalizedA
     message,
     fieldIssues,
     status,
+    ...(requestId ? { requestId } : {}),
+    ...(requestId && !recognizedCause ? { supportReference: requestId } : {}),
     ...(status === 429 || status === 503 ? retryWindow(error.response?.headers?.['retry-after']) : {}),
     retryable: !error.response || status === 408 || status === 429 || (status !== undefined && status >= 500)
   };
@@ -390,8 +964,45 @@ export function normalizeApiError(error: unknown, fallback: string): NormalizedA
 
 export function formatApiError(error: unknown, fallback: string): string {
   const result = normalizeApiError(error, fallback);
-  if (result.code === 'DAILY_REPORT_MATERIAL_CONSUMPTION_FAILED') return result.message;
-  return result.fieldIssues.length
+  const message = result.code === 'DAILY_REPORT_MATERIAL_CONSUMPTION_FAILED'
+    ? result.message
+    : result.fieldIssues.length
     ? result.fieldIssues.map(({ field, message }) => field ? `${field}: ${message}` : message).join(' ')
     : result.message;
+  return [message, result.fieldIssues.length ? '' : result.reason, result.resolution,
+    result.supportReference ? `Support reference: ${result.supportReference}.` : '']
+    .filter((part, index, values) => part && values.indexOf(part) === index)
+    .join(' ');
+}
+
+export type StoredApiFailure = { code?: string; status?: number; requestId?: string };
+
+/** Rebuilds safe guidance for failures persisted by the background sync worker. */
+export function formatStoredApiError(failure: StoredApiFailure, fallback: string): string {
+  const code = typeof failure.code === 'string' && /^[A-Z0-9_ ]{1,80}$/.test(failure.code)
+    ? failure.code
+    : null;
+  const status = typeof failure.status === 'number' && Number.isInteger(failure.status) &&
+    failure.status >= 100 && failure.status <= 599 ? failure.status : undefined;
+  const known = ownValue(guidance, code);
+  const statusGuidance = status === 401 ? guidance.AUTH_REQUIRED
+    : status === 403 ? guidance.PERMISSION_DENIED
+    : status === 404 ? unavailable
+    : status === 409 ? {
+        message: 'The request was not completed.',
+        reason: 'The server returned a conflict without a recognized cause.',
+        resolution: 'Refresh the record and confirm its current state before deciding whether to retry.'
+      }
+    : status === 422 ? guidance.VALIDATION_ERROR
+    : status === 429 ? guidance.RATE_LIMITED
+    : status !== undefined && status >= 500 ? guidance.INTERNAL_SERVER_ERROR
+    : undefined;
+  const result = known ?? statusGuidance;
+  const requestId = typeof failure.requestId === 'string' && safeRequestIdPattern.test(failure.requestId)
+    ? failure.requestId
+    : undefined;
+  return [result?.message ?? fallback, result?.reason, result?.resolution,
+    !known && requestId ? `Support reference: ${requestId}.` : '']
+    .filter(Boolean)
+    .join(' ');
 }

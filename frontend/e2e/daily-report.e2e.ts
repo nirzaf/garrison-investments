@@ -179,6 +179,8 @@ test('daily report material validation retains queued photos until save succeeds
   await expect(restoredUnit).toBeFocused();
   await expect(page.getByText('Enter a unit for this material', { exact: true })).toBeVisible();
   await expect(page.getByText('1 photos queued for this draft')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry sync', exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Draft was not synchronized\./)).toBeVisible();
   expect(reportPosts).toBe(1);
   expect(uploadedPaths).toEqual([]);
 
@@ -708,10 +710,41 @@ test('offline report photos and verified supervisor evidence survive rejection a
   await submittedCard.getByRole('checkbox', { name: /Target covered confirmation/ }).check();
   await submittedCard.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(reviewer.getByRole('alert')).toContainText(
-    'Material line 1: available project stock is insufficient.'
+    'Material line 1: exceeds the available project stock.'
+  );
+  await expect(reviewer.getByRole('alert')).toContainText('Report approval was not recorded.');
+  await expect(reviewer.getByRole('alert')).toContainText(
+    'Ask the inventory team to check active stock for this project.'
+  );
+  await expect(reviewer.getByRole('alert')).not.toContainText('approval changed');
+  await expect(reviewer.getByRole('link', { name: 'Open the report' })).toHaveAttribute(
+    'href', `/reports/daily?reportId=${original.id}`
   );
   expect((await getReports()).items[0].status).toBe('submitted');
   await reviewer.unroute(approvePath);
+
+  let staleDecision = true;
+  await reviewer.route(approvePath, async (route) => {
+    if (route.request().method() !== 'POST' || !staleDecision) {
+      await route.continue();
+      return;
+    }
+    staleDecision = false;
+    await route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        detail: 'Private stale revision details',
+        error_code: 'SUBMISSION_REVISION_CONFLICT'
+      })
+    });
+  });
+  await submittedCard.getByRole('checkbox', { name: /Target covered confirmation/ }).check();
+  await submittedCard.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(reviewer.getByRole('alert')).toContainText('submission changed since you opened it');
+  await expect(reviewer.getByRole('alert')).not.toContainText('Private stale revision details');
+  await reviewer.unroute(approvePath);
+
   await submittedCard.getByRole('checkbox', { name: /Target covered confirmation/ }).check();
   await submittedCard.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(reviewer.getByText(`Approved ${number}.`, { exact: true })).toBeVisible();

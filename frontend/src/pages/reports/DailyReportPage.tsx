@@ -5,8 +5,14 @@ import { Link, useSearchParams } from 'react-router-dom';
 
 import { getBrowserSession } from '../../api/browserSession';
 import { sameScope, type OfflineScope } from '../../api/offlineDb';
-import { formatApiError, isAccessDenied, normalizeApiError } from '../../api/errors';
-import type { ApiFieldIssue } from '../../api/errors';
+import {
+  formatApiError,
+  formatStoredApiError,
+  isAccessDenied,
+  normalizeApiError,
+  type ApiFieldIssue,
+  type StoredApiFailure
+} from '../../api/errors';
 import { MAX_REPORT_PHOTOS } from '../../api/fileValidation';
 import {
   clearReportDraft,
@@ -116,13 +122,17 @@ export function DailyReportPage() {
   const applyServerValidation = useCallback((
     currentPayload: DailyReportPayload,
     issues: ApiFieldIssue[],
-    submittedPayload?: DailyReportPayload
+    submittedPayload?: DailyReportPayload,
+    failure?: StoredApiFailure
   ) => {
     const mapped = mapReportValidationIssues(currentPayload, issues, submittedPayload);
     focusInvalid.current = Object.keys(mapped.fieldErrors).length > 0;
     setErrors(mapped.fieldErrors);
     setError(mapped.unmappedCount || issues.length === 0
-      ? 'The server rejected this report. Review the form fields, correct the issue, and save again.'
+      ? formatStoredApiError(
+          failure ?? {},
+          'The report was not saved. Review the form fields, correct the issue, and save again.'
+        )
       : null);
   }, []);
   const changeResourceRows = useCallback<OnResourceRowsChange>((key, rows) => {
@@ -254,7 +264,11 @@ export function DailyReportPage() {
             persistedDraftSnapshot.current = JSON.stringify(restoredPayload);
             setDraftStatus(draft.syncState);
             if (draft.validationIssues !== undefined) {
-              applyServerValidation(restoredPayload, draft.validationIssues, draft.validationPayload);
+              applyServerValidation(restoredPayload, draft.validationIssues, draft.validationPayload, {
+                code: draft.validationCode,
+                status: draft.validationStatus,
+                requestId: draft.validationRequestId
+              });
             }
           }
         }
@@ -384,7 +398,11 @@ export function DailyReportPage() {
             draft.validationIssues !== undefined &&
             JSON.stringify(draft.payload) === JSON.stringify(currentForm.current)
           ) {
-            applyServerValidation(currentForm.current, draft.validationIssues, draft.validationPayload);
+            applyServerValidation(currentForm.current, draft.validationIssues, draft.validationPayload, {
+              code: draft.validationCode,
+              status: draft.validationStatus,
+              requestId: draft.validationRequestId
+            });
           }
         })
         .catch(() => {});
@@ -670,15 +688,19 @@ export function DailyReportPage() {
       if (!result || !sameScope(getBrowserSession()?.scope, scope)) return null;
       setDraftStatus(result.syncState);
       if (result.validationIssues !== undefined) {
-        applyServerValidation(currentForm.current, result.validationIssues, result.validationPayload);
+        applyServerValidation(currentForm.current, result.validationIssues, result.validationPayload, {
+          code: result.validationCode,
+          status: result.validationStatus,
+          requestId: result.validationRequestId
+        });
         return null;
       }
       if (result.syncState !== 'saved' || !result.serverReport) {
-        setError(
-          result.syncState === 'conflict'
-            ? 'The server report changed. Your local draft is still available.'
-            : 'The draft is saved locally. Resolve the issue or retry synchronization.'
-        );
+        setError(formatStoredApiError({
+          code: result.validationCode,
+          status: result.validationStatus,
+          requestId: result.validationRequestId
+        }, 'The server did not confirm this draft save. Review the report and any message above before retrying.'));
         return null;
       }
       const reportId = result.serverReport.id;
@@ -855,8 +877,8 @@ export function DailyReportPage() {
       link.download = `${report.report_number ?? report.id}.pdf`;
       link.click();
       window.URL.revokeObjectURL(url);
-    } catch {
-      setError('Unable to download the report PDF.');
+    } catch (failure) {
+      setError(formatApiError(failure, 'Unable to download the report PDF.'));
     }
   }
 

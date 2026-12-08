@@ -89,6 +89,9 @@ export type LocalReportDraft = SyncDraft & {
   validationIssues?: ApiFieldIssue[];
   /** Exact filtered body rejected by the server, used to map row paths without guessing. */
   validationPayload?: DailyReportPayload;
+  validationCode?: string;
+  validationStatus?: number;
+  validationRequestId?: string;
   claim?: { id: string; generation: string; expiresAt: number };
 };
 
@@ -191,7 +194,16 @@ export async function saveReportDraft(
         : previous?.validationIssues,
       validationPayload: serverSnapshot || retryingValidation || changedPayload
         ? undefined
-        : previous?.validationPayload
+        : previous?.validationPayload,
+      validationCode: serverSnapshot || retryingValidation || changedPayload
+        ? undefined
+        : previous?.validationCode,
+      validationStatus: serverSnapshot || retryingValidation || changedPayload
+        ? undefined
+        : previous?.validationStatus,
+      validationRequestId: serverSnapshot || retryingValidation || changedPayload
+        ? undefined
+        : previous?.validationRequestId
     };
   });
   return saved !== undefined;
@@ -401,7 +413,7 @@ export async function getQueuedUploadIssues(
     reason:
       item.reason ??
       (isBlocked(item)
-        ? 'The server report changed before this file could be uploaded.'
+        ? 'The file could not be confirmed against the current report. Reload it and check its status before retrying.'
         : 'Upload confirmation is pending. Retry or remove the local copy.'),
     canRetry: !isBlocked(item)
   }));
@@ -649,18 +661,26 @@ async function persistReportDraft(
             serverReport: { id: report.id, engineerId: report.engineer_id },
             baseServerRevision: report.revision,
             lastSyncedLocalRevision: revision,
-            pendingCreate: undefined
+            pendingCreate: undefined,
+            validationIssues: undefined,
+            validationPayload: undefined,
+            validationCode: undefined,
+            validationStatus: undefined,
+            validationRequestId: undefined
           }));
         },
         status: (error) => (axios.isAxiosError(error) ? error.response?.status : undefined),
         validationCode: (error) => normalizeApiError(error, '').code,
         recordValidation: async (error, submittedPayload) => {
-          const issues = normalizeApiError(error, '').fieldIssues;
+          const normalized = normalizeApiError(error, '');
           await patch((draft) => ({
             ...draft,
             pendingCreate: undefined,
-            validationIssues: issues,
-            validationPayload: submittedPayload as DailyReportPayload | undefined
+            validationIssues: normalized.fieldIssues,
+            validationPayload: submittedPayload as DailyReportPayload | undefined,
+            validationCode: normalized.code ?? undefined,
+            validationStatus: normalized.status,
+            validationRequestId: normalized.requestId
           }));
         },
         recordRetry: (error) => {

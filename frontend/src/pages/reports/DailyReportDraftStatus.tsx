@@ -47,8 +47,8 @@ export const DailyReportDraftStatus = memo(function DailyReportDraftStatus({
           className="alert-warning rounded-md border border-[var(--status-warning-border)] px-3 py-2 text-sm"
           role="alert"
         >
-          The server report changed. Your local draft and queued uploads are still saved on this
-          device.
+          The server could not accept this draft version. Your local draft and queued uploads are
+          still saved on this device. Reload the server draft to compare before retrying.
           <div className="mt-2 flex flex-wrap gap-2">
             {savedReportId ? (
               <button className="button-secondary" type="button" onClick={reloadServerDraft}>
@@ -64,21 +64,26 @@ export const DailyReportDraftStatus = memo(function DailyReportDraftStatus({
       {draftStatus === 'syncing' ? <p role="status">Syncing draft…</p> : null}
       {draftStatus === 'saved' ? <p role="status">Draft saved to server.</p> : null}
       {isOnline &&
-      (draftStatus === 'local' || draftStatus === 'retry' || draftStatus === 'blocked') ? (
+      (draftStatus === 'local' || draftStatus === 'retry' || draftStatus === 'blocked' ||
+        draftStatus === 'suspended') ? (
         <div role="status" className="flex flex-wrap items-center gap-2">
           <p>
             {draftStatus === 'blocked'
-              ? 'Draft sync needs attention.'
+              ? 'Draft was not synchronized. Your draft and queued uploads remain on this device; review the highlighted fields or message in the form, correct the issue, then choose Save draft.'
+              : draftStatus === 'suspended'
+                ? 'Draft was not synchronized because your session or report access could not be verified. Your draft and queued uploads remain on this device; sign in again or ask the project owner to confirm access.'
               : 'Draft saved on this device.'}
           </p>
-          <button
-            className="button-secondary"
-            type="button"
-            disabled={isSaving}
-            onClick={saveDraft}
-          >
-            Retry sync
-          </button>
+          {draftStatus !== 'blocked' && draftStatus !== 'suspended' && (
+            <button
+              className="button-secondary"
+              type="button"
+              disabled={isSaving}
+              onClick={saveDraft}
+            >
+              Retry sync
+            </button>
+          )}
         </div>
       ) : null}
       {draftHydrated && queuedUploadIssues.length ? (

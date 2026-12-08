@@ -260,7 +260,7 @@ describe('queued report draft sync invariants shared with the worker', () => {
     expect(createdPayloads).toEqual([validPayload]);
   });
 
-  it('preserves local draft as conflict on 409 revision mismatch and retries on 503', async () => {
+  it('preserves stale report revisions as conflicts and retries transport failures', async () => {
     const baseDraft = {
       localDraftId: 'draft-2',
       localRevision: 3,
@@ -275,10 +275,11 @@ describe('queued report draft sync invariants shared with the worker', () => {
         throw new Error('unexpected create');
       },
       update: async () => {
-        throw { status: 409 };
+        throw { status: 409, code: 'DAILY_REPORT_REVISION_CONFLICT' };
       },
       acknowledge: async () => {},
       status: (error) => (error as { status?: number })?.status,
+      validationCode: (error) => (error as { code?: string })?.code,
       cancelled: () => false
     });
     expect(conflictOutcome).toBe('conflict');
@@ -351,6 +352,57 @@ describe('queued report draft sync invariants shared with the worker', () => {
         material_consumption: [{ material_name: 'Grinding Disc', unit: 'piece', quantity: '3' }]
       }
     }]);
+  });
+
+  it('sanitizes service-worker validation paths and excludes raw values and messages', () => {
+    const failure = draftSync.sanitizeReportDraftFailure(422, {
+      error_code: 'VALIDATION_ERROR',
+      errors: [{
+        loc: ['body', 'material_consumption', 1, 'unit'],
+        type: 'value_error',
+        msg: 'Sensitive unit value must not be stored',
+        input: 'private-unit'
+      }],
+      detail: 'private report contents'
+    }, 'd2d71f80-8e01-4ab2-ae5f-78c80c4218ab');
+    expect(failure).toEqual({
+      status: 422,
+      code: 'VALIDATION_ERROR',
+      fieldIssues: [{
+        field: 'material_consumption.1.unit',
+        message: 'Enter a unit for this material'
+      }],
+      requestId: 'd2d71f80-8e01-4ab2-ae5f-78c80c4218ab'
+    });
+    expect(JSON.stringify(failure)).not.toContain('private-unit');
+    expect(JSON.stringify(failure)).not.toContain('Sensitive unit value');
+    expect(JSON.stringify(failure)).not.toContain('private report contents');
+  });
+
+  it('blocks a non-revision 409 instead of claiming the report changed', async () => {
+    const recorded: unknown[] = [];
+    let retries = 0;
+    const outcome = await draftSync.persistOwnedDraft({
+      localDraftId: 'draft-material-mismatch',
+      localRevision: 2,
+      lastSyncedLocalRevision: 1,
+      baseServerRevision: 1,
+      serverReport: { id: 'rep-1', engineerId: 'eng-1' },
+      payload: validPayload
+    }, {
+      rememberCreate: async () => true,
+      create: async () => { throw new Error('unexpected create'); },
+      update: async () => { throw { status: 409, code: 'DAILY_REPORT_MATERIAL_CONSUMPTION_FAILED' }; },
+      acknowledge: async () => {},
+      status: (error) => (error as { status?: number })?.status,
+      validationCode: (error) => (error as { code?: string })?.code,
+      recordValidation: async (error) => { recorded.push(error); },
+      recordRetry: () => { retries += 1; },
+      cancelled: () => false
+    });
+    expect(outcome).toBe('blocked');
+    expect(recorded).toEqual([{ status: 409, code: 'DAILY_REPORT_MATERIAL_CONSUMPTION_FAILED' }]);
+    expect(retries).toBe(0);
   });
 
   it('retains the exact filtered update body when an existing draft receives 422', async () => {

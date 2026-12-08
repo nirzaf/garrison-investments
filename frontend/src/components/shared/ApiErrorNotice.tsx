@@ -65,6 +65,7 @@ export function ApiErrorNotice({
         {guidance.map((line) => (
           <p key={line}>{line}</p>
         ))}
+        {error.supportReference ? <p>Support reference: {error.supportReference}.</p> : null}
         {issues.length > 0 && (
           <ul className="list-disc space-y-1 ps-5">
             {issues.map((issue) => (

@@ -6,6 +6,8 @@ import {
   downloadTemplate,
   getImportBatchStatus,
   importTemplates,
+  importSummaryFailureCode,
+  importSummaryIssues,
   listImportBatches,
   previewImport,
   runImportAsync,
@@ -13,7 +15,7 @@ import {
   type ImportPreview,
   type ImportRunResult
 } from '../../api/imports';
-import { formatApiError } from '../../api/errors';
+import { formatApiError, formatStoredApiError } from '../../api/errors';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 
 function batchStatusTone(status: string): 'success' | 'warning' | 'danger' {
@@ -42,6 +44,7 @@ export function ImportPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const submissionKey = useRef<string>(null);
+  const failedImportIssues = result?.status === 'failed' ? importSummaryIssues(result.summary) : [];
   const batches = useQuery({
     queryKey: ['import-batches'],
     queryFn: () => listImportBatches()
@@ -57,12 +60,14 @@ export function ImportPage() {
         try {
           const next = await getImportBatchStatus(batchId);
           if (cancelled) return;
+          setError(null);
           setResult(next);
           if (next.status !== 'queued' && next.status !== 'processing') {
             void queryClient.invalidateQueries({ queryKey: ['import-batches'] });
           }
-        } catch {
-          // Leave existing state intact so the operator can retry Refresh status.
+        } catch (failure) {
+          if (cancelled) return;
+          setError(formatApiError(failure, 'Unable to refresh import status.'));
         }
       })();
     }, 2000);
@@ -130,8 +135,8 @@ export function ImportPage() {
     try {
       setResult(await getImportBatchStatus(batchId));
       void batches.refetch();
-    } catch {
-      setError('Unable to refresh import status.');
+    } catch (failure) {
+      setError(formatApiError(failure, 'Unable to refresh import status.'));
     } finally {
       setBusy(false);
     }
@@ -154,8 +159,8 @@ export function ImportPage() {
       link.download = `${template}.csv`;
       link.click();
       window.URL.revokeObjectURL(url);
-    } catch {
-      setError('Unable to download import template.');
+    } catch (failure) {
+      setError(formatApiError(failure, 'Unable to download import template.'));
     }
   }
 
@@ -288,6 +293,26 @@ export function ImportPage() {
               </button>
             ) : null}
           </div>
+          {result.status === 'failed' ? (
+            <div className="mt-3 space-y-2" role="alert">
+              <p>
+                {formatStoredApiError(
+                  { code: importSummaryFailureCode(result.summary) },
+                  'The import did not complete. Review this batch before starting another import.'
+                )}{' '}
+                Batch reference: {result.batch_id}.
+              </p>
+              {failedImportIssues.length > 0 ? (
+                <ul className="list-disc space-y-1 ps-5">
+                  {failedImportIssues.map((item, index) => (
+                    <li key={`${item.row}-${item.field}-${index}`}>
+                      Row {item.row}, {item.field}: {item.message}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
 

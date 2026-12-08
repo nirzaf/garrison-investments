@@ -1,21 +1,23 @@
 import { CanceledError } from 'axios';
 import { describe, expect, it, vi } from 'vitest';
 
-import { formatApiError, normalizeApiError } from './errors';
+import { formatApiError, formatStoredApiError, normalizeApiError } from './errors';
 
 describe('formatApiError', () => {
   const fallback = 'Unable to save.';
   const apiError = (detail: unknown) => ({ isAxiosError: true, response: { data: { detail } } });
 
-  it('shows the API message without changing the wording', () => {
-    expect(formatApiError(apiError('Payment exceeds the outstanding balance.'), fallback)).toBe(
-      'Payment exceeds the outstanding balance.'
-    );
+  it('keeps the safe API cause and adds a recovery step', () => {
+    expect(formatApiError(apiError('Payment exceeds the outstanding balance.'), fallback))
+      .toContain('Payment exceeds the outstanding balance.');
+    expect(formatApiError(apiError('Payment exceeds the outstanding balance.'), fallback))
+      .toContain('Review the affected record or field and correct the issue before trying again.');
   });
 
   it('shows validation field names and messages without including submitted values', () => {
     const detail = [{ loc: ['body', 'entries', 0, 'count'], msg: 'Must be positive', input: -2 }];
-    expect(formatApiError(apiError(detail), fallback)).toBe('entries.0.count: Must be positive');
+    expect(formatApiError(apiError(detail), fallback)).toContain('entries.0.count: Must be positive');
+    expect(formatApiError(apiError(detail), fallback)).toContain('Correct the highlighted fields and submit again.');
   });
 
   it('falls back when the response has no usable validation message', () => {
@@ -32,10 +34,12 @@ describe('formatApiError', () => {
         errors: [{ loc: ['body', 'quantity'], msg: 'Must be positive' }]
       } }
     };
-    expect(formatApiError(error, fallback)).toBe('quantity: Must be positive');
+    expect(formatApiError(error, fallback)).toBe(
+      'quantity: Must be positive Correct the fields and submit again.'
+    );
   });
 
-  it('shows safe report material line errors after stock approval is blocked', () => {
+  it('explains a material mismatch without describing it as a stale approval', () => {
     const error = {
       isAxiosError: true,
       response: {
@@ -50,9 +54,53 @@ describe('formatApiError', () => {
         },
       },
     };
-    expect(formatApiError(error, fallback)).toBe(
-      'Material line 1: available project stock is insufficient. Material line 3: unit does not match the inventory item.'
+    const message = formatApiError(error, fallback);
+    expect(message).toContain('Report approval was not recorded.');
+    expect(message).toContain('Material line 1: exceeds the available project stock.');
+    expect(message).toContain('Material line 3: uses a different unit than the inventory catalogue.');
+    expect(message).toContain('Ask the inventory team to check active stock for this project.');
+    expect(message).toContain('ask the report author to correct the material lines and resubmit.');
+    expect(message).not.toContain('approval changed');
+  });
+
+  it('reserves stale approval guidance for the submitted revision conflict code', () => {
+    const stale = {
+      isAxiosError: true,
+      response: { status: 409, data: {
+        error_code: 'SUBMISSION_REVISION_CONFLICT',
+        detail: 'private details'
+      } }
+    };
+    expect(formatApiError(stale, fallback)).toContain('submission changed since you opened it');
+    const unknown = {
+      isAxiosError: true,
+      response: { status: 409, data: { error_code: 'UNKNOWN_CONFLICT', detail: 'private details' } }
+    };
+    expect(formatApiError(unknown, fallback)).toContain('conflict without a recognized cause');
+    expect(formatApiError(unknown, fallback)).not.toContain('approval changed');
+    expect(formatApiError(unknown, fallback)).not.toContain('private details');
+  });
+
+  it('gives permission failures a safe recovery step and references unknown errors safely', () => {
+    const permission = {
+      isAxiosError: true,
+      response: { status: 403, data: { error_code: 'PERMISSION_DENIED', detail: 'private' } }
+    };
+    expect(formatApiError(permission, fallback)).toContain('contact the person responsible for the workflow');
+    const unknown = {
+      isAxiosError: true,
+      response: {
+        status: 500,
+        headers: { 'x-request-id': 'd2d71f80-8e01-4ab2-ae5f-78c80c4218ab' },
+        data: { error_code: 'UNKNOWN', detail: 'sensitive report content' }
+      }
+    };
+    expect(formatApiError(unknown, fallback)).toContain(
+      'Support reference: d2d71f80-8e01-4ab2-ae5f-78c80c4218ab.'
     );
+    expect(formatApiError(unknown, fallback)).not.toContain('sensitive report content');
+    expect(formatStoredApiError({ status: 422, code: 'VALIDATION_ERROR' }, fallback))
+      .toContain('Correct the fields and submit again.');
   });
 
   it('maps field and message entries without reflecting untrusted details', () => {
@@ -81,18 +129,52 @@ describe('formatApiError', () => {
     }, fallback).message).toBe('This page or record is unavailable.');
   });
 
+  it('uses safe workflow codes before a 404 status and keeps protected record lookups concealed', () => {
+    const error = (code: string) => ({
+      isAxiosError: true,
+      response: { status: 404, data: { error_code: code, detail: 'private detail' } }
+    });
+    expect(formatApiError(error('IMPORT_UNKNOWN'), fallback)).toContain(
+      'Choose a template shown in the import page.'
+    );
+    expect(formatApiError(error('EMPLOYEE_PROFILE_NOT_LINKED'), fallback)).toContain(
+      'Submit an HR access request or ask HR to confirm the account link.'
+    );
+    expect(normalizeApiError(error('PROJECT_NOT_FOUND'), fallback).message)
+      .toBe('This page or record is unavailable.');
+    expect(formatApiError(error('PROJECT_NOT_FOUND'), fallback)).not.toContain('private detail');
+  });
+
+  it('explains upload storage failure and inactive project assignment without a blind retry', () => {
+    const error = (code: string, status: number) => ({
+      isAxiosError: true,
+      response: { status, data: { error_code: code, detail: 'private detail' } }
+    });
+    expect(formatApiError(error('FILE_STORAGE_UNAVAILABLE', 503), fallback)).toContain(
+      'verify its state before retrying.'
+    );
+    expect(formatApiError(error('USER_INACTIVE', 409), fallback)).toContain(
+      'Ask an authorized administrator to review the account before continuing.'
+    );
+  });
+
   it('preserves vetted validation guidance without reflecting arbitrary server detail', () => {
     const issue = (status: number, code: string, detail: string) => formatApiError({
       isAxiosError: true, response: { status, data: { error_code: code, detail } }
     }, fallback);
     expect(issue(422, 'APP_ERROR', 'The birth date cannot be in the future.'))
-      .toBe('The birth date cannot be in the future.');
+      .toContain('The birth date cannot be in the future.');
+    expect(issue(422, 'APP_ERROR', 'The birth date cannot be in the future.'))
+      .toContain('Review the affected record or field and correct the issue before trying again.');
     expect(issue(409, 'PAYROLL_EXAMPLE_MISMATCH', 'Worked example 2 differs from the payroll calculation.'))
-      .toBe('Worked example 2 differs from the payroll calculation.');
+      .toContain('Worked example 2 differs from the payroll calculation.');
     expect(issue(422, 'APP_ERROR', 'Internal profile value at /store/private-record'))
-      .toBe('Check the highlighted fields.');
-    expect(issue(429, 'UNRECOGNIZED', 'Private rate limit metadata')).toBe('Too many requests.');
-    expect(issue(503, 'UNRECOGNIZED', 'Private storage error')).toBe('The portal could not complete the request.');
+      .toContain('Check the highlighted fields.');
+    expect(issue(422, 'APP_ERROR', 'Internal profile value at /store/private-record'))
+      .toContain('Correct the fields and submit again.');
+    expect(issue(429, 'UNRECOGNIZED', 'Private rate limit metadata')).toContain('Too many requests.');
+    expect(issue(503, 'UNRECOGNIZED', 'Private storage error'))
+      .toContain('The portal could not complete the request.');
   });
 
   it.each([401, 403, 404, 409, 422, 408, 429, 500])('sets HTTP %s recoverability without exposing details', (status) => {

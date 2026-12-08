@@ -1,4 +1,9 @@
-import { checkDraftAccess, checkQueuedUploadAccess, persistOwnedDraft } from './report-draft-sync.js';
+import {
+  checkDraftAccess,
+  checkQueuedUploadAccess,
+  persistOwnedDraft,
+  sanitizeReportDraftFailure
+} from './report-draft-sync.js';
 import {
   classifyQueuedReportFile,
   hasRetryableReportWork,
@@ -380,11 +385,15 @@ async function writeReport(path, payload, accessToken, signal, options) {
     headers: { 'Content-Type': 'application/json', ...options.headers },
     body: JSON.stringify(payload)
   });
-  if (!response.ok)
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
     throw Object.assign(new Error('Unable to synchronize the report draft.'), {
       status: response.status,
+      data,
+      requestId: response.headers.get('X-Request-ID'),
       retryAfter: response.headers.get('Retry-After')
     });
+  }
   return await response.json();
 }
 
@@ -463,10 +472,29 @@ async function persistReportDraft(scope, localDraftId, accessToken, signal, hasL
             serverReport: { id: report.id, engineerId: report.engineer_id },
             baseServerRevision: report.revision,
             lastSyncedLocalRevision: revision,
-            pendingCreate: undefined
+            pendingCreate: undefined,
+            validationIssues: undefined,
+            validationPayload: undefined,
+            validationCode: undefined,
+            validationStatus: undefined,
+            validationRequestId: undefined
           }));
         },
         status: (error) => error?.status,
+        validationCode: (error) =>
+          sanitizeReportDraftFailure(error?.status, error?.data, error?.requestId).code,
+        recordValidation: async (error, submittedPayload) => {
+          const failure = sanitizeReportDraftFailure(error?.status, error?.data, error?.requestId);
+          await patch((draft) => ({
+            ...draft,
+            pendingCreate: undefined,
+            validationIssues: failure.fieldIssues,
+            validationPayload: submittedPayload,
+            validationCode: failure.code ?? undefined,
+            validationStatus: failure.status,
+            validationRequestId: failure.requestId
+          }));
+        },
         recordRetry: (error) => { serverDelay = error?.retryAfter; },
         cancelled: (error) => error?.name === 'AbortError'
       });

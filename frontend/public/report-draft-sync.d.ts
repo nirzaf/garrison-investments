@@ -31,6 +31,17 @@ export type DraftSyncAdapter = {
   recordRetry?: (error: unknown) => void;
 };
 
+export function sanitizeReportDraftFailure(
+  status: number | undefined,
+  body: unknown,
+  requestId?: string | null
+): {
+  status?: number;
+  code: string | null;
+  fieldIssues: Array<{ field: string; message: string }>;
+  requestId?: string;
+};
+
 export function reportPayload(payload: DailyReportPayload): DailyReportPayload;
 export function reportDraftErrors(payload: DailyReportPayload): Record<string, string>;
 export function checkQueuedUploadAccess(

@@ -505,7 +505,7 @@ test('text-only drafts recover a lost create response and preserve concurrent lo
   await context.setOffline(false);
   await expect(
     page.getByText(
-      'The server report changed. Your local draft and queued uploads are still saved on this device.'
+      'The server could not accept this draft version. Your local draft and queued uploads are still saved on this device. Reload the server draft to compare before retrying.'
     )
   ).toBeVisible();
   await expect(page.getByLabel('Work completed')).toHaveValue('Stale device edit');
