@@ -409,6 +409,7 @@ for (const roleCase of cases) {
       'group_project_manager',
       'hr_executive_reader',
       'hr_manager',
+      'inventory_catalogue_manager',
       'managing_director',
       'mep_project_manager',
       'operations_director',

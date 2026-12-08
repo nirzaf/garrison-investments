@@ -156,7 +156,7 @@ async def add_payment(invoice: Invoice, amount: Decimal) -> Payment:
         return payment
 
 
-async def test_finance_access_is_read_only_for_the_ten_role_catalogue() -> None:
+async def test_finance_access_is_read_only_for_the_business_role_catalogue() -> None:
     await skip_if_database_unavailable()
     roles = (
         "managing_director",
@@ -169,6 +169,7 @@ async def test_finance_access_is_read_only_for_the_ten_role_catalogue() -> None:
         "hr_manager",
         "hr_executive_reader",
         "administrative_executive",
+        "inventory_catalogue_manager",
     )
     users_by_role = {role: await create_user(role) for role in roles}
     project, supplier = await create_project_and_supplier(users_by_role["managing_director"][0])

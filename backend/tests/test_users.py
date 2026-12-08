@@ -246,6 +246,7 @@ async def test_user_state_preconditions_permissions_and_revocation() -> None:
             "hr_manager",
             "hr_executive_reader",
             "administrative_executive",
+            "inventory_catalogue_manager",
         }
         hr_executive = next(item for item in roles if item["role"] == "hr_executive_reader")
         assert set(hr_executive["permissions"]) == {

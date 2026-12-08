@@ -20,7 +20,7 @@ import { ErrorBoundary } from '../shared/ErrorBoundary';
 import { FeedbackButton } from '../shared/FeedbackButton';
 import { OfflineIndicator } from '../shared/OfflineIndicator';
 import { StatusBadge } from '../shared/StatusBadge';
-import { loginNavigationId, navigationGroups, preferredNavigation, resolveScreen, safeReturnPath, visibleNavigation, type NavItem } from './navigation';
+import { loginNavigationId, navigationGroups, preferredNavigation, preferredPortalHome, resolveScreen, safeReturnPath, visibleNavigation, type NavItem } from './navigation';
 import { ROLE_LABELS } from './roleLabels';
 import { Drawer } from '../shared/Drawer';
 import { HelpTooltip } from '../help/HelpTooltip';
@@ -79,7 +79,7 @@ export function AppLayout() {
     () => visibleNavigation(user?.permissions ?? [], user?.role ?? ''),
     [user?.permissions, user?.role]
   );
-  const portalHome = preferredNavigation(user?.role ?? '', visibleNavItems)[0]?.to ?? '/dashboard';
+  const portalHome = preferredPortalHome(user?.role ?? '', visibleNavItems);
   const mobileNavItems = [
     ...visibleNavItems.filter((item) => item.id === 'dashboard'),
     ...preferredNavigation(user?.role ?? '', visibleNavItems).slice(0, 2)

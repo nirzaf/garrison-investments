@@ -8603,7 +8603,7 @@
       "state": "Approved invoices and pending legacy approval",
       "policy": "D06 and D07 with the independent business fixture",
       "expected": "Only directors and assigned GPM read the resource. No role edits a record, attaches content, creates a payment or decides the invoice.",
-      "test": "tests/test_finance.py::test_finance_access_is_read_only_for_the_ten_role_catalogue",
+      "test": "tests/test_finance.py::test_finance_access_is_read_only_for_the_business_role_catalogue",
       "evidence": "record",
       "trace_http": true,
       "status_codes": {

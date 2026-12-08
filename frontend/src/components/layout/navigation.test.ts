@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { preferredNavigation, resolveScreen, safeReturnPath, visibleNavigation } from './navigation';
+import { preferredNavigation, preferredPortalHome, resolveScreen, safeReturnPath, visibleNavigation } from './navigation';
 
 describe('portal navigation', () => {
   it('preserves exact routes and keeps restricted navigation out of the quick links', () => {
@@ -30,6 +30,12 @@ describe('portal navigation', () => {
       id: 'inventory-catalogue', label: 'Inventory Catalogue', to: '/inventory/catalogue'
     })]);
     expect(preferredNavigation('inventory_catalogue_manager', items)).toEqual(items);
+    expect(preferredPortalHome('inventory_catalogue_manager', items)).toBe('/inventory/catalogue');
+  });
+
+  it('keeps Dashboard as home when the role can access it', () => {
+    const items = visibleNavigation(['dashboard:company'], 'managing_director');
+    expect(preferredPortalHome('managing_director', items)).toBe('/dashboard');
   });
 
   it.each(['//example.org', '/login', '/hr/%2e%2e/dashboard', '/finance#token', '/\\evil.test'])(

@@ -5,7 +5,7 @@ import { RouteUnavailable } from './components/shared/RouteUnavailable';
 import { AppLayout } from './components/layout/AppLayout';
 import { RequirePermission } from './components/layout/RequirePermission';
 import navigationPolicy from './components/layout/portalNavigation.json';
-import { preferredNavigation, visibleNavigation } from './components/layout/navigation';
+import { preferredPortalHome, visibleNavigation } from './components/layout/navigation';
 import { lazyWithRetry } from './components/shared/lazyWithRetry';
 import { useAuth } from './context/useAuth';
 import { LoginPage } from './pages/auth/LoginPage';
@@ -130,7 +130,7 @@ function HRCaseRoute() {
 function PortalHomeRoute() {
   const { user } = useAuth();
   const items = visibleNavigation(user?.permissions ?? [], user?.role ?? '');
-  const target = preferredNavigation(user?.role ?? '', items)[0]?.to ?? '/dashboard';
+  const target = preferredPortalHome(user?.role ?? '', items);
   return <Navigate to={target} replace />;
 }
 

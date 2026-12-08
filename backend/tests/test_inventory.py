@@ -971,6 +971,7 @@ async def test_request_project_lookup_and_write_share_active_role_and_membership
         "site_supervisor",
         "hr_manager",
         "administrative_executive",
+        "inventory_catalogue_manager",
     )
     users_by_role = {role: await create_user(role) for role in roles}
     pm, engineer = users_by_role["group_project_manager"][0], users_by_role["quantity_surveyor"][0]

@@ -118,6 +118,12 @@ export function preferredNavigation(role: string, items: NavItem[]) {
     item.id !== 'dashboard' && item.id !== 'manual' && candidates.findIndex((other) => other.to === item.to) === index);
 }
 
+export function preferredPortalHome(role: string, items: NavItem[]) {
+  return items.find((item) => item.id === 'dashboard')?.to
+    ?? preferredNavigation(role, items)[0]?.to
+    ?? '/dashboard';
+}
+
 const additionalTitles: Record<string, string> = {
   '/reports/daily': 'Daily reports',
   '/hr/employees': 'HR & Workforce',

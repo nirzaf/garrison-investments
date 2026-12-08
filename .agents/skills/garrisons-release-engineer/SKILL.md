@@ -132,6 +132,20 @@ same authorization and required CI coverage. Record release-specific facts in
 the owning release notes or runbook. Carry any skill follow-up in the next
 planned release.
 
+When adding a business role, search for hard-coded role catalogues and
+role-denial matrices across backend tests, not only the independent permission
+fixture. Update the `/api/v1/users/roles` exact-set assertion and include the
+new role in relevant least-privilege matrices (such as finance and inventory
+workflow denials). Run `tests/test_users.py`, `tests/test_permissions.py`, and
+the affected domain suites before pushing; this catches stale role lists that
+otherwise fail only in a full CI shard.
+
+When a role change affects shared portal navigation, preserve the established
+Dashboard home for roles that have a visible Dashboard entry. Use a role's
+first authorized workspace only when Dashboard is absent. Verify the Portal
+breadcrumb after a recoverable workflow, as well as direct role entry, so a
+new role's landing preference does not redirect existing users unexpectedly.
+
 For retried browser multipart uploads, compare parsed fields, target/revision,
 idempotency key, filename, and file bytes or digest. Browsers generate a new
 multipart boundary per request, so byte-comparing the serialized request body

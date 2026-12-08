@@ -56,6 +56,7 @@ HRM_ALLOWED_TARGETS = {
     "site_supervisor",
     "administrative_executive",
     "hr_executive_reader",
+    "inventory_catalogue_manager",
 }
 PROTECTED_TARGETS = {"managing_director", "operations_director", "hr_manager"}
 
