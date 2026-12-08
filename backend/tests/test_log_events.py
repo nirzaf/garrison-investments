@@ -305,9 +305,9 @@ async def test_log_stream_stops_for_an_expired_bearer_even_while_idle() -> None:
         short, _ = create_access_token(
             UUID(claims["sub"]), "managing_director", access_revision=claims["access_revision"],
             auth_session_id=UUID(claims["sid"]),
-            session_expires_at=utc_now() + timedelta(seconds=2),
+            session_expires_at=utc_now() + timedelta(seconds=5),
         )
-        async with asyncio.timeout(7), client.stream(
+        async with asyncio.timeout(12), client.stream(
             "GET", "/api/v1/log-events/stream", params={"action": f"unused.{uuid4().hex}"},
             headers={"Authorization": f"Bearer {short}"},
         ) as response:

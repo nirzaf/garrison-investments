@@ -146,6 +146,13 @@ first authorized workspace only when Dashboard is absent. Verify the Portal
 breadcrumb after a recoverable workflow, as well as direct role entry, so a
 new role's landing preference does not redirect existing users unexpectedly.
 
+For stream tests that intentionally expire a JWT while the stream is idle,
+allow for whole-second JWT expiry precision and request startup before the
+first response. Use a short but deterministic expiry that leaves time to open
+the stream, and bound the test beyond the stream poll interval. Keep asserting
+an initial `200`, a keep-alive, and closure after authorization expires; do not
+weaken the authorization check or substitute a mocked stream.
+
 For retried browser multipart uploads, compare parsed fields, target/revision,
 idempotency key, filename, and file bytes or digest. Browsers generate a new
 multipart boundary per request, so byte-comparing the serialized request body
