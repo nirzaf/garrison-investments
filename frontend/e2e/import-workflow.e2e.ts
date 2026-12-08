@@ -181,7 +181,11 @@ test('launch imports reconcile linked records and retry opening stock without du
     await route.abort('failed');
   });
   await run.click();
-  await expect(page.getByText('Unable to run import.', { exact: true })).toBeVisible();
+  const uncertainImport = page.getByRole('alert').filter({ hasText: 'Unable to run import.' });
+  await expect(uncertainImport).toContainText('No response was received from the portal.');
+  await expect(uncertainImport).toContainText(
+    'Refresh to confirm any save before you retry.'
+  );
   const retried = page.waitForResponse(
     (response) => response.url().endsWith('/imports/opening_stock/run') && response.ok()
   );

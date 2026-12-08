@@ -77,7 +77,10 @@ for (const width of [1280, 390]) {
     );
     await selected.getByRole('button', { name: 'Encrypt & Save', exact: true }).click();
     expect((await saved).status()).toBe(422);
-    await expect(page.getByText('The birth date cannot be in the future.', { exact: true })).toBeVisible();
+    const validationNotice = page.getByText(/The birth date cannot be in the future\./);
+    await expect(validationNotice).toContainText(
+      'Review the affected record or field and correct the issue before trying again.'
+    );
     await expect(birthDate).toHaveValue('2099-01-01');
 
     await birthDate.fill('1996-02-29');
