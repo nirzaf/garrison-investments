@@ -168,9 +168,14 @@ DOMAIN_SPEC_MAP: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
         ),
         (
             "project-setup.e2e.ts",
+            "inventory-catalogue.e2e.ts",
             "inventory-registration-correction.e2e.ts",
             "materials-analytics.e2e.ts",
         ),
+    ),
+    (
+        ("frontend/src/api/inventory",),
+        ("inventory-catalogue.e2e.ts",),
     ),
     (
         (

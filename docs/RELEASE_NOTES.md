@@ -116,3 +116,13 @@ JPEG photo previews and thumbnails now honor phone-camera EXIF orientation, so
 portrait images display upright. The original upload, access checks, watermark,
 and HEIC original-only behavior are unchanged. A synthetic orientation fixture
 checks both generated variants.
+
+## Portal · 8 December 2026
+
+The dedicated **Inventory Catalogue Manager** role can search and maintain
+catalogue item details without receiving stock, material-request, approval,
+supplier-management, storage-location, financial, or general administration
+access. Catalogue updates use revision checks and audit records; items with
+inventory history cannot be archived or have their unit changed. Existing role
+grants are unchanged, and no production account was assigned as part of this
+release.

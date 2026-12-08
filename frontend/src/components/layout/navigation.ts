@@ -38,6 +38,12 @@ const navItems: NavItem[] = [
     to: '/materials',
     icon: Package
   },
+  {
+    id: 'inventory-catalogue',
+    label: 'Inventory Catalogue',
+    to: '/inventory/catalogue',
+    icon: Package
+  },
   { id: 'site-attendance', label: 'Site attendance', to: '/hr/site-attendance', icon: CalendarCheck },
   { id: 'suppliers', label: 'Suppliers', to: '/suppliers', icon: Truck },
   { id: 'finance', label: 'Finance', to: '/finance', icon: Receipt },
@@ -67,7 +73,7 @@ function canAccess(item: NavItem, permissions: string[], role: string) {
 
 
 export const navigationGroups: [string, NavItem['id'][]][] = [
-  ['Operations', ['projects', 'reports', 'supervisor-updates', 'site-attendance', 'materials']],
+  ['Operations', ['projects', 'reports', 'supervisor-updates', 'site-attendance', 'materials', 'inventory-catalogue']],
   ['Commercial', ['quotations', 'suppliers', 'finance']],
   ['Workforce', ['hr-workforce', 'employee-relations', 'my-hr']],
   ['Documents', ['documents', 'photos']],
@@ -97,6 +103,8 @@ export function preferredNavigation(role: string, items: NavItem[]) {
       order = ['projects', 'reports', 'site-attendance', 'materials', 'quotations']; break;
     case 'quantity_surveyor':
       order = ['reports', 'supervisor-updates', 'materials', 'documents']; break;
+    case 'inventory_catalogue_manager':
+      order = ['inventory-catalogue']; break;
     case 'managing_director':
     case 'operations_director':
       order = ['approvals', 'projects', 'finance', 'analytics']; break;

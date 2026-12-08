@@ -48,5 +48,32 @@
   "expected_role_grants": [16,16,9,10,6,6,6,8,4,6],
   "expected_grants": 87,
   "expected_denials": 73,
-  "retired_roles": ["admin","general_manager","operation_manager","project_manager","civil_engineer","civil_supervisor","store_keeper","accounts"]
+  "retired_roles": ["admin","general_manager","operation_manager","project_manager","civil_engineer","civil_supervisor","store_keeper","accounts"],
+  "implementation_additions": {
+    "inventory_catalogue_manager": {
+      "label": "Inventory Catalogue Manager",
+      "source": "Explicit user authorization in the Inventory Catalogue Manager implementation request",
+      "permissions": [
+        "inventory:catalogue:read",
+        "inventory:catalogue:manage"
+      ],
+      "restricted_permissions": [
+        "inventory:view",
+        "inventory:manage",
+        "suppliers:manage",
+        "financial:view",
+        "users:read",
+        "users:manage",
+        "projects:read",
+        "projects:manage",
+        "reports:view",
+        "reports:submit",
+        "reports:approve",
+        "documents:view",
+        "documents:manage",
+        "quotations:view",
+        "quotations:manage"
+      ]
+    }
+  }
 }

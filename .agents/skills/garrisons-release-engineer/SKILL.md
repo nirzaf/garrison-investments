@@ -57,6 +57,12 @@ Rebuild the production frontend before running focused browser tests with
 build for a formatting-only change, compare all built files by hash and
 rerun the focused test on the same bytes.
 
+For backend tests that upload or read objects, pass the resolved disposable
+Moto/MinIO endpoint, test credentials, and an isolated bucket to that test
+process. A connection refusal from the storage adapter is a fixture setup
+failure to diagnose before attributing it to the candidate; rerun the owning
+integration suite against the configured disposable object store.
+
 When verification crosses a business-date boundary, check tests with a fixed
 review date and persisted historical fixtures. Seed ledger and approval times
 relative to the fixed date. Keep session authentication on its real clock.

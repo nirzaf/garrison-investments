@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
 from app.api.dependencies import CurrentUser, DbSession
 from app.schemas.notifications import (
@@ -9,8 +9,20 @@ from app.schemas.notifications import (
     UnreadCountResponse,
 )
 from app.services.notification_service import NotificationService
+from app.utils.exceptions import PermissionDeniedException
+from app.utils.permissions import ROLE_INVENTORY_CATALOGUE_MANAGER
 
-router = APIRouter(prefix="/notifications", tags=["Notifications"])
+
+def restrict_catalogue_manager_notifications(current_user: CurrentUser) -> None:
+    if current_user.role == ROLE_INVENTORY_CATALOGUE_MANAGER:
+        raise PermissionDeniedException("notifications:view")
+
+
+router = APIRouter(
+    prefix="/notifications",
+    tags=["Notifications"],
+    dependencies=[Depends(restrict_catalogue_manager_notifications)],
+)
 
 
 @router.get("", response_model=NotificationListResponse)

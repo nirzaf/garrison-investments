@@ -28,7 +28,8 @@ const ROLE_LABELS: Record<string, string> = {
   site_supervisor: 'Site Supervisor',
   hr_manager: 'HR Manager',
   hr_executive_reader: 'HR Executive',
-  administrative_executive: 'Administrative Executive'
+  administrative_executive: 'Administrative Executive',
+  inventory_catalogue_manager: 'Inventory Catalogue Manager'
 };
 const PERMISSION_LABELS: Record<string, string> = {
   'users:manage': 'Manage users',
@@ -43,6 +44,8 @@ const PERMISSION_LABELS: Record<string, string> = {
   'reports:approve': 'Approve reports',
   'inventory:view': 'View inventory',
   'inventory:manage': 'Manage inventory',
+  'inventory:catalogue:read': 'Read inventory catalogue',
+  'inventory:catalogue:manage': 'Manage inventory catalogue',
   'suppliers:manage': 'Manage suppliers',
   'documents:view': 'View documents',
   'documents:manage': 'Manage documents',

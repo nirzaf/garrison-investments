@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.approvals import ApprovalResponse
 
@@ -49,6 +49,82 @@ class InventoryItemResponse(BaseModel):
     is_active: bool
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class _InventoryCatalogueItemFields(BaseModel):
+    """Shared non-financial fields accepted by catalogue-manager writes."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    name: str = Field(min_length=2, max_length=180)
+    item_code: str | None = Field(default=None, max_length=60)
+    category: str = Field(min_length=2, max_length=80)
+    unit: Literal["Nos", "KG", "TON", "SQM", "bag", "m", "m2"]
+    minimum_stock: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=3)
+    reorder_level: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=3)
+    supplier_id: UUID | None = None
+
+    @field_validator("item_code", mode="before")
+    @classmethod
+    def blank_code_is_unset(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+
+class InventoryCatalogueItemCreateRequest(_InventoryCatalogueItemFields):
+    """Non-financial catalogue fields accepted by catalogue managers."""
+
+    item_type: Literal["consumable", "asset"]
+
+    @model_validator(mode="after")
+    def asset_requires_code(self) -> Self:
+        if self.item_type == "asset" and not self.item_code:
+            raise ValueError("Material code is required for tools and asset-tagged items.")
+        return self
+
+
+class InventoryCatalogueItemUpdateRequest(_InventoryCatalogueItemFields):
+    """Editable catalogue fields with an optimistic concurrency precondition."""
+
+    expected_updated_at: AwareDatetime
+
+
+class InventoryCatalogueItemResponse(BaseModel):
+    """Catalogue projection intentionally contains no cost or financial fields."""
+
+    id: UUID
+    name: str
+    item_code: str | None
+    category: str
+    item_type: str
+    unit: str
+    minimum_stock: Decimal
+    reorder_level: Decimal
+    supplier_id: UUID | None
+    is_active: bool
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class InventoryCatalogueSupplierOption(BaseModel):
+    id: UUID
+    name: str
+
+
+class InventoryCatalogueSupplierListResponse(BaseModel):
+    items: list[InventoryCatalogueSupplierOption]
+    total: int
+
+
+class InventoryCatalogueLifecycleRequest(BaseModel):
+    action: Literal["activate", "deactivate", "archive"]
+    expected_updated_at: AwareDatetime
+
+
+class InventoryCatalogueLifecycleResponse(BaseModel):
+    id: UUID
+    action: Literal["activate", "deactivate", "archive"]
+    updated_at: datetime
 
 
 class StockResponse(BaseModel):

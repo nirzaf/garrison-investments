@@ -120,6 +120,17 @@ def test_rename_out_of_shared_directory_triggers_full_suite_via_old_path() -> No
 
 
 def test_backend_domain_changes_select_browser_consumers() -> None:
+    catalogue_result = select_specs(
+        REPO_ROOT, event="push", changed_paths=["backend/app/api/v1/inventory.py"]
+    )
+    assert catalogue_result.mode == "selected"
+    assert "inventory-catalogue.e2e.ts" in catalogue_result.specs
+    catalogue_client_result = select_specs(
+        REPO_ROOT, event="push", changed_paths=["frontend/src/api/inventory.ts"]
+    )
+    assert catalogue_client_result.mode == "selected"
+    assert "inventory-catalogue.e2e.ts" in catalogue_client_result.specs
+
     doc_result = select_specs(
         REPO_ROOT, event="push", changed_paths=["backend/app/services/supplier_service.py"]
     )

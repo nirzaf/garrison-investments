@@ -1,10 +1,11 @@
 import { Suspense } from 'react';
-import { Link, Navigate, Route, Routes } from 'react-router-dom';
+import { Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 
 import { RouteUnavailable } from './components/shared/RouteUnavailable';
 import { AppLayout } from './components/layout/AppLayout';
 import { RequirePermission } from './components/layout/RequirePermission';
 import navigationPolicy from './components/layout/portalNavigation.json';
+import { preferredNavigation, visibleNavigation } from './components/layout/navigation';
 import { lazyWithRetry } from './components/shared/lazyWithRetry';
 import { useAuth } from './context/useAuth';
 import { LoginPage } from './pages/auth/LoginPage';
@@ -26,6 +27,7 @@ const DeliveryPlanPage = lazyWithRetry(() => import('./pages/delivery/DeliveryPl
 const DocumentsPage = lazyWithRetry(() => import('./pages/documents/DocumentsPage').then((module) => ({ default: module.DocumentsPage })));
 const FinancePage = lazyWithRetry(() => import('./pages/finance/FinancePage').then((module) => ({ default: module.FinancePage })));
 const InventoryPage = lazyWithRetry(() => import('./pages/inventory/InventoryPage').then((module) => ({ default: module.InventoryPage })));
+const InventoryCataloguePage = lazyWithRetry(() => import('./pages/inventory/InventoryCataloguePage').then((module) => ({ default: module.InventoryCataloguePage })));
 const NotificationsPage = lazyWithRetry(() => import('./pages/notifications/NotificationsPage').then((module) => ({ default: module.NotificationsPage })));
 const PhotosPage = lazyWithRetry(() => import('./pages/photos/PhotosPage').then((module) => ({ default: module.PhotosPage })));
 const ProfilePage = lazyWithRetry(() => import('./pages/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })));
@@ -125,6 +127,27 @@ function HRCaseRoute() {
   );
 }
 
+function PortalHomeRoute() {
+  const { user } = useAuth();
+  const items = visibleNavigation(user?.permissions ?? [], user?.role ?? '');
+  const target = preferredNavigation(user?.role ?? '', items)[0]?.to ?? '/dashboard';
+  return <Navigate to={target} replace />;
+}
+
+function CatalogueRoleBoundary() {
+  const { user } = useAuth();
+  const { pathname } = useLocation();
+  const allowedPaths = new Set([
+    '/', '/inventory/catalogue', '/profile', '/change-password'
+  ]);
+  if (user?.role === 'inventory_catalogue_manager' && !allowedPaths.has(pathname)) {
+    return <RouteUnavailable status="forbidden" action={
+      <Link className="button-secondary" to="/inventory/catalogue">Back to Inventory Catalogue</Link>
+    } />;
+  }
+  return <Outlet />;
+}
+
 export function App() {
   return (
     <Routes>
@@ -138,6 +161,7 @@ export function App() {
         }
       />
       <Route element={<AppLayout />}>
+        <Route element={<CatalogueRoleBoundary />}>
         <Route path="/change-password" element={<ChangePasswordPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/hr" element={<HRRoute />} />
@@ -199,6 +223,14 @@ export function App() {
         />
         <Route path="/photos" element={<PhotosRoute />} />
         <Route
+          path="/inventory/catalogue"
+          element={
+            <RequirePermission permission="inventory:catalogue:read">
+              <InventoryCataloguePage />
+            </RequirePermission>
+          }
+        />
+        <Route
           path="/materials"
           element={
             <RequirePermission permission="inventory:view">
@@ -259,8 +291,9 @@ export function App() {
         <Route path="/approvals" element={<ApprovalInboxPage />} />
         <Route path="/notifications" element={<NotificationsPage />} />
         <Route path="/manual" element={<ManualPage />} />
-        <Route path="/" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/" element={<PortalHomeRoute />} />
         <Route path="*" element={<RouteUnavailable status="notFound" />} />
+        </Route>
       </Route>
     </Routes>
   );

@@ -21,7 +21,8 @@ const CANONICAL_ROLES = [
   ['site_supervisor', 'Site Supervisor'],
   ['hr_manager', 'HR Manager'],
   ['hr_executive_reader', 'HR Executive'],
-  ['administrative_executive', 'Administrative Executive']
+  ['administrative_executive', 'Administrative Executive'],
+  ['inventory_catalogue_manager', 'Inventory Catalogue Manager']
 ] as const;
 
 const RETIRED_ROLE_LABELS = [
@@ -48,6 +49,8 @@ const CANONICAL_PERMISSIONS = [
   'reports:approve',
   'inventory:view',
   'inventory:manage',
+  'inventory:catalogue:read',
+  'inventory:catalogue:manage',
   'suppliers:manage',
   'documents:view',
   'documents:manage',
@@ -167,7 +170,7 @@ async function assignUserToProject(
   expect(assignResponse.status()).toBe(201);
 }
 
-test('roles page and users roles endpoint expose the ten canonical roles and the HR permissions', async ({
+test('roles page and users roles endpoint expose the canonical roles and the HR permissions', async ({
   page
 }) => {
   const director = seedAccount();

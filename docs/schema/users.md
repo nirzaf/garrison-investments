@@ -9,6 +9,13 @@ compare it with the current account revision. Account access changes advance
 it and revoke refresh sessions and pending login codes.
 [Access-revision migration](../../backend/alembic/versions/202605310006_user_access_revision.py) · [Authentication service](../../backend/app/services/auth_service.py)
 
+`role` is validated against the application role catalogue at account creation
+and role assignment. The current catalogue has eleven business roles plus the
+separate technical `super_admin` identity. This column has no database enum or
+role check constraint, so adding the Inventory Catalogue Manager requires no
+schema migration; the API and CLI continue to validate role assignment against
+the server catalogue.
+
 ## Columns
 
 | Column | PostgreSQL type | Nullable | Server default |

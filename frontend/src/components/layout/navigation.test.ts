@@ -23,6 +23,15 @@ describe('portal navigation', () => {
     expect(reviewEntry(['reports:view'], 'mep_project_manager')?.label).toBe('Supervisor updates');
   });
 
+  it('shows only the dedicated catalogue workspace to a catalogue manager', () => {
+    const permissions = ['inventory:catalogue:read', 'inventory:catalogue:manage'];
+    const items = visibleNavigation(permissions, 'inventory_catalogue_manager');
+    expect(items).toEqual([expect.objectContaining({
+      id: 'inventory-catalogue', label: 'Inventory Catalogue', to: '/inventory/catalogue'
+    })]);
+    expect(preferredNavigation('inventory_catalogue_manager', items)).toEqual(items);
+  });
+
   it.each(['//example.org', '/login', '/hr/%2e%2e/dashboard', '/finance#token', '/\\evil.test'])(
     'rejects an unsafe return target %s', (value) => expect(safeReturnPath(value)).toBe('/dashboard')
   );

@@ -42,3 +42,18 @@ Inventory catalog, units, thresholds, unit cost, and optional supplier.
 | `idx_inventory_items_category` | `btree` | `category` | No | — |
 | `idx_inventory_items_type` | `btree` | `item_type` | No | — |
 | `uq_inventory_items_code_active` | `btree` | `item_code` | Yes | `((item_code IS NOT NULL) AND (deleted_at IS NULL))` |
+
+## Catalogue workspace
+
+The Inventory Catalogue Manager uses `inventory:catalogue:read` and
+`inventory:catalogue:manage` through the dedicated `/inventory/catalogue`
+workspace and `/api/v1/inventory/catalogue/*` routes. The response is a
+non-financial projection and never includes `unit_cost`; supplier selection
+returns only active supplier IDs and names. Item creation stores unknown cost
+as `NULL`, not zero. Codes use the existing partial unique index.
+
+Updates and lifecycle changes lock the item row and require its current
+`updated_at`. Items referenced by stock, assets, movements, material requests,
+or confirmed registrations cannot have their unit changed or be archived.
+Archive is a soft delete, preserving the item row and transaction history.
+These routes add no database columns, indexes, or migration.

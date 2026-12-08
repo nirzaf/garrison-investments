@@ -4968,6 +4968,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inventory/catalogue/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Catalogue Items */
+        get: operations["list_catalogue_items_api_v1_inventory_catalogue_items_get"];
+        put?: never;
+        /** Create Catalogue Item */
+        post: operations["create_catalogue_item_api_v1_inventory_catalogue_items_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/catalogue/items/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Catalogue Item */
+        get: operations["get_catalogue_item_api_v1_inventory_catalogue_items__item_id__get"];
+        /** Update Catalogue Item */
+        put: operations["update_catalogue_item_api_v1_inventory_catalogue_items__item_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/catalogue/items/{item_id}/lifecycle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change Catalogue Item Lifecycle */
+        patch: operations["change_catalogue_item_lifecycle_api_v1_inventory_catalogue_items__item_id__lifecycle_patch"];
+        trace?: never;
+    };
+    "/api/v1/inventory/catalogue/suppliers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Catalogue Supplier Options */
+        get: operations["list_catalogue_supplier_options_api_v1_inventory_catalogue_suppliers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inventory/items": {
         parameters: {
             query?: never;
@@ -12589,6 +12659,156 @@ export interface components {
             items: components["schemas"]["InterviewerOption"][];
             /** Total */
             total: number;
+        };
+        /**
+         * InventoryCatalogueItemCreateRequest
+         * @description Non-financial catalogue fields accepted by catalogue managers.
+         */
+        InventoryCatalogueItemCreateRequest: {
+            /** Category */
+            category: string;
+            /** Item Code */
+            item_code?: string | null;
+            /**
+             * Item Type
+             * @enum {string}
+             */
+            item_type: "consumable" | "asset";
+            /**
+             * Minimum Stock
+             * @default 0
+             */
+            minimum_stock: number | string;
+            /** Name */
+            name: string;
+            /**
+             * Reorder Level
+             * @default 0
+             */
+            reorder_level: number | string;
+            /** Supplier Id */
+            supplier_id?: string | null;
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "Nos" | "KG" | "TON" | "SQM" | "bag" | "m" | "m2";
+        };
+        /**
+         * InventoryCatalogueItemResponse
+         * @description Catalogue projection intentionally contains no cost or financial fields.
+         */
+        InventoryCatalogueItemResponse: {
+            /** Category */
+            category: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Active */
+            is_active: boolean;
+            /** Item Code */
+            item_code: string | null;
+            /** Item Type */
+            item_type: string;
+            /** Minimum Stock */
+            minimum_stock: string;
+            /** Name */
+            name: string;
+            /** Reorder Level */
+            reorder_level: string;
+            /** Supplier Id */
+            supplier_id: string | null;
+            /** Unit */
+            unit: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * InventoryCatalogueItemUpdateRequest
+         * @description Editable catalogue fields with an optimistic concurrency precondition.
+         */
+        InventoryCatalogueItemUpdateRequest: {
+            /** Category */
+            category: string;
+            /**
+             * Expected Updated At
+             * Format: date-time
+             */
+            expected_updated_at: string;
+            /** Item Code */
+            item_code?: string | null;
+            /**
+             * Minimum Stock
+             * @default 0
+             */
+            minimum_stock: number | string;
+            /** Name */
+            name: string;
+            /**
+             * Reorder Level
+             * @default 0
+             */
+            reorder_level: number | string;
+            /** Supplier Id */
+            supplier_id?: string | null;
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "Nos" | "KG" | "TON" | "SQM" | "bag" | "m" | "m2";
+        };
+        /** InventoryCatalogueLifecycleRequest */
+        InventoryCatalogueLifecycleRequest: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "activate" | "deactivate" | "archive";
+            /**
+             * Expected Updated At
+             * Format: date-time
+             */
+            expected_updated_at: string;
+        };
+        /** InventoryCatalogueLifecycleResponse */
+        InventoryCatalogueLifecycleResponse: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "activate" | "deactivate" | "archive";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** InventoryCatalogueSupplierListResponse */
+        InventoryCatalogueSupplierListResponse: {
+            /** Items */
+            items: components["schemas"]["InventoryCatalogueSupplierOption"][];
+            /** Total */
+            total: number;
+        };
+        /** InventoryCatalogueSupplierOption */
+        InventoryCatalogueSupplierOption: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** InventoryItemCreateRequest */
         InventoryItemCreateRequest: {
@@ -35399,6 +35619,208 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssetResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    list_catalogue_items_api_v1_inventory_catalogue_items_get: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                active?: boolean | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    "X-Total-Count"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryCatalogueItemResponse"][];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    create_catalogue_item_api_v1_inventory_catalogue_items_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InventoryCatalogueItemCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryCatalogueItemResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    get_catalogue_item_api_v1_inventory_catalogue_items__item_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryCatalogueItemResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    update_catalogue_item_api_v1_inventory_catalogue_items__item_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InventoryCatalogueItemUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryCatalogueItemResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    change_catalogue_item_lifecycle_api_v1_inventory_catalogue_items__item_id__lifecycle_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InventoryCatalogueLifecycleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryCatalogueLifecycleResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    list_catalogue_supplier_options_api_v1_inventory_catalogue_suppliers_get: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryCatalogueSupplierListResponse"];
                 };
             };
             /** @description Invalid request */

@@ -8,13 +8,15 @@ import { FormField } from '../../components/shared/FormField';
 import { useAuth } from '../../context/useAuth';
 
 export function LoginPage() {
-  const { isAuthenticated, login, verifyOtp } = useAuth();
+  const { isAuthenticated, login, user, verifyOtp } = useAuth();
   const location = useLocation();
   const returnState = location.state as {
     returnTo?: unknown; loginNavigationId?: string; sessionEnded?: boolean
   } | null;
+  const defaultDestination = user?.role === 'inventory_catalogue_manager'
+    ? '/inventory/catalogue' : '/dashboard';
   const returnTo = safeReturnPath(
-    returnState?.loginNavigationId === loginNavigationId ? returnState.returnTo : undefined
+    returnState?.loginNavigationId === loginNavigationId ? returnState.returnTo : defaultDestination
   );
   const successNotice = (location.state as { notice?: string } | null)?.notice ?? null;
   const [email, setEmail] = useState('');

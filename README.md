@@ -27,6 +27,7 @@ evidence and the [optional follow-up ledger](docs/POST_RELEASE_ACTIONS.md).
 | Approvals | A report approval inbox, a workflow inbox, and an outbox for the current user’s submissions. Eligible actors can approve, reject with a reason, or delegate when the owning workflow permits. The active role policy denies generic overrides and invoice decisions. Reminders and notifications track pending work. |
 | Documents and photos | Searchable document library with matching filter counts, replacement versions with explicit approval, preview refresh, downloads, and photo and attachment uploads. Authorized authors can remove eligible draft media. The current role policy blocks recovery of deleted media. HEIC files are available as originals. The API authenticates and checks access to previews, downloads, and thumbnails. |
 | Inventory and stores | Warehouses and project stores, consumables and asset-tagged equipment, stock by location, receipts, transfers, returns, adjustments, and movement history. Multi-line material requests support approval, quantity-selected partial reservation and issue, and cancellation of unissued stock. Low-stock alerts and report-linked material consumption support reconciliation. |
+| Inventory catalogue workspace | Inventory Catalogue Managers can search, create, edit, activate, deactivate, and safely archive catalogue items through a dedicated non-financial workspace. This role cannot access stock, movements, material requests, locations, supplier management, or other business modules. |
 | Suppliers | Supplier register and compliance edits, deactivation that preserves history, technical data sheet (TDS) maintenance, and expiry reminders. |
 | Finance | Authorized directors can review invoice details, attachments, recorded payments, and project budget comparisons. The active policy denies invoice and payment mutations. |
 | [Quotation Register](docs/QUOTATIONS.md) | Group and MEP Project Managers record issued quotations, track client decisions, and attach optional PDFs for their own records. Directors have company-wide read and download access. |
@@ -54,6 +55,7 @@ Each account has one role. Route permissions, project membership, record ownersh
 | HR Manager | Workforce oversight, HR reviews, protected employee records, company/scoped dashboards, and authorized site-report review. |
 | HR Executive | Directory reads and assigned-project dashboards, reports, and documents. |
 | Administrative Executive | User-directory reading, company/scoped dashboards, inventory viewing, supplier management, and document viewing. |
+| Inventory Catalogue Manager | Dedicated item catalogue read and maintenance, including non-financial active-supplier selection; no stock, location, supplier-administration, financial, or unrelated business access. |
 
 ## Architecture
 

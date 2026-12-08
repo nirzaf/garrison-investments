@@ -12,6 +12,8 @@
     "reports:approve",
     "inventory:view",
     "inventory:manage",
+    "inventory:catalogue:read",
+    "inventory:catalogue:manage",
     "suppliers:manage",
     "documents:view",
     "documents:manage",
@@ -166,6 +168,10 @@
       "inventory:view",
       "suppliers:manage",
       "documents:view"
+    ],
+    "inventory_catalogue_manager": [
+      "inventory:catalogue:read",
+      "inventory:catalogue:manage"
     ]
   }
 }

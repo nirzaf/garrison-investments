@@ -45,9 +45,7 @@ MATRIX = json.loads(FIXTURE_PATH.read_text())
 
 
 def test_portal_navigation_policies_match() -> None:
-    frontend_policy = (
-        FRONTEND_MATRIX_PATH.parents[2] / "components/layout/portalNavigation.json"
-    )
+    frontend_policy = FRONTEND_MATRIX_PATH.parents[2] / "components/layout/portalNavigation.json"
     assert frontend_policy.read_bytes() == NAVIGATION_POLICY_PATH.read_bytes()
     for rule in NAVIGATION_POLICY.values():
         assert set(rule["any_permissions"]) <= ALL_PERMISSIONS | HR_PERMISSIONS
@@ -66,11 +64,16 @@ def test_navigation_preserves_report_and_supervisor_links(role: str) -> None:
     )
 
 
-PERMISSIONS = MATRIX["permissions"]
+SOURCE_PERMISSIONS = MATRIX["permissions"]
+ADDITIONAL_ROLES = MATRIX.get("implementation_additions", {})
+ADDITIONAL_PERMISSION_KEYS = ["inventory:catalogue:read", "inventory:catalogue:manage"]
+PERMISSIONS = SOURCE_PERMISSIONS.copy()
+insert_permission_at = PERMISSIONS.index("inventory:manage") + 1
+PERMISSIONS[insert_permission_at:insert_permission_at] = ADDITIONAL_PERMISSION_KEYS
 EXPECTED_GRANTS = {
     role: {
         permission
-        for permission, granted in zip(PERMISSIONS, metadata["decisions"], strict=True)
+        for permission, granted in zip(SOURCE_PERMISSIONS, metadata["decisions"], strict=True)
         if granted
     }
     for role, metadata in MATRIX["roles"].items()
@@ -117,6 +120,9 @@ EFFECTIVE_GRANTS = {
     )
     | HR_MANAGER_GRANTS,
 }
+EFFECTIVE_GRANTS.update(
+    {role: set(metadata["permissions"]) for role, metadata in ADDITIONAL_ROLES.items()}
+)
 EFFECTIVE_GRANTS = {
     role: grants | QUOTATION_GRANTS.get(role, set()) for role, grants in EFFECTIVE_GRANTS.items()
 }
@@ -127,8 +133,13 @@ def test_exact_role_and_permission_catalogues_match_independent_matrix() -> None
     assert set(VALID_ROLES) == BUSINESS_ROLES | {ROLE_SUPER_ADMIN}
     assert set(ROLE_PERMISSIONS) == set(ROLE_LABELS) == VALID_ROLES
     assert ALL_PERMISSIONS == set(PERMISSIONS + QUOTATION_PERMISSIONS)
-    assert len(BUSINESS_ROLES) == 10
-    assert len(ALL_PERMISSIONS) == 18
+    assert len(BUSINESS_ROLES) == 11
+    assert len(ALL_PERMISSIONS) == 20
+    catalogue_manager = ROLE_PERMISSIONS["inventory_catalogue_manager"]
+    assert catalogue_manager == {
+        "inventory:catalogue:read",
+        "inventory:catalogue:manage",
+    }
     mep = ROLE_PERMISSIONS["mep_project_manager"]
     gpm = ROLE_PERMISSIONS["group_project_manager"]
     assert len(mep) == 12
@@ -158,12 +169,24 @@ def test_all_160_source_decisions_and_role_totals_match() -> None:
     assert sum(len(metadata["decisions"]) for metadata in MATRIX["roles"].values()) == 160
     assert sum(sum(metadata["decisions"]) for metadata in MATRIX["roles"].values()) == 87
     assert (
-        sum(len(PERMISSIONS) - sum(metadata["decisions"]) for metadata in MATRIX["roles"].values())
+        sum(
+            len(SOURCE_PERMISSIONS) - sum(metadata["decisions"])
+            for metadata in MATRIX["roles"].values()
+        )
         == 73
     )
     role_totals = [sum(metadata["decisions"]) for metadata in MATRIX["roles"].values()]
     assert role_totals == MATRIX["expected_role_grants"]
     assert {role: ROLE_PERMISSIONS[role] for role in BUSINESS_ROLES} == EFFECTIVE_GRANTS
+
+
+def test_catalogue_role_is_assignable_only_by_current_user_managers() -> None:
+    from app.utils.permissions import can_assign_user_role
+
+    assert can_assign_user_role("managing_director", "inventory_catalogue_manager")
+    assert can_assign_user_role("operations_director", "inventory_catalogue_manager")
+    assert not can_assign_user_role("quantity_surveyor", "inventory_catalogue_manager")
+    assert not can_assign_user_role("inventory_catalogue_manager", "managing_director")
 
 
 def test_frontend_matrix_matches_source_and_backend() -> None:
@@ -253,7 +276,7 @@ def test_exact_ten_person_roster_sensitive_hr_and_monetary_duty_coverage() -> No
         "GAYANI": "administrative_executive",
     }
     assert len(roster) == 10
-    assert set(roster.values()) == BUSINESS_ROLES
+    assert set(roster.values()) == BUSINESS_ROLES - {"inventory_catalogue_manager"}
 
     sensitive_reviewers = {
         name
@@ -273,9 +296,7 @@ def test_exact_ten_person_roster_sensitive_hr_and_monetary_duty_coverage() -> No
 
     # When SAFIYA proposes or is subject to a sensitive HR change requiring an independent
     # reviewer (reviewer != proposer and reviewer != subject), no second eligible reviewer exists.
-    independent_for_safiya = {
-        name for name in sensitive_reviewers if name != "SAFIYA"
-    }
+    independent_for_safiya = {name for name in sensitive_reviewers if name != "SAFIYA"}
     assert independent_for_safiya == set()
 
     # Policy-gated payroll and restricted HR cases remain unassigned across the 10-person roster.

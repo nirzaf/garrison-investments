@@ -13,6 +13,12 @@ from app.repositories.user_repository import UserRepository
 from app.schemas.inventory import (
     AssetCreateRequest,
     AssetResponse,
+    InventoryCatalogueItemCreateRequest,
+    InventoryCatalogueItemResponse,
+    InventoryCatalogueItemUpdateRequest,
+    InventoryCatalogueLifecycleRequest,
+    InventoryCatalogueLifecycleResponse,
+    InventoryCatalogueSupplierListResponse,
     InventoryItemCreateRequest,
     InventoryItemResponse,
     InventoryRegistrationCorrectionRequest,
@@ -58,6 +64,8 @@ from app.utils.exceptions import AppException, NotFoundException
 from app.utils.permissions import (
     COMPANY_RESOURCE_ROLES,
     PERMISSION_FINANCIAL_VIEW,
+    PERMISSION_INVENTORY_CATALOGUE_MANAGE,
+    PERMISSION_INVENTORY_CATALOGUE_READ,
     PERMISSION_INVENTORY_MANAGE,
     PERMISSION_INVENTORY_VIEW,
     ROLE_ADMINISTRATIVE_EXECUTIVE,
@@ -70,6 +78,12 @@ router = APIRouter(prefix="/inventory", tags=["Inventory"])
 
 CanViewInventory = Annotated[User, Depends(require_permission(PERMISSION_INVENTORY_VIEW))]
 CanManageInventory = Annotated[User, Depends(require_permission(PERMISSION_INVENTORY_MANAGE))]
+CanReadInventoryCatalogue = Annotated[
+    User, Depends(require_permission(PERMISSION_INVENTORY_CATALOGUE_READ))
+]
+CanManageInventoryCatalogue = Annotated[
+    User, Depends(require_permission(PERMISSION_INVENTORY_CATALOGUE_MANAGE))
+]
 
 
 def require_material_processor(actor: CurrentUser) -> User:
@@ -166,6 +180,96 @@ async def create_location(
 ) -> LocationResponse:
     location = await InventoryService(session).create_location(payload, current_user)
     return LocationResponse.model_validate(location)
+
+
+@router.get(
+    "/catalogue/items",
+    response_model=list[InventoryCatalogueItemResponse],
+    responses=PAGINATION_HEADERS,
+)
+async def list_catalogue_items(
+    current_user: CanReadInventoryCatalogue,
+    session: DbSession,
+    response: Response,
+    search: Annotated[str | None, Query(max_length=100)] = None,
+    active: Annotated[bool | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[InventoryCatalogueItemResponse]:
+    items, total = await InventoryService(session).list_catalogue_item_page(
+        search=search, active=active, limit=limit, offset=offset
+    )
+    response.headers["X-Total-Count"] = str(total)
+    return items
+
+
+@router.get("/catalogue/suppliers", response_model=InventoryCatalogueSupplierListResponse)
+async def list_catalogue_supplier_options(
+    _: CanReadInventoryCatalogue,
+    session: DbSession,
+    search: Annotated[str | None, Query(max_length=100)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> InventoryCatalogueSupplierListResponse:
+    suppliers, total = await InventoryService(session).list_catalogue_supplier_options(
+        search=search, limit=limit, offset=offset
+    )
+    return InventoryCatalogueSupplierListResponse(
+        items=suppliers,
+        total=total,
+    )
+
+
+@router.get("/catalogue/items/{item_id}", response_model=InventoryCatalogueItemResponse)
+async def get_catalogue_item(
+    item_id: UUID,
+    _: CanReadInventoryCatalogue,
+    session: DbSession,
+) -> InventoryCatalogueItemResponse:
+    return await InventoryService(session).get_catalogue_item(item_id)
+
+
+@router.post(
+    "/catalogue/items",
+    response_model=InventoryCatalogueItemResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_catalogue_item(
+    payload: InventoryCatalogueItemCreateRequest,
+    current_user: CanManageInventoryCatalogue,
+    session: DbSession,
+) -> InventoryCatalogueItemResponse:
+    item = await InventoryService(session).create_catalogue_item(payload, current_user)
+    return InventoryCatalogueItemResponse.model_validate(item)
+
+
+@router.put("/catalogue/items/{item_id}", response_model=InventoryCatalogueItemResponse)
+async def update_catalogue_item(
+    item_id: UUID,
+    payload: InventoryCatalogueItemUpdateRequest,
+    current_user: CanManageInventoryCatalogue,
+    session: DbSession,
+) -> InventoryCatalogueItemResponse:
+    item = await InventoryService(session).update_catalogue_item(item_id, payload, current_user)
+    return InventoryCatalogueItemResponse.model_validate(item)
+
+
+@router.patch(
+    "/catalogue/items/{item_id}/lifecycle",
+    response_model=InventoryCatalogueLifecycleResponse,
+)
+async def change_catalogue_item_lifecycle(
+    item_id: UUID,
+    payload: InventoryCatalogueLifecycleRequest,
+    current_user: CanManageInventoryCatalogue,
+    session: DbSession,
+) -> InventoryCatalogueLifecycleResponse:
+    item = await InventoryService(session).change_catalogue_item_lifecycle(
+        item_id, payload, current_user
+    )
+    return InventoryCatalogueLifecycleResponse(
+        id=item.id, action=payload.action, updated_at=item.updated_at
+    )
 
 
 @router.get("/items", response_model=list[InventoryItemResponse], responses=PAGINATION_HEADERS)

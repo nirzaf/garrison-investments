@@ -77,7 +77,8 @@
           "HTTPBearer",
           "get_bearer_token",
           "get_current_user",
-          "get_db"
+          "get_db",
+          "restrict_catalogue_manager_approvals"
         ]
       },
       "GET /api/v1/approvals/{approval_id}": {
@@ -86,7 +87,8 @@
           "HTTPBearer",
           "get_bearer_token",
           "get_current_user",
-          "get_db"
+          "get_db",
+          "restrict_catalogue_manager_approvals"
         ]
       },
       "GET /api/v1/approvals/{approval_id}/delegates": {
@@ -96,7 +98,8 @@
           "get_bearer_token",
           "get_current_user",
           "get_db",
-          "permission_dependency"
+          "permission_dependency",
+          "restrict_catalogue_manager_approvals"
         ]
       },
       "GET /api/v1/audit-logs": {
@@ -1825,6 +1828,36 @@
           "permission_dependency"
         ]
       },
+      "GET /api/v1/inventory/catalogue/items": {
+        "handler": "app.api.v1.inventory.list_catalogue_items",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "GET /api/v1/inventory/catalogue/items/{item_id}": {
+        "handler": "app.api.v1.inventory.get_catalogue_item",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "GET /api/v1/inventory/catalogue/suppliers": {
+        "handler": "app.api.v1.inventory.list_catalogue_supplier_options",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
       "GET /api/v1/inventory/items": {
         "handler": "app.api.v1.inventory.list_items",
         "dependencies": [
@@ -2008,7 +2041,8 @@
           "HTTPBearer",
           "get_bearer_token",
           "get_current_user",
-          "get_db"
+          "get_db",
+          "restrict_catalogue_manager_notifications"
         ]
       },
       "GET /api/v1/notifications/unread-count": {
@@ -2017,7 +2051,8 @@
           "HTTPBearer",
           "get_bearer_token",
           "get_current_user",
-          "get_db"
+          "get_db",
+          "restrict_catalogue_manager_notifications"
         ]
       },
       "GET /api/v1/photos": {
@@ -2867,13 +2902,24 @@
           "permission_dependency"
         ]
       },
+      "PATCH /api/v1/inventory/catalogue/items/{item_id}/lifecycle": {
+        "handler": "app.api.v1.inventory.change_catalogue_item_lifecycle",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
       "PATCH /api/v1/notifications/{notification_id}/mute": {
         "handler": "app.api.v1.notifications.mute_notification",
         "dependencies": [
           "HTTPBearer",
           "get_bearer_token",
           "get_current_user",
-          "get_db"
+          "get_db",
+          "restrict_catalogue_manager_notifications"
         ]
       },
       "PATCH /api/v1/notifications/{notification_id}/read": {
@@ -2882,7 +2928,8 @@
           "HTTPBearer",
           "get_bearer_token",
           "get_current_user",
-          "get_db"
+          "get_db",
+          "restrict_catalogue_manager_notifications"
         ]
       },
       "PATCH /api/v1/notifications/{notification_id}/unmute": {
@@ -2891,7 +2938,8 @@
           "HTTPBearer",
           "get_bearer_token",
           "get_current_user",
-          "get_db"
+          "get_db",
+          "restrict_catalogue_manager_notifications"
         ]
       },
       "PATCH /api/v1/photos/{photo_id}/classification": {
@@ -2973,7 +3021,8 @@
           "HTTPBearer",
           "get_bearer_token",
           "get_current_user",
-          "get_db"
+          "get_db",
+          "restrict_catalogue_manager_approvals"
         ]
       },
       "POST /api/v1/approvals/{approval_id}/approve": {
@@ -2982,7 +3031,8 @@
           "HTTPBearer",
           "get_bearer_token",
           "get_current_user",
-          "get_db"
+          "get_db",
+          "restrict_catalogue_manager_approvals"
         ]
       },
       "POST /api/v1/approvals/{approval_id}/delegate": {
@@ -2991,7 +3041,8 @@
           "HTTPBearer",
           "get_bearer_token",
           "get_current_user",
-          "get_db"
+          "get_db",
+          "restrict_catalogue_manager_approvals"
         ]
       },
       "POST /api/v1/approvals/{approval_id}/override": {
@@ -3000,7 +3051,8 @@
           "HTTPBearer",
           "get_bearer_token",
           "get_current_user",
-          "get_db"
+          "get_db",
+          "restrict_catalogue_manager_approvals"
         ]
       },
       "POST /api/v1/approvals/{approval_id}/reject": {
@@ -3009,7 +3061,8 @@
           "HTTPBearer",
           "get_bearer_token",
           "get_current_user",
-          "get_db"
+          "get_db",
+          "restrict_catalogue_manager_approvals"
         ]
       },
       "POST /api/v1/approvals/{approval_id}/return": {
@@ -3018,7 +3071,8 @@
           "HTTPBearer",
           "get_bearer_token",
           "get_current_user",
-          "get_db"
+          "get_db",
+          "restrict_catalogue_manager_approvals"
         ]
       },
       "POST /api/v1/auth/change-password": {
@@ -4480,6 +4534,16 @@
           "permission_dependency"
         ]
       },
+      "POST /api/v1/inventory/catalogue/items": {
+        "handler": "app.api.v1.inventory.create_catalogue_item",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
       "POST /api/v1/inventory/items": {
         "handler": "app.api.v1.inventory.create_item",
         "dependencies": [
@@ -4636,7 +4700,8 @@
           "HTTPBearer",
           "get_bearer_token",
           "get_current_user",
-          "get_db"
+          "get_db",
+          "restrict_catalogue_manager_notifications"
         ]
       },
       "POST /api/v1/photos/upload": {
@@ -5252,6 +5317,16 @@
           "permission_dependency"
         ]
       },
+      "PUT /api/v1/inventory/catalogue/items/{item_id}": {
+        "handler": "app.api.v1.inventory.update_catalogue_item",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
       "PUT /api/v1/inventory/requests/drafts/{draft_id}": {
         "handler": "app.api.v1.inventory.save_material_request_draft",
         "dependencies": [
@@ -5476,6 +5551,9 @@
       "GET /api/v1/imports/batches/{batch_id}",
       "GET /api/v1/imports/templates/{template_type}",
       "GET /api/v1/inventory/assets",
+      "GET /api/v1/inventory/catalogue/items",
+      "GET /api/v1/inventory/catalogue/items/{item_id}",
+      "GET /api/v1/inventory/catalogue/suppliers",
       "GET /api/v1/inventory/items",
       "GET /api/v1/inventory/items/{item_id}",
       "GET /api/v1/inventory/items/{item_id}/stock",
@@ -5594,6 +5672,7 @@
       "PATCH /api/v1/hr/onboarding/tasks/{task_id}",
       "PATCH /api/v1/hr/positions/{position_id}",
       "PATCH /api/v1/hr/training/enrollments/{enrollment_id}",
+      "PATCH /api/v1/inventory/catalogue/items/{item_id}/lifecycle",
       "PATCH /api/v1/notifications/{notification_id}/mute",
       "PATCH /api/v1/notifications/{notification_id}/read",
       "PATCH /api/v1/notifications/{notification_id}/unmute",
@@ -5759,6 +5838,7 @@
       "POST /api/v1/imports/{template_type}/run",
       "POST /api/v1/imports/{template_type}/run-async",
       "POST /api/v1/inventory/assets",
+      "POST /api/v1/inventory/catalogue/items",
       "POST /api/v1/inventory/items",
       "POST /api/v1/inventory/locations",
       "POST /api/v1/inventory/movements",
@@ -5850,6 +5930,7 @@
       "PUT /api/v1/hr/me/leave-requests/{request_id}/submission",
       "PUT /api/v1/hr/me/timesheets/{timesheet_id}/submission",
       "PUT /api/v1/hr/payroll/policies/{policy_id}/draft",
+      "PUT /api/v1/inventory/catalogue/items/{item_id}",
       "PUT /api/v1/inventory/requests/drafts/{draft_id}",
       "PUT /api/v1/reports/{report_id}",
       "PUT /api/v1/supervisor-updates/{update_id}"
@@ -5871,6 +5952,7 @@
       "/hr/cases",
       "/hr/employees",
       "/hr/site-attendance",
+      "/inventory/catalogue",
       "/login",
       "/manual",
       "/materials",
@@ -8922,6 +9004,254 @@
           200
         ]
       }
+    },
+    {
+      "id": "INV-CAT-CREATE-ACCOUNT",
+      "test": "tests/test_inventory_catalogue_role.py::test_catalogue_role_has_only_catalogue_permissions_and_directors_can_assign_it",
+      "operations": [
+        "POST /api/v1/users"
+      ],
+      "status_codes": {
+        "POST /api/v1/users": [
+          201
+        ]
+      },
+      "trace_http": true,
+      "evidence": "record",
+      "actor": "managing_director",
+      "scope": "Synthetic account only",
+      "state": "catalogue manager account creation",
+      "policy": "Existing users:manage and can_assign_user_role contract accepts the new business role",
+      "expected": "New account stores the dedicated role and receives only its two catalogue grants."
+    },
+    {
+      "id": "INV-CAT-ASSIGN-ROLE",
+      "test": "tests/test_inventory_catalogue_role.py::test_catalogue_role_has_only_catalogue_permissions_and_directors_can_assign_it",
+      "operations": [
+        "PATCH /api/v1/users/{user_id}"
+      ],
+      "status_codes": {
+        "PATCH /api/v1/users/{user_id}": [
+          200
+        ]
+      },
+      "trace_http": true,
+      "evidence": "record",
+      "actor": "managing_director",
+      "scope": "Existing synthetic site supervisor account",
+      "state": "current expected_updated_at",
+      "policy": "Existing users:manage and can_assign_user_role contract",
+      "expected": "Role assignment succeeds with revision check and returns inventory_catalogue_manager."
+    },
+    {
+      "id": "INV-CAT-ROLE-DISCOVERY",
+      "test": "tests/test_inventory_catalogue_role.py::test_catalogue_role_has_only_catalogue_permissions_and_directors_can_assign_it",
+      "operations": [
+        "GET /api/v1/users/roles"
+      ],
+      "status_codes": {
+        "GET /api/v1/users/roles": [
+          200,
+          403
+        ]
+      },
+      "trace_http": true,
+      "evidence": "record",
+      "actor": "managing_director and inventory_catalogue_manager",
+      "scope": "Role catalogue only",
+      "state": "active synthetic accounts",
+      "policy": "Role discovery is users:read protected; catalogue role has no user-administration grant",
+      "expected": "Director sees the exact assignable role projection; catalogue manager receives 403."
+    },
+    {
+      "id": "INV-CAT-NOTIFICATION-LIST-DENY",
+      "test": "tests/test_inventory_catalogue_role.py::test_catalogue_role_has_only_catalogue_permissions_and_directors_can_assign_it",
+      "operations": [
+        "GET /api/v1/notifications"
+      ],
+      "status_codes": {
+        "GET /api/v1/notifications": [
+          403
+        ]
+      },
+      "trace_http": true,
+      "evidence": "record",
+      "actor": "inventory_catalogue_manager",
+      "scope": "Synthetic owner account",
+      "state": "authenticated request",
+      "policy": "No unrelated notification-module access is granted to this role",
+      "expected": "Direct API request is denied before returning notification records."
+    },
+    {
+      "id": "INV-CAT-NOTIFICATION-COUNT-DENY",
+      "test": "tests/test_inventory_catalogue_role.py::test_catalogue_role_has_only_catalogue_permissions_and_directors_can_assign_it",
+      "operations": [
+        "GET /api/v1/notifications/unread-count"
+      ],
+      "status_codes": {
+        "GET /api/v1/notifications/unread-count": [
+          403
+        ]
+      },
+      "trace_http": true,
+      "evidence": "record",
+      "actor": "inventory_catalogue_manager",
+      "scope": "Synthetic owner account",
+      "state": "authenticated request",
+      "policy": "No unrelated notification-module access is granted to this role",
+      "expected": "Direct API request is denied without exposing unread counts."
+    },
+    {
+      "id": "INV-CAT-ITEM-LIST",
+      "test": "tests/test_inventory_catalogue_role.py::test_catalogue_manager_can_crud_lifecycle_without_financial_or_stock_access",
+      "operations": [
+        "GET /api/v1/inventory/catalogue/items"
+      ],
+      "status_codes": {
+        "GET /api/v1/inventory/catalogue/items": [
+          200
+        ]
+      },
+      "trace_http": true,
+      "evidence": "record",
+      "actor": "inventory_catalogue_manager",
+      "scope": "Company catalogue; paginated search",
+      "state": "active and inactive non-deleted items",
+      "policy": "inventory:catalogue:read; projection excludes financial columns",
+      "expected": "Search, total count, and item projection are correct and contain no unit cost."
+    },
+    {
+      "id": "INV-CAT-SUPPLIER-OPTIONS",
+      "test": "tests/test_inventory_catalogue_role.py::test_catalogue_manager_can_crud_lifecycle_without_financial_or_stock_access",
+      "operations": [
+        "GET /api/v1/inventory/catalogue/suppliers"
+      ],
+      "status_codes": {
+        "GET /api/v1/inventory/catalogue/suppliers": [
+          200,
+          403
+        ]
+      },
+      "trace_http": true,
+      "evidence": "record",
+      "actor": "inventory_catalogue_manager and managing_director",
+      "scope": "Active suppliers only; fields id and name",
+      "state": "synthetic active and inactive suppliers",
+      "policy": "inventory:catalogue:read; director has no catalogue-specific read grant",
+      "expected": "Catalogue manager can select active supplier names without financial/contact fields; director denied."
+    },
+    {
+      "id": "INV-CAT-ITEM-DETAIL",
+      "test": "tests/test_inventory_catalogue_role.py::test_catalogue_manager_can_crud_lifecycle_without_financial_or_stock_access",
+      "operations": [
+        "GET /api/v1/inventory/catalogue/items/{item_id}"
+      ],
+      "status_codes": {
+        "GET /api/v1/inventory/catalogue/items/{item_id}": [
+          200,
+          404
+        ]
+      },
+      "trace_http": true,
+      "evidence": "record",
+      "actor": "inventory_catalogue_manager",
+      "scope": "Existing referenced item and soft-archived item",
+      "state": "current and archived",
+      "policy": "inventory:catalogue:read and soft-delete concealment",
+      "expected": "Current item returns non-financial detail; archived item is concealed."
+    },
+    {
+      "id": "INV-CAT-ITEM-CREATE",
+      "test": "tests/test_inventory_catalogue_role.py::test_catalogue_manager_can_crud_lifecycle_without_financial_or_stock_access",
+      "operations": [
+        "POST /api/v1/inventory/catalogue/items"
+      ],
+      "status_codes": {
+        "POST /api/v1/inventory/catalogue/items": [
+          201,
+          403,
+          409
+        ]
+      },
+      "trace_http": true,
+      "evidence": "record",
+      "actor": "inventory_catalogue_manager and managing_director",
+      "scope": "Synthetic item and existing supplier",
+      "state": "new item, duplicate code, unauthorized director attempt",
+      "policy": "inventory:catalogue:manage; active-code uniqueness; direct route authorization",
+      "expected": "Valid create persists once with unit_cost null; duplicate code and unauthorized write have no effects."
+    },
+    {
+      "id": "INV-CAT-ITEM-UPDATE",
+      "test": "tests/test_inventory_catalogue_role.py::test_catalogue_manager_can_crud_lifecycle_without_financial_or_stock_access",
+      "operations": [
+        "PUT /api/v1/inventory/catalogue/items/{item_id}"
+      ],
+      "status_codes": {
+        "PUT /api/v1/inventory/catalogue/items/{item_id}": [
+          200,
+          403,
+          409
+        ]
+      },
+      "trace_http": true,
+      "evidence": "record",
+      "actor": "inventory_catalogue_manager and managing_director",
+      "scope": "Existing item with stock history and item retaining an inactive supplier",
+      "state": "current and stale updated_at; referenced unit change",
+      "policy": "inventory:catalogue:manage; row lock and revision check; historical unit protection",
+      "expected": "Allowed fields update without changing cost; stale, unauthorized, and destructive changes are denied."
+    },
+    {
+      "id": "INV-CAT-ITEM-LIFECYCLE",
+      "test": "tests/test_inventory_catalogue_role.py::test_catalogue_manager_can_crud_lifecycle_without_financial_or_stock_access",
+      "operations": [
+        "PATCH /api/v1/inventory/catalogue/items/{item_id}/lifecycle"
+      ],
+      "status_codes": {
+        "PATCH /api/v1/inventory/catalogue/items/{item_id}/lifecycle": [
+          200,
+          409
+        ]
+      },
+      "trace_http": true,
+      "evidence": "record",
+      "actor": "inventory_catalogue_manager",
+      "scope": "Referenced and unreferenced existing items",
+      "state": "deactivate, activate, archive; archive referenced item denied",
+      "policy": "inventory:catalogue:manage; revision lock; preserve referenced history",
+      "expected": "Activation state changes are audited; referenced archive denied; unused item soft-archives and disappears from reads."
+    },
+    {
+      "id": "INV-CAT-APPROVAL-API-DENY",
+      "test": "tests/test_inventory_catalogue_role.py::test_catalogue_manager_cannot_access_approval_api_surface",
+      "operations": [
+        "GET /api/v1/approvals",
+        "POST /api/v1/approvals",
+        "GET /api/v1/approvals/{approval_id}",
+        "POST /api/v1/approvals/{approval_id}/approve"
+      ],
+      "status_codes": {
+        "GET /api/v1/approvals": [
+          403
+        ],
+        "POST /api/v1/approvals": [
+          403
+        ],
+        "GET /api/v1/approvals/{approval_id}": [
+          403
+        ],
+        "POST /api/v1/approvals/{approval_id}/approve": [
+          403
+        ]
+      },
+      "trace_http": true,
+      "evidence": "record",
+      "actor": "inventory_catalogue_manager",
+      "scope": "Authenticated synthetic catalogue-only account",
+      "state": "outbox list, create, detail and decision requests",
+      "policy": "The dedicated catalogue role has no approval workflow access.",
+      "expected": "All approval API entry points are denied before reading or mutating approval records."
     }
   ],
   "non_http_cases": [
@@ -8945,6 +9275,7 @@
         "/hr/cases",
         "/hr/employees",
         "/hr/site-attendance",
+        "/inventory/catalogue",
         "/login",
         "/manual",
         "/materials",
@@ -8962,11 +9293,11 @@
         "/security",
         "/suppliers"
       ],
-      "actor": "all business roles",
-      "scope": "route guard",
-      "state": "portal navigation mirrors identical",
-      "policy": "docs/ROLES_AND_PERMISSIONS.md; API remains authoritative",
-      "expected": "Every registered route exists in App.tsx and both portalNavigation.json mirrors are identical",
+      "actor": "business roles; inventory_catalogue_manager is confined to the catalogue workspace and account maintenance",
+      "scope": "role-bound route guard and dedicated catalogue permission",
+      "state": "portal navigation mirrors identical; catalogue manager direct links to other modules are denied",
+      "policy": "docs/ROLES_AND_PERMISSIONS.md; API routes enforce the dedicated catalogue permissions and retain separate broad inventory checks",
+      "expected": "Every registered route exists; the new catalogue route is guarded by inventory:catalogue:read and the role boundary; both navigation mirrors are identical",
       "test": "tests/test_rbac_domain_parity.py::test_non_http_rbac_surfaces_parity",
       "layer": "Non-HTTP",
       "evidence": "registration"

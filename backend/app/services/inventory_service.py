@@ -1,12 +1,14 @@
 from collections import defaultdict
+from datetime import datetime
 from decimal import Decimal
 from hashlib import sha256
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import Select, func, or_, select, text, tuple_, update
+from sqlalchemy import Select, exists, func, or_, select, text, tuple_, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import defer, selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.business_policy import MAX_MONEY
@@ -28,10 +30,16 @@ from app.models.notification import Notification
 from app.models.photo import Photo
 from app.models.project import Project
 from app.models.project_member import ProjectMember
+from app.models.supplier import Supplier
 from app.models.user import User
 from app.schemas.approvals import ApprovalCreateRequest
 from app.schemas.inventory import (
     AssetCreateRequest,
+    InventoryCatalogueItemCreateRequest,
+    InventoryCatalogueItemResponse,
+    InventoryCatalogueItemUpdateRequest,
+    InventoryCatalogueLifecycleRequest,
+    InventoryCatalogueSupplierOption,
     InventoryItemCreateRequest,
     LocationCreateRequest,
     MaterialDraftSave,
@@ -63,6 +71,7 @@ from app.utils.exceptions import (
 )
 from app.utils.permissions import (
     COMPANY_RESOURCE_ROLES,
+    PERMISSION_INVENTORY_CATALOGUE_MANAGE,
     PERMISSION_INVENTORY_MANAGE,
     PERMISSION_INVENTORY_VIEW,
     PROJECT_OPERATIONAL_MANAGER_ROLES,
@@ -151,6 +160,307 @@ class InventoryService:
         await self.session.commit()
         return item
 
+    async def create_catalogue_item(
+        self, payload: InventoryCatalogueItemCreateRequest, actor: User
+    ) -> InventoryItem:
+        ensure_permission(actor, PERMISSION_INVENTORY_CATALOGUE_MANAGE)
+        if payload.supplier_id is not None:
+            await SupplierService(self.session).get_active_supplier(
+                payload.supplier_id, lock_selection=True
+            )
+        await self._ensure_catalogue_code_available(payload.item_code)
+        item = InventoryItem(**payload.model_dump(), unit_cost=None)
+        self.session.add(item)
+        try:
+            await self.session.flush()
+            await self.audit.record(
+                action="inventory.catalogue.items.created",
+                user_id=actor.id,
+                entity_type="inventory_items",
+                entity_id=item.id,
+                new_values=payload.model_dump(mode="json"),
+            )
+            await self.session.commit()
+        except IntegrityError as exc:
+            await self.session.rollback()
+            if self._is_inventory_item_code_conflict(exc):
+                raise self._catalogue_code_conflict() from exc
+            raise
+        await self.session.refresh(
+            item,
+            attribute_names=[
+                "id",
+                "name",
+                "item_code",
+                "category",
+                "item_type",
+                "unit",
+                "minimum_stock",
+                "reorder_level",
+                "supplier_id",
+                "is_active",
+                "updated_at",
+            ],
+        )
+        return item
+
+    async def list_catalogue_item_page(
+        self,
+        *,
+        search: str | None = None,
+        active: bool | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> tuple[list[InventoryCatalogueItemResponse], int]:
+        conditions: list[ColumnElement[bool]] = [InventoryItem.deleted_at.is_(None)]
+        if active is not None:
+            conditions.append(InventoryItem.is_active.is_(active))
+        if search:
+            pattern = f"%{search.strip().lower()}%"
+            conditions.append(
+                or_(
+                    func.lower(InventoryItem.name).like(pattern),
+                    func.lower(InventoryItem.item_code).like(pattern),
+                    func.lower(InventoryItem.category).like(pattern),
+                    func.lower(InventoryItem.unit).like(pattern),
+                )
+            )
+        total = int(
+            await self.session.scalar(
+                select(func.count()).select_from(
+                    select(InventoryItem.id).where(*conditions).subquery()
+                )
+            )
+            or 0
+        )
+        statement = select(
+            InventoryItem.id.label("id"),
+            InventoryItem.name.label("name"),
+            InventoryItem.item_code.label("item_code"),
+            InventoryItem.category.label("category"),
+            InventoryItem.item_type.label("item_type"),
+            InventoryItem.unit.label("unit"),
+            InventoryItem.minimum_stock.label("minimum_stock"),
+            InventoryItem.reorder_level.label("reorder_level"),
+            InventoryItem.supplier_id.label("supplier_id"),
+            InventoryItem.is_active.label("is_active"),
+            InventoryItem.updated_at.label("updated_at"),
+        ).where(*conditions)
+        rows = (
+            await self.session.execute(
+                statement.order_by(InventoryItem.name.asc(), InventoryItem.id.asc())
+                .limit(limit)
+                .offset(offset)
+            )
+        ).all()
+        return [InventoryCatalogueItemResponse.model_validate(row._mapping) for row in rows], total
+
+    async def list_catalogue_supplier_options(
+        self, *, search: str | None, limit: int, offset: int
+    ) -> tuple[list[InventoryCatalogueSupplierOption], int]:
+        query = select(Supplier.id.label("id"), Supplier.name.label("name")).where(
+            Supplier.deleted_at.is_(None), Supplier.is_active.is_(True)
+        )
+        if search:
+            query = query.where(func.lower(Supplier.name).like(f"%{search.strip().lower()}%"))
+        count = select(func.count()).select_from(query.with_only_columns(Supplier.id).subquery())
+        rows = (
+            await self.session.execute(
+                query.order_by(Supplier.name.asc(), Supplier.id.asc())
+                .limit(limit)
+                .offset(offset)
+            )
+        ).all()
+        suppliers = [
+            InventoryCatalogueSupplierOption(id=row.id, name=row.name) for row in rows
+        ]
+        total = int(await self.session.scalar(count) or 0)
+        return suppliers, total
+
+    async def update_catalogue_item(
+        self,
+        item_id: UUID,
+        payload: InventoryCatalogueItemUpdateRequest,
+        actor: User,
+    ) -> InventoryItem:
+        ensure_permission(actor, PERMISSION_INVENTORY_CATALOGUE_MANAGE)
+        item = await self._get_catalogue_item_for_update(item_id)
+        self._check_catalogue_item_timestamp(item, payload.expected_updated_at)
+        if payload.supplier_id is not None and payload.supplier_id != item.supplier_id:
+            await SupplierService(self.session).get_active_supplier(
+                payload.supplier_id, lock_selection=True
+            )
+        if payload.unit != item.unit and await self._catalogue_item_is_referenced(item_id):
+            raise AppException(
+                "The unit cannot change after this item is referenced by inventory activity.",
+                status_code=409,
+                error_code="INVENTORY_ITEM_IN_USE",
+            )
+        await self._ensure_catalogue_code_available(payload.item_code, exclude_id=item_id)
+        old_values = self._catalogue_item_values(item)
+        values = payload.model_dump(exclude={"expected_updated_at"})
+        changed = {key: value for key, value in values.items() if getattr(item, key) != value}
+        if not changed:
+            return item
+        for key, value in changed.items():
+            setattr(item, key, value)
+        try:
+            await self.session.flush()
+            await self.audit.record(
+                action="inventory.catalogue.items.updated",
+                user_id=actor.id,
+                entity_type="inventory_items",
+                entity_id=item.id,
+                old_values={key: self._safe_catalogue_value(old_values[key]) for key in changed},
+                new_values={
+                    key: self._safe_catalogue_value(value) for key, value in changed.items()
+                },
+            )
+            await self.session.commit()
+        except IntegrityError as exc:
+            await self.session.rollback()
+            if self._is_inventory_item_code_conflict(exc):
+                raise self._catalogue_code_conflict() from exc
+            raise
+        await self.session.refresh(item, attribute_names=["updated_at"])
+        return item
+
+    async def change_catalogue_item_lifecycle(
+        self,
+        item_id: UUID,
+        payload: InventoryCatalogueLifecycleRequest,
+        actor: User,
+    ) -> InventoryItem:
+        ensure_permission(actor, PERMISSION_INVENTORY_CATALOGUE_MANAGE)
+        item = await self._get_catalogue_item_for_update(item_id)
+        self._check_catalogue_item_timestamp(item, payload.expected_updated_at)
+        old_values = {"is_active": item.is_active, "archived": item.deleted_at is not None}
+        if payload.action == "archive":
+            if await self._catalogue_item_is_referenced(item_id):
+                raise AppException(
+                    "This item has inventory history and cannot be archived.",
+                    status_code=409,
+                    error_code="INVENTORY_ITEM_IN_USE",
+                )
+            item.is_active = False
+            item.deleted_at = utc_now()
+        else:
+            item.is_active = payload.action == "activate"
+        try:
+            await self.session.flush()
+            await self.audit.record(
+                action=f"inventory.catalogue.items.{payload.action}d"
+                if payload.action != "activate"
+                else "inventory.catalogue.items.activated",
+                user_id=actor.id,
+                entity_type="inventory_items",
+                entity_id=item.id,
+                old_values=old_values,
+                new_values={"is_active": item.is_active, "archived": item.deleted_at is not None},
+            )
+            await self.session.commit()
+        except Exception:
+            await self.session.rollback()
+            raise
+        await self.session.refresh(item, attribute_names=["updated_at"])
+        return item
+
+    async def _get_catalogue_item_for_update(self, item_id: UUID) -> InventoryItem:
+        item = await self.session.scalar(
+            select(InventoryItem)
+            .options(defer(InventoryItem.unit_cost))
+            .where(InventoryItem.id == item_id, InventoryItem.deleted_at.is_(None))
+            .with_for_update()
+        )
+        if item is None:
+            raise NotFoundException("Inventory item")
+        return item
+
+    @staticmethod
+    def _check_catalogue_item_timestamp(item: InventoryItem, expected: datetime) -> None:
+        if item.updated_at != expected:
+            raise AppException(
+                "The inventory item changed. Refresh it before trying again.",
+                status_code=409,
+                error_code="INVENTORY_ITEM_REVISION_CONFLICT",
+            )
+
+    async def _ensure_catalogue_code_available(
+        self, item_code: str | None, *, exclude_id: UUID | None = None
+    ) -> None:
+        if item_code is None:
+            return
+        query = select(InventoryItem.id).where(
+            InventoryItem.item_code == item_code,
+            InventoryItem.deleted_at.is_(None),
+        )
+        if exclude_id is not None:
+            query = query.where(InventoryItem.id != exclude_id)
+        if await self.session.scalar(query.limit(1)) is not None:
+            raise self._catalogue_code_conflict()
+
+    async def _catalogue_item_is_referenced(self, item_id: UUID) -> bool:
+        checks = await self.session.execute(
+            select(
+                exists().where(InventoryLocationStock.item_id == item_id),
+                exists().where(InventoryAsset.item_id == item_id),
+                exists().where(InventoryMovement.item_id == item_id),
+                exists().where(MaterialRequestLine.item_id == item_id),
+                exists().where(InventoryRegistration.confirmed_item_id == item_id),
+            )
+        )
+        return any(checks.one())
+
+    async def get_catalogue_item(self, item_id: UUID) -> InventoryCatalogueItemResponse:
+        result = await self.session.execute(
+            select(
+                InventoryItem.id.label("id"),
+                InventoryItem.name.label("name"),
+                InventoryItem.item_code.label("item_code"),
+                InventoryItem.category.label("category"),
+                InventoryItem.item_type.label("item_type"),
+                InventoryItem.unit.label("unit"),
+                InventoryItem.minimum_stock.label("minimum_stock"),
+                InventoryItem.reorder_level.label("reorder_level"),
+                InventoryItem.supplier_id.label("supplier_id"),
+                InventoryItem.is_active.label("is_active"),
+                InventoryItem.updated_at.label("updated_at"),
+            ).where(InventoryItem.id == item_id, InventoryItem.deleted_at.is_(None))
+        )
+        row = result.first()
+        if row is None:
+            raise NotFoundException("Inventory item")
+        return InventoryCatalogueItemResponse.model_validate(row._mapping)
+
+    @staticmethod
+    def _catalogue_item_values(item: InventoryItem) -> dict[str, object]:
+        return {
+            "name": item.name,
+            "item_code": item.item_code,
+            "category": item.category,
+            "unit": item.unit,
+            "minimum_stock": item.minimum_stock,
+            "reorder_level": item.reorder_level,
+            "supplier_id": item.supplier_id,
+        }
+
+    @staticmethod
+    def _safe_catalogue_value(value: object) -> object:
+        return str(value) if isinstance(value, Decimal | UUID) else value
+
+    @staticmethod
+    def _is_inventory_item_code_conflict(exc: IntegrityError) -> bool:
+        diagnostic = getattr(exc.orig, "diag", None)
+        return getattr(diagnostic, "constraint_name", None) == "uq_inventory_items_code_active"
+
+    @staticmethod
+    def _catalogue_code_conflict() -> AppException:
+        return AppException(
+            "An active inventory item already uses this code.",
+            status_code=409,
+            error_code="INVENTORY_ITEM_CODE_CONFLICT",
+        )
+
     async def list_items(self, search: str | None = None) -> list[InventoryItem]:
         items, _ = await self.list_item_page(search)
         return items
@@ -183,7 +493,7 @@ class InventoryService:
         item = await self.session.scalar(
             select(InventoryItem).where(
                 InventoryItem.id == item_id, InventoryItem.deleted_at.is_(None)
-            )
+            ).with_for_update(read=True)
         )
         if not item:
             raise NotFoundException("Inventory item")
@@ -1870,6 +2180,7 @@ class InventoryService:
                         ),
                     )
                     .order_by(InventoryItem.id)
+                    .with_for_update(read=True)
                 )
             ).all()
         )

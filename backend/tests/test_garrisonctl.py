@@ -17,7 +17,8 @@ TOKEN = "test-only-bearer-do-not-print"
 ROLE_MATRIX = json.loads(Path(__file__).with_name("business_role_matrix.json").read_text())
 RETIRED_ROLE_KEYS = [*ROLE_MATRIX["retired_roles"], "hr_executive"]
 TARGET_ROLE_KEYS = tuple(
-    "hr_executive_reader" if role == "hr_executive" else role for role in ROLE_MATRIX["roles"]
+    "hr_executive_reader" if role == "hr_executive" else role
+    for role in [*ROLE_MATRIX["roles"], *ROLE_MATRIX.get("implementation_additions", {})]
 )
 
 
@@ -74,6 +75,93 @@ def test_projects_list_can_include_own_planning_entries():
     code, envelope = invoke(["projects", "list", "--include-own-planning"], handler)
     assert code == 0
     assert envelope["data"]["items"] == [{"id": PROJECT, "assignment_required": True}]
+
+
+def test_role_commands_discover_catalogue_role_from_authoritative_api():
+    role = "inventory_catalogue_manager"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert request.url.path == "/api/v1/users/roles"
+        return response(
+            {
+                "items": [
+                    {
+                        "role": role,
+                        "label": "Inventory Catalogue Manager",
+                        "permissions": ["inventory:catalogue:read", "inventory:catalogue:manage"],
+                        "assignable": True,
+                    }
+                ]
+            }
+        )
+
+    code, listed = invoke(["roles", "permissions", "--role", role], handler)
+    assert code == 0
+    assert listed["data"]["role"] == role
+    assert set(listed["data"]["permissions"]) == {
+        "inventory:catalogue:read",
+        "inventory:catalogue:manage",
+    }
+
+
+def test_role_assignment_cli_previews_and_applies_catalogue_role():
+    role = "inventory_catalogue_manager"
+    target = {
+        "id": USER,
+        "email": "catalogue-target@example.com",
+        "role": "site_supervisor",
+        "updated_at": "2026-12-08T00:00:00Z",
+    }
+    writes = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/auth/me"):
+            return response({"id": ACTOR, "permissions": ["users:manage"]})
+        if path.endswith("/users/roles"):
+            return response(
+                {
+                    "items": [
+                        {
+                            "role": role,
+                            "permissions": [
+                                "inventory:catalogue:read",
+                                "inventory:catalogue:manage",
+                            ],
+                            "assignable": True,
+                        }
+                    ]
+                }
+            )
+        if path == "/api/v1/users" and request.method == "GET":
+            return response({"items": [target], "total": 1})
+        if path == f"/api/v1/users/{USER}" and request.method == "GET":
+            return response(target)
+        if path == f"/api/v1/users/{USER}" and request.method == "PATCH":
+            payload = json.loads(request.content)
+            assert payload == {
+                "role": role,
+                "expected_updated_at": target["updated_at"],
+            }
+            writes.append(payload)
+            target["role"] = role
+            return response(target, request_id="catalogue-role-write")
+        raise AssertionError(f"Unexpected CLI request: {request.method} {path}")
+
+    args = ["users", "set-role", "--email", target["email"], "--role", role]
+    code, preview = invoke([*args, "--dry-run"], handler)
+    assert code == 0 and preview["outcome"] == "preview"
+    plan = preview["data"]["plan_sha256"]
+    assert preview["data"]["proposed"] == {"role": role}
+    assert writes == []
+
+    code, result = invoke([*args, "--apply", "--expect", plan], handler)
+    assert code == 0
+    assert result["changed"] is True
+    assert result["request_id"] == "catalogue-role-write"
+    assert result["data"]["role"] == role
+    assert len(writes) == 1
 
 
 def test_otp_session_refresh_logout_and_output_are_private(tmp_path, monkeypatch):

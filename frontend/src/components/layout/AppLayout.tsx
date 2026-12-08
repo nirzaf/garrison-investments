@@ -79,6 +79,7 @@ export function AppLayout() {
     () => visibleNavigation(user?.permissions ?? [], user?.role ?? ''),
     [user?.permissions, user?.role]
   );
+  const portalHome = preferredNavigation(user?.role ?? '', visibleNavItems)[0]?.to ?? '/dashboard';
   const mobileNavItems = [
     ...visibleNavItems.filter((item) => item.id === 'dashboard'),
     ...preferredNavigation(user?.role ?? '', visibleNavItems).slice(0, 2)
@@ -88,7 +89,7 @@ export function AppLayout() {
   const unread = useQuery({
     queryKey: [...notificationQueryKey(user?.id), 'unread', identity],
     queryFn: ({ signal }) => getUnreadCount(signal),
-    enabled: isAuthenticated && Boolean(user?.id),
+    enabled: isAuthenticated && Boolean(user?.id) && user?.role !== 'inventory_catalogue_manager',
     refetchInterval: 60_000
   });
   const denied = isAxiosError(unread.error) && [401, 403].includes(unread.error.response?.status ?? 0);
@@ -123,7 +124,7 @@ export function AppLayout() {
       <a className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-theme-card focus:p-3 focus:text-theme-link"
         href="#portal-content">Skip to main content</a>
       <aside className="sticky top-0 hidden h-screen overflow-y-auto border-r border-theme-border bg-theme-sidebar lg:block">
-        <ShellBrand collapsed={collapsed} />
+        <ShellBrand collapsed={collapsed} home={portalHome} />
         <button type="button" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           aria-expanded={!collapsed} className="mx-3 mt-2 grid size-11 place-items-center rounded-lg hover:bg-theme-card-elevated"
           onClick={() => setCollapsedFor(collapsed ? undefined : identity)}>
@@ -155,7 +156,7 @@ export function AppLayout() {
                 <Menu className="h-5 w-5" />
               </button>
               <nav aria-label="Breadcrumb" className="min-w-0 text-sm text-theme-text-secondary">
-                <Link className="text-theme-link" to="/dashboard">Portal</Link>
+                <Link className="text-theme-link" to={portalHome}>Portal</Link>
                 {group && <span className="hidden sm:inline"> / {group}</span>}
                 <span aria-current="page"> / {screenTitle}</span>
               </nav>
@@ -163,23 +164,25 @@ export function AppLayout() {
 
             <div className="flex items-center gap-2">
               <FeedbackButton key={user?.id} screen={screenTitle} />
-              <Link
-                aria-label={unreadLabel}
-                className="relative grid size-11 place-items-center rounded-lg border border-theme-border-control text-theme-text-secondary hover:bg-theme-card-elevated"
-                to="/notifications"
-              >
-                <Bell className="h-5 w-5" aria-hidden="true" />
-                {unreadCount !== undefined && (unreadCount > 0 || staleUnread) ? (
-                  <span className="pointer-events-none absolute -right-2 -top-2 inline-flex max-w-[3.25rem] items-center gap-0.5 truncate rounded-full bg-red-700 px-1.5 py-0.5 text-center text-[11px] font-semibold leading-none text-white">
-                    <span>{unreadDisplay}</span>
-                    {staleUnread ? (
-                      <span aria-hidden="true" title="Unread count may be stale">
-                        !
-                      </span>
-                    ) : null}
-                  </span>
-                ) : null}
-              </Link>
+              {user?.role !== 'inventory_catalogue_manager' ? (
+                <Link
+                  aria-label={unreadLabel}
+                  className="relative grid size-11 place-items-center rounded-lg border border-theme-border-control text-theme-text-secondary hover:bg-theme-card-elevated"
+                  to="/notifications"
+                >
+                  <Bell className="h-5 w-5" aria-hidden="true" />
+                  {unreadCount !== undefined && (unreadCount > 0 || staleUnread) ? (
+                    <span className="pointer-events-none absolute -right-2 -top-2 inline-flex max-w-[3.25rem] items-center gap-0.5 truncate rounded-full bg-red-700 px-1.5 py-0.5 text-center text-[11px] font-semibold leading-none text-white">
+                      <span>{unreadDisplay}</span>
+                      {staleUnread ? (
+                        <span aria-hidden="true" title="Unread count may be stale">
+                          !
+                        </span>
+                      ) : null}
+                    </span>
+                  ) : null}
+                </Link>
+              ) : null}
               <div className="relative" ref={accountMenu}>
                 <button
                   ref={accountButton}
@@ -222,14 +225,16 @@ export function AppLayout() {
                       <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                       Change password
                     </Link>
-                    <Link
-                      className="flex min-h-11 w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-theme-text-secondary hover:bg-theme-card-elevated"
-                      onClick={() => setAccountMenuLocation(undefined)}
-                      to="/manual"
-                    >
-                      <BookOpen className="h-4 w-4" aria-hidden="true" />
-                      User Manual
-                    </Link>
+                    {user?.role !== 'inventory_catalogue_manager' ? (
+                      <Link
+                        className="flex min-h-11 w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-theme-text-secondary hover:bg-theme-card-elevated"
+                        onClick={() => setAccountMenuLocation(undefined)}
+                        to="/manual"
+                      >
+                        <BookOpen className="h-4 w-4" aria-hidden="true" />
+                        User Manual
+                      </Link>
+                    ) : null}
                     <button
                       className="mt-2 min-h-11 w-full rounded-md border-t border-theme-border px-3 py-2 text-left text-sm text-[var(--status-error-text)] hover:bg-[var(--status-error-bg)]"
                       disabled={isSigningOut}
@@ -276,12 +281,12 @@ export function AppLayout() {
   );
 }
 
-function ShellBrand({ collapsed }: { collapsed: boolean }) {
+function ShellBrand({ collapsed, home }: { collapsed: boolean; home: string }) {
   return (
     <Link
       className="flex items-center gap-3 border-b border-theme-border px-3 py-4 hover:bg-theme-card-elevated"
       aria-label="Garrisons Construction Internal Portal"
-      to="/dashboard"
+      to={home}
     >
       <img
         alt=""

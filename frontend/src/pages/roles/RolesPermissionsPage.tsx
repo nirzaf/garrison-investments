@@ -21,6 +21,8 @@ const PERMISSION_LABELS: Record<string, string> = {
   'reports:approve': 'Approve reports',
   'inventory:view': 'View inventory',
   'inventory:manage': 'Manage inventory',
+  'inventory:catalogue:read': 'Read inventory catalogue',
+  'inventory:catalogue:manage': 'Manage inventory catalogue',
   'suppliers:manage': 'Manage suppliers',
   'documents:view': 'View documents',
   'documents:manage': 'Manage documents',

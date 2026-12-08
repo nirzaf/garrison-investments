@@ -1,9 +1,11 @@
 # Roles and permissions
 
-Business sign-in accepts the ten role keys below. Their current portal and HR grants are defined in [the frontend role fixture](../frontend/src/pages/roles/rolePermissions.json)
+Business sign-in accepts the eleven role keys below. Their current portal and HR grants are defined in [the frontend role fixture](../frontend/src/pages/roles/rolePermissions.json)
 and [the backend permission definitions](../backend/app/utils/permissions.py). The
 independent [business matrix test fixture](../backend/tests/business_role_matrix.json)
-records the 160 historical source decisions. The current catalogue grants HR workflow permissions to HR Manager. A role grant is only one authorization boundary:
+records the 160 historical source decisions separately from later, explicitly
+requested catalogue additions. HR workflow permissions remain with HR Manager;
+the Inventory Catalogue Manager has its own two catalogue permissions. A role grant is only one authorization boundary:
 services also check record ownership, project membership, state, and current account
 status.
 
@@ -21,6 +23,7 @@ status.
 | `hr_manager` | HR Manager |
 | `hr_executive_reader` | HR Executive |
 | `administrative_executive` | Administrative Executive |
+| `inventory_catalogue_manager` | Inventory Catalogue Manager |
 
 The original eight keys (`admin`, `general_manager`, `operation_manager`,
 `project_manager`, `civil_engineer`, `civil_supervisor`, `store_keeper`,
@@ -145,26 +148,28 @@ or an actor's role. Actual review/application remains blocked by
 
 ## Permission matrix
 
-| Permission | MD | OD | Group PM | MEP PM | QS | Senior Site Supervisor | Site Supervisor | HR Manager | Administrative Executive | HR Executive |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `users:manage` | ✓ | ✓ | | | | | | | | |
-| `users:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `projects:manage` | ✓ | ✓ | ✓ | ✓ | | | | | | |
-| `projects:read` | ✓ | ✓ | ✓ | ✓ | | ✓ | ✓ | | | |
-| `audit:view` | ✓ | ✓ | | | | | | | | |
-| `dashboard:company` | ✓ | ✓ | | | | | | ✓ | ✓ | |
-| `dashboard:scoped` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `reports:view` | ✓ | ✓ | ✓ | ✓ | | | | | | |
-| `reports:submit` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | | | |
-| `reports:approve` | ✓ | ✓ | ✓ | ✓ | | | | | | |
-| `inventory:view` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ | |
-| `inventory:manage` | ✓ | ✓ | | | | | | | | |
-| `suppliers:manage` | ✓ | ✓ | ✓ | ✓ | ✓ | | | | ✓ | |
-| `documents:view` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ | ✓ |
-| `documents:manage` | ✓ | ✓ | | | | | | | | |
-| `financial:view` | ✓ | ✓ | ✓ | | | | | | | |
-| `quotations:view` | ✓ | ✓ | ✓ | ✓ | | | | | | |
-| `quotations:manage` | | | ✓ | ✓ | | | | | | |
+| Permission | MD | OD | Group PM | MEP PM | QS | Senior Site Supervisor | Site Supervisor | HR Manager | Administrative Executive | HR Executive | Inventory Catalogue Manager |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `users:manage` | ✓ | ✓ | | | | | | | | | |
+| `users:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| `projects:manage` | ✓ | ✓ | ✓ | ✓ | | | | | | | |
+| `projects:read` | ✓ | ✓ | ✓ | ✓ | | ✓ | ✓ | | | | |
+| `audit:view` | ✓ | ✓ | | | | | | | | | |
+| `dashboard:company` | ✓ | ✓ | | | | | | ✓ | ✓ | | |
+| `dashboard:scoped` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| `reports:view` | ✓ | ✓ | ✓ | ✓ | | | | | | | |
+| `reports:submit` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | | | | |
+| `reports:approve` | ✓ | ✓ | ✓ | ✓ | | | | | | | |
+| `inventory:view` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ | | |
+| `inventory:manage` | ✓ | ✓ | | | | | | | | | |
+| `inventory:catalogue:read` | | | | | | | | | | | ✓ |
+| `inventory:catalogue:manage` | | | | | | | | | | | ✓ |
+| `suppliers:manage` | ✓ | ✓ | ✓ | ✓ | ✓ | | | | ✓ | | |
+| `documents:view` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ | ✓ | |
+| `documents:manage` | ✓ | ✓ | | | | | | | | | |
+| `financial:view` | ✓ | ✓ | ✓ | | | | | | | | |
+| `quotations:view` | ✓ | ✓ | ✓ | ✓ | | | | | | | |
+| `quotations:manage` | | | ✓ | ✓ | | | | | | | |
 
 Quotation access is company-wide and read-only for directors, and owner-scoped
 for Group and MEP Project Managers. [Quotation Register](QUOTATIONS.md#access)
@@ -195,7 +200,7 @@ D11 pending owner sign-off; do not restore report access without that decision.
 The [HR task assessment](HR_WORKFORCE.md#hr-executive-scope-and-proposed-hr-tasks)
 records the source decision and proposed workflows separately.
 
-The backend defines 18 standard and 21 HR permission keys. No current role is
+The backend defines 20 standard and 21 HR permission keys. No current role is
 granted `hr:cases:restricted`, `hr:payroll:approve`, `hr:payroll:prepare`,
 or `hr:payroll:sensitive`.
 HR Manager has `hr:training:manage` for training and `hr:performance:manage` for setting up and calibrating reviews. Linked employees and explicitly authorized current direct managers act only on their own or assigned reviews.
@@ -217,7 +222,7 @@ current portal role. [Permission definitions and grants](../backend/app/utils/pe
 - The API and service remain authoritative. Hiding a menu or button is not an
   authorization check. Current role, active state, access revision, ownership,
   membership, and workflow state are rechecked on protected actions.
-- User management uses target-role ceilings. Directors may manage the nine supported
+- User management uses target-role ceilings. Directors may manage supported business
   roles directly. HR access requests require HR review and director fulfillment. Self-elevation,
   self-role change, self-deactivation, and self-password reset are blocked. Changes
   to access revoke refresh sessions and pending OTP challenges.
@@ -256,6 +261,17 @@ current portal role. [Permission definitions and grants](../backend/app/utils/pe
   masking. If no active location or item is configured, an inventory manager must
   maintain that master data; this does not grant QS inventory-management access.
   [Inventory routes](../backend/app/api/v1/inventory.py) · [Inventory service](../backend/app/services/inventory_service.py)
+- Inventory Catalogue Manager receives only `inventory:catalogue:read` and
+  `inventory:catalogue:manage`. Its dedicated catalogue route supports item
+  search, active-status filtering, creation, editing, activation, deactivation,
+  and safe archival. The supplier lookup returns only active supplier IDs and
+  names. Catalogue responses and write schemas omit unit cost; direct access to
+  broader inventory, locations, stock, material requests, registrations, supplier
+  management, finance, projects, approvals, and user routes remains denied.
+  Updates use a locked `expected_updated_at` precondition. Item codes continue
+  to use the existing database uniqueness index. Unit changes and archival are
+  rejected when inventory history references the item; archived rows are
+  soft-deleted, never physically removed.
 - Company dashboard access does not imply company-wide project, report, document,
   audit, or financial access. Those paths enforce their own permission and scope.
   Analytics is available with company dashboard, scoped dashboard, or financial

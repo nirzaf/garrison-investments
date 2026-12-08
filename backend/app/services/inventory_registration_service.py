@@ -458,7 +458,7 @@ class InventoryRegistrationService:
                 InventoryItem.unit == payload.unit,
                 InventoryItem.item_type
                 == ("consumable" if payload.category == "material" else "asset"),
-            )
+            ).with_for_update(read=True)
         )
         if item is None:
             raise NotFoundException("Matching active inventory item")

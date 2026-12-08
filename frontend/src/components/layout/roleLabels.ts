@@ -8,5 +8,6 @@ export const ROLE_LABELS: Record<string, string> = {
   site_supervisor: 'Site Supervisor',
   hr_manager: 'HR Manager',
   hr_executive_reader: 'HR Executive',
-  administrative_executive: 'Administrative Executive'
+  administrative_executive: 'Administrative Executive',
+  inventory_catalogue_manager: 'Inventory Catalogue Manager'
 };

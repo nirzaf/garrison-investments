@@ -1,7 +1,9 @@
 {
   "dashboard": {
     "any_permissions": [],
-    "excluded_roles": []
+    "excluded_roles": [
+      "inventory_catalogue_manager"
+    ]
   },
   "projects": {
     "any_permissions": [
@@ -29,6 +31,12 @@
   "materials": {
     "any_permissions": [
       "inventory:view"
+    ],
+    "excluded_roles": []
+  },
+  "inventory-catalogue": {
+    "any_permissions": [
+      "inventory:catalogue:read"
     ],
     "excluded_roles": []
   },
@@ -79,7 +87,9 @@
   },
   "my-hr": {
     "any_permissions": [],
-    "excluded_roles": []
+    "excluded_roles": [
+      "inventory_catalogue_manager"
+    ]
   },
   "photos": {
     "any_permissions": [
@@ -89,7 +99,9 @@
   },
   "approvals": {
     "any_permissions": [],
-    "excluded_roles": []
+    "excluded_roles": [
+      "inventory_catalogue_manager"
+    ]
   },
   "security": {
     "any_permissions": [
@@ -105,11 +117,15 @@
   },
   "roles": {
     "any_permissions": [],
-    "excluded_roles": []
+    "excluded_roles": [
+      "inventory_catalogue_manager"
+    ]
   },
   "manual": {
     "any_permissions": [],
-    "excluded_roles": []
+    "excluded_roles": [
+      "inventory_catalogue_manager"
+    ]
   },
   "audit": {
     "any_permissions": [

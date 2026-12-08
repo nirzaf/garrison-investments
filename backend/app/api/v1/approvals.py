@@ -16,10 +16,20 @@ from app.schemas.approvals import (
     ApprovalResponse,
 )
 from app.services.approval_service import ENTITY_BACKED_REQUEST_TYPES, ApprovalService
-from app.utils.exceptions import AppException
-from app.utils.permissions import PERMISSION_REPORTS_APPROVE
+from app.utils.exceptions import AppException, PermissionDeniedException
+from app.utils.permissions import PERMISSION_REPORTS_APPROVE, ROLE_INVENTORY_CATALOGUE_MANAGER
 
-router = APIRouter(prefix="/approvals", tags=["Approvals"])
+
+def restrict_catalogue_manager_approvals(current_user: CurrentUser) -> None:
+    if current_user.role == ROLE_INVENTORY_CATALOGUE_MANAGER:
+        raise PermissionDeniedException("approvals:view")
+
+
+router = APIRouter(
+    prefix="/approvals",
+    tags=["Approvals"],
+    dependencies=[Depends(restrict_catalogue_manager_approvals)],
+)
 CanUseApprovalInbox = Annotated[User, Depends(require_permission(PERMISSION_REPORTS_APPROVE))]
 
 

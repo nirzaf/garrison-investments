@@ -1,6 +1,6 @@
 # Role catalogue cutover
 
-> Historical runbook for the original ten-role cutover. See [Roles and permissions](ROLES_AND_PERMISSIONS.md) for today's nine-role catalogue. The current manifest utility validates against the role keys in its checked-out source, so the historical counts below do not describe current command output.
+> Historical runbook for the original ten-role cutover. See [Roles and permissions](ROLES_AND_PERMISSIONS.md) for today's eleven-role catalogue. The original account-cutover receipts and 160-decision source matrix below remain historical; runtime role validation uses the checked-out source.
 
 This runbook describes the one-time account-role migration for the exclusive
 ten-role catalogue. It does not authorize a production cutover. The latest role
@@ -88,7 +88,7 @@ names, addresses, comments, or payloads. These counts identify work that needs
 separate owner review; they do not decide whether an item should be retained,
 reassigned, paused, or cancelled. Use each owning workflow and the reviewed
 account mapping to produce a restricted reconciliation record before activation.
-The current-catalogue gate verifies every stored role against the ten-key set
+The current-catalogue gate verifies every stored role against the eleven-key set
 and requires at least one active, unlocked, credentialed MD/OD account. It is a
 read-only check, not evidence that an actual rehearsal or production migration
 has run.
@@ -112,8 +112,8 @@ state fails closed.
 After the transaction, while still in maintenance:
 
 - Verify every `users.role`, including inactive and soft-deleted users, is one of
-  the ten supported keys; compare the count by role to the approved manifest.
-- Verify the exact role catalogue and 16-key grant matrix in backend and frontend.
+  the eleven supported keys; compare the count by role to the approved manifest.
+- Verify the exact role catalogue and current grant matrix in backend and frontend.
 - Verify no active/usable director was lost and that old access/refresh/OTP
   credentials cannot establish a session.
 - Reconcile queued/pending work and run the approved positive and negative role
@@ -128,7 +128,7 @@ Capture the command, database identity, candidate SHA, and result in the
 restricted rehearsal evidence. Do not put account rows or mapping manifests in
 this repository.
 
-After commit, normal corrections may move only among the ten supported roles,
+After commit, normal corrections may move only among the eleven supported roles,
 must advance access revisions, revoke sessions, and append audit records. Do not
 restore an old role, old authorization build, or a database backup over later
 business activity as a routine rollback.

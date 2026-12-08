@@ -8,6 +8,12 @@ export type LocationCreatePayload = components['schemas']['LocationCreateRequest
 export type InventoryItemRecord = components['schemas']['InventoryItemResponse'];
 export type InventoryItemCreatePayload = components['schemas']['InventoryItemCreateRequest'];
 
+export type InventoryCatalogueItem = components['schemas']['InventoryCatalogueItemResponse'];
+export type InventoryCatalogueCreatePayload = components['schemas']['InventoryCatalogueItemCreateRequest'];
+export type InventoryCatalogueUpdatePayload = components['schemas']['InventoryCatalogueItemUpdateRequest'];
+export type InventoryCatalogueLifecyclePayload = components['schemas']['InventoryCatalogueLifecycleRequest'];
+export type InventoryCatalogueSupplierOption = components['schemas']['InventoryCatalogueSupplierOption'];
+
 export type StockRecord = components['schemas']['StockResponse'];
 
 export type AssetRecord = components['schemas']['AssetResponse'];
@@ -100,6 +106,48 @@ export function listInventoryItemPage(
   signal?: AbortSignal
 ) {
   return getInventoryPage<InventoryItemRecord>('/inventory/items', params, signal);
+}
+
+export function listInventoryCatalogueItems(
+  params: InventoryPageParams & { search?: string; active?: boolean },
+  signal?: AbortSignal
+) {
+  return getInventoryPage<InventoryCatalogueItem>('/inventory/catalogue/items', params, signal);
+}
+
+export async function listInventoryCatalogueSuppliers(
+  params: { search?: string; limit?: number; offset?: number },
+  signal?: AbortSignal
+) {
+  const { data } = await apiClient.get<components['schemas']['InventoryCatalogueSupplierListResponse']>(
+    '/inventory/catalogue/suppliers', { params, signal }
+  );
+  return data;
+}
+
+export async function createInventoryCatalogueItem(payload: InventoryCatalogueCreatePayload) {
+  const { data } = await apiClient.post<InventoryCatalogueItem>('/inventory/catalogue/items', payload);
+  return data;
+}
+
+export async function updateInventoryCatalogueItem(
+  itemId: string,
+  payload: InventoryCatalogueUpdatePayload
+) {
+  const { data } = await apiClient.put<InventoryCatalogueItem>(
+    `/inventory/catalogue/items/${itemId}`, payload
+  );
+  return data;
+}
+
+export async function changeInventoryCatalogueItemLifecycle(
+  itemId: string,
+  payload: InventoryCatalogueLifecyclePayload
+) {
+  const { data } = await apiClient.patch<components['schemas']['InventoryCatalogueLifecycleResponse']>(
+    `/inventory/catalogue/items/${itemId}/lifecycle`, payload
+  );
+  return data;
 }
 
 export async function createInventoryItem(payload: InventoryItemCreatePayload) {

@@ -998,6 +998,25 @@ Managers. The portal also shows a Group Project Manager's own Active and On Hold
 summaries awaiting first assignment. Project detail and membership commands keep their existing scope.
 Supplier and site review actions use the existing portal/API workflows.
 
+The role directory is read from the authenticated `/users/roles` API, so the
+CLI discovers current supported roles without a local role allowlist. Directors
+can preview creation or assignment of an Inventory Catalogue Manager through
+the existing guarded account commands:
+
+```bash
+python -m scripts.garrisonctl roles permissions \
+  --role inventory_catalogue_manager --json
+python -m scripts.garrisonctl users create --email catalogue@example.com \
+  --full-name "Inventory Catalogue Manager" --employee-code IC-001 \
+  --phone 5550100 --role inventory_catalogue_manager --dry-run --json
+python -m scripts.garrisonctl users set-role --email catalogue@example.com \
+  --role inventory_catalogue_manager --dry-run --json
+```
+
+The API remains authoritative for assignability and role permissions. The CLI
+does not add a second inventory-item write path; item maintenance uses the
+dedicated portal workspace and its catalogue-scoped API.
+
 Use the IDs returned by these reads as `USER_ID` and `PROJECT_ID` in the examples below. Review a member's company role with `users show --user-id "$USER_ID"` if you have user directory access. Compare the role permissions with project memberships to check assignment scope. List commands use `--limit` and `--offset` where supported.
 
 ### Account and project changes

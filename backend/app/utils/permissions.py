@@ -13,6 +13,7 @@ ROLE_SITE_SUPERVISOR: Final = "site_supervisor"
 ROLE_HR_MANAGER: Final = "hr_manager"
 ROLE_HR_EXECUTIVE: Final = "hr_executive_reader"
 ROLE_ADMINISTRATIVE_EXECUTIVE: Final = "administrative_executive"
+ROLE_INVENTORY_CATALOGUE_MANAGER: Final = "inventory_catalogue_manager"
 ROLE_SUPER_ADMIN: Final = "super_admin"
 
 BUSINESS_ROLE_LABELS: Final[dict[str, str]] = {
@@ -26,6 +27,7 @@ BUSINESS_ROLE_LABELS: Final[dict[str, str]] = {
     ROLE_HR_MANAGER: "HR Manager",
     ROLE_HR_EXECUTIVE: "HR Executive",
     ROLE_ADMINISTRATIVE_EXECUTIVE: "Administrative Executive",
+    ROLE_INVENTORY_CATALOGUE_MANAGER: "Inventory Catalogue Manager",
 }
 
 BUSINESS_ROLES: Final[frozenset[str]] = frozenset(BUSINESS_ROLE_LABELS)
@@ -52,6 +54,8 @@ PERMISSION_REPORTS_SUBMIT: Final = "reports:submit"
 PERMISSION_REPORTS_APPROVE: Final = "reports:approve"
 PERMISSION_INVENTORY_VIEW: Final = "inventory:view"
 PERMISSION_INVENTORY_MANAGE: Final = "inventory:manage"
+PERMISSION_INVENTORY_CATALOGUE_READ: Final = "inventory:catalogue:read"
+PERMISSION_INVENTORY_CATALOGUE_MANAGE: Final = "inventory:catalogue:manage"
 PERMISSION_SUPPLIERS_MANAGE: Final = "suppliers:manage"
 PERMISSION_DOCUMENTS_VIEW: Final = "documents:view"
 PERMISSION_DOCUMENTS_MANAGE: Final = "documents:manage"
@@ -94,6 +98,8 @@ ALL_PERMISSIONS: Final[set[str]] = {
     PERMISSION_REPORTS_APPROVE,
     PERMISSION_INVENTORY_VIEW,
     PERMISSION_INVENTORY_MANAGE,
+    PERMISSION_INVENTORY_CATALOGUE_READ,
+    PERMISSION_INVENTORY_CATALOGUE_MANAGE,
     PERMISSION_SUPPLIERS_MANAGE,
     PERMISSION_DOCUMENTS_VIEW,
     PERMISSION_DOCUMENTS_MANAGE,
@@ -233,6 +239,10 @@ ROLE_PERMISSIONS: Final[dict[str, set[str]]] = {
         PERMISSION_INVENTORY_VIEW,
         PERMISSION_SUPPLIERS_MANAGE,
         PERMISSION_DOCUMENTS_VIEW,
+    },
+    ROLE_INVENTORY_CATALOGUE_MANAGER: {
+        PERMISSION_INVENTORY_CATALOGUE_READ,
+        PERMISSION_INVENTORY_CATALOGUE_MANAGE,
     },
 }
 
