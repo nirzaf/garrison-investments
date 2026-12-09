@@ -2,7 +2,7 @@ import { PhotoPreview } from '../../components/evidence/PhotoPreview';
 import { Button } from '../../components/shared/Button';
 import { Dialog } from '../../components/shared/Dialog';
 import { AlertTriangle, Check, ClipboardList, Image, Paperclip, Save, Send } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
@@ -238,6 +238,9 @@ export function SupervisorUpdatePage() {
   const [draftHydrated, setDraftHydrated] = useState(false);
   const [formValues, setFormValues] = useState<UpdateFormInput>(createDefaultValues);
   const [errors, setErrors] = useState<FormFieldErrors>({});
+  const updateDateErrorId = useId();
+  const updateDateInput = useRef<HTMLInputElement>(null);
+  const rejectedDateRef = useRef<{ date: string; fieldMessage: string; summary: string } | null>(null);
   const valuesRef = useRef<UpdateFormInput>(formValues);
   const initialSnapshotRef = useRef(JSON.stringify(formValues));
   const lastSavedLocalRef = useRef(JSON.stringify(formValues));
@@ -248,6 +251,7 @@ export function SupervisorUpdatePage() {
   const getValues = useCallback(() => valuesRef.current, []);
 
   const resetForm = useCallback((next: UpdateFormInput) => {
+    rejectedDateRef.current = null;
     valuesRef.current = next;
     initialSnapshotRef.current = JSON.stringify(next);
     lastSavedLocalRef.current = initialSnapshotRef.current;
@@ -258,6 +262,9 @@ export function SupervisorUpdatePage() {
 
   const setField = useCallback(<K extends keyof UpdateFormInput>(field: K, value: UpdateFormInput[K]) => {
     formEditedRef.current = true;
+    if (field === 'update_date' && rejectedDateRef.current?.date !== String(value)) {
+      rejectedDateRef.current = null;
+    }
     const next = { ...valuesRef.current, [field]: value };
     valuesRef.current = next;
     setFormValues(next);
@@ -317,6 +324,37 @@ export function SupervisorUpdatePage() {
     },
     [focusedUpdateId]
   );
+
+  const showSaveFailure = useCallback(async (
+    failure: unknown,
+    values: UpdateFormValues,
+    fallback: string
+  ) => {
+    if (projectAccessEnded(failure)) {
+      clearInaccessibleDraft(values.project_id);
+      setError('This project is unavailable to your account.');
+      return;
+    }
+
+    const normalized = normalizeApiError(failure, fallback);
+    const summary = formatApiError(failure, fallback);
+    if (normalized.code === 'PREVIOUS_DATE_UPDATE_UNSUPPORTED') {
+      const fieldMessage = normalized.fieldIssues.find((issue) => issue.field === 'update_date')?.message ??
+        'The reporting date is outside the permitted period. Review the server date guidance before saving.';
+      rejectedDateRef.current = { date: values.update_date, fieldMessage, summary };
+      setErrors((current) => ({ ...current, update_date: { message: fieldMessage } }));
+      window.requestAnimationFrame(() => updateDateInput.current?.focus());
+      if (scope && sameScope(getBrowserSession()?.scope, scope)) {
+        try {
+          await saveSupervisorDraft(scope, values);
+        } catch {
+          setError(`${summary} Keep this page open; the local draft could not be confirmed on this device.`);
+          return;
+        }
+      }
+    }
+    setError(summary);
+  }, [clearInaccessibleDraft, scope]);
 
   useEffect(() => {
     let active = true;
@@ -391,6 +429,7 @@ export function SupervisorUpdatePage() {
       if (!sameScope(getBrowserSession()?.scope, scope)) return;
       const parsed = validateUpdateForm(getValues());
       if (!parsed.success || isSaving || (savedDraft && !isDirty)) return;
+      if (rejectedDateRef.current?.date === parsed.data.update_date) return;
       setIsSaving(true);
       void persistDraft(parsed.data, savedDraft, scope)
         .then((update) => {
@@ -404,6 +443,9 @@ export function SupervisorUpdatePage() {
             setError('This project is unavailable to your account.');
             return;
           }
+          if (normalizeApiError(failure, '').code === 'PREVIOUS_DATE_UPDATE_UNSUPPORTED') {
+            return showSaveFailure(failure, parsed.data, 'Unable to save the site update.');
+          }
           return saveSupervisorDraft(scope, getValues()).catch(() => {
             if (sameScope(getBrowserSession()?.scope, scope))
               setError('Unable to save the local site update draft.');
@@ -412,7 +454,16 @@ export function SupervisorUpdatePage() {
         .finally(() => setIsSaving(false));
     }, 30000);
     return () => window.clearInterval(interval);
-  }, [clearInaccessibleDraft, draftHydrated, getValues, isDirty, isSaving, savedDraft, scope]);
+  }, [
+    clearInaccessibleDraft,
+    draftHydrated,
+    getValues,
+    isDirty,
+    isSaving,
+    savedDraft,
+    scope,
+    showSaveFailure
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -543,7 +594,19 @@ export function SupervisorUpdatePage() {
             attendance_count: Number(current.attendance_count) || 0,
             overtime_hours: Number(current.overtime_hours) || 0
           } satisfies UpdateFormValues);
-      const update = savedDraft ?? (await persistDraft(validValues, null, scope));
+      let update = savedDraft;
+      if (!update) {
+        if (blockRejectedDate(validValues)) return;
+        try {
+          update = await persistDraft(validValues, null, scope);
+        } catch (failure) {
+          if (normalizeApiError(failure, '').code === 'PREVIOUS_DATE_UPDATE_UNSUPPORTED') {
+            await showSaveFailure(failure, validValues, 'Unable to save the site update.');
+            return;
+          }
+          throw failure;
+        }
+      }
       setSavedDraft(update);
       await recordUploads(update.id, items, errors);
     });
@@ -582,6 +645,7 @@ export function SupervisorUpdatePage() {
 
   async function saveDraft(values: UpdateFormValues) {
     if (!scope) return null;
+    if (blockRejectedDate(values)) return null;
     setError(null);
     setNotice(null);
     setIsSaving(true);
@@ -593,8 +657,7 @@ export function SupervisorUpdatePage() {
       await loadUpdates(values.project_id);
       return update.id;
     } catch (saveError) {
-      if (projectAccessEnded(saveError)) clearInaccessibleDraft(values.project_id);
-      setError(formatApiError(saveError, 'Unable to save the site update.'));
+      await showSaveFailure(saveError, values, 'Unable to save the site update.');
       return null;
     } finally {
       setIsSaving(false);
@@ -603,6 +666,7 @@ export function SupervisorUpdatePage() {
 
   async function submitUpdate(values: UpdateFormValues) {
     if (!scope) return;
+    if (blockRejectedDate(values)) return;
     setError(null);
     setNotice(null);
     setIsSaving(true);
@@ -620,11 +684,22 @@ export function SupervisorUpdatePage() {
       setNotice('Site update submitted.');
       await loadUpdates(values.project_id);
     } catch (submitError) {
-      if (projectAccessEnded(submitError)) clearInaccessibleDraft(values.project_id);
-      setError(formatApiError(submitError, 'Unable to submit the site update.'));
+      await showSaveFailure(submitError, values, 'Unable to submit the site update.');
     } finally {
       setIsSaving(false);
     }
+  }
+
+  function blockRejectedDate(values: UpdateFormValues) {
+    const rejected = rejectedDateRef.current;
+    if (!rejected || rejected.date !== values.update_date) return false;
+    setErrors((current) => ({
+      ...current,
+      update_date: { message: rejected.fieldMessage }
+    }));
+    setError(rejected.summary);
+    updateDateInput.current?.focus();
+    return true;
   }
 
   const eligibleProject = Boolean(scope && draftHydrated &&
@@ -692,8 +767,15 @@ export function SupervisorUpdatePage() {
               </select>
             </Field>
 
-            <Field label="Update date" error={errors.update_date?.message}>
-              <input className="form-field" type="date" {...fieldProps('update_date')} />
+            <Field label="Update date" error={errors.update_date?.message} errorId={updateDateErrorId}>
+              <input
+                ref={updateDateInput}
+                className="form-field"
+                type="date"
+                aria-invalid={Boolean(errors.update_date)}
+                aria-describedby={errors.update_date ? updateDateErrorId : undefined}
+                {...fieldProps('update_date')}
+              />
             </Field>
 
             <Field label="Day type" error={errors.day_type?.message}>
@@ -997,13 +1079,25 @@ export function SupervisorUpdatePage() {
   );
 }
 
-function Field({ children, error, label }: { children: ReactNode; error?: string; label: string }) {
+function Field({ children, error, errorId, label }: {
+  children: ReactNode;
+  error?: string;
+  errorId?: string;
+  label: string;
+}) {
   return (
     <label className="block">
       <span className="mb-1 block text-sm font-medium text-theme-text-secondary">{label}</span>
       {children}
       {error ? (
-        <span className="mt-1 block text-xs text-[var(--status-error-text)]">{error}</span>
+        <span
+          id={errorId}
+          role="alert"
+          aria-live="polite"
+          className="mt-1 block text-xs text-[var(--status-error-text)]"
+        >
+          {error}
+        </span>
       ) : null}
     </label>
   );

@@ -1,15 +1,21 @@
+import os
+import re
+from dataclasses import asdict
 from datetime import date, timedelta
 from uuid import UUID
 
+import structlog
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.models.photo import Photo
 from app.models.project import Project
 from app.models.project_member import ProjectMember
 from app.models.supervisor_update import SupervisorUpdate, SupervisorUpdateSubmission
 from app.models.user import User
+from app.observability.context import bind_log_context, clear_log_context, get_log_context
 from app.repositories.project_repository import ProjectRepository
 from app.repositories.supervisor_update_repository import SupervisorUpdateRepository
 from app.repositories.user_repository import business_user_visibility
@@ -24,7 +30,12 @@ from app.services.approval_service import ApprovalService
 from app.services.audit_service import AuditService
 from app.services.authorization import accessible_project_ids, ensure_entity_access
 from app.services.notification_service import NotificationService
-from app.utils.exceptions import AppException, NotFoundException, PermissionDeniedException
+from app.utils.exceptions import (
+    AppException,
+    ErrorDetail,
+    NotFoundException,
+    PermissionDeniedException,
+)
 from app.utils.links import append_link, build_frontend_url
 from app.utils.permissions import (
     COMPANY_RESOURCE_ROLES,
@@ -40,6 +51,8 @@ from app.utils.permissions import (
 )
 from app.utils.security import utc_now
 from app.utils.time import business_today
+
+logger = structlog.get_logger("app.services.reporting")
 
 SUPERVISOR_UPDATE_STATUSES = {
     "draft",
@@ -317,7 +330,11 @@ class ReportingService:
         await self._ensure_project_member(payload.project_id, actor)
         self._validate_day_type(payload.day_type)
         if previous is None:
-            self._validate_previous_date(payload, actor)
+            self._validate_previous_date(
+                payload,
+                route_template="/api/v1/supervisor-updates",
+                method="POST",
+            )
         update = SupervisorUpdate(
             project_id=payload.project_id,
             supervisor_id=actor.id,
@@ -410,7 +427,12 @@ class ReportingService:
         await self._ensure_project_member(payload.project_id, actor)
         self._validate_day_type(payload.day_type)
         if not correcting and update.submission_revision is None and update.previous_id is None:
-            self._validate_previous_date(payload, actor)
+            self._validate_previous_date(
+                payload,
+                route_template="/api/v1/supervisor-updates/{update_id}",
+                method="PUT",
+                stored_date=update.update_date,
+            )
         if update.project_id != payload.project_id and await self.session.scalar(
             select(Photo.id)
             .where(
@@ -844,14 +866,55 @@ class ReportingService:
             if not any(member.user_id == actor.id for member in members):
                 raise NotFoundException("Project")
 
-    def _validate_previous_date(self, payload: SupervisorUpdateCreateRequest, actor: User) -> None:
-        is_previous_date = payload.update_date < (business_today() - timedelta(days=1))
-        if is_previous_date:
-            raise AppException(
-                "Previous-date supervisor updates are not supported.",
-                status_code=409,
+    @staticmethod
+    def _validate_previous_date(
+        payload: SupervisorUpdateCreateRequest,
+        *,
+        route_template: str,
+        method: str,
+        stored_date: date | None = None,
+    ) -> None:
+        server_business_date = business_today()
+        earliest_permitted_date = server_business_date - timedelta(days=1)
+        if payload.update_date >= earliest_permitted_date:
+            return
+
+        timezone = get_settings().business_timezone
+        message = (
+            "The site update date is earlier than the permitted reporting period. "
+            f"The server business date is {server_business_date.isoformat()}; the earliest "
+            f"permitted date is {earliest_permitted_date.isoformat()} in {timezone}. "
+            "No draft date or evidence was changed. If this is a legitimate late completion, "
+            "contact Operations. Do not change the date unless it accurately reflects the work."
+        )
+        context = get_log_context()
+        release_sha = os.environ.get("APP_COMMIT_SHA", "").strip().lower()
+        release_version = release_sha if re.fullmatch(r"[0-9a-f]{40}", release_sha) else "unknown"
+        clear_log_context()
+        try:
+            logger.warning(
+                "supervisor_update_date_rejected",
+                event_type="business_rule_rejection",
+                request_id=context.request_id or "unknown",
+                route_template=route_template,
+                method=method,
                 error_code="PREVIOUS_DATE_UPDATE_UNSUPPORTED",
+                submitted_reporting_date=payload.update_date.isoformat(),
+                stored_reporting_date=stored_date.isoformat() if stored_date else None,
+                server_business_date=server_business_date.isoformat(),
+                earliest_permitted_date=earliest_permitted_date.isoformat(),
+                business_timezone=timezone,
+                release_version=release_version,
             )
+        finally:
+            bind_log_context(**asdict(context))
+
+        raise AppException(
+            message,
+            status_code=409,
+            error_code="PREVIOUS_DATE_UPDATE_UNSUPPORTED",
+            errors=[ErrorDetail(field="update_date", message=message)],
+        )
 
     def _validate_day_type(self, day_type: str) -> None:
         if day_type not in {"weekday", "friday", "public_holiday"}:

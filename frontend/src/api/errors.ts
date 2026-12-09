@@ -184,6 +184,11 @@ const guidance: Record<string, ErrorGuidance> = {
     reason: 'This update is locked in its current workflow state.',
     resolution: 'Refresh the update and use an available action.'
   },
+  PREVIOUS_DATE_UPDATE_UNSUPPORTED: {
+    message: 'The site update was not saved.',
+    reason: 'Its reporting date is earlier than the server-supported period.',
+    resolution: 'No draft date or evidence was changed. Contact Operations about legitimate late completion; do not change the date unless it accurately reflects the work.'
+  },
   SUPERVISOR_UPDATE_FORBIDDEN: {
     message: 'The supervisor update was not opened.',
     reason: 'Your current project or review access does not allow this request.',
@@ -859,6 +864,24 @@ function responseRequestId(error: unknown): string | undefined {
     : undefined;
 }
 
+function safeSupervisorDateFieldMessage(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > 500) return undefined;
+  const match = /^The site update date is earlier than the permitted reporting period\. The server business date is (\d{4}-\d{2}-\d{2}); the earliest permitted date is (\d{4}-\d{2}-\d{2}) in ([A-Za-z0-9_+/-]{1,64})\. No draft date or evidence was changed\. If this is a legitimate late completion, contact Operations\. Do not change the date unless it accurately reflects the work\.$/.exec(value);
+  if (!match) return undefined;
+  const [, businessDate, earliestDate, timeZone] = match;
+  const validDate = (date: string) => {
+    const instant = new Date(`${date}T00:00:00.000Z`);
+    return Number.isFinite(instant.getTime()) && instant.toISOString().slice(0, 10) === date;
+  };
+  if (!validDate(businessDate) || !validDate(earliestDate)) return undefined;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone });
+  } catch {
+    return undefined;
+  }
+  return `Server business date: ${businessDate}. Earliest permitted reporting date: ${earliestDate} (${timeZone}). No draft date or evidence was changed. Contact Operations about legitimate late completion; do not change the date unless it accurately reflects the work.`;
+}
+
 function fieldIssue(entry: unknown, code: string | null): ApiFieldIssue[] {
   if (entry === null || typeof entry !== 'object') return [];
   if ('loc' in entry && Array.isArray(entry.loc) &&
@@ -880,6 +903,13 @@ function fieldIssue(entry: unknown, code: string | null): ApiFieldIssue[] {
     return [];
   }
   const field = entry.field;
+  if (code === 'PREVIOUS_DATE_UPDATE_UNSUPPORTED' && field === 'update_date') {
+    return [{
+      field,
+      message: safeSupervisorDateFieldMessage(entry.message) ??
+        'The reporting date is outside the permitted period. Check the server date guidance before saving.'
+    }];
+  }
   if (code === 'DAILY_REPORT_MATERIAL_CONSUMPTION_FAILED') {
     const index = /^material_consumption\[(\d{1,6})\]$/.exec(field);
     const message = ownValue(consumptionMessages, entry.message);

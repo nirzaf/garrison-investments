@@ -1,5 +1,5 @@
 import asyncio
-from datetime import timedelta
+from datetime import date, timedelta
 from uuid import UUID, uuid4
 
 import httpx
@@ -465,25 +465,179 @@ async def test_unassigned_supervisor_cannot_create_update() -> None:
         assert response.status_code == 404
 
 
-async def test_previous_date_update_is_blocked_for_supervisor() -> None:
+async def test_previous_date_update_is_blocked_for_supervisor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     await skip_if_database_unavailable()
+    import structlog
+    from structlog.testing import capture_logs
+
+    import app.services.reporting_service as reporting_service
 
     async with create_test_client() as client:
         project, supervisor_token, _ = await setup_assigned_supervisor_project(client)
-        response = await client.post(
-            "/api/v1/supervisor-updates",
-            json={
-                "project_id": project["id"],
-                "update_date": str(business_today() - timedelta(days=3)),
-                "work_location": "Zone C",
-                "attendance_count": 5,
-                "progress_notes": "Late entry.",
-                "required_notes": "Requires approval.",
-            },
-            headers={"Authorization": f"Bearer {supervisor_token}"},
-        )
+        today = business_today()
+        submitted_date = today - timedelta(days=3)
+        sensitive_marker = "SENTINEL_PRIVATE_PROGRESS_CONTENT"
+        with capture_logs() as logs:
+            monkeypatch.setattr(
+                reporting_service,
+                "logger",
+                structlog.get_logger("app.services.reporting"),
+            )
+            response = await client.post(
+                "/api/v1/supervisor-updates",
+                json={
+                    "project_id": project["id"],
+                    "update_date": str(submitted_date),
+                    "work_location": "Zone C",
+                    "attendance_count": 5,
+                    "progress_notes": sensitive_marker,
+                    "required_notes": "Requires approval.",
+                },
+                headers={"Authorization": f"Bearer {supervisor_token}"},
+            )
 
         assert response.status_code == 409
+        body = response.json()
+        assert body["error_code"] == "PREVIOUS_DATE_UPDATE_UNSUPPORTED"
+        assert body["errors"][0]["field"] == "update_date"
+        assert "server business date is" in body["errors"][0]["message"]
+        assert str(today) in body["errors"][0]["message"]
+        assert str(today - timedelta(days=1)) in body["errors"][0]["message"]
+        assert "contact Operations" in body["errors"][0]["message"]
+        assert sensitive_marker not in response.text
+
+        diagnostic = next(
+            log for log in logs if log.get("event") == "supervisor_update_date_rejected"
+        )
+        assert diagnostic["request_id"] == response.headers["x-request-id"]
+        assert diagnostic["route_template"] == "/api/v1/supervisor-updates"
+        assert diagnostic["method"] == "POST"
+        assert diagnostic["error_code"] == "PREVIOUS_DATE_UPDATE_UNSUPPORTED"
+        assert diagnostic["submitted_reporting_date"] == str(submitted_date)
+        assert diagnostic["stored_reporting_date"] is None
+        assert diagnostic["server_business_date"] == str(today)
+        assert diagnostic["earliest_permitted_date"] == str(today - timedelta(days=1))
+        assert "release_version" in diagnostic
+        assert sensitive_marker not in repr(diagnostic)
+
+
+async def test_date_rejection_preserves_draft_photo_and_accepts_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await skip_if_database_unavailable()
+    import structlog
+    from structlog.testing import capture_logs
+
+    import app.services.reporting_service as reporting_service
+    from tests.test_daily_reports import setup_project_team
+    from tests.test_photos import jpeg_bytes
+
+    async with create_test_client() as client:
+        team = await setup_project_team(client, confirm_progress=False, quantities=True)
+        owner = {"Authorization": f"Bearer {team['supervisor_token']}"}
+        base = "/api/v1/supervisor-updates"
+        update_id = team["supervisor_update_id"]
+        today = business_today()
+        initial = await client.get(base, params={"update_id": update_id}, headers=owner)
+        assert initial.status_code == 200, initial.text
+        saved = initial.json()["items"][0]
+        assert saved["update_date"] == str(today)
+
+        uploaded = await client.post(
+            "/api/v1/photos/upload",
+            files={"files": ("progress.jpg", jpeg_bytes(), "image/jpeg")},
+            data={
+                "entity_type": "supervisor_update",
+                "entity_id": update_id,
+                "classification": "operational",
+            },
+            headers=owner,
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        photo_id = uploaded.json()[0]["id"]
+
+        def payload(update_date: date, expected_revision: int) -> dict:
+            return {
+                "project_id": team["project_id"],
+                "update_date": str(update_date),
+                "day_type": "weekday",
+                "work_location": "Zone A",
+                "attendance_count": 8,
+                "overtime_hours": "1",
+                "activity_scope": "Civil works in Zone A",
+                "remaining_work": "Inspect and backfill",
+                "completed_area": None,
+                "completed_quantity": "25.000",
+                "quantity_unit": "m3",
+                "progress_percentage": None,
+                "progress_notes": "Completed excavation.",
+                "delay_notes": None,
+                "required_notes": "No incidents.",
+                "expected_revision": expected_revision,
+                "attachment_refs": [],
+            }
+
+        with capture_logs() as logs:
+            monkeypatch.setattr(
+                reporting_service,
+                "logger",
+                structlog.get_logger("app.services.reporting"),
+            )
+            rejected = await client.put(
+                f"{base}/{update_id}",
+                json=payload(today - timedelta(days=3), saved["revision"]),
+                headers=owner,
+            )
+        assert rejected.status_code == 409, rejected.text
+        assert rejected.json()["error_code"] == "PREVIOUS_DATE_UPDATE_UNSUPPORTED"
+        assert rejected.json()["errors"][0]["field"] == "update_date"
+        diagnostic = next(
+            log for log in logs if log.get("event") == "supervisor_update_date_rejected"
+        )
+        assert diagnostic["request_id"] == rejected.headers["x-request-id"]
+        assert diagnostic["route_template"] == "/api/v1/supervisor-updates/{update_id}"
+        assert diagnostic["method"] == "PUT"
+        assert diagnostic["submitted_reporting_date"] == str(today - timedelta(days=3))
+        assert diagnostic["stored_reporting_date"] == str(today)
+
+        unchanged = await client.get(base, params={"update_id": update_id}, headers=owner)
+        assert unchanged.status_code == 200, unchanged.text
+        current = unchanged.json()["items"][0]
+        assert current["update_date"] == str(today)
+        assert current["revision"] == saved["revision"]
+        photos = await client.get(
+            "/api/v1/photos",
+            params={"entity_type": "supervisor_update", "entity_id": update_id},
+            headers=owner,
+        )
+        assert photos.status_code == 200, photos.text
+        assert [photo["id"] for photo in photos.json()["items"]] == [photo_id]
+
+        boundary = await client.put(
+            f"{base}/{update_id}",
+            json=payload(today - timedelta(days=1), current["revision"]),
+            headers=owner,
+        )
+        assert boundary.status_code == 200, boundary.text
+        assert boundary.json()["update_date"] == str(today - timedelta(days=1))
+        assert boundary.json()["revision"] == current["revision"] + 1
+
+        same_day = await client.put(
+            f"{base}/{update_id}",
+            json=payload(today, boundary.json()["revision"]),
+            headers=owner,
+        )
+        assert same_day.status_code == 200, same_day.text
+        assert same_day.json()["update_date"] == str(today)
+        submitted = await client.post(
+            f"{base}/{update_id}/submit",
+            json={"expected_revision": same_day.json()["revision"]},
+            headers=owner,
+        )
+        assert submitted.status_code == 200, submitted.text
+        assert submitted.json()["status"] == "pending_qs"
 
 
 async def test_qs_review_isolates_five_projects_and_retains_legacy_assignments() -> None:

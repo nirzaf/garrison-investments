@@ -81,6 +81,45 @@ describe('formatApiError', () => {
     expect(formatApiError(unknown, fallback)).not.toContain('private details');
   });
 
+  it('maps an unsupported supervisor date to safe server boundary guidance', () => {
+    const error = {
+      isAxiosError: true,
+      response: { status: 409, data: {
+        error_code: 'PREVIOUS_DATE_UPDATE_UNSUPPORTED',
+        detail: 'The site update date is earlier than the permitted reporting period.',
+        errors: [{
+          field: 'update_date',
+          message: 'The site update date is earlier than the permitted reporting period. The server business date is 2026-12-09; the earliest permitted date is 2026-12-08 in Asia/Qatar. No draft date or evidence was changed. If this is a legitimate late completion, contact Operations. Do not change the date unless it accurately reflects the work.'
+        }]
+      } }
+    };
+    expect(normalizeApiError(error, fallback).fieldIssues).toEqual([{
+      field: 'update_date',
+      message: 'Server business date: 2026-12-09. Earliest permitted reporting date: 2026-12-08 (Asia/Qatar). No draft date or evidence was changed. Contact Operations about legitimate late completion; do not change the date unless it accurately reflects the work.'
+    }]);
+    expect(formatApiError(error, fallback)).toContain('Contact Operations');
+  });
+
+  it('does not reflect untrusted supervisor date guidance', () => {
+    const error = {
+      isAxiosError: true,
+      response: { status: 409, data: {
+        error_code: 'PREVIOUS_DATE_UPDATE_UNSUPPORTED',
+        detail: 'private date details',
+        errors: [{ field: 'update_date', message: 'SENTINEL_PRIVATE_VALUE' }]
+      } }
+    };
+    expect(normalizeApiError(error, fallback).fieldIssues).toEqual([{
+      field: 'update_date',
+      message: 'The reporting date is outside the permitted period. Check the server date guidance before saving.'
+    }]);
+    const message = formatApiError(error, fallback);
+    expect(message).toContain('The reporting date is outside the permitted period.');
+    expect(message).toContain('Contact Operations about legitimate late completion');
+    expect(message).not.toContain('SENTINEL_PRIVATE_VALUE');
+    expect(message).not.toContain('private date details');
+  });
+
   it('gives permission failures a safe recovery step and references unknown errors safely', () => {
     const permission = {
       isAxiosError: true,
