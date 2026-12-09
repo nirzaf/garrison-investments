@@ -23,6 +23,39 @@ async function signInSupervisor(page: Page, account: {
   await page.getByRole('button', { name: 'Verify and sign in' }).click();
 }
 
+async function clearLocalSupervisorRecovery(page: Page) {
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('garrisons-offline', 3);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const sessionTransaction = db.transaction('offlineSessions', 'readonly');
+    const sessions = await new Promise<{ namespace: string; ownerUserId: string; state: string }[]>(
+      (resolve, reject) => {
+        const request = sessionTransaction.objectStore('offlineSessions').getAll();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      }
+    );
+    const active = sessions.find((session) => session.state === 'active');
+    if (!active) throw new Error('Synthetic browser session was not present in IndexedDB.');
+    const transaction = db.transaction('ownedSupervisorDrafts', 'readwrite');
+    const drafts = transaction.objectStore('ownedSupervisorDrafts');
+    for (const localDraftId of [
+      'supervisor-update', 'supervisor-update-recovery', 'supervisor-update-evidence'
+    ]) {
+      drafts.delete([active.namespace, active.ownerUserId, localDraftId]);
+    }
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+    db.close();
+  });
+}
+
 test('a supervisor resumes a saved draft and submits the latest changes', async ({ page }) => {
   const [account]: { email: string; password: string; projectId: string }[] = JSON.parse(
     execFileSync(
@@ -173,4 +206,148 @@ test('a rejected old date is actionable, does not overwrite saved evidence, and 
   await submittedUpdate;
   await expect(page.getByText('Site update submitted.', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Update date')).toHaveValue(today);
+});
+
+test('a duplicate date recovers the same-owner draft without repeating creation or losing selected evidence', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const [account]: { email: string; password: string; projectId: string }[] = JSON.parse(
+    execFileSync(
+      env.BROWSER_TEST_PYTHON ?? 'python',
+      ['-m', 'tests.browser_fixtures', 'seed-group',
+        '--role', 'site_supervisor', '--role', 'mep_project_manager'],
+      { cwd: fileURLToPath(new URL('../../backend/', import.meta.url)), encoding: 'utf8' }
+    )
+  );
+  const today = qatarDate();
+  await page.clock.setFixedTime(new Date(`${today}T12:00:00Z`));
+  await signInSupervisor(page, account);
+  await page.getByRole('link', { name: 'Reports', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption(account.projectId);
+  await page.getByLabel('Work location').fill('Original server draft');
+  await page.getByLabel('Activity and work scope').fill('Original saved scope.');
+  await page.getByLabel('Progress notes').fill('Original server notes.');
+  await page.getByLabel('Remaining work').fill('Original remaining work.');
+  await page.getByLabel('Required notes').fill('Original required notes.');
+  const initialCreate = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/v1/supervisor-updates' &&
+      response.request().method() === 'POST' && response.ok();
+  });
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  const original = await (await initialCreate).json() as { id: string; update_date: string };
+  expect(original.update_date).toBe(today);
+  await expect(page.getByText('Draft saved.', { exact: true })).toBeVisible();
+
+  // Simulate a browser restart with a server draft present but no local record binding.
+  await clearLocalSupervisorRecovery(page);
+  await page.reload();
+  await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption(account.projectId);
+  await page.getByLabel('Work location').fill('Local recovery entries');
+  await page.getByLabel('Activity and work scope').fill('Local scope must remain separate.');
+  await page.getByLabel('Progress notes').fill('Local notes to preserve.');
+  await page.getByLabel('Remaining work').fill('Local remaining work.');
+  await page.getByLabel('Required notes').fill('Local required notes.');
+  await page.getByLabel('Evidence classification').selectOption('operational');
+
+  let createAttempts = 1;
+  const photoUploads: string[] = [];
+  page.on('response', (response) => {
+    const url = new URL(response.url());
+    if (url.pathname === '/api/v1/supervisor-updates' && response.request().method() === 'POST') {
+      createAttempts += 1;
+    }
+    if (url.pathname === '/api/v1/photos/upload' && response.request().method() === 'POST') {
+      photoUploads.push(response.request().postData() ?? '');
+    }
+  });
+  const duplicateCreate = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/v1/supervisor-updates' &&
+      response.request().method() === 'POST' && response.status() === 409;
+  });
+  await page.locator('input[type="file"][capture="environment"]').setInputFiles({
+    name: 'retained-evidence.jpg',
+    mimeType: 'image/jpeg',
+    buffer: readFileSync(new URL('../../backend/scripts/assets/blockwork_day5.jpg', import.meta.url))
+  });
+  const duplicateResponse = await duplicateCreate;
+  expect((await duplicateResponse.json()).error_code).toBe('SUPERVISOR_UPDATE_EXISTS');
+  await expect(page.getByRole('heading', { name: `An update already exists for ${today}` })).toBeVisible();
+  await expect(page.getByLabel('Work location')).toHaveValue('Local recovery entries');
+  await expect(page.getByText('retained-evidence.jpg', { exact: true })).toBeVisible();
+  expect(photoUploads).toHaveLength(0);
+
+  // Invalid duplicate recovery is durable across refresh and manual Save does not POST again.
+  await page.reload();
+  await expect(page.getByLabel('Work location')).toHaveValue('Local recovery entries');
+  await expect(page.getByText('retained-evidence.jpg', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: `An update already exists for ${today}` })).toBeVisible();
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  expect(createAttempts).toBe(2);
+  expect(photoUploads).toHaveLength(0);
+
+  await page.getByRole('button', { name: 'Load saved draft' }).click();
+  await expect(page.getByLabel('Work location')).toHaveValue('Original server draft');
+  await page.getByRole('button', { name: 'Restore previous local entries' }).click();
+  await expect(page.getByLabel('Work location')).toHaveValue('Local recovery entries');
+  const recoverAndUpload = page.getByRole('button', { name: 'Save current entries and upload 1 retained file' });
+  let releaseUpdate!: () => void;
+  let signalUpdateStarted!: () => void;
+  const updateBarrier = new Promise<void>((resolve) => { releaseUpdate = resolve; });
+  const updateStarted = new Promise<void>((resolve) => { signalUpdateStarted = resolve; });
+  let heldFirstUpdate = false;
+  const recoverySequence: string[] = [];
+  page.on('response', (response) => {
+    const url = new URL(response.url());
+    if (url.pathname === `/api/v1/supervisor-updates/${original.id}` &&
+        response.request().method() === 'PUT' && response.ok()) recoverySequence.push('draft-saved');
+  });
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/v1/photos/upload' && request.method() === 'POST') {
+      recoverySequence.push('evidence-upload-started');
+    }
+  });
+  await page.route(`**/api/v1/supervisor-updates/${original.id}`, async (route) => {
+    if (route.request().method() === 'PUT' && !heldFirstUpdate) {
+      heldFirstUpdate = true;
+      signalUpdateStarted();
+      await updateBarrier;
+    }
+    await route.continue();
+  });
+  const updatedDraft = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === `/api/v1/supervisor-updates/${original.id}` &&
+      response.request().method() === 'PUT' && response.ok();
+  });
+  const uploadedPhoto = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/v1/photos/upload' &&
+      response.request().method() === 'POST' && response.ok();
+  });
+  await recoverAndUpload.click();
+  await updateStarted;
+  await page.getByLabel('Progress notes').fill('Typed while the save was pending.');
+  releaseUpdate();
+  const saved = await (await updatedDraft).json() as { id: string; progress_notes: string };
+  const photoResponse = await uploadedPhoto;
+  const uploadedRecords = await photoResponse.json() as { entity_id: string }[];
+  expect(saved.id).toBe(original.id);
+  expect(saved.progress_notes).toBe('Local notes to preserve.');
+  expect(uploadedRecords).toHaveLength(1);
+  expect(uploadedRecords[0]?.entity_id).toBe(original.id);
+  expect(photoUploads).toHaveLength(1);
+  expect(recoverySequence).toEqual(['draft-saved', 'evidence-upload-started']);
+  await expect(page.getByText('1 file saved.', { exact: true })).toBeVisible();
+  await page.unroute(`**/api/v1/supervisor-updates/${original.id}`);
+  await expect(page.getByLabel('Progress notes')).toHaveValue('Typed while the save was pending.');
+  const latestSave = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === `/api/v1/supervisor-updates/${original.id}` &&
+      response.request().method() === 'PUT' && response.ok();
+  });
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  const latest = await (await latestSave).json() as { progress_notes: string };
+  expect(latest.progress_notes).toBe('Typed while the save was pending.');
 });

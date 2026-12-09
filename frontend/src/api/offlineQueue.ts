@@ -21,7 +21,7 @@ import {
   withOwnedOfflineTransaction,
   type OfflineScope
 } from './offlineDb';
-import { uploadEntityFilesWithRevision } from './photos';
+import { uploadEntityFilesWithRevision, type MediaUploadIntent } from './photos';
 import {
   checkDailyReportProject, createDailyReport, getDailyReport, updateDailyReport,
   type DailyReportPayload
@@ -296,9 +296,20 @@ export async function checkReportDraftAccess(
   });
 }
 
-export async function getSupervisorDraft<T>(scope: OfflineScope): Promise<T | undefined> {
+const SUPERVISOR_LOCAL_DRAFT = 'supervisor-update';
+const SUPERVISOR_RECOVERY_DRAFT = 'supervisor-update-recovery';
+const SUPERVISOR_PENDING_EVIDENCE = 'supervisor-update-evidence';
+
+export type PendingSupervisorEvidence = {
+  projectId: string;
+  updateDate: string;
+  items: MediaUploadIntent[];
+  selectionErrors: string[];
+};
+
+async function getSupervisorValue<T>(scope: OfflineScope, localDraftId: string): Promise<T | undefined> {
   return withOwnedOfflineData<T>(scope, SUPERVISOR_DRAFTS, 'readonly', (drafts, result) => {
-    const request = drafts.get([...ownerKey(scope), 'supervisor-update']);
+    const request = drafts.get([...ownerKey(scope), localDraftId]);
     request.onsuccess = () => {
       const row = request.result as { values: T } | undefined;
       if (row) result(row.values);
@@ -306,20 +317,74 @@ export async function getSupervisorDraft<T>(scope: OfflineScope): Promise<T | un
   });
 }
 
-export async function saveSupervisorDraft<T>(scope: OfflineScope, values: T): Promise<void> {
-  await withOwnedOfflineData(scope, SUPERVISOR_DRAFTS, 'readwrite', (drafts) => {
+async function saveSupervisorValue<T>(
+  scope: OfflineScope,
+  localDraftId: string,
+  values: T
+): Promise<boolean> {
+  const saved = await withOwnedOfflineData<boolean>(scope, SUPERVISOR_DRAFTS, 'readwrite', (drafts, result) => {
     drafts.put({
       namespace: scope.namespace,
       ownerUserId: scope.ownerUserId,
-      localDraftId: 'supervisor-update',
+      localDraftId,
       values
     });
+    result(true);
   });
+  return saved === true;
+}
+
+export async function getSupervisorDraft<T>(scope: OfflineScope): Promise<T | undefined> {
+  return getSupervisorValue<T>(scope, SUPERVISOR_LOCAL_DRAFT);
+}
+
+export async function saveSupervisorDraft<T>(scope: OfflineScope, values: T): Promise<boolean> {
+  return saveSupervisorValue(scope, SUPERVISOR_LOCAL_DRAFT, values);
+}
+
+export async function getSupervisorRecoveryDraft<T>(scope: OfflineScope): Promise<T | undefined> {
+  return getSupervisorValue<T>(scope, SUPERVISOR_RECOVERY_DRAFT);
+}
+
+export async function saveSupervisorRecoveryDraft<T>(scope: OfflineScope, values: T): Promise<boolean> {
+  return saveSupervisorValue(scope, SUPERVISOR_RECOVERY_DRAFT, values);
+}
+
+export async function clearSupervisorRecoveryDraft(scope: OfflineScope): Promise<boolean> {
+  const cleared = await withOwnedOfflineData<boolean>(scope, SUPERVISOR_DRAFTS, 'readwrite', (drafts, result) => {
+    drafts.delete([...ownerKey(scope), SUPERVISOR_RECOVERY_DRAFT]);
+    result(true);
+  });
+  return cleared === true;
+}
+
+export async function getPendingSupervisorEvidence(
+  scope: OfflineScope
+): Promise<PendingSupervisorEvidence | undefined> {
+  return getSupervisorValue<PendingSupervisorEvidence>(scope, SUPERVISOR_PENDING_EVIDENCE);
+}
+
+export async function savePendingSupervisorEvidence(
+  scope: OfflineScope,
+  values: PendingSupervisorEvidence | undefined
+): Promise<boolean> {
+  if (values) return saveSupervisorValue(scope, SUPERVISOR_PENDING_EVIDENCE, values);
+  const cleared = await withOwnedOfflineData<boolean>(scope, SUPERVISOR_DRAFTS, 'readwrite', (drafts, result) => {
+    drafts.delete([...ownerKey(scope), SUPERVISOR_PENDING_EVIDENCE]);
+    result(true);
+  });
+  return cleared === true;
 }
 
 export async function clearSupervisorDraft(scope: OfflineScope): Promise<void> {
   await withOwnedOfflineData(scope, SUPERVISOR_DRAFTS, 'readwrite', (drafts) => {
-    drafts.delete([...ownerKey(scope), 'supervisor-update']);
+    for (const localDraftId of [
+      SUPERVISOR_LOCAL_DRAFT,
+      SUPERVISOR_RECOVERY_DRAFT,
+      SUPERVISOR_PENDING_EVIDENCE
+    ]) {
+      drafts.delete([...ownerKey(scope), localDraftId]);
+    }
   });
 }
 

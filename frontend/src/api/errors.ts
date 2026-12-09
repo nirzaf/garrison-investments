@@ -184,6 +184,11 @@ const guidance: Record<string, ErrorGuidance> = {
     reason: 'This update is locked in its current workflow state.',
     resolution: 'Refresh the update and use an available action.'
   },
+  SUPERVISOR_UPDATE_EXISTS: {
+    message: 'A second site update was not created.',
+    reason: 'An update already exists for this project and reporting date.',
+    resolution: 'Open the existing update or use the recovery choices on this page. Your current entries and selected evidence are kept; do not change the date unless it accurately reflects the work.'
+  },
   PREVIOUS_DATE_UPDATE_UNSUPPORTED: {
     message: 'The site update was not saved.',
     reason: 'Its reporting date is earlier than the server-supported period.',

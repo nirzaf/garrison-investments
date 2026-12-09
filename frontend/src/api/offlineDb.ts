@@ -131,7 +131,14 @@ export async function writeOfflineSession(
       sessions.put(session);
       if (purgeOwner) {
         const key = ownerKey(purgeOwner);
-        tx.objectStore(SUPERVISOR_DRAFTS).delete([...key, 'supervisor-update']);
+        const supervisorDrafts = tx.objectStore(SUPERVISOR_DRAFTS);
+        for (const localDraftId of [
+          'supervisor-update',
+          'supervisor-update-recovery',
+          'supervisor-update-evidence'
+        ]) {
+          supervisorDrafts.delete([...key, localDraftId]);
+        }
         for (const name of [REPORT_DRAFTS, PHOTO_QUEUE]) {
           const matches = tx.objectStore(name).index(OWNER_INDEX).openCursor(key);
           matches.onsuccess = () => {

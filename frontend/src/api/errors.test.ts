@@ -120,6 +120,22 @@ describe('formatApiError', () => {
     expect(message).not.toContain('private date details');
   });
 
+  it('explains a duplicate supervisor update without treating it as a revision conflict', () => {
+    const duplicate = {
+      isAxiosError: true,
+      response: { status: 409, data: {
+        error_code: 'SUPERVISOR_UPDATE_EXISTS',
+        detail: 'private project and owner data'
+      } }
+    };
+    const message = formatApiError(duplicate, fallback);
+    expect(message).toContain('A second site update was not created.');
+    expect(message).toContain('An update already exists for this project and reporting date.');
+    expect(message).toContain('current entries and selected evidence are kept');
+    expect(message).not.toContain('revision');
+    expect(message).not.toContain('private project and owner data');
+  });
+
   it('gives permission failures a safe recovery step and references unknown errors safely', () => {
     const permission = {
       isAxiosError: true,

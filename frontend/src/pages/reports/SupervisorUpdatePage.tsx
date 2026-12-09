@@ -10,8 +10,14 @@ import { getBrowserSession } from '../../api/browserSession';
 import { sameScope, type OfflineScope } from '../../api/offlineDb';
 import {
   clearSupervisorDraft,
+  clearSupervisorRecoveryDraft,
+  getPendingSupervisorEvidence,
+  getSupervisorRecoveryDraft,
   getSupervisorDraft,
-  saveSupervisorDraft
+  savePendingSupervisorEvidence,
+  saveSupervisorRecoveryDraft,
+  saveSupervisorDraft,
+  type PendingSupervisorEvidence
 } from '../../api/offlineQueue';
 import { formatApiError, isAccessDenied, normalizeApiError } from '../../api/errors';
 import { MAX_REPORT_PHOTOS, PDF_IMAGE_ACCEPT, REPORT_PHOTO_ACCEPT } from '../../api/fileValidation';
@@ -194,6 +200,34 @@ function buildPayload(values: UpdateFormValues, draft: SupervisorUpdateRecord | 
   };
 }
 
+function supervisorUpdateValues(update: SupervisorUpdateRecord): UpdateFormInput | undefined {
+  if (update.day_type !== 'weekday' && update.day_type !== 'friday' && update.day_type !== 'public_holiday') {
+    return undefined;
+  }
+  return {
+    project_id: update.project_id,
+    update_date: update.update_date,
+    day_type: update.day_type,
+    work_location: update.work_location,
+    attendance_count: update.attendance_count,
+    overtime_hours: Number(update.overtime_hours),
+    activity_scope: update.activity_scope ?? '',
+    remaining_work: update.remaining_work ?? '',
+    completed_area: update.completed_area ?? '',
+    completed_quantity: update.completed_quantity == null ? '' : String(update.completed_quantity),
+    quantity_unit: update.quantity_unit ?? '',
+    progress_percentage: update.progress_percentage == null ? '' : String(update.progress_percentage),
+    progress_notes: update.progress_notes,
+    delay_notes: update.delay_notes ?? '',
+    required_notes: update.required_notes,
+    attachment_names: ''
+  };
+}
+
+function supervisorDraftKey(projectId: string, updateDate: string) {
+  return JSON.stringify([projectId, updateDate]);
+}
+
 function persistDraft(
   values: UpdateFormValues,
   draft: SupervisorUpdateRecord | null,
@@ -216,6 +250,13 @@ export function SupervisorUpdatePage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedDraft, setSavedDraft] = useState<SupervisorUpdateRecord | null>(null);
+  const [draftRecovery, setDraftRecovery] = useState<{
+    projectId: string;
+    updateDate: string;
+    record: SupervisorUpdateRecord | null;
+  } | null>(null);
+  const [localRecoverySnapshot, setLocalRecoverySnapshot] = useState<UpdateFormInput | null>(null);
+  const [pendingEvidence, setPendingEvidence] = useState<PendingSupervisorEvidence | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [correctionTarget, setCorrectionTarget] = useState<SupervisorUpdateRecord | null>(null);
@@ -234,6 +275,8 @@ export function SupervisorUpdatePage() {
   } | null>(null);
   const mediaWrite = useRef(false);
   const updatesRequest = useRef<AbortController>(null);
+  const pendingEvidenceRef = useRef<PendingSupervisorEvidence | null>(null);
+  const createConflictRef = useRef<string | null>(null);
 
   const [draftHydrated, setDraftHydrated] = useState(false);
   const [formValues, setFormValues] = useState<UpdateFormInput>(createDefaultValues);
@@ -249,6 +292,11 @@ export function SupervisorUpdatePage() {
   const selectedProjectId = formValues.project_id;
 
   const getValues = useCallback(() => valuesRef.current, []);
+
+  const updatePendingEvidence = useCallback((next: PendingSupervisorEvidence | null) => {
+    pendingEvidenceRef.current = next;
+    setPendingEvidence(next);
+  }, []);
 
   const resetForm = useCallback((next: UpdateFormInput) => {
     rejectedDateRef.current = null;
@@ -266,6 +314,14 @@ export function SupervisorUpdatePage() {
       rejectedDateRef.current = null;
     }
     const next = { ...valuesRef.current, [field]: value };
+    if (
+      (field === 'project_id' || field === 'update_date') &&
+      createConflictRef.current &&
+      supervisorDraftKey(next.project_id, next.update_date) !== createConflictRef.current
+    ) {
+      createConflictRef.current = null;
+      setDraftRecovery(null);
+    }
     valuesRef.current = next;
     setFormValues(next);
     setErrors((prev) => {
@@ -302,6 +358,10 @@ export function SupervisorUpdatePage() {
     setSavedDraft(null);
     setUploadedFiles([]);
     setFailedUpload(null);
+    setDraftRecovery(null);
+    setLocalRecoverySnapshot(null);
+    updatePendingEvidence(null);
+    createConflictRef.current = null;
     setCorrectionTarget(null);
     setLastAutosavedAt(null);
     setNotice(null);
@@ -309,7 +369,7 @@ export function SupervisorUpdatePage() {
     if (scope) void clearSupervisorDraft(scope).catch(() => {
       setError('Project access ended. Connect and sign in before opening any saved draft.');
     });
-  }, [resetForm, scope]);
+  }, [resetForm, scope, updatePendingEvidence]);
 
   const loadUpdates = useCallback(
     async (projectId?: string) => {
@@ -325,6 +385,29 @@ export function SupervisorUpdatePage() {
     [focusedUpdateId]
   );
 
+  const lookupExistingUpdate = useCallback(async (projectId: string, updateDate: string) => {
+    const lookupScope = scope;
+    const response = await listSupervisorUpdates({
+      project_id: projectId,
+      reporting_date: updateDate,
+      limit: 200
+    });
+    if (!lookupScope || !sameScope(getBrowserSession()?.scope, lookupScope) || !user?.id) {
+      return { hasExisting: false, record: null };
+    }
+    const owned = response.items.filter((record) =>
+      record.project_id === projectId && record.update_date === updateDate &&
+      record.supervisor_id === user.id
+    );
+    const editableDrafts = owned.filter((record) =>
+      record.status === 'draft' && record.allowed_actions?.includes('edit')
+    );
+    return {
+      hasExisting: owned.length > 0,
+      record: owned.length === 1 && editableDrafts.length === 1 ? editableDrafts[0] : null
+    };
+  }, [scope, user?.id]);
+
   const showSaveFailure = useCallback(async (
     failure: unknown,
     values: UpdateFormValues,
@@ -338,6 +421,37 @@ export function SupervisorUpdatePage() {
 
     const normalized = normalizeApiError(failure, fallback);
     const summary = formatApiError(failure, fallback);
+    if (normalized.code === 'SUPERVISOR_UPDATE_EXISTS' && !savedDraft) {
+      const conflictKey = supervisorDraftKey(values.project_id, values.update_date);
+      createConflictRef.current = conflictKey;
+      setDraftRecovery({ projectId: values.project_id, updateDate: values.update_date, record: null });
+      if (scope && sameScope(getBrowserSession()?.scope, scope)) {
+        try {
+          const stored = await saveSupervisorDraft(scope, values);
+          if (!stored) {
+            setError(`${summary} Your entries remain on this page, but local recovery could not be confirmed.`);
+            return;
+          }
+        } catch {
+          setError(`${summary} Your entries remain on this page, but local recovery could not be confirmed.`);
+          return;
+        }
+      }
+      try {
+        const match = await lookupExistingUpdate(values.project_id, values.update_date);
+        if (match.hasExisting) {
+          setDraftRecovery({
+            projectId: values.project_id,
+            updateDate: values.update_date,
+            record: match.record
+          });
+        }
+      } catch {
+        // The duplicate is already known. Keep the entry and show safe guidance if lookup is offline.
+      }
+      setError(summary);
+      return;
+    }
     if (normalized.code === 'PREVIOUS_DATE_UPDATE_UNSUPPORTED') {
       const fieldMessage = normalized.fieldIssues.find((issue) => issue.field === 'update_date')?.message ??
         'The reporting date is outside the permitted period. Review the server date guidance before saving.';
@@ -346,7 +460,11 @@ export function SupervisorUpdatePage() {
       window.requestAnimationFrame(() => updateDateInput.current?.focus());
       if (scope && sameScope(getBrowserSession()?.scope, scope)) {
         try {
-          await saveSupervisorDraft(scope, values);
+          const stored = await saveSupervisorDraft(scope, values);
+          if (!stored) {
+            setError(`${summary} Keep this page open; the local draft could not be confirmed on this device.`);
+            return;
+          }
         } catch {
           setError(`${summary} Keep this page open; the local draft could not be confirmed on this device.`);
           return;
@@ -354,7 +472,7 @@ export function SupervisorUpdatePage() {
       }
     }
     setError(summary);
-  }, [clearInaccessibleDraft, scope]);
+  }, [clearInaccessibleDraft, lookupExistingUpdate, savedDraft, scope]);
 
   useEffect(() => {
     let active = true;
@@ -381,15 +499,23 @@ export function SupervisorUpdatePage() {
   useEffect(() => {
     if (!scope) return;
     let active = true;
-    void getSupervisorDraft<UpdateFormInput>(scope)
-      .then(async (stored) => {
+    void Promise.all([
+      getSupervisorDraft<UpdateFormInput>(scope),
+      getSupervisorRecoveryDraft<UpdateFormInput>(scope),
+      getPendingSupervisorEvidence(scope)
+    ])
+      .then(async ([stored, recovery, evidence]) => {
         if (!active || !sameScope(getBrowserSession()?.scope, scope)) return;
-        if (stored?.project_id) {
+        setLocalRecoverySnapshot(recovery ?? null);
+        updatePendingEvidence(evidence ?? null);
+        const recoveryProjectId = stored?.project_id ?? evidence?.projectId ?? recovery?.project_id;
+        const recoveryDate = stored?.update_date ?? evidence?.updateDate ?? recovery?.update_date;
+        if (recoveryProjectId) {
           try {
-            await listSupervisorUpdates({ project_id: stored.project_id, limit: 1 });
+            await listSupervisorUpdates({ project_id: recoveryProjectId, limit: 1 });
           } catch (failure) {
             if (!active || !sameScope(getBrowserSession()?.scope, scope)) return;
-            if (projectAccessEnded(failure)) clearInaccessibleDraft(stored.project_id);
+            if (projectAccessEnded(failure)) clearInaccessibleDraft(recoveryProjectId);
             setError(isAccessDenied(failure) ? 'This project is unavailable to your account.'
               : 'Connect to the portal to verify project access before restoring this draft.');
             return;
@@ -397,6 +523,21 @@ export function SupervisorUpdatePage() {
         }
         if (!active || !sameScope(getBrowserSession()?.scope, scope)) return;
         if (stored) resetForm({ ...createDefaultValues(), ...stored });
+        if (recoveryProjectId && recoveryDate) {
+          try {
+            const match = await lookupExistingUpdate(recoveryProjectId, recoveryDate);
+            if (active && sameScope(getBrowserSession()?.scope, scope) && match.hasExisting) {
+              createConflictRef.current = supervisorDraftKey(recoveryProjectId, recoveryDate);
+              setDraftRecovery({
+                projectId: recoveryProjectId,
+                updateDate: recoveryDate,
+                record: match.record
+              });
+            }
+          } catch {
+            // Local work remains available; the duplicate can be checked when the user reconnects.
+          }
+        }
         setDraftHydrated(true);
       })
       .catch(() => {
@@ -405,17 +546,21 @@ export function SupervisorUpdatePage() {
     return () => {
       active = false;
     };
-  }, [clearInaccessibleDraft, resetForm, scope]);
+  }, [clearInaccessibleDraft, lookupExistingUpdate, resetForm, scope, updatePendingEvidence]);
 
   useEffect(() => {
     if (!scope || !draftHydrated || !formEditedRef.current) return;
     const serialized = JSON.stringify(formValues);
     if (serialized === lastSavedLocalRef.current) return;
     const timer = window.setTimeout(() => {
-      lastSavedLocalRef.current = serialized;
-      void saveSupervisorDraft(scope, formValues).catch(() => {
-        if (sameScope(getBrowserSession()?.scope, scope))
+      void saveSupervisorDraft(scope, formValues).then((saved) => {
+        if (!saved && sameScope(getBrowserSession()?.scope, scope)) {
           setError('Unable to save the local site update draft.');
+          return;
+        }
+        if (saved && sameScope(getBrowserSession()?.scope, scope)) lastSavedLocalRef.current = serialized;
+      }).catch(() => {
+        if (sameScope(getBrowserSession()?.scope, scope)) setError('Unable to save the local site update draft.');
       });
     }, 800);
     return () => {
@@ -430,6 +575,7 @@ export function SupervisorUpdatePage() {
       const parsed = validateUpdateForm(getValues());
       if (!parsed.success || isSaving || (savedDraft && !isDirty)) return;
       if (rejectedDateRef.current?.date === parsed.data.update_date) return;
+      if (createConflictRef.current === supervisorDraftKey(parsed.data.project_id, parsed.data.update_date)) return;
       setIsSaving(true);
       void persistDraft(parsed.data, savedDraft, scope)
         .then((update) => {
@@ -443,12 +589,16 @@ export function SupervisorUpdatePage() {
             setError('This project is unavailable to your account.');
             return;
           }
-          if (normalizeApiError(failure, '').code === 'PREVIOUS_DATE_UPDATE_UNSUPPORTED') {
+          if (['PREVIOUS_DATE_UPDATE_UNSUPPORTED', 'SUPERVISOR_UPDATE_EXISTS']
+            .includes(normalizeApiError(failure, '').code ?? '')) {
             return showSaveFailure(failure, parsed.data, 'Unable to save the site update.');
           }
-          return saveSupervisorDraft(scope, getValues()).catch(() => {
-            if (sameScope(getBrowserSession()?.scope, scope))
+          return saveSupervisorDraft(scope, getValues()).then((saved) => {
+            if (!saved && sameScope(getBrowserSession()?.scope, scope)) {
               setError('Unable to save the local site update draft.');
+            }
+          }).catch(() => {
+            if (sameScope(getBrowserSession()?.scope, scope)) setError('Unable to save the local site update draft.');
           });
         })
         .finally(() => setIsSaving(false));
@@ -479,36 +629,54 @@ export function SupervisorUpdatePage() {
   }, [clearInaccessibleDraft, loadUpdates, selectedProjectId]);
 
   async function resumeDraft(update: SupervisorUpdateRecord) {
-    const { day_type } = update;
-    if (day_type !== 'weekday' && day_type !== 'friday' && day_type !== 'public_holiday') {
+    if (
+      update.supervisor_id !== user?.id ||
+      !update.allowed_actions?.includes('edit')
+    ) {
+      setError('This site update is no longer available to edit. Refresh the list before continuing.');
+      return;
+    }
+    const nextValues = supervisorUpdateValues(update);
+    if (!nextValues) {
       setError('This draft has an unsupported day type.');
       return;
     }
+    const currentValues = getValues();
+    const currentContent = [
+      currentValues.work_location,
+      currentValues.activity_scope,
+      currentValues.remaining_work,
+      currentValues.completed_area,
+      currentValues.completed_quantity,
+      currentValues.quantity_unit,
+      currentValues.progress_percentage,
+      currentValues.progress_notes,
+      currentValues.delay_notes,
+      currentValues.required_notes,
+      currentValues.attachment_names
+    ].some((value) => String(value ?? '').trim().length > 0);
+    const preserveLocal = (formEditedRef.current || currentContent || pendingEvidenceRef.current) &&
+      JSON.stringify(currentValues) !== JSON.stringify(nextValues);
+    if (preserveLocal && scope) {
+      const stored = await saveSupervisorRecoveryDraft(scope, currentValues);
+      if (!stored) {
+        setError('The existing draft was not opened because local entries could not be saved for recovery. Keep this page open and try again.');
+        return;
+      }
+      setLocalRecoverySnapshot(currentValues);
+    }
     setError(null);
     setIsSaving(true);
+    createConflictRef.current = null;
+    setDraftRecovery(null);
     setSavedDraft(update);
     setLastAutosavedAt(null);
     setUploadedFiles([]);
     setFailedUpload(null);
-    resetForm({
-      project_id: update.project_id,
-      update_date: update.update_date,
-      day_type,
-      work_location: update.work_location,
-      attendance_count: update.attendance_count,
-      overtime_hours: Number(update.overtime_hours),
-      activity_scope: update.activity_scope ?? '',
-      remaining_work: update.remaining_work ?? '',
-      completed_area: update.completed_area ?? '',
-      completed_quantity: update.completed_quantity == null ? '' : String(update.completed_quantity),
-      quantity_unit: update.quantity_unit ?? '',
-      progress_percentage: update.progress_percentage == null ? '' : String(update.progress_percentage),
-      progress_notes: update.progress_notes,
-      delay_notes: update.delay_notes ?? '',
-      required_notes: update.required_notes,
-      attachment_names: ''
-    });
-    setNotice('Draft reopened.');
+    resetForm(nextValues);
+    setNotice(preserveLocal
+      ? 'Saved draft opened. Your previous local entries remain available with Restore local entries.'
+      : 'Draft reopened.');
     try {
       const files = await listPhotos({ entityType: 'supervisor_update', entityId: update.id });
       setUploadedFiles(files.items);
@@ -538,10 +706,173 @@ export function SupervisorUpdatePage() {
       const next = [...untouched, ...result.failed];
       return next.length ? { entityId, items: next } : null;
     });
+    const pending = pendingEvidenceRef.current;
+    if (pending) {
+      const sentKeys = new Set(items.map((item) => item.key));
+      const remaining = [
+        ...pending.items.filter((item) => !sentKeys.has(item.key)),
+        ...result.failed
+      ];
+      const nextPending = remaining.length ? { ...pending, items: remaining } : null;
+      updatePendingEvidence(nextPending);
+      const persisted = await savePendingSupervisorEvidence(scope, nextPending ?? undefined);
+      if (!persisted) {
+        setError('The upload response was received, but the local evidence receipt could not be updated. Refresh the attachment list before retrying.');
+      }
+    }
     const errors = [...selectionErrors, ...result.errors];
     if (errors.length) setError(errors.join(' '));
     if (result.uploaded.length) {
       setNotice(`${result.uploaded.length} file${result.uploaded.length === 1 ? '' : 's'} saved.`);
+    }
+  }
+
+  async function applyCurrentEntriesToExistingDraft(record: SupervisorUpdateRecord) {
+    const values = getValues();
+    const parsed = validateUpdateForm(values);
+    if (!parsed.success) {
+      setErrors(parsed.errors);
+      const firstInvalid = Object.keys(parsed.errors)[0] as keyof UpdateFormValues | undefined;
+      if (firstInvalid === 'update_date') window.requestAnimationFrame(() => updateDateInput.current?.focus());
+      else if (firstInvalid) document.querySelector<HTMLElement>(`[name="${firstInvalid}"]`)?.focus();
+      return;
+    }
+    if (
+      !scope || !sameScope(getBrowserSession()?.scope, scope) ||
+      record.supervisor_id !== user?.id ||
+      record.status !== 'draft' || !record.allowed_actions?.includes('edit') ||
+      record.project_id !== parsed.data.project_id || record.update_date !== parsed.data.update_date
+    ) {
+      setError('The existing draft no longer matches this project and date. Refresh the update list before continuing.');
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setIsSaving(true);
+    const submittedSnapshot = JSON.stringify(values);
+    try {
+      const locallyStored = await saveSupervisorDraft(scope, values);
+      if (!locallyStored) {
+        setError('The existing draft was not updated because local recovery could not be confirmed. Keep this page open and try again.');
+        return;
+      }
+      const updated = await updateSupervisorUpdate(
+        record.id,
+        buildPayload(parsed.data, record),
+        scope
+      );
+      setSavedDraft(updated);
+      createConflictRef.current = null;
+      setDraftRecovery(null);
+      initialSnapshotRef.current = submittedSnapshot;
+      const currentValues = valuesRef.current;
+      const currentSnapshot = JSON.stringify(currentValues);
+      if (currentSnapshot === submittedSnapshot) {
+        lastSavedLocalRef.current = submittedSnapshot;
+        formEditedRef.current = false;
+        setNotice('Your current entries were saved to the existing draft.');
+      } else {
+        const latestLocalSaved = await saveSupervisorDraft(scope, currentValues);
+        if (latestLocalSaved) lastSavedLocalRef.current = currentSnapshot;
+        formEditedRef.current = true;
+        setNotice(latestLocalSaved
+          ? 'The submitted entries were saved. Newer edits remain on this device and have not been applied to the server.'
+          : 'The submitted entries were saved. Newer edits remain on this page, but local recovery could not be confirmed.');
+      }
+      const savedFiles = await listPhotos({ entityType: 'supervisor_update', entityId: updated.id });
+      setUploadedFiles(savedFiles.items);
+      const pending = pendingEvidenceRef.current;
+      if (pending?.projectId === updated.project_id && pending.updateDate === updated.update_date) {
+        await recordUploads(updated.id, pending.items, pending.selectionErrors);
+      }
+      await clearSupervisorRecoveryDraft(scope);
+      setLocalRecoverySnapshot(null);
+      await loadUpdates(updated.project_id);
+    } catch (failure) {
+      await showSaveFailure(failure, parsed.data, 'Unable to recover the existing site update.');
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function restoreLocalEntries() {
+    if (!scope) return;
+    let snapshot = localRecoverySnapshot;
+    if (!snapshot) {
+      snapshot = await getSupervisorRecoveryDraft<UpdateFormInput>(scope) ?? null;
+    }
+    if (!snapshot) {
+      setError('No saved local entries are available to restore.');
+      return;
+    }
+    const record = savedDraft ?? draftRecovery?.record ?? null;
+    const serverValues = record ? supervisorUpdateValues(record) : undefined;
+    valuesRef.current = snapshot;
+    setFormValues(snapshot);
+    setErrors({});
+    initialSnapshotRef.current = serverValues ? JSON.stringify(serverValues) : JSON.stringify(snapshot);
+    lastSavedLocalRef.current = JSON.stringify(snapshot);
+    formEditedRef.current = Boolean(serverValues && JSON.stringify(serverValues) !== JSON.stringify(snapshot));
+    if (record) setSavedDraft(record);
+    setNotice('Your previous local entries were restored. Save the draft to apply them to the server.');
+    setError(null);
+  }
+
+  async function refreshDuplicateUpdate() {
+    if (!draftRecovery) return;
+    setIsSaving(true);
+    try {
+      const match = await lookupExistingUpdate(draftRecovery.projectId, draftRecovery.updateDate);
+      setDraftRecovery(match.hasExisting ? {
+        projectId: draftRecovery.projectId,
+        updateDate: draftRecovery.updateDate,
+        record: match.record
+      } : null);
+      await loadUpdates(draftRecovery.projectId);
+      if (!match.hasExisting) {
+        setError('The update list no longer shows a matching record. Refresh the page and contact Operations if the conflict continues.');
+      } else {
+        setError(null);
+      }
+    } catch {
+      setError('Unable to refresh the existing update. Check your connection and try again.');
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function uploadRetainedEvidence() {
+    const pending = pendingEvidenceRef.current;
+    const record = savedDraft;
+    if (
+      !scope || !pending || !record || record.status !== 'draft' ||
+      record.supervisor_id !== user?.id || !record.allowed_actions?.includes('edit') ||
+      pending.projectId !== record.project_id || pending.updateDate !== record.update_date
+    ) {
+      setError('Open the matching editable draft before uploading its retained evidence.');
+      return;
+    }
+    await updateMedia(async () => {
+      await recordUploads(record.id, pending.items, pending.selectionErrors);
+    });
+  }
+
+  async function discardPendingEvidence() {
+    const pending = pendingEvidenceRef.current;
+    if (!scope || !pending || !window.confirm(
+      `Discard ${pending.items.length} selected file${pending.items.length === 1 ? '' : 's'} kept on this device? This cannot be undone.`
+    )) return;
+    try {
+      const cleared = await savePendingSupervisorEvidence(scope, undefined);
+      if (!cleared) {
+        setError('The selected files could not be removed from local recovery. Keep them and try again.');
+        return;
+      }
+      updatePendingEvidence(null);
+      setError(null);
+      setNotice('Selected evidence discarded from this device.');
+    } catch {
+      setError('The selected files could not be removed from local recovery. Keep them and try again.');
     }
   }
 
@@ -573,15 +904,41 @@ export function SupervisorUpdatePage() {
       return;
     }
     await updateMedia(async () => {
+      const current = getValues();
+      const existing = pendingEvidenceRef.current;
+      const matchesCurrent = !existing || (
+        existing.projectId === current.project_id && existing.updateDate === current.update_date
+      );
+      if (!matchesCurrent) {
+        setError(`Selected evidence is still kept for ${existing?.updateDate ?? 'its original date'}. Open that draft or remove its evidence before selecting files for another project or date.`);
+        return;
+      }
+      const pendingPhotoCount = existing?.items.filter((item) => item.kind === 'photo').length ?? 0;
       const { items, errors } = await prepareMediaFiles(
         files,
         kind,
-        MAX_REPORT_PHOTOS - uploadedFiles.filter((file) => file.kind === 'photo').length,
+        MAX_REPORT_PHOTOS - uploadedFiles.filter((file) => file.kind === 'photo').length - pendingPhotoCount,
         evidenceClassification
       );
       if (errors.length) setError(errors.join(' '));
       if (!items.length) return;
-      const current = getValues();
+      const pending = {
+        projectId: current.project_id,
+        updateDate: current.update_date,
+        items: [...(existing?.items ?? []), ...items],
+        selectionErrors: [...(existing?.selectionErrors ?? []), ...errors]
+      } satisfies PendingSupervisorEvidence;
+      updatePendingEvidence(pending);
+      try {
+        const persisted = await savePendingSupervisorEvidence(scope, pending);
+        if (!persisted) {
+          setError('Selected evidence could not be saved for recovery on this device. Keep this page open and retry before leaving.');
+          return;
+        }
+      } catch {
+        setError('Selected evidence could not be saved for recovery on this device. Keep this page open and retry before leaving.');
+        return;
+      }
       const parsed = validateUpdateForm(current);
       const validValues: UpdateFormValues = parsed.success
         ? parsed.data
@@ -596,11 +953,16 @@ export function SupervisorUpdatePage() {
           } satisfies UpdateFormValues);
       let update = savedDraft;
       if (!update) {
+        if (createConflictRef.current === supervisorDraftKey(validValues.project_id, validValues.update_date)) {
+          setError('This project and date already have an update. Choose a recovery action below; no new update or photo upload was attempted.');
+          return;
+        }
         if (blockRejectedDate(validValues)) return;
         try {
           update = await persistDraft(validValues, null, scope);
         } catch (failure) {
-          if (normalizeApiError(failure, '').code === 'PREVIOUS_DATE_UPDATE_UNSUPPORTED') {
+          if (['PREVIOUS_DATE_UPDATE_UNSUPPORTED', 'SUPERVISOR_UPDATE_EXISTS']
+            .includes(normalizeApiError(failure, '').code ?? '')) {
             await showSaveFailure(failure, validValues, 'Unable to save the site update.');
             return;
           }
@@ -608,7 +970,9 @@ export function SupervisorUpdatePage() {
         }
       }
       setSavedDraft(update);
-      await recordUploads(update.id, items, errors);
+      createConflictRef.current = null;
+      setDraftRecovery(null);
+      await recordUploads(update.id, pending.items, pending.selectionErrors);
     });
   }
 
@@ -646,6 +1010,10 @@ export function SupervisorUpdatePage() {
   async function saveDraft(values: UpdateFormValues) {
     if (!scope) return null;
     if (blockRejectedDate(values)) return null;
+    if (!savedDraft && createConflictRef.current === supervisorDraftKey(values.project_id, values.update_date)) {
+      setError('This project and date already have an update. Choose a recovery action below; another create request was not sent.');
+      return null;
+    }
     setError(null);
     setNotice(null);
     setIsSaving(true);
@@ -653,6 +1021,12 @@ export function SupervisorUpdatePage() {
       const update =
         savedDraft?.status === 'draft' && !isDirty ? savedDraft : await persistDraft(values, savedDraft, scope);
       setSavedDraft(update);
+      createConflictRef.current = null;
+      setDraftRecovery(null);
+      if (localRecoverySnapshot && savedDraft && isDirty) {
+        await clearSupervisorRecoveryDraft(scope);
+        setLocalRecoverySnapshot(null);
+      }
       setNotice('Draft saved.');
       await loadUpdates(values.project_id);
       return update.id;
@@ -667,6 +1041,10 @@ export function SupervisorUpdatePage() {
   async function submitUpdate(values: UpdateFormValues) {
     if (!scope) return;
     if (blockRejectedDate(values)) return;
+    if (!savedDraft && createConflictRef.current === supervisorDraftKey(values.project_id, values.update_date)) {
+      setError('This project and date already have an update. Choose a recovery action below; another create request was not sent.');
+      return;
+    }
     setError(null);
     setNotice(null);
     setIsSaving(true);
@@ -678,6 +1056,10 @@ export function SupervisorUpdatePage() {
       setSavedDraft(null);
       setUploadedFiles([]);
       setFailedUpload(null);
+      setDraftRecovery(null);
+      setLocalRecoverySnapshot(null);
+      updatePendingEvidence(null);
+      createConflictRef.current = null;
       setLastAutosavedAt(null);
       resetForm(createDefaultValues());
       await clearSupervisorDraft(scope);
@@ -705,6 +1087,15 @@ export function SupervisorUpdatePage() {
   const eligibleProject = Boolean(scope && draftHydrated &&
     projects.some((project) => project.id === selectedProjectId));
   const currentUpdates = isLoading ? [] : updates.filter((update) => update.project_id === selectedProjectId);
+  const recoverableUpdate = draftRecovery?.record ?? null;
+  const recoveryMatchesForm = Boolean(recoverableUpdate &&
+    recoverableUpdate.project_id === formValues.project_id &&
+    recoverableUpdate.update_date === formValues.update_date);
+  const pendingMatchesSavedDraft = Boolean(pendingEvidence && savedDraft &&
+    savedDraft.status === 'draft' && savedDraft.allowed_actions?.includes('edit') &&
+    savedDraft.supervisor_id === user?.id &&
+    pendingEvidence.projectId === savedDraft.project_id &&
+    pendingEvidence.updateDate === savedDraft.update_date);
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
@@ -747,6 +1138,118 @@ export function SupervisorUpdatePage() {
             Draft autosaved at {lastAutosavedAt}.
           </div>
         ) : null}
+
+        {draftRecovery && (
+          <section className="alert-info space-y-3 rounded-lg border px-4 py-3" aria-live="polite">
+            <div>
+              <h3 className="font-semibold">An update already exists for {draftRecovery.updateDate}</h3>
+              <p className="mt-1 text-sm">
+                No second update was created. Your current entries are kept. Choose whether to load the saved version or explicitly save your current entries into the existing draft.
+              </p>
+            </div>
+            {recoverableUpdate ? (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  className="form-field min-h-11"
+                  disabled={isSaving}
+                  onClick={() => void resumeDraft(recoverableUpdate)}
+                  type="button"
+                >
+                  Load saved draft
+                </button>
+                <button
+                  className="inline-flex min-h-11 items-center justify-center rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                  disabled={isSaving || !recoveryMatchesForm}
+                  onClick={() => void applyCurrentEntriesToExistingDraft(recoverableUpdate)}
+                  type="button"
+                >
+                  {pendingEvidence?.items.length && recoveryMatchesForm
+                    ? `Save current entries and upload ${pendingEvidence.items.length} file${pendingEvidence.items.length === 1 ? '' : 's'}`
+                    : 'Save current entries to this draft'}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-sm">
+                  An editable draft could not be confirmed. Refresh the list when connected; if the existing update is already submitted, use its current status instead of creating another.
+                </p>
+                <button
+                  className="form-field min-h-11"
+                  disabled={isSaving}
+                  onClick={() => void refreshDuplicateUpdate()}
+                  type="button"
+                >
+                  Refresh existing update
+                </button>
+              </div>
+            )}
+            {localRecoverySnapshot && (
+              <button
+                className="min-h-11 text-sm font-semibold text-brand-700 underline"
+                disabled={isSaving}
+                onClick={() => void restoreLocalEntries()}
+                type="button"
+              >
+                Restore previous local entries
+              </button>
+            )}
+          </section>
+        )}
+
+        {localRecoverySnapshot && !draftRecovery && (
+          <section className="alert-info flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3" role="status">
+            <p className="text-sm">Previous local site update entries are saved on this device and have not been merged into the open draft.</p>
+            <button
+              className="form-field min-h-11"
+              disabled={isSaving}
+              onClick={() => void restoreLocalEntries()}
+              type="button"
+            >
+              Restore previous local entries
+            </button>
+          </section>
+        )}
+
+        {pendingEvidence && (
+          <section className="alert-info space-y-2 rounded-lg border px-4 py-3" role="status" aria-live="polite">
+            <h3 className="font-semibold">Selected evidence is retained on this device</h3>
+            <p className="text-sm">
+              These files have not been uploaded. They are linked to {pendingEvidence.updateDate}; no upload will start until the matching draft is saved or reopened.
+            </p>
+            <ul className="list-disc pl-5 text-sm">
+              {pendingEvidence.items.map((item) => <li key={item.key}>{item.file.name}</li>)}
+            </ul>
+            {pendingMatchesSavedDraft && (
+              isDirty ? (
+                <button
+                  className="inline-flex min-h-11 items-center justify-center rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                  disabled={isSaving || !savedDraft}
+                  onClick={() => savedDraft && void applyCurrentEntriesToExistingDraft(savedDraft)}
+                  type="button"
+                >
+                  Save current entries and upload {pendingEvidence.items.length} retained file{pendingEvidence.items.length === 1 ? '' : 's'}
+                </button>
+              ) : (
+                <button
+                  className="inline-flex min-h-11 items-center justify-center rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                  disabled={isSaving}
+                  onClick={() => void uploadRetainedEvidence()}
+                  type="button"
+                >
+                  Upload retained evidence to this draft
+                </button>
+              )
+            )}
+            <button
+              className="min-h-11 text-sm font-semibold text-theme-text-secondary underline"
+              disabled={isSaving}
+              onClick={() => void discardPendingEvidence()}
+              type="button"
+            >
+              Discard retained files
+            </button>
+          </section>
+        )}
 
         <form
           className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs"
