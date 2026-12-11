@@ -30,8 +30,17 @@ export function ProjectListPage() {
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
-  const [creating, setCreating] = useState(false);
   const [params, setParams] = useSearchParams();
+  // `?create=1` reopens the form, so a saved project draft can be resumed from the dashboard.
+  const [creating, setCreating] = useState(() => canCreate && params.get('create') === '1');
+  useEffect(() => {
+    if (params.get('create') === null) return;
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete('create');
+      return next;
+    }, { replace: true });
+  }, [params, setParams]);
   const requestedProject = params.get('projectId') ?? '';
   const projectId = projectIdPattern.test(requestedProject) ? requestedProject : '';
   const projectFormOpen = useRef(false);

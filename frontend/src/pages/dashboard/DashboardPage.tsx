@@ -17,6 +17,7 @@ import { getBrowserSession } from '../../api/browserSession';
 import { useAuth } from '../../context/useAuth';
 import { EmptyState } from '../../components/shared/EmptyState';
 import { ProjectAssignmentNotice } from '../projects/ProjectFields';
+import { MyWorkPanel } from './MyWorkPanel';
 
 export function DashboardPage() {
   const { user } = useAuth();
@@ -68,13 +69,23 @@ function DashboardContent() {
   const destination = (id: string) => visible.find((item) => item.id === id)?.to;
   const approvalDestination = destination('approvals');
   const reportDestination = destination('reports');
+  const canApprove = user?.permissions?.includes('reports:approve') ?? false;
+  const pendingReportsDestination = approvalDestination && canApprove
+    ? `${approvalDestination}?tab=reports` : reportDestination;
+  const materialsDestination = destination('materials');
+  const siteUpdatesDestination = destination('supervisor-updates');
+  const myWorkLinks = [
+    approvalDestination && { label: 'Open approvals', to: approvalDestination },
+    reportDestination && { label: 'Open reports', to: reportDestination },
+    { label: 'Open notifications', to: '/notifications' }
+  ].filter((link): link is { label: string; to: string } => Boolean(link));
   const quickActions = preferredNavigation(user?.role ?? '', visible)
     .filter((item) => item.to !== approvalDestination)
     .slice(0, 4);
   const metrics = data && (
     <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
       <MetricCard label="Active projects" value={data.active_projects} to={destination('projects')} />
-      <MetricCard label="Pending reports" value={data.pending_reports} to={destination('reports')} />
+      <MetricCard label="Pending reports" value={data.pending_reports} to={pendingReportsDestination} />
       <MetricCard label="Approved reports" value={data.approved_reports} to={destination('reports')} />
       <MetricCard label="Pending documents" value={data.pending_documents} to={destination('documents')} />
       <MetricCard label="Unread alerts" value={data.unread_notifications} to="/notifications" />
@@ -85,14 +96,7 @@ function DashboardContent() {
     <section className="space-y-7">
       <PageHeader title="Operations overview" />
       <div className="grid gap-4 md:grid-cols-2">
-        <section className="rounded-lg border border-theme-border bg-theme-card p-4">
-          <h2 className="mb-3 font-semibold">My work</h2>
-          <div className="flex flex-wrap gap-2">
-            {approvalDestination && <Link className="button-secondary" to={approvalDestination}>Open approvals</Link>}
-            {reportDestination && <Link className="button-secondary" to={reportDestination}>Open reports</Link>}
-            <Link className="button-secondary" to="/notifications">Open notifications</Link>
-          </div>
-        </section>
+        <MyWorkPanel links={myWorkLinks} />
         <section className="rounded-lg border border-theme-border bg-theme-card p-4">
           <h2 className="mb-3 font-semibold">Quick actions</h2>
           <div className="flex flex-wrap gap-2">
@@ -147,9 +151,12 @@ function DashboardContent() {
               <h3 className="font-semibold">Site workflow status</h3>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <MetricCard label="Confirmed site updates" value={data.site_operations.confirmed_progress} />
-                <MetricCard label="Site updates awaiting review" value={data.site_operations.progress_awaiting_review} />
-                <MetricCard label="Material requests awaiting review" value={data.site_operations.material_requests_awaiting_review} />
-                <MetricCard label="Registrations awaiting engineer review" value={data.site_operations.registrations_awaiting_review} />
+                <MetricCard label="Site updates awaiting review" value={data.site_operations.progress_awaiting_review}
+                  to={siteUpdatesDestination} />
+                <MetricCard label="Material requests awaiting review" value={data.site_operations.material_requests_awaiting_review}
+                  to={materialsDestination && `${materialsDestination}?view=requests`} />
+                <MetricCard label="Registrations awaiting engineer review" value={data.site_operations.registrations_awaiting_review}
+                  to={materialsDestination && `${materialsDestination}?view=registrations`} />
                 <MetricCard label="Confirmed inventory registrations" value={data.site_operations.confirmed_registrations} />
                 <MetricCard label="Confirmed site workers present today" value={data.site_operations.confirmed_present_today} />
               </div>
