@@ -30,7 +30,7 @@ for (const role of ['managing_director', 'group_project_manager']) {
     await expect(main.getByRole('heading', { name: 'Action needed' })).toBeVisible();
     await expect(main.getByRole('link', { name: /^Waiting on you \d+/ })).toHaveAttribute('href', '/approvals?tab=workflow');
     await expect(main.locator('details[data-testid="site-status"]')).not.toHaveAttribute('open', '');
-    await expect(page.getByRole('navigation', { name: 'Portal navigation' }).getByRole('link', { name: 'Approvals', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Portal navigation' }).getByRole('link', { name: /^Approvals( \d+\+? waiting)?$/ })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(main.getByRole('link', { name: /^Waiting on you \d+/ })).toBeVisible();
     const feedback = await page.getByRole('button', { name: 'Send feedback', exact: true }).boundingBox();

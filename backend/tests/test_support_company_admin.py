@@ -1203,3 +1203,59 @@ async def test_command_lifecycle_create_role_membership_sessions_recovery_and_im
                     )
                 )
             await db.rollback()
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("isolated_engine_pool", "enabled")
+async def test_user360_project_picker_keeps_new_and_member_projects_past_one_hundred() -> None:
+    await skip_if_database_unavailable()
+    async with client() as dir_client:
+        dir_op = await login(dir_client, custodian=False)
+        await grant_capabilities(dir_op[0], "company.directory.read")
+        suffix = uuid4().hex[:6]
+        user_id, member_project_id, newest_project_id = uuid4(), uuid4(), uuid4()
+        long_ago = utc_now() - timedelta(days=400)
+
+        async with AsyncSessionLocal() as db:
+            db.add(User(
+                id=user_id,
+                full_name=f"Picker Supervisor {suffix}",
+                email=f"picker.{suffix}@garrisons.lk",
+                employee_code=f"PICK-{suffix}",
+                role=ROLE_SITE_SUPERVISOR,
+                is_active=True,
+            ))
+            # 101 older projects that sort before the new one by code.
+            for index in range(101):
+                db.add(Project(
+                    id=member_project_id if index == 0 else uuid4(),
+                    code=f"0PK-{suffix}-{index:03d}",
+                    name=f"Older picker project {index}",
+                    status="active",
+                    scope_of_work="Picker check",
+                    target_end_date=date(2029, 12, 31),
+                    created_at=long_ago + timedelta(minutes=index),
+                ))
+            db.add(Project(
+                id=newest_project_id,
+                code=f"ZPK-{suffix}",
+                name="Newest picker project",
+                status="active",
+                scope_of_work="Picker check",
+                target_end_date=date(2029, 12, 31),
+            ))
+            await db.flush()
+            db.add(ProjectMember(
+                project_id=member_project_id, user_id=user_id, role_in_project="Site"
+            ))
+            await db.commit()
+
+        access = await dir_client.get(f"{API}/company/users/{user_id}/access")
+
+    assert access.status_code == 200, access.text
+    options = access.json()["eligible_projects"]
+    ids = [option["project_id"] for option in options]
+    assert str(newest_project_id) in ids
+    assert str(member_project_id) in ids
+    codes = [option["project_code"] for option in options]
+    assert codes == sorted(codes)

@@ -463,7 +463,7 @@ for (const roleCase of cases) {
     await page.getByRole('link', { name: /View the full permissions matrix/ }).click();
     await expect(page).toHaveURL('/roles');
 
-    await (await sidebar(page)).getByRole('link', { name: 'Approvals', exact: true }).click();
+    await (await sidebar(page)).getByRole('link', { name: /^Approvals( \d+\+? waiting)?$/ }).click();
     await expect(page.getByRole('button', { name: 'My submitted requests' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Inbox', exact: true })).toHaveCount(
       roleCase.inbox ? 1 : 0

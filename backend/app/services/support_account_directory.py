@@ -607,14 +607,20 @@ async def read_company_user_access(
             for member, proj in membership_rows
         ]
 
-        all_projects = list(
+        # The newest 100 projects plus this person's own, listed by code. Ordering by code
+        # before the limit hid newer projects once a company passed 100.
+        recent_projects = list(
             await db.scalars(
                 select(Project)
                 .where(Project.deleted_at.is_(None))
-                .order_by(Project.code.asc(), Project.id.asc())
+                .order_by(Project.created_at.desc(), Project.id.desc())
                 .limit(100)
             )
         )
+        by_id = {option.id: option for option in recent_projects}
+        for _, own in membership_rows:
+            by_id.setdefault(own.id, own)
+        all_projects = sorted(by_id.values(), key=lambda option: (option.code, str(option.id)))
         eligible_projects = [
             SupportProjectOptionRead(
                 project_id=p.id,
