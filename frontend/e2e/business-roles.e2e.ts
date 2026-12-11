@@ -480,7 +480,7 @@ test('site registration posts stock only after assigned engineer review and mate
     await materialArticle.getByRole('button', { name: 'Resubmit request', exact: true }).click();
     const material = await (await submitted).json();
     await expect(page.getByRole('article').filter({ hasText: material.request_number }))
-      .toContainText('pending_engineer');
+      .toContainText('Waiting for engineer');
 
     await engineerPage.goto('/approvals?tab=workflow');
     const verification = engineerPage.getByRole('article').filter({ hasText: `${material.request_number} · Technical verification` });
@@ -931,10 +931,11 @@ test('administrative_executive sees aggregate dashboard and read-only documents'
     const summary = (await summaryResponse.json()) as { recent_activity: unknown[] };
     expect(summary.recent_activity).toEqual([]);
 
+    // Less urgent counts sit in the collapsed site status section; open it to see them all.
+    await page.locator('details[data-testid="site-status"] > summary').click();
     await expect(page.getByText('Active projects', { exact: true })).toBeVisible();
-    await expect(page.getByText('Pending reports', { exact: true })).toBeVisible();
-    await expect(page.getByText('Approved reports', { exact: true })).toBeVisible();
-    await expect(page.getByText('Pending documents', { exact: true })).toBeVisible();
+    await expect(page.getByText('Reports awaiting approval', { exact: true })).toBeVisible();
+    await expect(page.getByText('Documents awaiting approval', { exact: true })).toBeVisible();
     await expect(page.getByText('Unread alerts', { exact: true })).toBeVisible();
     await expect(page.getByText('No recent activity', { exact: true })).toBeVisible();
 

@@ -284,7 +284,7 @@ function CelebrationList<T>({
       <h3 className="font-medium text-theme-text-secondary">{title}</h3>
       <DashboardData query={query} message="Could not load this list.">
         {!query.isError && query.fetchStatus !== 'paused' && query.data?.items.length === 0 && (
-          <p className="mt-1 text-theme-text-muted">None.</p>
+          <p className="mt-1 text-theme-text-muted">No upcoming dates.</p>
         )}
         {query.data && query.data.items.length > 0 && (
           <ul className="mt-1 divide-y divide-theme-border">{query.data.items.map(renderItem)}</ul>
