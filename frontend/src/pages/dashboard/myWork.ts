@@ -8,6 +8,8 @@ export type MyWorkItem = {
   to: string;
   tone: 'neutral' | 'warning' | 'danger' | 'info';
   badge?: string;
+  /** The one thing to do, shown as the row's button text. */
+  action: 'Review' | 'Fix' | 'Resume' | 'Open';
   sortKey: string;
 };
 
@@ -63,6 +65,7 @@ export function buildMyWorkItems(input: {
       to: `/approvals?tab=workflow&approvalId=${encodeURIComponent(approval.id)}`,
       tone: overdue ? 'danger' : 'warning',
       badge: overdue ? 'Overdue' : undefined,
+      action: 'Review',
       sortKey: `0${overdue ? 0 : 1}${approval.due_at ?? approval.submitted_at ?? ''}`
     });
   }
@@ -76,6 +79,7 @@ export function buildMyWorkItems(input: {
       to: `/reports/supervisor-update?updateId=${encodeURIComponent(update.id)}`,
       tone: 'danger',
       badge: 'Returned',
+      action: 'Fix',
       sortKey: `1${update.update_date}`
     });
   }
@@ -88,6 +92,7 @@ export function buildMyWorkItems(input: {
       to: draft.to,
       tone: draft.attention ? 'warning' : 'neutral',
       badge: draft.attention ? 'Needs a look' : 'Draft',
+      action: 'Resume',
       sortKey: `2${draft.attention ? 0 : 1}`
     });
   }
@@ -102,6 +107,7 @@ export function buildMyWorkItems(input: {
       detail: 'Unread alert with a next step',
       to: alert.to,
       tone: 'info',
+      action: 'Open',
       sortKey: `3${String(index).padStart(4, '0')}`
     });
   }

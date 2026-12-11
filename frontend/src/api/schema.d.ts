@@ -10499,6 +10499,16 @@ export interface components {
         DashboardSummaryResponse: {
             /** Active Projects */
             active_projects: number;
+            /**
+             * Approvals Overdue
+             * @description Open approvals in the actor's inbox past their due time.
+             */
+            approvals_overdue?: number | null;
+            /**
+             * Approvals Waiting
+             * @description Open approvals in the actor's inbox. Null when the actor cannot approve.
+             */
+            approvals_waiting?: number | null;
             /** Approved Reports */
             approved_reports: number;
             /** Pending Documents */
@@ -10507,6 +10517,11 @@ export interface components {
             pending_reports: number;
             /** Recent Activity */
             recent_activity: string[];
+            /**
+             * Recent Activity Items
+             * @description The same recent reports as recent_activity, with a record id to link to.
+             */
+            recent_activity_items?: components["schemas"]["RecentActivityItem"][];
             site_operations?: components["schemas"]["SiteOperationsSummary"] | null;
             /** Unread Notifications */
             unread_notifications: number;
@@ -18073,6 +18088,32 @@ export interface components {
              * @enum {string}
              */
             status: "pending" | "accepted" | "rejected";
+        };
+        /** RecentActivityItem */
+        RecentActivityItem: {
+            /** Actor Name */
+            actor_name?: string | null;
+            /**
+             * Entity Id
+             * Format: uuid
+             */
+            entity_id: string;
+            /**
+             * Entity Type
+             * @constant
+             */
+            entity_type: "daily_report";
+            /** Label */
+            label: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Project Name */
+            project_name?: string | null;
+            /** Status */
+            status: string;
         };
         /** RecoveryCatalog */
         RecoveryCatalog: {

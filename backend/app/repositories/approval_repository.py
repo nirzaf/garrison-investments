@@ -61,8 +61,11 @@ class ApprovalRepository:
         include_overdue_material: bool = False,
         project_ids: list[UUID] | None = None,
         request_types: set[str] | None = None,
+        due_before: datetime | None = None,
     ) -> tuple[list[Approval], int]:
         query: Select[Approval] = select(Approval).where(Approval.deleted_at.is_(None))
+        if due_before is not None:
+            query = query.where(Approval.due_at < due_before)
         if request_types is not None:
             query = query.where(Approval.request_type.in_(request_types))
         if box == "outbox":

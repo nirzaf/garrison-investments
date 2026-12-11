@@ -6681,6 +6681,30 @@
             "title": "Active Projects",
             "type": "integer"
           },
+          "approvals_overdue": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Open approvals in the actor's inbox past their due time.",
+            "title": "Approvals Overdue"
+          },
+          "approvals_waiting": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Open approvals in the actor's inbox. Null when the actor cannot approve.",
+            "title": "Approvals Waiting"
+          },
           "approved_reports": {
             "title": "Approved Reports",
             "type": "integer"
@@ -6698,6 +6722,14 @@
               "type": "string"
             },
             "title": "Recent Activity",
+            "type": "array"
+          },
+          "recent_activity_items": {
+            "description": "The same recent reports as recent_activity, with a record id to link to.",
+            "items": {
+              "$ref": "#/components/schemas/RecentActivityItem"
+            },
+            "title": "Recent Activity Items",
             "type": "array"
           },
           "site_operations": {
@@ -28952,6 +28984,64 @@
           "expected_revision"
         ],
         "title": "QuotationUpdateRequest",
+        "type": "object"
+      },
+      "RecentActivityItem": {
+        "properties": {
+          "actor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Name"
+          },
+          "entity_id": {
+            "format": "uuid",
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "entity_type": {
+            "const": "daily_report",
+            "title": "Entity Type",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_type",
+          "entity_id",
+          "label",
+          "status",
+          "occurred_at"
+        ],
+        "title": "RecentActivityItem",
         "type": "object"
       },
       "RecoveryCatalog": {

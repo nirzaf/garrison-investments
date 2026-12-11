@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -12,6 +13,7 @@ from app.models.daily_report import DailyReport
 from app.models.notification import Notification
 from app.models.user import User
 from app.schemas.approvals import ApprovalCreateRequest
+from app.schemas.dashboard import RecentActivityItem
 from app.services.approval_service import ApprovalService
 from app.services.authorization import (
     accessible_project_ids,
@@ -199,7 +201,18 @@ async def test_dashboard_separates_company_aggregates_from_report_details(monkey
 
     async def recent_activity(scope):
         recent_scopes.append(scope)
-        return ["R-1: submitted"]
+        return [
+            RecentActivityItem(
+                entity_type="daily_report",
+                entity_id=uuid4(),
+                label="R-1",
+                status="submitted",
+                occurred_at=datetime(2026, 12, 1, tzinfo=UTC),
+            )
+        ]
+
+    async def approval_counts(_actor):
+        return None, None
 
     async def site_operations(_scope):
         return None
@@ -211,6 +224,7 @@ async def test_dashboard_separates_company_aggregates_from_report_details(monkey
     monkeypatch.setattr(service, "_count_documents", count_documents)
     monkeypatch.setattr(service, "_count_notifications", count_notifications)
     monkeypatch.setattr(service, "_recent_activity", recent_activity)
+    monkeypatch.setattr(service, "_approval_counts", approval_counts)
     monkeypatch.setattr(service, "_site_operations", site_operations)
 
     hr_summary = await service.summary(User(role="hr_manager"))

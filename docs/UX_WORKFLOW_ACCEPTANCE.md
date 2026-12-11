@@ -14,6 +14,22 @@ Local implementation based on `main` at `0e6722e9dded7b29d3c2aba7261400cbed641eb
 | P2-01 through P2-07 | Unverified | Connected workflows and form reuse. |
 | UX-ACCEPT | Unverified | Full viewport, accessibility, measured performance, export and task-completion matrix outstanding. |
 
+## Usability follow-up
+
+This change narrows some open findings. It does not claim full acceptance for any row above.
+
+| Finding | Change | Evidence | Still open |
+| --- | --- | --- | --- |
+| P1-02, P0-01 resume view | The dashboard's My Work list shows open approvals (overdue first), site updates returned to the supervisor, unread alerts that link to a step, and drafts kept on this device with a link to resume. Each source loads on its own; a failed source is named, so the list is never read as "nothing to do". `/projects?create=1` reopens a saved project draft. | [myWork.test.ts](../frontend/src/pages/dashboard/myWork.test.ts), [localWork.test.ts](../frontend/src/api/localWork.test.ts) | Server-side pending-work index, daily reports awaiting approval in the list, a full drafts workspace. |
+| P1-08 | Material request register filters: search by request number, project code or project name; status (open, closed or one status); urgency. Rows show project, urgency, required date and plain status text. A project name filters the register to that project. | `test_material_request_register_filters_by_project_status_urgency_and_number`, [materialRequestRegister.test.ts](../frontend/src/pages/inventory/materialRequestRegister.test.ts) | Date range filter, saved views. |
+| P0-02, P1-07 | Daily report and site update forms show a "Find project" box for long lists and ask the server for matches beyond the first 100 options. | [projectOptionSearch.test.ts](../frontend/src/pages/reports/projectOptionSearch.test.ts) | Searchable material item picker. |
+| Past-dated reports | The daily report date picker no longer offers past dates for new reports, and the refusal text says what to do. The rule itself is unchanged and waits on a business decision. | Lint, types and build | Late-submission path. |
+| Dashboard layout | The dashboard opens with a greeting and today's date, then "Action needed" (overdue first, five items, View all), then three role-specific numbers. Approvers see Waiting on you and Overdue from the approval inbox (new `approvals_waiting` and `approvals_overdue` summary fields). Quick create offers up to four named buttons and stays at the bottom of the screen on phones. Other counts sit under a closed "Site status" section; Approved reports and Confirmed inventory registrations are gone. Recent activity lines link to the report and say who acted and when (new `recent_activity_items`). Birthdays and anniversaries sit in one small strip at the bottom. | [dashboardLayout.test.ts](../frontend/src/pages/dashboard/dashboardLayout.test.ts), `test_role_scope_guards`, `test_dashboard`; browser tests updated, not run | Activity links for records other than daily reports; count-to-list parity. |
+| Stock check on daily reports | Material rows suggest stocked items for the project and warn, without blocking, when a quantity is above what the store shows. | [materialCheck.test.ts](../frontend/src/pages/reports/materialCheck.test.ts) | Server-side reservation at submit. |
+| Approvals | Plain status words, "1–20 of N" page ranges, a waiting count on the Approvals menu item, and a remembered collapsed sidebar. | [approvalLabels.test.ts](../frontend/src/pages/approvals/approvalLabels.test.ts), [sidebarPreference.test.ts](../frontend/src/components/layout/sidebarPreference.test.ts) | Bulk approve. |
+| Notifications | All/Unread toggle and a type filter, kept in the address so links can open a filtered view. | `test_notification_list_filters_by_unread_and_category` | Mark-all-read per filter. |
+| Long lists | Daily report history, the users list and import history page with true totals. | `test_import_history_pages_with_true_total` | Saved page size. |
+
 ## Verification and rollback
 
 Baseline: `cd frontend && bun run test src/api/offlineQueue.test.ts` (18 passed). The initial integration test could not start without PostgreSQL. Subsequent runs used a separate disposable Compose project and synthetic browser-test database. Run the following from the frontend directory with the [documented fixture prerequisites](../README.md#verification):

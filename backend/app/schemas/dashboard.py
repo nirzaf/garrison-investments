@@ -1,3 +1,7 @@
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -52,4 +56,29 @@ class DashboardSummaryResponse(BaseModel):
     pending_documents: int
     unread_notifications: int
     recent_activity: list[str]
+    recent_activity_items: list["RecentActivityItem"] = Field(
+        default_factory=list,
+        description="The same recent reports as recent_activity, with a record id to link to.",
+    )
+    approvals_waiting: int | None = Field(
+        default=None,
+        description="Open approvals in the actor's inbox. Null when the actor cannot approve.",
+    )
+    approvals_overdue: int | None = Field(
+        default=None,
+        description="Open approvals in the actor's inbox past their due time.",
+    )
     site_operations: SiteOperationsSummary | None = None
+
+
+class RecentActivityItem(BaseModel):
+    entity_type: Literal["daily_report"]
+    entity_id: UUID
+    label: str
+    status: str
+    project_name: str | None = None
+    actor_name: str | None = None
+    occurred_at: datetime
+
+
+DashboardSummaryResponse.model_rebuild()

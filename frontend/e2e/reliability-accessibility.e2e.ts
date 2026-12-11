@@ -386,7 +386,7 @@ test('responsive viewports, themes, reduced motion, modal keyboard flow, and sta
   for (let i = 0; i < 5; i++) {
     const t0 = Date.now();
     await page.goto('/dashboard');
-    await page.getByRole('heading', { name: 'Operations overview' }).waitFor();
+    await page.getByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ }).waitFor();
     warmMs.push(Date.now() - t0);
   }
   console.log('PERF_TIMINGS', JSON.stringify({ coldMs, warmMs }));

@@ -13,7 +13,7 @@ import { notificationWorkflowLink } from '../notifications/workflowLinks';
 import { buildMyWorkItems } from './myWork';
 
 const supervisorRoles = new Set(['site_supervisor', 'senior_site_supervisor']);
-const visibleLimit = 8;
+const visibleLimit = 5;
 
 function denied(error: unknown) {
   return isAxiosError(error) && [401, 403].includes(error.response?.status ?? 0);
@@ -24,7 +24,7 @@ function denied(error: unknown) {
  * failed source never hides the others; failures are named so the list is never
  * mistaken for "nothing to do".
  */
-export function MyWorkPanel({ links }: { links: { label: string; to: string }[] }) {
+export function MyWorkPanel({ viewAllTo }: { viewAllTo?: string }) {
   const { user } = useAuth();
   const session = getBrowserSession();
   const scope = [user?.id, user?.role, session?.scope.generation];
@@ -88,7 +88,7 @@ export function MyWorkPanel({ links }: { links: { label: string; to: string }[] 
   return (
     <section aria-labelledby="dashboard-my-work" className="rounded-lg border border-theme-border bg-theme-card p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="dashboard-my-work" className="font-semibold">My work</h2>
+        <h2 id="dashboard-my-work" className="font-semibold">Action needed</h2>
         {!loading && items.length > 0 && (
           <span className="text-sm tabular-nums text-theme-text-secondary">
             {items.length} {items.length === 1 ? 'item' : 'items'}
@@ -109,7 +109,10 @@ export function MyWorkPanel({ links }: { links: { label: string; to: string }[] 
                   <span className="block break-words font-medium text-theme-link">{item.title}</span>
                   <span className="block text-sm text-theme-text-secondary">{item.detail}</span>
                 </span>
-                {item.badge && <StatusBadge tone={item.tone}>{item.badge}</StatusBadge>}
+                <span className="flex items-center gap-2">
+                  {item.badge && <StatusBadge tone={item.tone}>{item.badge}</StatusBadge>}
+                  <span aria-hidden="true" className="button-secondary">{item.action}</span>
+                </span>
               </Link>
             </li>
           ))}
@@ -123,7 +126,7 @@ export function MyWorkPanel({ links }: { links: { label: string; to: string }[] 
         <p className="mt-2 text-sm text-theme-text-secondary">
           {approvalsBeyond > 0
             ? `${approvalsBeyond} more ${approvalsBeyond === 1 ? 'approval is' : 'approvals are'} in the approvals inbox.`
-            : `${items.length - visibleLimit} more below the first ${visibleLimit}.`}
+            : `${items.length - visibleLimit} more ${items.length - visibleLimit === 1 ? 'item' : 'items'} not shown.`}
         </p>
       )}
       {failed.length > 0 && (
@@ -140,12 +143,11 @@ export function MyWorkPanel({ links }: { links: { label: string; to: string }[] 
           </button>
         </p>
       )}
-      {links.length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {links.map((link) => (
-            <Link className="button-secondary" key={link.to} to={link.to}>{link.label}</Link>
-          ))}
-        </div>
+      {viewAllTo && (
+        <Link className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-theme-link underline"
+          to={viewAllTo}>
+          View all
+        </Link>
       )}
     </section>
   );
