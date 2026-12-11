@@ -4,7 +4,7 @@ import type { components } from '../../api/schema';
 import { supportPost, supportRequest } from '../../api/support';
 import { SupportPortalPreviewRequest } from './SupportPortalPreviewRequest';
 import { SupportAdminActionDialog } from './SupportAdminActionDialog';
-import { buttonClass, formatObserved, panelCardClass } from './supportPanelUtils';
+import { buttonClass, formatObserved, inputClass, panelCardClass } from './supportPanelUtils';
 
 type Profile = components['schemas']['SupportCompanyUserProfileRead'];
 type AccessRead = components['schemas']['SupportCompanyUserAccessRead'];
@@ -55,6 +55,9 @@ export function SupportUserDetailPage({
   const [membershipAction, setMembershipAction] = useState<'assign' | 'revoke'>('assign');
   const [roleInProject, setRoleInProject] = useState('');
   const [explainProjectId, setExplainProjectId] = useState('');
+  const [projectSearch, setProjectSearch] = useState('');
+  const [projectSearchPending, setProjectSearchPending] = useState(false);
+  const [projectSearchStatus, setProjectSearchStatus] = useState('');
   const [diagnoseReason, setDiagnoseReason] = useState('');
   const [diagnoseResult, setDiagnoseResult] = useState<DiagnoseRead | null>(null);
   const [diagnoseError, setDiagnoseError] = useState('');
@@ -72,6 +75,9 @@ export function SupportUserDetailPage({
     setSelectedRole('');
     setSelectedProjectId('');
     setExplainProjectId('');
+    setProjectSearch('');
+    setProjectSearchPending(false);
+    setProjectSearchStatus('');
     setReason('');
     setRoleInProject('');
     setDiagnoseReason('');
@@ -168,9 +174,46 @@ export function SupportUserDetailPage({
     if (activeTab === 'activity') void loadActivity();
   }, [activeTab, loadActivity, loadSessions]);
 
+  function accessQuery(projectId: string) {
+    const params = new URLSearchParams();
+    if (projectId) params.set('project_id', projectId);
+    if (selectedProjectId) params.set('selected_project_id', selectedProjectId);
+    if (projectSearch.trim()) params.set('project_search', projectSearch.trim());
+    const query = params.toString();
+    return query ? `?${query}` : '';
+  }
+
+  async function searchProjectOptions() {
+    if (projectSearchPending) return;
+    setProjectSearchPending(true);
+    setProjectSearchStatus('');
+    try {
+      const resp = await supportRequest(
+        `/company/users/${encodeURIComponent(userId)}/access${accessQuery(explainProjectId)}`
+      );
+      if (resp.status === 401) {
+        onExpired();
+        return;
+      }
+      if (!resp.ok) {
+        setProjectSearchStatus('Project options could not be loaded. Try again.');
+        return;
+      }
+      const data = (await resp.json()) as AccessRead;
+      setAccess(data);
+      setProjectSearchStatus(data.eligible_projects.length
+        ? `${data.eligible_projects.length} project option${data.eligible_projects.length === 1 ? '' : 's'} shown.`
+        : 'No projects match this search.');
+    } catch {
+      setProjectSearchStatus('Project options could not be loaded. Try again.');
+    } finally {
+      setProjectSearchPending(false);
+    }
+  }
+
   async function explainProjectAccess(projId: string) {
     setExplainProjectId(projId);
-    const query = projId ? `?project_id=${encodeURIComponent(projId)}` : '';
+    const query = accessQuery(projId);
     const resp = await supportRequest(
       `/company/users/${encodeURIComponent(userId)}/access${query}`
     );
@@ -597,6 +640,25 @@ export function SupportUserDetailPage({
               <div className="space-y-2 rounded border border-theme-border p-3 text-xs">
                 <h4 className="font-semibold">Why can’t this person access a project?</h4>
                 <div className="flex flex-wrap items-end gap-2">
+                  <label className="block min-w-0 flex-1 max-w-full">
+                    Search projects by code or name
+                    <input
+                      aria-label="Search projects by code or name"
+                      type="search"
+                      maxLength={100}
+                      value={projectSearch}
+                      onChange={(event) => setProjectSearch(event.target.value)}
+                      className={`${inputClass} max-w-full`}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className={buttonClass}
+                    disabled={projectSearchPending}
+                    onClick={() => void searchProjectOptions()}
+                  >
+                    {projectSearchPending ? 'Searching…' : 'Search projects'}
+                  </button>
                   <label className="block min-w-0 max-w-full">
                     Select project to diagnose
                     <select
@@ -614,6 +676,7 @@ export function SupportUserDetailPage({
                     </select>
                   </label>
                 </div>
+                {projectSearchStatus && <p role="status">{projectSearchStatus}</p>}
                 {access.focused_project_explanation && (
                   <div
                     role="status"

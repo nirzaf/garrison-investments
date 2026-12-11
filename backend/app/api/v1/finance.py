@@ -1,4 +1,5 @@
-from typing import Annotated
+from datetime import date
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Header, Query, Response, UploadFile, status
@@ -65,6 +66,14 @@ async def list_invoices(
     session: DbSession,
     project_id: Annotated[UUID | None, Query()] = None,
     status_filter: Annotated[str | None, Query(alias="status", max_length=30)] = None,
+    search: Annotated[str | None, Query(max_length=100)] = None,
+    supplier_id: Annotated[UUID | None, Query()] = None,
+    invoice_date_from: Annotated[date | None, Query()] = None,
+    invoice_date_to: Annotated[date | None, Query()] = None,
+    payment_status: Annotated[Literal["unpaid", "partial", "paid"] | None, Query()] = None,
+    sort: Annotated[
+        Literal["invoice_date_desc", "invoice_date_asc"], Query()
+    ] = "invoice_date_desc",
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> InvoiceListResponse:
@@ -73,6 +82,12 @@ async def list_invoices(
         current_user,
         project_id=project_id,
         status=status_filter,
+        search=search,
+        supplier_id=supplier_id,
+        invoice_date_from=invoice_date_from,
+        invoice_date_to=invoice_date_to,
+        payment_status=payment_status,
+        sort=sort,
         limit=limit,
         offset=offset,
     )

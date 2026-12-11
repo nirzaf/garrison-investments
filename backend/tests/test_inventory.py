@@ -33,6 +33,81 @@ async def skip_if_database_unavailable() -> None:
         pytest.skip("database is not available")
 
 
+async def test_material_item_options_are_searchable_bounded_and_non_financial() -> None:
+    await skip_if_database_unavailable()
+    surveyor, surveyor_password = await create_user("quantity_surveyor")
+    hr_manager, hr_password = await create_user("hr_manager")
+    marker = f"MATERIAL-OPTION-{uuid4().hex[:8]}"
+    active_items = [
+        InventoryItem(
+            name=f"{marker} consumable {suffix}", item_code=f"{marker}-{suffix}",
+            category=f"{marker} category", item_type="consumable", unit="Nos",
+            unit_cost=Decimal("12.50"), is_active=True,
+        )
+        for suffix in ("A", "B")
+    ]
+    inactive = InventoryItem(
+        name=f"{marker} inactive", item_code=f"{marker}-OFF", category=marker,
+        item_type="consumable", unit="KG", is_active=False,
+    )
+    asset = InventoryItem(
+        name=f"{marker} asset", item_code=f"{marker}-ASSET", category=marker,
+        item_type="asset", unit="Nos", is_active=True,
+    )
+    deleted = InventoryItem(
+        name=f"{marker} deleted", item_code=f"{marker}-DELETED", category=marker,
+        item_type="consumable", unit="Nos", is_active=True, deleted_at=utc_now(),
+    )
+    async with AsyncSessionLocal() as session:
+        session.add_all([*active_items, inactive, asset, deleted])
+        await session.commit()
+
+    async with create_test_client() as client:
+        surveyor_headers = {
+            "Authorization": f"Bearer {await login_for_token(client, surveyor, surveyor_password)}"
+        }
+        first = await client.get(
+            "/api/v1/inventory/items",
+            params={"search": marker, "active": True, "item_type": "consumable", "limit": 1},
+            headers=surveyor_headers,
+        )
+        assert first.status_code == 200, first.text
+        assert first.headers["x-total-count"] == "2"
+        assert len(first.json()) == 1
+        assert set(first.json()[0]) == {
+            "id", "name", "item_code", "category", "item_type", "unit",
+            "minimum_stock", "reorder_level", "unit_cost", "supplier_id", "is_active",
+        }
+
+        by_code = await client.get(
+            "/api/v1/inventory/items",
+            params={"search": active_items[1].item_code, "active": True,
+                    "item_type": "consumable", "limit": 1, "offset": 0},
+            headers=surveyor_headers,
+        )
+        assert by_code.status_code == 200, by_code.text
+        assert [row["id"] for row in by_code.json()] == [str(active_items[1].id)]
+        assert by_code.json()[0]["unit_cost"] is None
+
+        second = await client.get(
+            "/api/v1/inventory/items",
+            params={"search": marker, "active": True, "item_type": "consumable",
+                    "limit": 1, "offset": 1},
+            headers=surveyor_headers,
+        )
+        assert second.status_code == 200, second.text
+        assert second.headers["x-total-count"] == "2"
+        assert [row["id"] for row in second.json()] == [str(active_items[1].id)]
+
+        hr_token = await login_for_token(client, hr_manager, hr_password)
+        denied = await client.get(
+            "/api/v1/inventory/items",
+            params={"search": marker, "active": True, "item_type": "consumable"},
+            headers={"Authorization": f"Bearer {hr_token}"},
+        )
+        assert denied.status_code == 403
+
+
 async def create_user(role: str, password: str = "Start123!") -> tuple[User, str]:
     user = User(
         email=f"inventory-{role}-{uuid4().hex}@example.com",
@@ -409,6 +484,24 @@ async def test_inventory_stock_request_reserve_issue_and_negative_stock_block(
         assert material_request["status"] == "pending_engineer"
         assert material_request["submission_revision"] == 1
         request_id = material_request["id"]
+        request_list = await client.get(
+            "/api/v1/inventory/requests",
+            params={"request_id": request_id},
+            headers=owner_headers,
+        )
+        assert request_list.status_code == 200, request_list.text
+        listed_line = request_list.json()[0]["lines"][0]
+        assert listed_line == {
+            "id": listed_line["id"],
+            "item_id": item["id"],
+            "item_name": "Cement Bag",
+            "item_code": item["item_code"],
+            "unit": "Nos",
+            "quantity": "3.000",
+            "reserved_quantity": "0.000",
+            "issued_quantity": "0.000",
+            "unit_cost": None,
+        }
         direct_movement = await client.post(
             "/api/v1/inventory/movements",
             json={
@@ -1185,6 +1278,60 @@ async def test_request_project_lookup_and_write_share_active_role_and_membership
         assert len(read_back.json()) == 1
         assert read_back.json()[0]["project_id"] == str(other.id)
         assert read_back.json()[0]["status"] == "pending_engineer"
+        required_date = payload["requirements"]["required_date"]
+        for query_filter in (
+            {"search": prefix},
+            {"project_id": str(other.id)},
+            {"status": "pending_engineer"},
+            {"stage": "awaiting_review"},
+            {"urgency": payload["requirements"]["urgency"]},
+            {"required_from": required_date},
+            {"required_to": required_date},
+            {"sort": "required_date_asc"},
+        ):
+            response = await client.get(
+                "/api/v1/inventory/requests",
+                params=query_filter,
+                headers=surveyor_headers,
+            )
+            assert response.status_code == 200, response.text
+            assert submitted.json()["id"] in {row["id"] for row in response.json()}, query_filter
+        filtered = await client.get(
+            "/api/v1/inventory/requests",
+            params={
+                "search": prefix,
+                "project_id": str(other.id),
+                "status": "pending_engineer",
+                "stage": "awaiting_review",
+                "urgency": payload["requirements"]["urgency"],
+                "required_from": payload["requirements"]["required_date"],
+                "required_to": payload["requirements"]["required_date"],
+                "sort": "required_date_asc",
+                "limit": 1,
+                "offset": 0,
+            },
+            headers=surveyor_headers,
+        )
+        assert filtered.status_code == 200, filtered.text
+        assert filtered.headers["X-Total-Count"] == "1"
+        assert [row["id"] for row in filtered.json()] == [submitted.json()["id"]]
+        direct_link = await client.get(
+            "/api/v1/inventory/requests",
+            params={"request_id": submitted.json()["id"], "status": "returned"},
+            headers=surveyor_headers,
+        )
+        assert direct_link.status_code == 200, direct_link.text
+        assert [row["id"] for row in direct_link.json()] == [submitted.json()["id"]]
+        invalid_range = await client.get(
+            "/api/v1/inventory/requests",
+            params={
+                "required_from": "2026-12-12",
+                "required_to": "2026-12-11",
+            },
+            headers=surveyor_headers,
+        )
+        assert invalid_range.status_code == 422
+        assert invalid_range.json()["error_code"] == "DATE_RANGE_INVALID"
         async with AsyncSessionLocal() as session:
             assert await session.scalar(
                 select(ProjectMember.id).where(

@@ -30,7 +30,7 @@ import {
   type MediaUploadIntent,
   type PhotoRecord
 } from '../../api/photos';
-import { listReportProjectOptions, type ProjectOption } from '../../api/projects';
+import type { ProjectOption } from '../../api/projects';
 import {
   correctVerifiedSupervisorUpdate,
   createSupervisorUpdate,
@@ -50,6 +50,10 @@ import {
 import { useAuth } from '../../context/useAuth';
 import { HelpTooltip } from '../../components/help/HelpTooltip';
 import { PageGuide } from '../../components/help/PageGuide';
+import {
+  ProjectOptionPicker,
+  type ProjectPickerPageState
+} from '../../components/shared/ProjectOptionPicker';
 import { EvidenceFiles, SupervisorSubmissionHistory } from './SupervisorEvidence';
 
 type DayType = 'weekday' | 'friday' | 'public_holiday';
@@ -245,7 +249,8 @@ export function SupervisorUpdatePage() {
   const focusedUpdateId = params.get('updateId') ?? undefined;
   const browserScope = getBrowserSession()?.scope;
   const scope = browserScope?.ownerUserId === user?.id ? browserScope : undefined;
-  const [projects, setProjects] = useState<ProjectOption[]>([]);
+  const [selectedProject, setSelectedProject] = useState<ProjectOption | null>(null);
+  const [projectOptionsTotal, setProjectOptionsTotal] = useState(0);
   const [updates, setUpdates] = useState<SupervisorUpdateRecord[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -291,6 +296,18 @@ export function SupervisorUpdatePage() {
   const isDirty = JSON.stringify(formValues) !== initialSnapshotRef.current;
   const selectedProjectId = formValues.project_id;
 
+  const handleProjectSelectionState = useCallback((option: ProjectOption | null) => {
+    setSelectedProject((current) =>
+      current?.id === option?.id && current?.code === option?.code && current?.name === option?.name
+        ? current
+        : option
+    );
+  }, []);
+  const handleProjectPageState = useCallback((state: ProjectPickerPageState, total: number) => {
+    setProjectOptionsTotal(total);
+    if (state !== 'loading') setIsLoading(false);
+  }, []);
+
   const getValues = useCallback(() => valuesRef.current, []);
 
   const updatePendingEvidence = useCallback((next: PendingSupervisorEvidence | null) => {
@@ -324,6 +341,7 @@ export function SupervisorUpdatePage() {
     }
     valuesRef.current = next;
     setFormValues(next);
+    if (field === 'project_id') setSelectedProject(null);
     setErrors((prev) => {
       if (!prev[field]) return prev;
       const copy = { ...prev };
@@ -473,28 +491,6 @@ export function SupervisorUpdatePage() {
     }
     setError(summary);
   }, [clearInaccessibleDraft, lookupExistingUpdate, savedDraft, scope]);
-
-  useEffect(() => {
-    let active = true;
-    listReportProjectOptions({ limit: 100 })
-      .then((projectResponse) => {
-        if (!active) return;
-        setProjects(projectResponse.items);
-      })
-      .catch(() => {
-        if (active) {
-          setError('Unable to load active projects.');
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setIsLoading(false);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     if (!scope) return;
@@ -1084,8 +1080,7 @@ export function SupervisorUpdatePage() {
     return true;
   }
 
-  const eligibleProject = Boolean(scope && draftHydrated &&
-    projects.some((project) => project.id === selectedProjectId));
+  const eligibleProject = Boolean(scope && draftHydrated && selectedProject?.id === selectedProjectId);
   const currentUpdates = isLoading ? [] : updates.filter((update) => update.project_id === selectedProjectId);
   const recoverableUpdate = draftRecovery?.record ?? null;
   const recoveryMatchesForm = Boolean(recoverableUpdate &&
@@ -1112,7 +1107,7 @@ export function SupervisorUpdatePage() {
             </div>
           </div>
           <PageGuide view="supervisorUpdate" steps={[
-            !selectedProjectId && draftHydrated && projects.length > 0 && 'choose',
+            !selectedProjectId && draftHydrated && projectOptionsTotal > 0 && 'choose',
             eligibleProject && 'draft', eligibleProject && !isSaving &&
               (!savedDraft || savedDraft.allowed_actions?.includes('submit')) && 'submit',
             currentUpdates.some((update) => update.allowed_actions?.includes('edit')) && 'edit',
@@ -1259,16 +1254,14 @@ export function SupervisorUpdatePage() {
           }}
         >
           <div className="grid gap-4 md:grid-cols-2">
-            <Field label="Project" error={errors.project_id?.message}>
-              <select className="form-field" disabled={isLoading} {...fieldProps('project_id')}>
-                <option value="">Select project</option>
-                {projects.map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.code} - {project.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
+            <ProjectOptionPicker
+              selectedId={selectedProjectId}
+              onChange={(projectId) => setField('project_id', projectId)}
+              onSelectionState={handleProjectSelectionState}
+              onPageState={handleProjectPageState}
+              disabled={isLoading}
+              error={errors.project_id?.message}
+            />
 
             <Field label="Update date" error={errors.update_date?.message} errorId={updateDateErrorId}>
               <input

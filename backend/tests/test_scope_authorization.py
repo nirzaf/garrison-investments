@@ -155,11 +155,31 @@ async def test_quantity_surveyor_scope_and_project_options_cover_live_project_li
             )
             assert response.status_code == 200, response.text
             assert response.json()["id"] == project_id
+            selected_option = await client.get(
+                "/api/v1/reports/project-options",
+                headers=qs_headers,
+                params={"selected_id": project_id, "limit": 1},
+            )
+            assert selected_option.status_code == 200, selected_option.text
+            assert selected_option.json()["selected"]["id"] == project_id
         for project_id in (revoked["id"], deleted["id"]):
             response = await client.get(
                 f"/api/v1/reports/project-options/{project_id}", headers=qs_headers
             )
             assert response.status_code == 404
+            resolved = await client.get(
+                "/api/v1/reports/project-options",
+                headers=qs_headers,
+                params={"selected_id": project_id},
+            )
+            assert resolved.status_code == 404
+
+        outside_scope = await client.get(
+            "/api/v1/reports/project-options",
+            headers=other_headers,
+            params={"selected_id": projects["active"]["id"]},
+        )
+        assert outside_scope.status_code == 404
 
         # The existing reports:submit grant works on an unassigned new project.
         report = await client.post(

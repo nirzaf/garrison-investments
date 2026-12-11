@@ -14739,15 +14739,21 @@ export interface components {
             id: string;
             /** Issued Quantity */
             issued_quantity: string;
+            /** Item Code */
+            item_code?: string | null;
             /**
              * Item Id
              * Format: uuid
              */
             item_id: string;
+            /** Item Name */
+            item_name?: string | null;
             /** Quantity */
             quantity: string;
             /** Reserved Quantity */
             reserved_quantity: string;
+            /** Unit */
+            unit?: string | null;
             /** Unit Cost */
             unit_cost: string | null;
         };
@@ -17588,6 +17594,7 @@ export interface components {
         ProjectOptionListResponse: {
             /** Items */
             items: components["schemas"]["ProjectOption"][];
+            selected?: components["schemas"]["ProjectOption"] | null;
             /** Total */
             total: number;
         };
@@ -24846,6 +24853,12 @@ export interface operations {
             query?: {
                 project_id?: string | null;
                 status?: string | null;
+                search?: string | null;
+                supplier_id?: string | null;
+                invoice_date_from?: string | null;
+                invoice_date_to?: string | null;
+                payment_status?: ("unpaid" | "partial" | "paid") | null;
+                sort?: "invoice_date_desc" | "invoice_date_asc";
                 limit?: number;
                 offset?: number;
             };
@@ -35931,6 +35944,8 @@ export interface operations {
         parameters: {
             query?: {
                 search?: string | null;
+                active?: boolean | null;
+                item_type?: string | null;
                 limit?: number | null;
                 offset?: number;
             };
@@ -36656,6 +36671,14 @@ export interface operations {
                 request_id?: string | null;
                 limit?: number | null;
                 offset?: number;
+                search?: string | null;
+                project_id?: string | null;
+                status?: ("requested" | "draft" | "pending_engineer" | "pending_gpm" | "pending_operations" | "pending_md" | "approved" | "returned" | "rejected" | "reserved" | "partially_reserved" | "partially_issued" | "issued" | "cancelled") | null;
+                stage?: ("drafts" | "awaiting_review" | "returned" | "approved" | "partially_fulfilled" | "completed") | null;
+                urgency?: ("routine" | "urgent" | "critical") | null;
+                required_from?: string | null;
+                required_to?: string | null;
+                sort?: "newest" | "required_date_asc";
             };
             header?: never;
             path?: never;
@@ -39134,6 +39157,7 @@ export interface operations {
                 search?: string | null;
                 limit?: number;
                 offset?: number;
+                selected_id?: string | null;
             };
             header?: never;
             path?: never;
@@ -41814,6 +41838,8 @@ export interface operations {
         parameters: {
             query?: {
                 project_id?: string | null;
+                selected_project_id?: string | null;
+                project_search?: string | null;
             };
             header?: never;
             path: {

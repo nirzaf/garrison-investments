@@ -1,4 +1,5 @@
-from typing import Annotated, Any
+from datetime import date
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
@@ -154,6 +155,22 @@ def material_request_response(
     return response
 
 
+def material_request_list_response(
+    request: MaterialRequest, actor: User
+) -> MaterialRequestResponse:
+    """Add non-financial item labels from the already-batched line relationships."""
+    response = material_request_response(request, actor)
+    enriched_lines = []
+    for response_line, source_line in zip(response.lines, request.lines, strict=True):
+        item = source_line.item
+        enriched_lines.append(response_line.model_copy(update={
+            "item_name": item.name if item else None,
+            "item_code": item.item_code if item else None,
+            "unit": item.unit if item else None,
+        }))
+    return response.model_copy(update={"lines": enriched_lines})
+
+
 async def current_material_request_response(
     request: MaterialRequest, actor: User, session: DbSession
 ) -> MaterialRequestResponse:
@@ -278,11 +295,13 @@ async def list_items(
     session: DbSession,
     response: Response,
     search: Annotated[str | None, Query(max_length=100)] = None,
+    active: Annotated[bool | None, Query()] = None,
+    item_type: Annotated[str | None, Query(pattern="^(consumable|asset)$")] = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[InventoryItemResponse]:
     items, total = await InventoryService(session).list_item_page(
-        search, limit=limit, offset=offset
+        search, active=active, item_type=item_type, limit=limit, offset=offset
     )
     response.headers["X-Total-Count"] = str(total)
     return [item_response(item, current_user) for item in items]
@@ -384,13 +403,45 @@ async def list_material_requests(
     request_id: Annotated[UUID | None, Query()] = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
+    search: Annotated[str | None, Query(max_length=100)] = None,
+    project_id: Annotated[UUID | None, Query()] = None,
+    status_filter: Annotated[
+        Literal[
+            "requested", "draft", "pending_engineer", "pending_gpm", "pending_operations",
+            "pending_md", "approved", "returned", "rejected", "reserved",
+            "partially_reserved", "partially_issued", "issued", "cancelled",
+        ] | None,
+        Query(alias="status"),
+    ] = None,
+    stage: Annotated[
+        Literal[
+            "drafts", "awaiting_review", "returned", "approved", "partially_fulfilled",
+            "completed",
+        ] | None,
+        Query(),
+    ] = None,
+    urgency: Annotated[Literal["routine", "urgent", "critical"] | None, Query()] = None,
+    required_from: Annotated[date | None, Query()] = None,
+    required_to: Annotated[date | None, Query()] = None,
+    sort: Annotated[Literal["newest", "required_date_asc"] , Query()] = "newest",
 ) -> list[MaterialRequestResponse]:
     requests, total = await InventoryService(session).list_material_requests(
-        current_user, request_id=request_id, limit=limit, offset=offset
+        current_user,
+        request_id=request_id,
+        limit=limit,
+        offset=offset,
+        search=search,
+        project_id=project_id,
+        status=status_filter,
+        stage=stage,
+        urgency=urgency,
+        required_from=required_from,
+        required_to=required_to,
+        sort=sort,
     )
     response.headers["X-Total-Count"] = str(total)
     actions = await InventoryService(session).material_request_actions(requests, current_user)
-    responses = [material_request_response(request, current_user) for request in requests]
+    responses = [material_request_list_response(request, current_user) for request in requests]
     for item in responses:
         item.allowed_actions = actions.get(item.id, [])
     return responses

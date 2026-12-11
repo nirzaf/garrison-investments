@@ -47,6 +47,7 @@ vi.mock('./api/inventory', () => ({
   getSupplierTdsDocument: vi.fn(),
   issueMaterialRequest: vi.fn(),
   listAssets: vi.fn(async () => []),
+  listInventoryItemPage: vi.fn(async () => ({ items: [], total: 0 })),
   listInventoryItems: vi.fn(async () => []),
   listLocations: vi.fn(async () => []),
   listLowStock: vi.fn(async () => []),
@@ -71,7 +72,9 @@ vi.mock('./api/photos', () => ({
 
 vi.mock('./api/projects', () => ({
   createProject: vi.fn(),
-  listProjects: vi.fn(async () => ({ items: [], total: 0 }))
+  listProjects: vi.fn(async () => ({ items: [], total: 0 })),
+  getReportProjectOption: vi.fn(async (id: string) => ({ id, code: 'SYN-001', name: 'Synthetic project' })),
+  listReportProjectOptions: vi.fn(async () => ({ items: [], total: 0 }))
 }));
 
 const baseAuthValue: Omit<AuthContextValue, 'user'> = {

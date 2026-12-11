@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 
+import { AuthContext } from '../../context/auth-context';
 import { DailyReportDraftStatus } from './DailyReportDraftStatus';
 import { ReportMetadata } from './DailyReportFormSections';
 import { createEmptyPayload, mapReportValidationIssues } from './dailyReportForm';
@@ -16,34 +18,54 @@ describe('daily report memoized sections', () => {
 
     const stableHandler = vi.fn();
     const initialForm = createEmptyPayload();
+    const queryClient = new QueryClient();
     const html = renderToStaticMarkup(
-      <div>
-        <DailyReportDraftStatus
-          draftStatus="saved"
-          syncConflicts={0}
-          savedReportId={null}
-          isOnline={true}
-          isSaving={false}
-          draftHydrated={true}
-          queuedUploadIssues={[]}
-          queuedUploadPending={false}
-          queuedUploads={0}
-          draftAccessMessage={null}
-          reloadServerDraft={stableHandler}
-          copyDraftText={stableHandler}
-          saveDraft={stableHandler}
-          removeQueuedUpload={stableHandler}
-          retryQueuedUploads={stableHandler}
-          checkDraftAccess={stableHandler}
-        />
-        <ReportMetadata
-          form={initialForm}
-          projects={[]}
-          errors={{}}
-          onChange={stableHandler}
-          onExtraChange={stableHandler}
-        />
-      </div>
+      <QueryClientProvider client={queryClient}>
+        <AuthContext.Provider value={{
+          user: {
+            id: '00000000-0000-4000-8000-000000000001',
+            email: 'test@example.com',
+            full_name: 'Test User',
+            is_active: true,
+            must_change_password: false,
+            role: 'managing_director',
+            permissions: []
+          },
+          isAuthenticated: true,
+          isLoading: false,
+          login: async () => ({ challengeId: 'challenge', expiresAt: '2026-12-11T00:00:00Z' }),
+          verifyOtp: async () => undefined,
+          changePassword: async () => undefined,
+          logout: async () => undefined
+        }}>
+          <div>
+            <DailyReportDraftStatus
+              draftStatus="saved"
+              syncConflicts={0}
+              savedReportId={null}
+              isOnline={true}
+              isSaving={false}
+              draftHydrated={true}
+              queuedUploadIssues={[]}
+              queuedUploadPending={false}
+              queuedUploads={0}
+              draftAccessMessage={null}
+              reloadServerDraft={stableHandler}
+              copyDraftText={stableHandler}
+              saveDraft={stableHandler}
+              removeQueuedUpload={stableHandler}
+              retryQueuedUploads={stableHandler}
+              checkDraftAccess={stableHandler}
+            />
+            <ReportMetadata
+              form={initialForm}
+              errors={{}}
+              onChange={stableHandler}
+              onExtraChange={stableHandler}
+            />
+          </div>
+        </AuthContext.Provider>
+      </QueryClientProvider>
     );
 
     expect(html).toContain('Draft saved to server.');

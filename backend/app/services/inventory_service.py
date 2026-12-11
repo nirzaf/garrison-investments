@@ -1,11 +1,11 @@
 from collections import defaultdict
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from hashlib import sha256
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import Select, exists, func, or_, select, text, tuple_, update
+from sqlalchemy import Select, and_, exists, func, or_, select, text, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer, selectinload
@@ -466,7 +466,13 @@ class InventoryService:
         return items
 
     async def list_item_page(
-        self, search: str | None = None, *, limit: int | None = None, offset: int = 0
+        self,
+        search: str | None = None,
+        *,
+        active: bool | None = None,
+        item_type: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
     ) -> tuple[list[InventoryItem], int]:
         """Return items with their persisted prices intact.
 
@@ -476,6 +482,10 @@ class InventoryService:
         query: Select[InventoryItem] = select(InventoryItem).where(
             InventoryItem.deleted_at.is_(None)
         )
+        if active is not None:
+            query = query.where(InventoryItem.is_active.is_(active))
+        if item_type is not None:
+            query = query.where(InventoryItem.item_type == item_type)
         if search:
             pattern = f"%{search.strip().lower()}%"
             query = query.where(
@@ -1535,6 +1545,14 @@ class InventoryService:
         request_id: UUID | None = None,
         limit: int | None = None,
         offset: int = 0,
+        search: str | None = None,
+        project_id: UUID | None = None,
+        status: str | None = None,
+        stage: str | None = None,
+        urgency: str | None = None,
+        required_from: date | None = None,
+        required_to: date | None = None,
+        sort: str = "newest",
     ) -> tuple[list[MaterialRequest], int]:
         query = (
             select(MaterialRequest)
@@ -1543,8 +1561,9 @@ class InventoryService:
                 self._material_parent_exists(),
                 or_(MaterialRequest.status != "draft", MaterialRequest.requester_id == actor.id),
             )
-            .options(selectinload(MaterialRequest.lines))
-            .order_by(MaterialRequest.created_at.desc(), MaterialRequest.id.desc())
+            .options(
+                selectinload(MaterialRequest.lines).selectinload(MaterialRequestLine.item)
+            )
         )
         if request_id:
             query = query.where(MaterialRequest.id == request_id)
@@ -1553,6 +1572,93 @@ class InventoryService:
             if not project_ids:
                 return [], 0
             query = query.where(MaterialRequest.project_id.in_(project_ids))
+        if request_id is None:
+            invalid_date_range = (
+                required_from is not None
+                and required_to is not None
+                and required_from > required_to
+            )
+            if invalid_date_range:
+                raise AppException(
+                    "The required delivery date range is invalid.",
+                    status_code=422,
+                    error_code="DATE_RANGE_INVALID",
+                )
+            if project_id is not None:
+                query = query.where(MaterialRequest.project_id == project_id)
+            if search and search.strip():
+                pattern = f"%{search.strip()}%"
+                matching_projects = select(Project.id).where(
+                    or_(
+                        Project.code.ilike(pattern),
+                        Project.name.ilike(pattern),
+                    )
+                )
+                query = query.where(
+                    or_(
+                        MaterialRequest.request_number.ilike(pattern),
+                        MaterialRequest.project_id.in_(matching_projects),
+                    )
+                )
+            if status is not None:
+                query = query.where(MaterialRequest.status == status)
+            stage_statuses = {
+                "drafts": {"draft"},
+                "awaiting_review": {
+                    "pending_engineer", "pending_gpm", "pending_operations", "pending_md"
+                },
+                "returned": {"returned"},
+                "approved": {"approved"},
+                "partially_fulfilled": {"partially_reserved", "partially_issued"},
+                "completed": {"issued"},
+            }
+            if stage is not None:
+                query = query.where(MaterialRequest.status.in_(stage_statuses[stage]))
+
+            needs_snapshot_filters = (
+                urgency is not None
+                or required_from is not None
+                or required_to is not None
+                or sort == "required_date_asc"
+            )
+            if needs_snapshot_filters:
+                query = query.outerjoin(
+                    MaterialRequestSubmission,
+                    and_(
+                        MaterialRequestSubmission.request_id == MaterialRequest.id,
+                        MaterialRequestSubmission.submission_revision
+                        == MaterialRequest.submission_revision,
+                    ),
+                )
+            required_date_value = func.coalesce(
+                MaterialRequest.draft_payload["required_date"].as_string(),
+                MaterialRequestSubmission.requirements["requirements"]["required_date"].as_string()
+                if needs_snapshot_filters
+                else None,
+            )
+            urgency_value = func.coalesce(
+                MaterialRequest.draft_payload["urgency"].as_string(),
+                MaterialRequestSubmission.requirements["requirements"]["urgency"].as_string()
+                if needs_snapshot_filters
+                else None,
+            )
+            if urgency is not None:
+                query = query.where(urgency_value == urgency)
+            if required_from is not None:
+                query = query.where(required_date_value >= required_from.isoformat())
+            if required_to is not None:
+                query = query.where(required_date_value <= required_to.isoformat())
+            if sort == "required_date_asc":
+                query = query.order_by(
+                    required_date_value.asc().nulls_last(),
+                    MaterialRequest.created_at.desc(),
+                    MaterialRequest.id.desc(),
+                )
+            else:
+                query = query.order_by(MaterialRequest.created_at.desc(), MaterialRequest.id.desc())
+        else:
+            # A request-ID link resolves its authorized record independently of list filters.
+            query = query.order_by(MaterialRequest.created_at.desc(), MaterialRequest.id.desc())
         return await self._list_page(query, limit, offset)
 
     async def _inventory_project_scope(self, actor: User) -> list[UUID] | None:

@@ -4,6 +4,7 @@ import { isAxiosError } from 'axios';
 import { Link } from 'react-router-dom';
 import { useRef, useState } from 'react';
 
+import { getBrowserSession } from '../../api/browserSession';
 import { getDocumentVersionDownloadUrl, listDocuments } from '../../api/documents';
 import { formatApiError } from '../../api/errors';
 import {
@@ -11,6 +12,7 @@ import {
   createMaterialRequestDraft,
   fulfillMaterialRequest,
   listItemStock,
+  listInventoryItemPage,
   listRequestProjects,
   materialSubmissionHistory,
   replaceMaterialRequest,
@@ -52,6 +54,7 @@ const materialStageLabels: Record<number, string> = {
 };
 
 const newLine = () => ({ key: crypto.randomUUID(), item_id: '', quantity: '' });
+type MaterialItemLabel = Pick<InventoryItemRecord, 'id' | 'name' | 'unit'>;
 
 type MaterialCorrection = {
   request: MaterialRequestRecord;
@@ -67,22 +70,21 @@ export type MaterialOptionLoadState = {
 
 export type MaterialOptionStatus = {
   locations: MaterialOptionLoadState;
-  items: MaterialOptionLoadState;
 };
 
 export function MaterialRequestForm({
-  items,
   locations,
   optionStatus,
   correction,
   authorityPending = false,
+  active = true,
   onSuccess
 }: {
-  items: InventoryItemRecord[];
   locations: StorageLocationRecord[];
   optionStatus: MaterialOptionStatus;
   correction?: MaterialCorrection;
   authorityPending?: boolean;
+  active?: boolean;
   onSuccess: () => void;
 }) {
   const snapshot = correction?.snapshot;
@@ -98,15 +100,17 @@ export function MaterialRequestForm({
   );
   const supervisor = user?.role === 'site_supervisor' || user?.role === 'senior_site_supervisor';
   const [search, setSearch] = useState('');
+  const [itemSearch, setItemSearch] = useState('');
+  const [itemOffset, setItemOffset] = useState(0);
   const [project, setProject] = useState<RequestProjectOption>();
   const projectInput = useRef<HTMLSelectElement>(null);
   const projectId = correction?.request.project_id ?? project?.id;
   const activeLocations = locations.filter(
     (location) => location.is_active && (!location.project_id || location.project_id === projectId)
   );
-  const activeItems = items.filter((item) => item.is_active);
   const hasLocationGap = optionStatus.locations.loaded && activeLocations.length === 0;
-  const hasItemGap = optionStatus.items.loaded && activeItems.length === 0;
+  const itemTerm = useDebouncedSearch(itemSearch);
+  const itemSearchPending = itemSearch.trim() !== itemTerm;
   const [locationId, setLocationId] = useState(saved?.from_location_id ?? correction?.request.from_location_id ?? '');
   const [reason, setReason] = useState(saved?.reason ?? '');
   const [notes, setNotes] = useState(saved?.notes ?? snapshot?.notes ?? correction?.request.notes ?? '');
@@ -133,7 +137,7 @@ export function MaterialRequestForm({
       limit: 20,
       offset: documentOffset
     }, signal),
-    enabled: Boolean(projectId)
+    enabled: active && Boolean(projectId)
   });
   const [lines, setLines] = useState(() =>
     saved?.lines?.length ? saved.lines.map((line) => ({
@@ -142,18 +146,48 @@ export function MaterialRequestForm({
       key: line.id, item_id: line.item_id, quantity: String(correction.replaceRemainder ? unissuedQuantity(line.quantity, line.issued_quantity) : line.quantity)
     })) : [newLine()]
   );
+  const [selectedItemLabels, setSelectedItemLabels] = useState<Record<string, MaterialItemLabel>>(() =>
+    Object.fromEntries((correction?.request.lines ?? [])
+      .filter((line) => line.item_name)
+      .map((line) => [line.item_id, {
+        id: line.item_id, name: line.item_name!, unit: line.unit ?? ''
+      }]))
+  );
+  const sessionGeneration = getBrowserSession()?.scope.generation ?? 0;
+  const materialItems = useQuery({
+    queryKey: ['material-request-item-options', user?.id, sessionGeneration, itemTerm, itemOffset],
+    queryFn: ({ signal }) => listInventoryItemPage({
+      search: itemTerm || undefined,
+      active: true,
+      item_type: 'consumable',
+      limit: 30,
+      offset: itemOffset
+    }, signal),
+    enabled: active && Boolean(user?.id),
+    retry: false
+  });
+  const activeItems = materialItems.isSuccess && !materialItems.isFetching && !itemSearchPending
+    ? materialItems.data.items : [];
+  const selectedIds = new Set(lines.map((line) => line.item_id).filter(Boolean));
+  const selectedItems = [
+    ...Object.values(selectedItemLabels)
+  ].filter((item, index, rows) => selectedIds.has(item.id) &&
+    rows.findIndex((candidate) => candidate.id === item.id) === index);
+  const selectedItemById = new Map(selectedItems.map((item) => [item.id, item]));
+  const hasItemGap = materialItems.isSuccess && !materialItems.isFetching &&
+    !itemSearchPending && materialItems.data.total === 0 && !itemTerm;
   const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);
   const term = useDebouncedSearch(search);
   const projects = useQuery({
     queryKey: ['inventory-request-projects', term],
     queryFn: () => listRequestProjects(term || undefined),
-    enabled: !correction
+    enabled: active && !correction
   });
   const attached = useQuery({
     queryKey: ['material-request-files', draft?.id],
     queryFn: () => listPhotos({ entityType: 'material_request', entityId: draft?.id }),
-    enabled: Boolean(draft)
+    enabled: active && Boolean(draft)
   });
   async function ensureDraft() {
     if (draft) return draft;
@@ -376,16 +410,69 @@ export function MaterialRequestForm({
             : 'Select a project to see its source locations. A shared location will appear here when one is active.'}
         </p>
       )}
-      {optionStatus.items.error && <p role="alert">{optionStatus.items.error}</p>}
-      {!optionStatus.items.error && optionStatus.items.loading && (
-        <p role="status">Loading inventory items…</p>
-      )}
-      {!optionStatus.items.error && hasItemGap && (
-        <p role="status">
-          No active catalogue items are available. A request needs an active inventory item. Ask an
-          inventory catalogue manager or inventory manager to add or activate one.
-        </p>
-      )}
+      <div className="space-y-2" aria-label="Material item options">
+        <label className="block text-sm" htmlFor="material-item-search">
+          Search active consumable items by name, code or category
+          <input
+            id="material-item-search"
+            className="form-field mt-1"
+            type="search"
+            maxLength={100}
+            value={itemSearch}
+            onChange={(event) => {
+              setItemSearch(event.target.value);
+              setItemOffset(0);
+            }}
+          />
+        </label>
+        {(materialItems.isPending || materialItems.isFetching || itemSearchPending) && (
+          <p role="status">Loading material items…</p>
+        )}
+        {materialItems.isError && (
+          <div className="space-y-2" role="alert">
+            <p>{formatApiError(materialItems.error, 'Unable to load material items. Your request details remain unchanged.')}</p>
+            <button type="button" className="button-secondary" onClick={() => void materialItems.refetch()}>
+              Retry item search
+            </button>
+          </div>
+        )}
+        {materialItems.isSuccess && !materialItems.isFetching && !itemSearchPending &&
+          materialItems.data.total === 0 && (
+            <div role="status" className="space-y-2 text-sm">
+              <p>
+                {itemTerm
+                  ? `No active consumable item matches “${itemTerm}”.`
+                  : 'No active consumable item is available for a material request.'}
+                {!itemTerm && ' Ask an inventory catalogue manager or inventory manager to add or activate one.'}
+              </p>
+              {itemTerm && (
+                <button type="button" className="button-secondary" onClick={() => setItemSearch('')}>
+                  Clear item search
+                </button>
+              )}
+            </div>
+          )}
+        {materialItems.isSuccess && !materialItems.isFetching && !itemSearchPending &&
+          materialItems.data.total > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-theme-text-muted">
+              <span role="status">
+                Showing {itemOffset + 1}–{Math.min(itemOffset + activeItems.length, materialItems.data.total)}
+                {' '}of {materialItems.data.total} active consumable items
+              </span>
+              <div className="flex gap-2">
+                <button type="button" className="button-secondary" disabled={itemOffset === 0}
+                  onClick={() => setItemOffset((current) => Math.max(0, current - 30))}>
+                  Previous items
+                </button>
+                <button type="button" className="button-secondary"
+                  disabled={itemOffset + activeItems.length >= materialItems.data.total}
+                  onClick={() => setItemOffset((current) => current + 30)}>
+                  Next items
+                </button>
+              </div>
+            </div>
+          )}
+      </div>
       {(hasLocationGap || hasItemGap) && (
         <div className="flex flex-wrap gap-2">
           {canManageInventory && (
@@ -408,16 +495,28 @@ export function MaterialRequestForm({
               aria-label={`Item ${index + 1}`}
               className="form-field"
               required
+              disabled={materialItems.isPending || materialItems.isError || itemSearchPending || materialItems.isFetching}
               value={line.item_id}
-              onChange={(event) =>
-                setLines((current) =>
-                  current.map((entry) =>
-                    entry.key === line.key ? { ...entry, item_id: event.target.value } : entry
-                  )
-                )
-              }
+              onChange={(event) => {
+                const itemId = event.target.value;
+                const item = activeItems.find((candidate) => candidate.id === itemId);
+                if (item) {
+                  const label: MaterialItemLabel = { id: item.id, name: item.name, unit: item.unit };
+                  setSelectedItemLabels((current) => ({ ...current, [itemId]: label }));
+                }
+                setLines((current) => current.map((entry) =>
+                  entry.key === line.key ? { ...entry, item_id: itemId } : entry
+                ));
+              }}
             >
               <option value="">Select an item</option>
+              {line.item_id && !activeItems.some((item) => item.id === line.item_id) && (
+                <option value={line.item_id}>
+                  {selectedItemById.get(line.item_id)
+                    ? `${selectedItemById.get(line.item_id)?.name} · ${selectedItemById.get(line.item_id)?.unit}`
+                    : 'Previously selected item is unavailable; choose an active item'}
+                </option>
+              )}
               {activeItems.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name} · {item.unit}
@@ -590,17 +689,17 @@ export function MaterialRequestForm({
 
 export function MaterialRequestReview({
   request,
-  items,
   locations,
   optionStatus,
+  active = true,
   requestScope,
   authorityPending,
   onSuccess
 }: {
   request: MaterialRequestRecord;
-  items: InventoryItemRecord[];
   locations: StorageLocationRecord[];
   optionStatus: MaterialOptionStatus;
+  active?: boolean;
   requestScope: string;
   authorityPending: boolean;
   onSuccess: () => void;
@@ -612,7 +711,7 @@ export function MaterialRequestReview({
   const history = useQuery({
     queryKey: ['material-submissions', request.id, request.revision, requestScope],
     queryFn: ({ signal }) => materialSubmissionHistory(request.id, signal),
-    enabled: expanded
+    enabled: active && expanded
   });
   const recent = history.isSuccess ? history.data.submissions[0] : undefined;
   const actions = request.allowed_actions ?? [];
@@ -683,23 +782,27 @@ export function MaterialRequestReview({
         )}
         {editing && canCorrect && (
           <MaterialRequestForm
-            items={items} locations={locations}
+            locations={locations}
             optionStatus={optionStatus}
+            active={active}
             correction={{ request, snapshot: recent?.requirements, replaceRemainder }}
             authorityPending={authorityPending || history.isError}
             onSuccess={() => { setEditing(false); onSuccess(); }}
           />
         )}
       </details>
-      <MaterialFulfillment request={request} items={items} authorityPending={authorityPending} onSuccess={onSuccess} />
+      <MaterialFulfillment request={request} active={active} authorityPending={authorityPending} onSuccess={onSuccess} />
     </div>
   );
 }
 
-function RequestLineAvailability({ itemId, locationId }: { itemId: string; locationId: string }) {
+function RequestLineAvailability({ itemId, locationId, active }: {
+  itemId: string; locationId: string; active: boolean;
+}) {
   const stock = useQuery({
     queryKey: ['inventory-stock', itemId],
-    queryFn: ({ signal }) => listItemStock(itemId, signal)
+    queryFn: ({ signal }) => listItemStock(itemId, signal),
+    enabled: active
   });
   const balance = stock.data?.find((row) => row.location_id === locationId);
   if (stock.isPending) return <span>Loading availability…</span>;
@@ -709,12 +812,12 @@ function RequestLineAvailability({ itemId, locationId }: { itemId: string; locat
 
 function MaterialFulfillment({
   request,
-  items,
+  active,
   authorityPending,
   onSuccess
 }: {
   request: MaterialRequestRecord;
-  items: InventoryItemRecord[];
+  active: boolean;
   authorityPending: boolean;
   onSuccess: () => void;
 }) {
@@ -781,12 +884,12 @@ function MaterialFulfillment({
     >
       <summary className="cursor-pointer font-medium">Request lines</summary>
       {request.lines.map((line) => {
-        const item = items.find((candidate) => candidate.id === line.item_id);
+        const itemName = line.item_name ?? line.item_id;
         const outstanding = unissuedQuantity(line.quantity, line.issued_quantity);
         return (
           <div className="mt-2 border-t border-theme-border pt-2" key={line.id}>
             <p>
-              {item?.name ?? line.item_id} {item?.unit && `(${item.unit})`}
+              {itemName} {line.unit && `(${line.unit})`}
             </p>
             <p className="text-xs text-theme-text-muted">
               {line.quantity} requested · {outstanding} outstanding · {line.reserved_quantity}{' '}
@@ -794,7 +897,7 @@ function MaterialFulfillment({
             </p>
             {eligible && (
               <label className="block text-sm">
-                Quantity for {item?.name ?? 'this line'}
+                Quantity for {itemName}
                 <input
                   className="form-field"
                   type="number"
@@ -810,6 +913,7 @@ function MaterialFulfillment({
                   <RequestLineAvailability
                     itemId={line.item_id}
                     locationId={request.from_location_id}
+                    active={active}
                   />
                 )}
               </label>

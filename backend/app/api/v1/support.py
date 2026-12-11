@@ -1525,6 +1525,8 @@ async def support_company_user_access(
     request: Request,
     session: DbSession,
     project_id: UUID | None = None,
+    selected_project_id: UUID | None = None,
+    project_search: Annotated[str | None, Query(max_length=100)] = None,
 ) -> SupportCompanyUserAccessRead:
     return await read_company_user_access(
         session,
@@ -1532,6 +1534,8 @@ async def support_company_user_access(
         user_id,
         request.state.request_id,
         project_id=project_id,
+        selected_project_id=selected_project_id,
+        project_search=project_search,
     )
 
 

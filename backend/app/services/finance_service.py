@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
-from typing import NoReturn
+from typing import Literal, NoReturn
 from uuid import UUID, uuid4
 
 from fastapi import UploadFile
@@ -232,10 +232,26 @@ class FinanceService:
         *,
         project_id: UUID | None,
         status: str | None,
+        search: str | None,
+        supplier_id: UUID | None,
+        invoice_date_from: date | None,
+        invoice_date_to: date | None,
+        payment_status: Literal["unpaid", "partial", "paid"] | None,
+        sort: Literal["invoice_date_desc", "invoice_date_asc"],
         limit: int,
         offset: int,
     ) -> tuple[list[Invoice], int]:
         self.ensure_finance_access(actor)
+        if (
+            invoice_date_from is not None
+            and invoice_date_to is not None
+            and invoice_date_from > invoice_date_to
+        ):
+            raise AppException(
+                "The invoice date range is invalid.",
+                status_code=422,
+                error_code="DATE_RANGE_INVALID",
+            )
         query: Select[Invoice] = (
             select(Invoice)
             .where(Invoice.deleted_at.is_(None))
@@ -252,14 +268,29 @@ class FinanceService:
             query = query.where(Invoice.project_id == project_id)
         if status:
             query = query.where(Invoice.status == status)
+        if search and search.strip():
+            query = query.where(Invoice.invoice_number.ilike(f"%{search.strip()}%"))
+        if supplier_id is not None:
+            query = query.where(Invoice.supplier_id == supplier_id)
+        if invoice_date_from is not None:
+            query = query.where(Invoice.invoice_date >= invoice_date_from)
+        if invoice_date_to is not None:
+            query = query.where(Invoice.invoice_date <= invoice_date_to)
+        if payment_status is not None:
+            query = query.where(Invoice.payment_status == payment_status)
         total_query = select(func.count()).select_from(
             query.with_only_columns(Invoice.id).subquery()
         )
         total = int(await self.session.scalar(total_query) or 0)
+        ordering = (
+            Invoice.invoice_date.asc()
+            if sort == "invoice_date_asc"
+            else Invoice.invoice_date.desc()
+        )
         invoices = list(
             (
                 await self.session.scalars(
-                    query.order_by(Invoice.invoice_date.desc(), Invoice.id.asc())
+                    query.order_by(ordering, Invoice.id.asc())
                     .limit(limit)
                     .offset(offset)
                 )

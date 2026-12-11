@@ -34,6 +34,7 @@ import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 import { useAuth } from '../../context/useAuth';
 import { useBusinessPolicy } from '../../api/businessPolicy';
 import { businessDate } from '../../businessDate';
+import { useDebouncedSearch } from '../../useDebouncedSearch';
 import { InventoryAssetForm, InventoryItemForm, InventoryLocationForm } from './InventoryCreateForms';
 import { InventoryRegistrationPanel } from './InventoryRegistrationPanel';
 import {
@@ -58,6 +59,11 @@ const inventoryViews = [
   ['stock', 'Stock'], ['requests', 'Requests'], ['registrations', 'Registrations'],
   ['assets', 'Assets'], ['movements', 'Movements']
 ] as const;
+const requestStageOptions = [
+  'drafts', 'awaiting_review', 'returned', 'approved', 'partially_fulfilled', 'completed'
+] as const;
+const requestUrgencyOptions = ['routine', 'urgent', 'critical'] as const;
+const requestSortOptions = ['newest', 'required_date_asc'] as const;
 
 type MovementForm = 'receipt' | 'movement';
 type MovementAttempt = { form: MovementForm; payload: MovementCreatePayload; key: string };
@@ -68,6 +74,9 @@ export function InventoryPage() {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const view = inventoryViews.find(([key]) => key === searchParams.get('view'))?.[0];
+  const registrationId = searchParams.get('registrationId');
+  const focusedRequestId = searchParams.get('materialRequestId');
+  const activeView = view ?? (registrationId ? 'registrations' : focusedRequestId ? 'requests' : 'stock');
   useEffect(() => {
     const destinationId = view
       ? `inventory-${view}`
@@ -77,7 +86,6 @@ export function InventoryPage() {
     destination?.focus({ preventScroll: true });
     destination?.scrollIntoView({ block: 'start' });
   }, [location.hash, view]);
-  const focusedRequestId = searchParams.get('materialRequestId');
   const queryClient = useQueryClient();
   const [pickedItem, setPickedItem] = useState<InventoryItemRecord>();
   const movementInFlight = useRef(false);
@@ -89,7 +97,21 @@ export function InventoryPage() {
   const [itemSearch, setItemSearch] = useState('');
   const [committedSearch, setCommittedSearch] = useState('');
   const [itemOffset, setItemOffset] = useState(0);
-  const [requestOffset, setRequestOffset] = useState(0);
+  const requestOffsetValue = Number(searchParams.get('requestOffset') ?? 0);
+  const requestOffset = Number.isSafeInteger(requestOffsetValue) && requestOffsetValue > 0
+    ? requestOffsetValue : 0;
+  const requestSearchParam = searchParams.get('requestSearch') ?? '';
+  const [requestSearchInput, setRequestSearchInput] = useState(requestSearchParam);
+  const requestSearch = useDebouncedSearch(requestSearchInput);
+  const requestStageValue = searchParams.get('requestStage') ?? '';
+  const requestStage = requestStageOptions.find((stage) => stage === requestStageValue);
+  const requestUrgencyValue = searchParams.get('requestUrgency') ?? '';
+  const requestUrgency = requestUrgencyOptions.find((urgency) => urgency === requestUrgencyValue);
+  const requestRequiredFrom = searchParams.get('requiredFrom') ?? '';
+  const requestRequiredTo = searchParams.get('requiredTo') ?? '';
+  const requestSortValue = searchParams.get('requestSort') ?? 'newest';
+  const requestSort = requestSortOptions.find((sort) => sort === requestSortValue) ?? 'newest';
+  const requestProjectId = searchParams.get('projectId') ?? '';
   const [movementOffset, setMovementOffset] = useState(0);
   const materialRequestRefs = useRef<Record<string, HTMLElement | null>>({});
   const canManageInventory = user?.permissions?.includes('inventory:manage') ?? false;
@@ -97,26 +119,58 @@ export function InventoryPage() {
   const canCreateMaterialRequest = canManageInventory ||
     user?.role === 'quantity_surveyor' ||
     user?.role === 'site_supervisor' || user?.role === 'senior_site_supervisor';
-  const locations = useQuery({ queryKey: ['inventory-locations'], queryFn: listLocations });
+  useEffect(() => setRequestSearchInput(requestSearchParam), [requestSearchParam]);
+  useEffect(() => {
+    if (requestSearch === requestSearchParam) return;
+    const next = new URLSearchParams(searchParams);
+    if (requestSearch) next.set('requestSearch', requestSearch);
+    else next.delete('requestSearch');
+    next.delete('requestOffset');
+    setSearchParams(next);
+  }, [requestSearch, requestSearchParam, searchParams, setSearchParams]);
+  const updateRequestFilters = (updates: Record<string, string>) => {
+    const next = new URLSearchParams(searchParams);
+    for (const [key, value] of Object.entries(updates)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    next.delete('requestOffset');
+    setSearchParams(next);
+  };
+  const setRequestOffset = (offset: number) => {
+    const next = new URLSearchParams(searchParams);
+    if (offset > 0) next.set('requestOffset', String(offset));
+    else next.delete('requestOffset');
+    setSearchParams(next);
+  };
+  const clearRequestFilters = () => {
+    setRequestSearchInput('');
+    const next = new URLSearchParams(searchParams);
+    for (const key of [
+      'requestSearch', 'requestStage', 'requestUrgency', 'requiredFrom', 'requiredTo',
+      'requestSort', 'requestOffset', 'projectId'
+    ]) next.delete(key);
+    setSearchParams(next);
+  };
+  const needsLocations = activeView !== 'stock' || canManageInventory;
+  const locations = useQuery({
+    queryKey: ['inventory-locations'], queryFn: listLocations, enabled: needsLocations
+  });
   const suppliers = useQuery({
     queryKey: ['suppliers'],
     queryFn: listSuppliers,
-    enabled: canManageInventory
+    enabled: canManageInventory && activeView === 'stock'
   });
-  const items = useQuery({ queryKey: ['inventory-items'], queryFn: () => listInventoryItems() });
+  const needsItemCatalogue = ['registrations', 'assets', 'movements'].includes(activeView);
+  const items = useQuery({
+    queryKey: ['inventory-items'], queryFn: () => listInventoryItems(), enabled: needsItemCatalogue
+  });
   const materialOptionStatus: MaterialOptionStatus = {
     locations: {
       loading: locations.isPending,
       loaded: locations.isSuccess,
       error: locations.isError
         ? formatApiError(locations.error, 'Unable to load source locations.')
-        : undefined
-    },
-    items: {
-      loading: items.isPending,
-      loaded: items.isSuccess,
-      error: items.isError
-        ? formatApiError(items.error, 'Unable to load inventory items.')
         : undefined
     }
   };
@@ -130,19 +184,40 @@ export function InventoryPage() {
           offset: itemOffset
         },
         signal
-      )
+      ),
+    enabled: activeView === 'stock'
   });
-  const lowStock = useQuery({ queryKey: ['inventory-low-stock'], queryFn: listLowStock });
-  const assets = useQuery({ queryKey: ['inventory-assets'], queryFn: listAssets });
+  const lowStock = useQuery({
+    queryKey: ['inventory-low-stock'], queryFn: listLowStock, enabled: activeView === 'stock'
+  });
+  const assets = useQuery({
+    queryKey: ['inventory-assets'], queryFn: listAssets,
+    enabled: activeView === 'assets' || activeView === 'movements'
+  });
   const movements = useQuery({
     queryKey: ['inventory-movements', movementOffset],
     queryFn: ({ signal }) =>
-      listMovements({ limit: movementPageSize, offset: movementOffset }, signal)
+      listMovements({ limit: movementPageSize, offset: movementOffset }, signal),
+    enabled: activeView === 'movements'
   });
   const materialRequests = useQuery({
-    queryKey: ['material-requests', requestOffset, requestScope],
+    queryKey: [
+      'material-requests', requestOffset, requestScope, requestSearchParam, requestStage,
+      requestUrgency, requestRequiredFrom, requestRequiredTo, requestSort, requestProjectId
+    ],
     queryFn: ({ signal }) =>
-      listMaterialRequests({ limit: inventoryPageSize, offset: requestOffset }, signal)
+      listMaterialRequests({
+        limit: inventoryPageSize,
+        offset: requestOffset,
+        search: requestSearchParam || undefined,
+        project_id: requestProjectId || undefined,
+        stage: requestStage,
+        urgency: requestUrgency,
+        required_from: requestRequiredFrom || undefined,
+        required_to: requestRequiredTo || undefined,
+        sort: requestSort
+      }, signal),
+    enabled: activeView === 'requests'
   });
   const focusedRequest = useQuery({
     queryKey: ['material-requests', 'detail', focusedRequestId, requestScope],
@@ -155,7 +230,7 @@ export function InventoryPage() {
         },
         signal
       ),
-    enabled: Boolean(focusedRequestId) && requestOffset === 0
+    enabled: activeView === 'requests' && Boolean(focusedRequestId) && requestOffset === 0
   });
   const focusedUnavailable = Boolean(focusedRequestId) && requestOffset === 0 && (
     isAccessDenied(focusedRequest.error) ||
@@ -170,16 +245,23 @@ export function InventoryPage() {
     requestOffset === 0 && linkedRequest && !pageRequests.some((row) => row.id === linkedRequest.id)
       ? [linkedRequest, ...pageRequests]
       : pageRequests;
+  const linkedRequestOutsideFilters = requestOffset === 0 && Boolean(linkedRequest) &&
+    !pageRequests.some((row) => row.id === linkedRequest?.id);
+  const hasRequestFilters = Boolean(
+    requestSearchParam || requestStage || requestUrgency || requestRequiredFrom ||
+    requestRequiredTo || requestProjectId || requestSort !== 'newest'
+  );
   const projects = useQuery({
     queryKey: ['projects', 'active'],
     queryFn: () => listProjects({ status: 'active' }),
-    enabled: canManageInventory && (user?.permissions?.includes('projects:read') ?? false)
+    enabled: activeView === 'movements' && canManageInventory &&
+      (user?.permissions?.includes('projects:read') ?? false)
   });
-  const selectedItem = pickedItem ?? items.data?.[0];
+  const selectedItem = pickedItem ?? visibleItems.data?.items[0];
   const stock = useQuery({
     queryKey: ['inventory-stock', selectedItem?.id],
     queryFn: ({ signal }) => listItemStock(selectedItem!.id, signal),
-    enabled: Boolean(selectedItem)
+    enabled: activeView === 'stock' && Boolean(selectedItem)
   });
   const visibleBalances = isAccessDenied(stock.error) ? undefined : stock.data;
   const balances =
@@ -274,10 +356,10 @@ export function InventoryPage() {
           <h2 className="text-2xl font-semibold text-theme-text-primary">Inventory And Stores</h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge tone={!lowStock.data || lowStock.isError ? 'neutral' : lowStock.data.length > 0 ? 'warning' : 'success'}>
+          {activeView === 'stock' && <StatusBadge tone={!lowStock.data || lowStock.isError ? 'neutral' : lowStock.data.length > 0 ? 'warning' : 'success'}>
             {lowStock.isPending ? 'Checking stock…' : lowStock.isError || !lowStock.data
               ? 'Stock status unavailable' : `${lowStock.data.length} low stock`}
-          </StatusBadge>
+          </StatusBadge>}
           <PageGuide view="inventory" freshAt={materialRequests.dataUpdatedAt} steps={[
             ...Array.from(requestActions, (action) => materialActionSteps[action]),
             'track', 'stock']} />
@@ -287,8 +369,8 @@ export function InventoryPage() {
       <nav aria-label="Materials sections" className="flex flex-wrap gap-2">
         {inventoryViews.map(([key, label]) => (
           <button key={key} type="button" className="button-secondary"
-            aria-pressed={view === key} onClick={() => {
-              if (view === key) {
+            aria-pressed={activeView === key} onClick={() => {
+              if (activeView === key) {
                 const destination = document.getElementById(`inventory-${key}`);
                 destination?.focus({ preventScroll: true });
                 destination?.scrollIntoView({ block: 'start' });
@@ -300,16 +382,19 @@ export function InventoryPage() {
             }}>{label}</button>
         ))}
       </nav>
-      <div id="inventory-registrations" tabIndex={-1} className="scroll-mt-28">
+      <div id="inventory-registrations" tabIndex={-1} className="scroll-mt-28"
+        hidden={activeView !== 'registrations'}>
       <InventoryRegistrationPanel
         items={items.data ?? []}
         locations={locations.data ?? []}
+        active={activeView === 'registrations'}
         refreshStock={refreshInventory}
       />
       </div>
 
       {canManageInventory ? (
-        <div id="inventory-setup" tabIndex={-1} className="grid gap-4 lg:grid-cols-2">
+        <div id="inventory-setup" tabIndex={-1} hidden={activeView !== 'stock'}
+          className="grid gap-4 lg:grid-cols-2">
           <InventoryLocationForm key={requestScope}
             onRefresh={() => void queryClient.invalidateQueries({ queryKey: ['inventory-locations'] })}
           />
@@ -320,7 +405,7 @@ export function InventoryPage() {
         </div>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
+      <div hidden={activeView !== 'stock'} className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
         <div className="rounded-lg border border-theme-border bg-theme-card">
           <div className="border-b border-theme-border px-4 py-3">
             <h3 id="inventory-stock" tabIndex={-1} className="scroll-mt-28 text-base font-semibold text-theme-text-primary">Inventory items</h3>
@@ -346,10 +431,11 @@ export function InventoryPage() {
                   }}
                   type="button"
                 >
-                  <span>
+                  <span className="min-w-0">
                     <span className="block font-medium text-theme-text-primary">{item.name}</span>
-                    <span className="text-sm text-theme-text-muted">
-                      {item.item_code ?? 'No code'} - {item.category}
+                    <span className="block text-sm text-theme-text-muted">
+                      {item.item_code ? <span className="break-all">{item.item_code}</span> : 'No code'}
+                      {' - '}{item.category}
                     </span>
                   </span>
                   <StatusBadge tone="info">{item.item_type}</StatusBadge>
@@ -513,10 +599,13 @@ export function InventoryPage() {
 
       {canManageInventory ? (
         <div className="grid gap-4 lg:grid-cols-2">
+          <div hidden={activeView !== 'assets'}>
           <InventoryAssetForm key={requestScope} items={items.data ?? []} locations={locations.data ?? []}
             onRefresh={() => void queryClient.invalidateQueries({ queryKey: ['inventory-assets'] })}
           />
+          </div>
 
+          <div hidden={activeView !== 'movements'}>
           <form
             aria-label="Record stock movement"
             className="rounded-lg border border-theme-border bg-theme-card p-4"
@@ -626,15 +715,16 @@ export function InventoryPage() {
                 : 'Record movement'}
             </button>
           </form>
+          </div>
         </div>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[0.9fr_1.1fr]">
+      <div hidden={activeView !== 'requests'} className="grid gap-4 lg:grid-cols-[0.9fr_1.1fr]">
         {canCreateMaterialRequest && (
           <MaterialRequestForm
-            items={items.data ?? []}
             locations={locations.data ?? []}
             optionStatus={materialOptionStatus}
+            active={activeView === 'requests'}
             onSuccess={refreshInventory}
           />
         )}
@@ -644,6 +734,60 @@ export function InventoryPage() {
             <h3 id="inventory-requests" tabIndex={-1} className="scroll-mt-28 text-base font-semibold text-theme-text-primary">Request lifecycle</h3>
             <HelpTooltip topic="materialStages" reserve
               authorized={visibleRequests.some((request) => request.submission_revision != null)} />
+          </div>
+          <div className="grid gap-3 border-b border-theme-border p-4 sm:grid-cols-2 xl:grid-cols-3">
+            <label className="text-sm">Search request or project
+              <input aria-label="Search requests" className="form-field mt-1" type="search"
+                maxLength={100} value={requestSearchInput}
+                onChange={(event) => setRequestSearchInput(event.target.value)} />
+            </label>
+            <label className="text-sm">Stage
+              <select aria-label="Request stage" className="form-field mt-1" value={requestStage ?? ''}
+                onChange={(event) => updateRequestFilters({ requestStage: event.target.value })}>
+                <option value="">All stages</option>
+                <option value="drafts">Drafts</option>
+                <option value="awaiting_review">Awaiting review</option>
+                <option value="returned">Returned</option>
+                <option value="approved">Approved</option>
+                <option value="partially_fulfilled">Partially fulfilled</option>
+                <option value="completed">Completed</option>
+              </select>
+            </label>
+            <label className="text-sm">Urgency
+              <select aria-label="Request urgency" className="form-field mt-1" value={requestUrgency ?? ''}
+                onChange={(event) => updateRequestFilters({ requestUrgency: event.target.value })}>
+                <option value="">Any urgency</option>
+                <option value="routine">Routine</option>
+                <option value="urgent">Urgent</option>
+                <option value="critical">Critical</option>
+              </select>
+            </label>
+            <label className="text-sm">Required date from
+              <input aria-label="Required date from" className="form-field mt-1" type="date"
+                value={requestRequiredFrom}
+                onChange={(event) => updateRequestFilters({ requiredFrom: event.target.value })} />
+            </label>
+            <label className="text-sm">Required date to
+              <input aria-label="Required date to" className="form-field mt-1" type="date"
+                value={requestRequiredTo}
+                onChange={(event) => updateRequestFilters({ requiredTo: event.target.value })} />
+            </label>
+            <label className="text-sm">Sort requests
+              <select aria-label="Sort requests" className="form-field mt-1" value={requestSort}
+                onChange={(event) => updateRequestFilters({ requestSort: event.target.value })}>
+                <option value="newest">Newest first</option>
+                <option value="required_date_asc">Required date, earliest first</option>
+              </select>
+            </label>
+            {hasRequestFilters && <div className="flex items-end">
+              <Button variant="secondary" onClick={clearRequestFilters}>Clear request filters</Button>
+            </div>}
+            {materialRequests.isSuccess && <p className="self-end text-sm text-theme-text-muted" role="status">
+              {materialRequests.data.total === 0 ? 'No matching requests.' : `Showing ${requestOffset + 1}–${Math.min(requestOffset + (materialRequests.data.items.length), materialRequests.data.total)} of ${materialRequests.data.total} requests`}
+            </p>}
+            {linkedRequestOutsideFilters && <p className="sm:col-span-2 xl:col-span-3 text-sm text-theme-text-muted" role="status">
+              The directly opened request is shown even though it does not match the current list filters.
+            </p>}
           </div>
           {visibleRequests.length ? (
             <div className="divide-y divide-theme-border">
@@ -677,9 +821,9 @@ export function InventoryPage() {
                   />
                   <MaterialRequestReview
                     request={request}
-                    items={items.data ?? []}
                     locations={locations.data ?? []}
                     optionStatus={materialOptionStatus}
+                    active={activeView === 'requests'}
                     requestScope={requestScope}
                     authorityPending={materialRequests.isFetching ||
                       focusedRequest.isFetching || cancelRequestMutation.isPending}
@@ -736,7 +880,7 @@ export function InventoryPage() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="rounded-lg border border-theme-border bg-theme-card">
+        <div hidden={activeView !== 'assets'} className="rounded-lg border border-theme-border bg-theme-card">
           <div className="border-b border-theme-border px-4 py-3">
             <h3 id="inventory-assets" tabIndex={-1} className="scroll-mt-28 text-base font-semibold text-theme-text-primary">
               Current tool locations
@@ -768,7 +912,7 @@ export function InventoryPage() {
           )}
         </div>
 
-        <div className="rounded-lg border border-theme-border bg-theme-card">
+        <div hidden={activeView !== 'movements'} className="rounded-lg border border-theme-border bg-theme-card">
           <div className="border-b border-theme-border px-4 py-3">
             <h3 id="inventory-movements" tabIndex={-1} className="scroll-mt-28 text-base font-semibold text-theme-text-primary">Recent movements</h3>
           </div>

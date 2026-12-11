@@ -293,7 +293,8 @@ async def test_directory_authorization_user360_redaction_and_mep_access_explanat
         await grant_capabilities(case_op[0], "directory.read", "cases.manage")
         await grant_capabilities(dir_op[0], "company.directory.read")
 
-        mep_user_id, assigned_proj_id, CreatorOnlyProjId, other_case_id = (
+        mep_user_id, assigned_proj_id, CreatorOnlyProjId, other_case_id, searched_proj_id = (
+            uuid4(),
             uuid4(),
             uuid4(),
             uuid4(),
@@ -373,6 +374,25 @@ async def test_directory_authorization_user360_redaction_and_mep_access_explanat
                         target_end_date=date(2029, 6, 30),
                         created_by=mep_user_id,
                     ),
+                    Project(
+                        id=searched_proj_id,
+                        name=f"Zebra Search Target {suffix}",
+                        code=f"ZZZ-{suffix}",
+                        status="active",
+                        scope_of_work="Search target beyond first project page",
+                        target_end_date=date(2030, 12, 31),
+                    ),
+                    *[
+                        Project(
+                            id=uuid4(),
+                            name=f"Early search filler {index} {suffix}",
+                            code=f"000-{index:03d}-{suffix}",
+                            status="active",
+                            scope_of_work="Synthetic support directory search fixture",
+                            target_end_date=date(2030, 12, 31),
+                        )
+                        for index in range(110)
+                    ],
                 ]
             )
             await db.flush()
@@ -441,6 +461,23 @@ async def test_directory_authorization_user360_redaction_and_mep_access_explanat
         assert prof["phone_masked"] == "***-4567"
         assert "0771234567" not in prof_resp.text
         assert "secret-bcrypt-hash-do-not-disclose" not in prof_resp.text
+
+        # A searchable project beyond the bounded first 100 remains discoverable.
+        access_page = await dir_client.get(f"{API}/company/users/{mep_user_id}/access")
+        assert access_page.status_code == 200, access_page.text
+        assert all(
+            project["project_id"] != str(searched_proj_id)
+            for project in access_page.json()["eligible_projects"]
+        )
+        searched_access = await dir_client.get(
+            f"{API}/company/users/{mep_user_id}/access",
+            params={"project_search": f"ZZZ-{suffix}"},
+        )
+        assert searched_access.status_code == 200, searched_access.text
+        searched_project_ids = [
+            project["project_id"] for project in searched_access.json()["eligible_projects"]
+        ]
+        assert searched_project_ids == [str(searched_proj_id)]
 
         # V-05: Distinguish assigned project vs MEP planning creator-only project.
         acc_assigned = await dir_client.get(

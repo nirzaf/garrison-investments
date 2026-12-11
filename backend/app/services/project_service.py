@@ -132,6 +132,21 @@ class ProjectService:
             raise PermissionDeniedException(PERMISSION_REPORTS_VIEW)
         return await self._list_project_options(actor, search=search, limit=limit, offset=offset)
 
+    async def get_report_project_option(self, project_id: UUID, actor: User) -> ProjectOption:
+        """Resolve a retained selection using the same current scope as report options."""
+        if not (
+            has_permission(actor, PERMISSION_REPORTS_SUBMIT)
+            or has_permission(actor, PERMISSION_REPORTS_VIEW)
+        ):
+            raise PermissionDeniedException(PERMISSION_REPORTS_VIEW)
+        project = await self.projects.get_by_id(project_id)
+        if project is None:
+            raise NotFoundException("Project")
+        scope = await accessible_project_ids(self.session, actor, project_ids={project_id})
+        if scope is not None and project_id not in scope:
+            raise NotFoundException("Project")
+        return ProjectOption.model_validate(project)
+
     async def list_document_project_options(
         self, actor: User, *, search: str | None, limit: int, offset: int
     ) -> tuple[list[ProjectOption], int]:

@@ -119,21 +119,24 @@ async def add_invoice(
     total: Decimal,
     *,
     status: str = "submitted",
+    payment_status: str = "unpaid",
     deleted: bool = False,
     supplier_id: UUID | None = None,
+    invoice_date: date | None = None,
+    invoice_number: str | None = None,
 ) -> Invoice:
     async with AsyncSessionLocal() as session:
         invoice = Invoice(
-            invoice_number=f"INV-{uuid4().hex[:8]}",
+            invoice_number=invoice_number or f"INV-{uuid4().hex[:8]}",
             project_id=project.id,
             supplier_id=supplier_id,
-            invoice_date=date.today(),
+            invoice_date=invoice_date or date.today(),
             due_date=date.today() + timedelta(days=30),
             amount=total,
             tax_amount=Decimal("0"),
             total_amount=total,
             status=status,
-            payment_status="unpaid",
+            payment_status=payment_status,
             deleted_at=utc_now() if deleted else None,
         )
         session.add(invoice)
@@ -299,6 +302,114 @@ async def test_finance_access_is_read_only_for_the_business_role_catalogue() -> 
         assert stored_approval.status == "pending"
         assert invoice_count == 1
         assert payment_count == 0
+
+
+async def test_invoice_list_filters_search_dates_supplier_payment_status_and_sort() -> None:
+    await skip_if_database_unavailable()
+    director, password = await create_user("managing_director")
+    project, supplier = await create_project_and_supplier(director)
+    second_supplier = Supplier(
+        name=f"Finance Filter Supplier {uuid4().hex[:6]}",
+        category="Civil",
+        rating="A",
+        payment_terms="30 days",
+        contact_person="Finance Contact",
+        phone="+97455550123",
+        email=f"finance-filter-{uuid4().hex}@example.com",
+        address="Doha",
+        tax_registration_number=f"TAX-{uuid4().hex[:8]}",
+        tds_expiry_date=date.today() + timedelta(days=365),
+        compliance_status="compliant",
+    )
+    async with AsyncSessionLocal() as session:
+        session.add(second_supplier)
+        await session.commit()
+        await session.refresh(second_supplier)
+
+    invoice_prefix = f"INV-FILTER-{uuid4().hex[:8].upper()}"
+    first = await add_invoice(
+        project, Decimal("101.10"), status="submitted", payment_status="unpaid",
+        supplier_id=supplier.id, invoice_date=date(2026, 12, 1),
+        invoice_number=f"{invoice_prefix}-ALPHA",
+    )
+    third = await add_invoice(
+        project, Decimal("303.30"), status="approved", payment_status="paid",
+        supplier_id=second_supplier.id, invoice_date=date(2026, 12, 2),
+        invoice_number=f"{invoice_prefix}-GAMMA",
+    )
+    second = await add_invoice(
+        project, Decimal("202.20"), status="approved", payment_status="partial",
+        supplier_id=second_supplier.id, invoice_date=date(2026, 12, 3),
+        invoice_number=f"{invoice_prefix}-BETA",
+    )
+    async with create_test_client() as client:
+        headers = {
+            "Authorization": f"Bearer {await login_for_token(client, director, password)}"
+        }
+        default = await client.get(
+            "/api/v1/finance/invoices", headers=headers, params={"project_id": str(project.id)}
+        )
+        assert default.status_code == 200, default.text
+        assert default.json()["total"] == 3
+        assert [row["id"] for row in default.json()["items"]] == [
+            str(second.id), str(third.id), str(first.id)
+        ]
+        filtered = await client.get(
+            "/api/v1/finance/invoices",
+            headers=headers,
+            params={
+                "search": f"{invoice_prefix}-beta",
+                "project_id": str(project.id),
+                "supplier_id": str(second_supplier.id),
+                "status": "approved",
+                "payment_status": "partial",
+                "invoice_date_from": "2026-12-02",
+                "invoice_date_to": "2026-12-03",
+                "sort": "invoice_date_asc",
+                "limit": 1,
+                "offset": 0,
+            },
+        )
+        assert filtered.status_code == 200, filtered.text
+        assert filtered.json()["total"] == 1
+        assert [row["id"] for row in filtered.json()["items"]] == [str(second.id)]
+        assert filtered.json()["items"][0]["total_amount"] == "202.20"
+
+        by_supplier = await client.get(
+            "/api/v1/finance/invoices",
+            headers=headers,
+            params={
+                "project_id": str(project.id),
+                "supplier_id": str(second_supplier.id),
+                "sort": "invoice_date_asc",
+            },
+        )
+        assert by_supplier.status_code == 200
+        assert [row["id"] for row in by_supplier.json()["items"]] == [
+            str(third.id), str(second.id)
+        ]
+        paged = await client.get(
+            "/api/v1/finance/invoices",
+            headers=headers,
+            params={
+                "project_id": str(project.id),
+                "sort": "invoice_date_asc",
+                "limit": 2,
+                "offset": 1,
+            },
+        )
+        assert paged.status_code == 200
+        assert paged.json()["total"] == 3
+        assert [row["id"] for row in paged.json()["items"]] == [
+            str(third.id), str(second.id)
+        ]
+        invalid = await client.get(
+            "/api/v1/finance/invoices",
+            headers=headers,
+            params={"invoice_date_from": "2026-12-04", "invoice_date_to": "2026-12-03"},
+        )
+        assert invalid.status_code == 422
+        assert invalid.json()["error_code"] == "DATE_RANGE_INVALID"
 
 
 async def test_invoice_attachment_signed_url_is_not_cached() -> None:

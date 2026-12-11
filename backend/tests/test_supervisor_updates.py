@@ -120,6 +120,36 @@ async def setup_assigned_supervisor_project(client: httpx.AsyncClient):
     return project, supervisor_token, engineer_token
 
 
+async def test_report_option_resolution_preserves_supervisor_project_scope() -> None:
+    await skip_if_database_unavailable()
+    async with create_test_client() as client:
+        project, supervisor_token, _ = await setup_assigned_supervisor_project(client)
+        supervisor_headers = {"Authorization": f"Bearer {supervisor_token}"}
+        selected = await client.get(
+            "/api/v1/reports/project-options",
+            headers=supervisor_headers,
+            params={"selected_id": project["id"], "limit": 1},
+        )
+        assert selected.status_code == 200, selected.text
+        assert selected.json()["selected"]["id"] == project["id"]
+        assert selected.json()["items"][0]["id"] == project["id"]
+
+        director_email, director_password = await create_user("operations_director")
+        director_token = await login_for_token(client, director_email, director_password)
+        foreign = await client.post(
+            "/api/v1/projects",
+            json=project_payload(),
+            headers={"Authorization": f"Bearer {director_token}"},
+        )
+        assert foreign.status_code == 201, foreign.text
+        denied_selection = await client.get(
+            "/api/v1/reports/project-options",
+            headers=supervisor_headers,
+            params={"selected_id": foreign.json()["id"]},
+        )
+        assert denied_selection.status_code == 404
+
+
 @pytest.mark.parametrize(
     ("supervisor_role", "reviewer_role"),
     [

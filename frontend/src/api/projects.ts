@@ -52,11 +52,21 @@ export async function listReportProjectOptions(params: {
   search?: string;
   limit?: number;
   offset?: number;
+  selected_id?: string;
 } = {}, signal?: AbortSignal): Promise<ProjectOptionListResponse> {
   const response = await apiClient.get<ProjectOptionListResponse>('/reports/project-options', {
     params, signal
   });
   return response.data;
+}
+
+export async function getReportProjectOption(
+  projectId: string,
+  signal?: AbortSignal
+): Promise<ProjectOption> {
+  const response = await listReportProjectOptions({ selected_id: projectId, limit: 1 }, signal);
+  if (!response.selected) throw new Error('The selected project could not be verified.');
+  return response.selected;
 }
 
 export async function listDocumentProjectOptions(params: {

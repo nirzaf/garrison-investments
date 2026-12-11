@@ -28,6 +28,7 @@ import { useAuth } from '../../context/useAuth';
 import { FinancePicker } from './FinancePicker';
 import { InvoiceForm } from './InvoiceForm';
 import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
+import { useDebouncedSearch } from '../../useDebouncedSearch';
 
 const pageSize = 25;
 const invoiceIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
@@ -49,21 +50,54 @@ export function FinancePage() {
   const requestedInvoiceId = params.get('invoiceId');
   const invoiceId = requestedInvoiceId && invoiceIdPattern.test(requestedInvoiceId) ? requestedInvoiceId : null;
   const [projectId, setProjectId] = useState('');
+  const [supplierId, setSupplierId] = useState('');
   const [status, setStatus] = useState('');
+  const [paymentStatus, setPaymentStatus] = useState<'' | 'unpaid' | 'partial' | 'paid'>('');
+  const [invoiceSearchInput, setInvoiceSearchInput] = useState('');
+  const invoiceSearch = useDebouncedSearch(invoiceSearchInput);
+  const [invoiceDateFrom, setInvoiceDateFrom] = useState('');
+  const [invoiceDateTo, setInvoiceDateTo] = useState('');
+  const [invoiceSort, setInvoiceSort] = useState<'invoice_date_desc' | 'invoice_date_asc'>(
+    'invoice_date_desc'
+  );
   const [page, setPage] = useState(0);
   const [creating, setCreating] = useState(false);
   const queryClient = useQueryClient();
   const invoices = useQuery({
-    queryKey: ['invoices', 'list', user?.id, projectId, status, page],
+    queryKey: [
+      'invoices', 'list', user?.id, projectId, supplierId, status, paymentStatus,
+      invoiceSearch, invoiceDateFrom, invoiceDateTo, invoiceSort, page
+    ],
     queryFn: () =>
       listInvoices({
         project_id: projectId || undefined,
         status: status || undefined,
+        search: invoiceSearch || undefined,
+        supplier_id: supplierId || undefined,
+        invoice_date_from: invoiceDateFrom || undefined,
+        invoice_date_to: invoiceDateTo || undefined,
+        payment_status: paymentStatus || undefined,
+        sort: invoiceSort,
         limit: pageSize,
         offset: page * pageSize
       }),
     placeholderData: keepPreviousData
   });
+  const hasInvoiceFilters = Boolean(
+    projectId || supplierId || status || paymentStatus || invoiceSearchInput.trim() ||
+    invoiceDateFrom || invoiceDateTo || invoiceSort !== 'invoice_date_desc'
+  );
+  const clearInvoiceFilters = () => {
+    setProjectId('');
+    setSupplierId('');
+    setStatus('');
+    setPaymentStatus('');
+    setInvoiceSearchInput('');
+    setInvoiceDateFrom('');
+    setInvoiceDateTo('');
+    setInvoiceSort('invoice_date_desc');
+    setPage(0);
+  };
   const budget = useQuery({
     queryKey: ['finance', 'budget', projectId, user?.id],
     queryFn: () => getBudgetSummary(projectId),
@@ -118,7 +152,7 @@ export function FinancePage() {
         />
       )}
       <div className="rounded-lg border border-theme-border bg-theme-card p-4">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <FinancePicker
             kind="project"
             label="Project filter"
@@ -128,18 +162,42 @@ export function FinancePage() {
               setPage(0);
             }}
           />
+          <FinancePicker
+            kind="supplier"
+            label="Supplier filter"
+            value={supplierId}
+            onChange={(id) => {
+              setSupplierId(id);
+              setPage(0);
+            }}
+          />
+          <label className="block text-sm" htmlFor="invoice-number-search">
+            Search invoice number
+            <input id="invoice-number-search" type="search" maxLength={100}
+              className="form-field mt-1 w-full" value={invoiceSearchInput}
+              onChange={(event) => { setInvoiceSearchInput(event.target.value); setPage(0); }} />
+          </label>
+          <label className="block text-sm" htmlFor="invoice-date-from">
+            Invoice date from
+            <input id="invoice-date-from" type="date" className="form-field mt-1 w-full"
+              value={invoiceDateFrom}
+              onChange={(event) => { setInvoiceDateFrom(event.target.value); setPage(0); }} />
+          </label>
+          <label className="block text-sm" htmlFor="invoice-date-to">
+            Invoice date to
+            <input id="invoice-date-to" type="date" className="form-field mt-1 w-full"
+              value={invoiceDateTo}
+              onChange={(event) => { setInvoiceDateTo(event.target.value); setPage(0); }} />
+          </label>
           <div>
             <label className="block text-sm" htmlFor="invoice-status-filter">
-              Invoice status filter
+              Invoice lifecycle status
             </label>
             <select
               id="invoice-status-filter"
               className="form-field mt-1 w-full"
               value={status}
-              onChange={(event) => {
-                setStatus(event.target.value);
-                setPage(0);
-              }}
+              onChange={(event) => { setStatus(event.target.value); setPage(0); }}
             >
               <option value="">All statuses</option>
               <option value="draft">Draft</option>
@@ -148,6 +206,41 @@ export function FinancePage() {
               <option value="rejected">Rejected</option>
             </select>
           </div>
+          <div>
+            <label className="block text-sm" htmlFor="invoice-payment-status-filter">
+              Payment status
+            </label>
+            <select id="invoice-payment-status-filter" className="form-field mt-1 w-full"
+              value={paymentStatus}
+              onChange={(event) => {
+                const value = event.target.value;
+                setPaymentStatus(
+                  value === 'unpaid' || value === 'partial' || value === 'paid' ? value : ''
+                );
+                setPage(0);
+              }}>
+              <option value="">Any payment status</option>
+              <option value="unpaid">Unpaid</option>
+              <option value="partial">Partially paid</option>
+              <option value="paid">Paid</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm" htmlFor="invoice-sort">
+              Sort invoices
+            </label>
+            <select id="invoice-sort" className="form-field mt-1 w-full" value={invoiceSort}
+              onChange={(event) => {
+                setInvoiceSort(event.target.value as typeof invoiceSort);
+                setPage(0);
+              }}>
+              <option value="invoice_date_desc">Invoice date, newest first</option>
+              <option value="invoice_date_asc">Invoice date, oldest first</option>
+            </select>
+          </div>
+          {hasInvoiceFilters && <div className="flex items-end">
+            <Button variant="secondary" onClick={clearInvoiceFilters}>Clear invoice filters</Button>
+          </div>}
         </div>
         {projectId && (
           <div className="mt-4 border-t border-theme-border pt-3">
@@ -242,13 +335,24 @@ export function FinancePage() {
         )}
         {invoices.data && (
           <>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-theme-text-muted">Export contains this page only.</p>
+              <Button variant="secondary" disabled={!invoices.isSuccess || invoices.isFetching ||
+                invoices.data.items.length === 0}
+                onClick={() => downloadInvoiceCsv(invoices.data!.items, currency)}>
+                Export current page (CSV)
+              </Button>
+            </div>
             {invoices.data.items.length ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <caption className="mb-2 text-left font-semibold">Invoice register</caption>
                   <thead className="bg-theme-main">
                     <tr>
-                      {['Invoice', 'Project', 'Supplier', 'Total', 'Outstanding', 'Status'].map(
+                      {[
+                        'Invoice', 'Invoice date', 'Project', 'Supplier', 'Total', 'Outstanding',
+                        'Invoice status', 'Payment status'
+                      ].map(
                         (heading) => (
                           <th key={heading} scope="col" className="p-2">
                             {heading}
@@ -269,11 +373,13 @@ export function FinancePage() {
                             {invoice.invoice_number}
                           </button>
                         </td>
+                        <td className="p-2 whitespace-nowrap">{invoice.invoice_date}</td>
                         <td className="p-2">{invoice.project_name || '—'}</td>
                         <td className="p-2">{invoice.supplier_name || '—'}</td>
                         <td className="p-2">{labelledAmount(invoice.total_amount, currency)}</td>
                         <td className="p-2">{labelledAmount(invoice.outstanding_amount, currency)}</td>
                         <td className="p-2 capitalize">{invoice.status}</td>
+                        <td className="p-2 capitalize">{invoice.payment_status}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -281,11 +387,11 @@ export function FinancePage() {
               </div>
             ) : (
               <EmptyState title="No invoices on this page"
-                description={projectId || status
+                description={hasInvoiceFilters
                   ? 'Clear the filters to check for other invoices.'
                   : 'Recorded invoices available to your account will appear here.'}
-                action={(projectId || status) && !invoices.isError && (
-                  <Button variant="primary" onClick={() => { setProjectId(''); setStatus(''); setPage(0); }}>
+                action={hasInvoiceFilters && !invoices.isError && (
+                  <Button variant="primary" onClick={clearInvoiceFilters}>
                     Clear filters
                   </Button>
                 )} />
@@ -316,6 +422,40 @@ export function FinancePage() {
       </div>
     </section>
   );
+}
+
+function downloadInvoiceCsv(invoices: InvoiceRecord[], currency: string | undefined) {
+  const rows: (string | null | undefined)[][] = [
+    [
+      'Invoice number', 'Invoice date', 'Project', 'Supplier', 'Invoice status',
+      'Payment status', 'Currency', 'Total', 'Paid', 'Outstanding'
+    ],
+    ...invoices.map((invoice) => [
+      invoice.invoice_number,
+      invoice.invoice_date,
+      invoice.project_name,
+      invoice.supplier_name,
+      invoice.status,
+      invoice.payment_status,
+      currency,
+      invoice.total_amount,
+      invoice.paid_total,
+      invoice.outstanding_amount
+    ])
+  ];
+  const body = `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}`;
+  const url = URL.createObjectURL(new Blob([body], { type: 'text/csv;charset=utf-8' }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = 'garrisons-invoices-current-page.csv';
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function csvCell(value: string | null | undefined) {
+  const text = value ?? '';
+  const safe = /^[=+\-@]/.test(text.trimStart()) ? `'${text}` : text;
+  return `"${safe.replace(/"/g, '""')}"`;
 }
 
 function InvoiceDetails({
