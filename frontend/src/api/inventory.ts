@@ -1,6 +1,6 @@
 import { apiClient } from './client';
 import { fetchKnownProtectedContent, verifyFileRecordId } from './fileUrls';
-import type { components } from './schema';
+import type { components, paths } from './schema';
 
 export type StorageLocationRecord = components['schemas']['LocationResponse'];
 export type LocationCreatePayload = components['schemas']['LocationCreateRequest'];
@@ -26,6 +26,14 @@ export type MaterialRequestRecord = components['schemas']['MaterialRequestRespon
 export type MaterialRequestCreatePayload = components['schemas']['MaterialRequestSubmitRequest'];
 export type MaterialQuantityCommand = components['schemas']['MaterialQuantityCommand'];
 export type RequestProjectOption = components['schemas']['RequestProjectOption'];
+type MaterialRequestPath = paths['/api/v1/inventory/requests'];
+export type MaterialRequestFilters = NonNullable<
+  MaterialRequestPath['get']['parameters']['query']
+>;
+export type MaterialRequestListParams = Omit<MaterialRequestFilters, 'limit' | 'offset'> & {
+  limit: number;
+  offset: number;
+};
 
 export type SupplierRecord = components['schemas']['SupplierResponse'];
 export type SupplierListResponse = components['schemas']['SupplierListResponse'];
@@ -102,7 +110,11 @@ async function getInventoryPage<T>(
 }
 
 export function listInventoryItemPage(
-  params: InventoryPageParams & { search?: string },
+  params: InventoryPageParams & {
+    search?: string;
+    active?: boolean;
+    item_type?: InventoryItemRecord['item_type'];
+  },
   signal?: AbortSignal
 ) {
   return getInventoryPage<InventoryItemRecord>('/inventory/items', params, signal);
@@ -193,17 +205,8 @@ export async function createMovement(payload: MovementCreatePayload, idempotency
   return data;
 }
 
-export type MaterialRequestFilters = {
-  request_id?: string;
-  project_id?: string;
-  status?: string;
-  status_group?: 'open' | 'closed';
-  urgency?: 'routine' | 'urgent' | 'critical';
-  search?: string;
-};
-
 export function listMaterialRequests(
-  params: InventoryPageParams & MaterialRequestFilters,
+  params: MaterialRequestListParams,
   signal?: AbortSignal
 ) {
   return getInventoryPage<MaterialRequestRecord>('/inventory/requests', params, signal);

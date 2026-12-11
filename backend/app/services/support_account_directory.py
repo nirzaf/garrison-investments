@@ -571,6 +571,8 @@ async def read_company_user_access(
     request_id: str,
     *,
     project_id: UUID | None = None,
+    selected_project_id: UUID | None = None,
+    project_search: str | None = None,
 ) -> SupportCompanyUserAccessRead:
     async def query(
         db: AsyncSession, _now: datetime, _scoped: list[UUID] | None
@@ -607,20 +609,38 @@ async def read_company_user_access(
             for member, proj in membership_rows
         ]
 
-        # The newest 100 projects plus this person's own, listed by code. Ordering by code
-        # before the limit hid newer projects once a company passed 100.
-        recent_projects = list(
+        project_filters: list[ColumnElement[bool]] = [Project.deleted_at.is_(None)]
+        cleaned_project_search = project_search.strip() if project_search else None
+        if cleaned_project_search:
+            pattern = f"%{_escape_like(cleaned_project_search.casefold())}%"
+            project_filters.append(
+                or_(
+                    func.lower(Project.code).like(pattern, escape="\\"),
+                    func.lower(Project.name).like(pattern, escape="\\"),
+                )
+            )
+        all_projects = list(
             await db.scalars(
                 select(Project)
-                .where(Project.deleted_at.is_(None))
-                .order_by(Project.created_at.desc(), Project.id.desc())
+                .where(*project_filters)
+                .order_by(Project.code.asc(), Project.id.asc())
                 .limit(100)
             )
         )
-        by_id = {option.id: option for option in recent_projects}
-        for _, own in membership_rows:
-            by_id.setdefault(own.id, own)
-        all_projects = sorted(by_id.values(), key=lambda option: (option.code, str(option.id)))
+        retained_project_ids = {
+            item for item in (project_id, selected_project_id) if item is not None
+        }
+        missing_project_ids = retained_project_ids - {project.id for project in all_projects}
+        if missing_project_ids:
+            retained_projects = list(
+                await db.scalars(
+                    select(Project)
+                    .where(Project.id.in_(missing_project_ids), Project.deleted_at.is_(None))
+                    .order_by(Project.code.asc(), Project.id.asc())
+                )
+            )
+            all_projects.extend(retained_projects)
+            all_projects.sort(key=lambda project: (project.code, project.id))
         eligible_projects = [
             SupportProjectOptionRead(
                 project_id=p.id,

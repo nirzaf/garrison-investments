@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import calendar
 import json
 import os
 import secrets
@@ -389,8 +390,10 @@ async def expire_login_challenge(challenge_id: UUID) -> None:
 async def seed_employee_payslip(employee_id: UUID, maker_id: UUID, reviewer_id: UUID) -> None:
     # This key belongs only to the Playwright run and is shared by its API and fixture process.
     os.environ["HR_ENCRYPTION_KEY"] = os.environ["BROWSER_TEST_HR_ENCRYPTION_KEY"]
+    from sqlalchemy import select
+
     from app.database import AsyncSessionLocal, engine
-    from app.models.hr import HrEmployee
+    from app.models.hr import HrEmployee, HrPayrollPeriod
     from app.models.user import User
     from app.schemas.hr import (
         CompensationTermCreateRequest,
@@ -411,7 +414,7 @@ async def seed_employee_payslip(employee_id: UUID, maker_id: UUID, reviewer_id: 
         PERMISSION_HR_PAYROLL_SENSITIVE,
         ROLE_PERMISSIONS,
     )
-
+    from app.utils.time import business_today
     try:
         async with AsyncSessionLocal() as session:
             employee = await session.get(HrEmployee, employee_id)
@@ -441,6 +444,36 @@ async def seed_employee_payslip(employee_id: UUID, maker_id: UUID, reviewer_id: 
                 PERMISSION_HR_PAYROLL_SENSITIVE,
             }
             service = HrService(session)
+            existing_periods = list(
+                (
+                    await session.execute(
+                        select(HrPayrollPeriod.period_start, HrPayrollPeriod.period_end)
+                    )
+                ).all()
+            )
+            today = business_today()
+            first_month_index = 2025 * 12
+            current_month_index = today.year * 12 + today.month - 1
+            last_closed_month_index = current_month_index - 1
+            month_count = last_closed_month_index - first_month_index + 1
+            if month_count < 1:
+                raise RuntimeError("No closed synthetic payroll month is available.")
+            start_offset = int(employee.id.hex[:8], 16) % month_count
+            payroll_start = payroll_end = None
+            for step in range(month_count):
+                month_index = first_month_index + ((start_offset + step) % month_count)
+                year = month_index // 12
+                month = month_index % 12 + 1
+                candidate_start = date(year, month, 1)
+                candidate_end = date(year, month, calendar.monthrange(year, month)[1])
+                if not any(
+                    candidate_start <= existing_end and candidate_end >= existing_start
+                    for existing_start, existing_end in existing_periods
+                ):
+                    payroll_start, payroll_end = candidate_start, candidate_end
+                    break
+            if payroll_start is None or payroll_end is None:
+                raise RuntimeError("No unused synthetic payroll month is available.")
             term = await service.create_compensation_term(
                 CompensationTermCreateRequest(
                     employee_id=employee.id,
@@ -455,10 +488,10 @@ async def seed_employee_payslip(employee_id: UUID, maker_id: UUID, reviewer_id: 
             )
             period = await service.create_payroll_period(
                 PayrollPeriodCreateRequest(
-                    period_code="Synthetic Chrome payroll",
-                    period_start=date(2025, 1, 1),
-                    period_end=date(2025, 1, 31),
-                    pay_date=date(2025, 2, 1),
+                    period_code=f"Synthetic Chrome payroll {employee.id.hex[:8]}",
+                    period_start=payroll_start,
+                    period_end=payroll_end,
+                    pay_date=payroll_end + timedelta(days=1),
                 ),
                 maker,
             )
@@ -485,7 +518,11 @@ async def seed_employee_payslip(employee_id: UUID, maker_id: UUID, reviewer_id: 
             assert digest is not None
             await approve_payroll_snapshot(session, run.id, digest, reviewer)
             await publish_payslips(session, run.id, digest, reviewer)
-            print(json.dumps({"runId": str(run.id)}))
+            print(json.dumps({
+                "runId": str(run.id),
+                "periodStart": payroll_start.isoformat(),
+                "periodEnd": payroll_end.isoformat(),
+            }))
     finally:
         await engine.dispose()
 

@@ -336,6 +336,9 @@ class RequestProjectOptions(BaseModel):
 class MaterialRequestLineResponse(BaseModel):
     id: UUID
     item_id: UUID
+    item_name: str | None = None
+    item_code: str | None = None
+    unit: str | None = None
     quantity: Decimal
     reserved_quantity: Decimal
     issued_quantity: Decimal

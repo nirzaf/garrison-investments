@@ -1,6 +1,6 @@
 import { WorkflowTimeline } from '../../components/shared/WorkflowTimeline';
 import { AlertTriangle, Check, Save, Send } from 'lucide-react';
-import { FormEvent, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
 import { getBrowserSession } from '../../api/browserSession';
@@ -39,16 +39,9 @@ import {
   type MediaUploadIntent,
   type PhotoRecord
 } from '../../api/photos';
-import { listReportProjectOptions, type ProjectOption } from '../../api/projects';
-import { ProjectSearchField } from './ProjectSearchField';
+import type { ProjectOption } from '../../api/projects';
 import { checkReportMaterials } from '../../api/reports';
 import { checkableMaterialLines, materialWarningsByRow } from './materialCheck';
-import {
-  mergeProjectOptions,
-  projectSearchThreshold,
-  useProjectOptionSearch,
-  visibleProjectOptions
-} from './projectOptionSearch';
 import {
   getDailyReport,
   downloadReportPdf,
@@ -67,6 +60,9 @@ import { GuideHint } from '../../components/help/GuideHint';
 import { HelpTooltip } from '../../components/help/HelpTooltip';
 import { PageGuide } from '../../components/help/PageGuide';
 import { StatusBadge } from '../../components/shared/StatusBadge';
+import {
+  type ProjectPickerPageState
+} from '../../components/shared/ProjectOptionPicker';
 import type { EvidenceClassification } from '../../components/evidence/EvidenceClassificationField';
 import { useAuth } from '../../context/useAuth';
 import { createEmptyPayload, emptyPayload, extraValue, formHasDraftContent, parseRefs, reportForm,
@@ -112,20 +108,9 @@ export function DailyReportPage() {
   const focusedReportId = searchParams.get('reportId');
   // A Resume link names the device draft to reopen; without one, the newest draft opens.
   const requestedDraftId = searchParams.get('draft') ?? undefined;
-  const [projects, setProjects] = useState<ProjectOption[]>([]);
-  const [projectTotal, setProjectTotal] = useState(0);
-  const mergeFoundProjects = useCallback((found: ProjectOption[]) => {
-    setProjects((current) => mergeProjectOptions(current, found));
-  }, []);
-  const { search: projectTerm, setSearch: setProjectTerm, searching: projectSearching,
-    lookupFailed: projectLookupFailed } = useProjectOptionSearch(mergeFoundProjects);
-  const showProjectSearch = projects.length >= projectSearchThreshold || projectTotal > projects.length;
-  const projectMatches = visibleProjectOptions(projects, projectTerm, '').length;
-  const projectSearchField = useMemo(() => showProjectSearch ? (
-    <ProjectSearchField search={projectTerm} setSearch={setProjectTerm} searching={projectSearching}
-      lookupFailed={projectLookupFailed} shownCount={projectMatches} />
-  ) : null, [projectLookupFailed, projectMatches, projectSearching, projectTerm, setProjectTerm,
-    showProjectSearch]);
+  const [selectedProject, setSelectedProject] = useState<ProjectOption | null>(null);
+  const [projectOptionsState, setProjectOptionsState] = useState<ProjectPickerPageState>('loading');
+  const [projectOptionsTotal, setProjectOptionsTotal] = useState(0);
   const [supervisorUpdates, setSupervisorUpdates] = useState<SupervisorUpdateRecord[]>([]);
   const [form, setForm] = useState(createEmptyPayload);
   const currentForm = useRef(form);
@@ -238,10 +223,6 @@ export function DailyReportPage() {
     return draftKey.current;
   }, []);
 
-  const selectedProject = useMemo(
-    () => projects.find((project) => project.id === form.project_id),
-    [form.project_id, projects]
-  );
   const canSubmitReports = user?.permissions?.includes('reports:submit') ?? false;
   const saveLocalDraft = useCallback(
     (payload: DailyReportPayload) =>
@@ -267,23 +248,17 @@ export function DailyReportPage() {
     }
   }, []);
 
-  useEffect(() => {
-    if (!scope) return;
-    const controller = new AbortController();
-    void listReportProjectOptions({ limit: 100 }, controller.signal)
-      .then(({ items, total }) => {
-        if (controller.signal.aborted) return;
-        setProjects(items);
-        setProjectTotal(total);
-      })
-      .catch((failure) => {
-        if (!controller.signal.aborted && !normalizeApiError(failure, '').cancelled) {
-          if (isAccessDenied(failure)) setProjects([]);
-          setError(formatApiError(failure, 'Unable to load report projects.'));
-        }
-      });
-    return () => controller.abort();
-  }, [scope]);
+  const handleProjectSelectionState = useCallback((option: ProjectOption | null) => {
+    setSelectedProject((current) =>
+      current?.id === option?.id && current?.code === option?.code && current?.name === option?.name
+        ? current
+        : option
+    );
+  }, []);
+  const handleProjectPageState = useCallback((state: ProjectPickerPageState, total: number) => {
+    setProjectOptionsState(state);
+    setProjectOptionsTotal(total);
+  }, []);
 
   useEffect(() => {
     if (!scope) return;
@@ -351,7 +326,7 @@ export function DailyReportPage() {
           setUploadedFiles([]);
           setFailedUpload(null);
           removeProjectReports(deniedProject);
-          setProjects((rows) => rows.filter((row) => row.id !== deniedProject));
+          setSelectedProject((current) => current?.id === deniedProject ? null : current);
           setQueuedDraftPhotos(0);
           setQueuedUploadIssues([]);
           setQueuedUploads(0);
@@ -663,6 +638,7 @@ export function DailyReportPage() {
   const handleMetadataChange = useCallback(
     (field: 'project_id' | 'report_date' | 'work_location' | 'progress_percentage' | 'late_reason', value: string) => {
       setForm((current) => ({ ...current, [field]: value }));
+      if (field === 'project_id') setSelectedProject(null);
       clearFieldError(field);
     },
     [clearFieldError]
@@ -1193,7 +1169,9 @@ export function DailyReportPage() {
     );
   }
 
-  const canChooseProject = Boolean(scope && draftHydrated && projects.length);
+  const canChooseProject = Boolean(
+    scope && draftHydrated && projectOptionsState === 'ready' && projectOptionsTotal > 0
+  );
   const canWorkOnDraft = Boolean(scope && draftHydrated && !draftAccessMessage &&
     (selectedProject || (!isOnline && form.project_id)));
   const canSubmitCurrent = !savedReportId ||
@@ -1239,10 +1217,10 @@ export function DailyReportPage() {
         {draftHydrated && <form ref={reportFormElement} className="space-y-4" onSubmit={submitReport}>
           {!form.project_id && <GuideHint view="dailyReports" eligible={canChooseProject}
             focusTarget={() => projectInput.current?.focus({ preventScroll: true })} />}
-          <ReportMetadata form={form} projects={projects} errors={errors} projectInputRef={projectInput}
-            projectSearch={projectSearchField} projectSearchTerm={projectTerm}
+          <ReportMetadata form={form} errors={errors} projectInputRef={projectInput}
             late={isLateReportDate(form.report_date)}
-            onChange={handleMetadataChange} onExtraChange={updateExtraField} />
+            onChange={handleMetadataChange} onExtraChange={updateExtraField}
+            onProjectSelectionState={handleProjectSelectionState} onProjectPageState={handleProjectPageState} />
 
           <section className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">
             <SectionHeader title="Supervisor Updates" />

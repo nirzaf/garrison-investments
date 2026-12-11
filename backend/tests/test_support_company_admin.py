@@ -293,7 +293,8 @@ async def test_directory_authorization_user360_redaction_and_mep_access_explanat
         await grant_capabilities(case_op[0], "directory.read", "cases.manage")
         await grant_capabilities(dir_op[0], "company.directory.read")
 
-        mep_user_id, assigned_proj_id, CreatorOnlyProjId, other_case_id = (
+        mep_user_id, assigned_proj_id, CreatorOnlyProjId, other_case_id, searched_proj_id = (
+            uuid4(),
             uuid4(),
             uuid4(),
             uuid4(),
@@ -373,6 +374,25 @@ async def test_directory_authorization_user360_redaction_and_mep_access_explanat
                         target_end_date=date(2029, 6, 30),
                         created_by=mep_user_id,
                     ),
+                    Project(
+                        id=searched_proj_id,
+                        name=f"Zebra Search Target {suffix}",
+                        code=f"ZZZ-{suffix}",
+                        status="active",
+                        scope_of_work="Search target beyond first project page",
+                        target_end_date=date(2030, 12, 31),
+                    ),
+                    *[
+                        Project(
+                            id=uuid4(),
+                            name=f"Early search filler {index} {suffix}",
+                            code=f"000-{index:03d}-{suffix}",
+                            status="active",
+                            scope_of_work="Synthetic support directory search fixture",
+                            target_end_date=date(2030, 12, 31),
+                        )
+                        for index in range(110)
+                    ],
                 ]
             )
             await db.flush()
@@ -441,6 +461,23 @@ async def test_directory_authorization_user360_redaction_and_mep_access_explanat
         assert prof["phone_masked"] == "***-4567"
         assert "0771234567" not in prof_resp.text
         assert "secret-bcrypt-hash-do-not-disclose" not in prof_resp.text
+
+        # A searchable project beyond the bounded first 100 remains discoverable.
+        access_page = await dir_client.get(f"{API}/company/users/{mep_user_id}/access")
+        assert access_page.status_code == 200, access_page.text
+        assert all(
+            project["project_id"] != str(searched_proj_id)
+            for project in access_page.json()["eligible_projects"]
+        )
+        searched_access = await dir_client.get(
+            f"{API}/company/users/{mep_user_id}/access",
+            params={"project_search": f"ZZZ-{suffix}"},
+        )
+        assert searched_access.status_code == 200, searched_access.text
+        searched_project_ids = [
+            project["project_id"] for project in searched_access.json()["eligible_projects"]
+        ]
+        assert searched_project_ids == [str(searched_proj_id)]
 
         # V-05: Distinguish assigned project vs MEP planning creator-only project.
         acc_assigned = await dir_client.get(
@@ -1203,59 +1240,3 @@ async def test_command_lifecycle_create_role_membership_sessions_recovery_and_im
                     )
                 )
             await db.rollback()
-
-
-@pytest.mark.asyncio
-@pytest.mark.usefixtures("isolated_engine_pool", "enabled")
-async def test_user360_project_picker_keeps_new_and_member_projects_past_one_hundred() -> None:
-    await skip_if_database_unavailable()
-    async with client() as dir_client:
-        dir_op = await login(dir_client, custodian=False)
-        await grant_capabilities(dir_op[0], "company.directory.read")
-        suffix = uuid4().hex[:6]
-        user_id, member_project_id, newest_project_id = uuid4(), uuid4(), uuid4()
-        long_ago = utc_now() - timedelta(days=400)
-
-        async with AsyncSessionLocal() as db:
-            db.add(User(
-                id=user_id,
-                full_name=f"Picker Supervisor {suffix}",
-                email=f"picker.{suffix}@garrisons.lk",
-                employee_code=f"PICK-{suffix}",
-                role=ROLE_SITE_SUPERVISOR,
-                is_active=True,
-            ))
-            # 101 older projects that sort before the new one by code.
-            for index in range(101):
-                db.add(Project(
-                    id=member_project_id if index == 0 else uuid4(),
-                    code=f"0PK-{suffix}-{index:03d}",
-                    name=f"Older picker project {index}",
-                    status="active",
-                    scope_of_work="Picker check",
-                    target_end_date=date(2029, 12, 31),
-                    created_at=long_ago + timedelta(minutes=index),
-                ))
-            db.add(Project(
-                id=newest_project_id,
-                code=f"ZPK-{suffix}",
-                name="Newest picker project",
-                status="active",
-                scope_of_work="Picker check",
-                target_end_date=date(2029, 12, 31),
-            ))
-            await db.flush()
-            db.add(ProjectMember(
-                project_id=member_project_id, user_id=user_id, role_in_project="Site"
-            ))
-            await db.commit()
-
-        access = await dir_client.get(f"{API}/company/users/{user_id}/access")
-
-    assert access.status_code == 200, access.text
-    options = access.json()["eligible_projects"]
-    ids = [option["project_id"] for option in options]
-    assert str(newest_project_id) in ids
-    assert str(member_project_id) in ids
-    codes = [option["project_code"] for option in options]
-    assert codes == sorted(codes)

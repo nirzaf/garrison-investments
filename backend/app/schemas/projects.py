@@ -112,6 +112,7 @@ class ProjectOption(BaseModel):
 class ProjectOptionListResponse(BaseModel):
     items: list[ProjectOption]
     total: int
+    selected: ProjectOption | None = None
 
 
 class ProjectMemberCreateRequest(BaseModel):

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { env } from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +25,126 @@ function seed(...args: string[]): TestAccount {
     })
   );
 }
+
+test('daily report project picker searches, paginates, and retains a selected project', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const options = Array.from({ length: 135 }, (_, index) => ({
+    id: randomUUID(),
+    code: `SYN-${String(index + 1).padStart(4, '0')}`,
+    name: `Synthetic project ${String(index + 1).padStart(3, '0')}`
+  }));
+  const requests: string[] = [];
+  let revokedSelectedId: string | null = null;
+  let releaseSlowSearch!: () => void;
+  const slowSearchGate = new Promise<void>((resolve) => { releaseSlowSearch = resolve; });
+  let signalSlowSearchStarted!: () => void;
+  const slowSearchStarted = new Promise<void>((resolve) => { signalSlowSearchStarted = resolve; });
+  await page.route('**/api/v1/reports/project-options**', async (route) => {
+    const url = new URL(route.request().url());
+    requests.push(url.search);
+    const selectedId = url.searchParams.get('selected_id');
+    if (selectedId) {
+      if (selectedId === revokedSelectedId) {
+        await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ detail: 'Not Found' }) });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          items: [], total: options.length,
+          selected: options.find((option) => option.id === selectedId) ?? null
+        })
+      });
+      return;
+    }
+    const search = (url.searchParams.get('search') ?? '').toLowerCase();
+    if (search === 'slow') {
+      signalSlowSearchStarted();
+      await slowSearchGate;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ items: [options[0]], total: 1 })
+      });
+      return;
+    }
+    if (search === 'fast') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ items: [options[67]], total: 1 })
+      });
+      return;
+    }
+    const matches = options.filter((option) =>
+      `${option.code} ${option.name}`.toLowerCase().includes(search)
+    );
+    const limit = Number(url.searchParams.get('limit') ?? 30);
+    const offset = Number(url.searchParams.get('offset') ?? 0);
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items: matches.slice(offset, offset + limit), total: matches.length })
+    });
+  });
+  const account = seed('seed');
+  await signIn(page, account);
+  await page.goto('/reports/daily');
+
+  const search = page.getByLabel('Search eligible projects', { exact: true });
+  const project = page.getByRole('combobox', { name: 'Project', exact: true });
+  await expect(page.getByText('Showing 1–30 of 135 projects')).toBeVisible();
+  await expect(project.locator('option')).toHaveCount(31);
+  for (const range of ['31–60', '61–90', '91–120', '121–135']) {
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(page.getByText(`Showing ${range} of 135 projects`)).toBeVisible();
+  }
+  await expect(project.locator('option')).toHaveCount(16);
+
+  await search.fill('slow');
+  await slowSearchStarted;
+  await search.fill('fast');
+  await expect(project.locator('option').filter({ hasText: 'SYN-0068' })).toHaveCount(1);
+  await project.selectOption(options[67].id);
+  releaseSlowSearch();
+  await expect(project).toHaveValue(options[67].id);
+  await expect(project.locator('option').filter({ hasText: 'SYN-0001' })).toHaveCount(0);
+
+  for (const code of ['SYN-0001', 'SYN-0068', 'SYN-0135']) {
+    await search.fill(code);
+    await expect(project.locator('option').filter({ hasText: code })).toHaveCount(1);
+    const option = options.find((candidate) => candidate.code === code)!;
+    await project.selectOption(option.id);
+    await expect(project).toHaveValue(option.id);
+  }
+
+  await search.fill('no-project-matches-this-search');
+  await expect(page.getByText('No eligible projects match this search.')).toBeVisible();
+  await expect(project).toHaveValue(options[134].id);
+  await expect(project.locator(`option[value="${options[134].id}"]`)).toContainText('SYN-0135');
+  expect(requests.some((query) => query.includes('selected_id='))).toBe(true);
+  expect(requests.some((query) => query.includes('offset=120'))).toBe(true);
+
+  for (const width of [320, 375, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(search).toBeVisible();
+    await expect(project).toBeVisible();
+    const searchBox = await search.boundingBox();
+    const projectBox = await project.boundingBox();
+    expect(searchBox).not.toBeNull();
+    expect(projectBox).not.toBeNull();
+    expect(searchBox!.x).toBeGreaterThanOrEqual(0);
+    expect(searchBox!.x + searchBox!.width).toBeLessThanOrEqual(width);
+    expect(projectBox!.x).toBeGreaterThanOrEqual(0);
+    expect(projectBox!.x + projectBox!.width).toBeLessThanOrEqual(width);
+  }
+
+  revokedSelectedId = options[134].id;
+  await search.fill('revalidate-saved-selection');
+  await expect(page.getByText('The saved project is no longer available to this account.')).toBeVisible();
+  await expect(project.locator(`option[value="${options[134].id}"]`)).toHaveText('Saved project is unavailable');
+});
 
 async function signIn(page: Page, account: TestAccount) {
   await page.goto('/login');

@@ -41,7 +41,8 @@ const readerRoles = new Set([
 
 type InventoryOptions = { items: InventoryItemRecord[]; locations: StorageLocationRecord[] };
 
-export function InventoryRegistrationPanel({ items, locations, refreshStock }: InventoryOptions & {
+export function InventoryRegistrationPanel({ items, locations, active = true, refreshStock }: InventoryOptions & {
+  active?: boolean;
   refreshStock: () => void;
 }) {
   const { user } = useAuth();
@@ -56,7 +57,7 @@ export function InventoryRegistrationPanel({ items, locations, refreshStock }: I
   const query = useQuery({
     queryKey: ['inventory-registrations', focusedId, offset],
     queryFn: () => listInventoryRegistrations({ registration_id: focusedId, offset, limit: pageSize }),
-    enabled: canRead
+    enabled: active && canRead
   });
 
   function refresh() {
@@ -95,6 +96,7 @@ export function InventoryRegistrationPanel({ items, locations, refreshStock }: I
           key={record.id}
           record={record}
           authorized={query.isSuccess}
+          active={active}
           onCorrection={() => { setCorrection(record); setFormOpen(true); }}
           refresh={refresh}
         />
@@ -311,9 +313,10 @@ function RegistrationForm({ items, locations, previous, onClose, onSuccess }: In
   );
 }
 
-function RegistrationDetails({ record, authorized, onCorrection, refresh }: {
+function RegistrationDetails({ record, authorized, active, onCorrection, refresh }: {
   record: InventoryRegistration;
   authorized: boolean;
+  active: boolean;
   onCorrection: () => void;
   refresh: () => void;
 }) {
@@ -335,12 +338,12 @@ function RegistrationDetails({ record, authorized, onCorrection, refresh }: {
   const history = useQuery({
     queryKey: ['inventory-registration-history', record.id, record.status],
     queryFn: () => listInventoryRegistrationHistory(record.id),
-    enabled: open
+    enabled: active && open
   });
   const files = useQuery({
     queryKey: ['inventory-registration-files', record.id],
     queryFn: () => listPhotos({ entityType: 'inventory_registration', entityId: record.id }),
-    enabled: open
+    enabled: active && open
   });
   const submit = useMutation({ mutationFn: () => submitInventoryRegistration(record), onSuccess: refresh });
   const decide = useMutation({

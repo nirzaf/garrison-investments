@@ -58,13 +58,13 @@ test('correction asset selector shows eligible assets and revalidates after cust
     const location = await locationResponse.json();
 
     const supervisorHeaders = await signIn(page, supervisor);
-    await page.goto('/materials');
+    await page.goto('/materials?view=registrations');
     await page.getByRole('button', { name: 'Register received items' }).click();
     await page.getByLabel('Registration project').selectOption(supervisor.projectId);
     await page.getByLabel('Receipt location').selectOption(location.id);
     await page.getByLabel('Item name', { exact: true }).fill(`Browser receipt ${director.projectCode}`);
     await page.getByLabel('Item description').fill('Counted equipment at the site stockroom');
-    await page.getByLabel('Category').selectOption('equipment');
+    await page.getByRole('combobox', { name: 'Category', exact: true }).selectOption('equipment');
     await page.getByLabel('Received quantity').fill('3');
     await page.getByLabel('Date received').fill('2026-10-01');
     await page.getByRole('button', { name: 'Save registration draft' }).click();
@@ -84,7 +84,7 @@ test('correction asset selector shows eligible assets and revalidates after cust
     await expect(record).toContainText('pending engineer');
 
     const engineerHeaders = await signIn(engineerPage, engineer);
-    await engineerPage.goto('/materials');
+    await engineerPage.goto('/materials?view=registrations');
     await engineerPage.locator('summary')
       .filter({ hasText: `Browser receipt ${director.projectCode}` }).click();
     await engineerPage.getByRole('button', { name: 'Confirm receipt', exact: true }).click();

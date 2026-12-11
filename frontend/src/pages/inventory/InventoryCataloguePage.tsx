@@ -157,6 +157,10 @@ export function InventoryCataloguePage() {
           item_type: fields.item_type
         };
         await createMutation.mutateAsync(payload);
+        // Keep the successful create visible even when it sorts beyond the current page.
+        setSearch(shared.name);
+        setActiveFilter('active');
+        setOffset(0);
         setNotice('Inventory item created.');
       }
       await refreshItems();

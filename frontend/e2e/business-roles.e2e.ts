@@ -383,7 +383,7 @@ test('site registration posts stock only after assigned engineer review and mate
     const location = await locationResponse.json();
 
     await signIn(page, supervisor);
-    await page.goto('/materials');
+    await page.goto('/materials?view=registrations');
     await page.getByRole('button', { name: 'Register received items' }).click();
     await page.getByLabel('Registration project').selectOption(supervisor.projectId);
     await page.getByLabel('Receipt location').selectOption(location.id);
@@ -435,7 +435,7 @@ test('site registration posts stock only after assigned engineer review and mate
     await expect(receiptPhoto).toContainText('operational evidence');
 
     await signIn(engineerPage, engineer);
-    await engineerPage.goto('/materials');
+    await engineerPage.goto('/materials?view=registrations');
     await engineerPage.locator('summary').filter({ hasText: `Browser receipt ${director.projectCode}` }).click();
     await expect(engineerPage.getByRole('button', { name: receiptName, exact: true })).toBeVisible();
     await engineerPage.getByRole('button', { name: 'Confirm receipt', exact: true }).click();
@@ -447,6 +447,7 @@ test('site registration posts stock only after assigned engineer review and mate
     });
     const [item] = await catalog.json();
     await page.reload();
+    await page.getByRole('button', { name: 'Requests', exact: true }).click();
     await page.getByLabel('Request project').selectOption(supervisor.projectId);
     await page.getByLabel('Source location').selectOption(location.id);
     await page.getByLabel('Item 1', { exact: true }).selectOption(item.id);
@@ -710,6 +711,7 @@ test('a Quantity Surveyor submits an active-project request from a shared store'
   }
   await signIn(page, qs);
   await page.getByRole('link', { name: 'Materials', exact: true }).click();
+  await page.getByRole('button', { name: 'Requests', exact: true }).click();
   const form = page.locator('form').filter({ hasText: 'Search eligible projects' });
   await form.getByLabel('Search eligible projects').fill(director.projectCode);
   await expect(
@@ -717,11 +719,13 @@ test('a Quantity Surveyor submits an active-project request from a shared store'
   ).toHaveCount(1);
   await form.getByLabel('Request project').selectOption(director.projectId);
   await form.getByLabel('Source location').selectOption(locationId);
+  await form.getByRole('searchbox', {
+    name: 'Search active consumable items by name, code or category'
+  }).fill(director.projectCode);
   await form.getByLabel('Item 1', { exact: true }).selectOption(itemId);
   await form.getByLabel('Quantity 1', { exact: true }).fill('2');
-  await form.getByLabel('Required delivery date').fill(
-    new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
-  );
+  const requiredDate = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  await form.getByLabel('Required delivery date').fill(requiredDate);
   await form.getByLabel('Purpose and work scope').fill('Confirm the required materials.');
   await form.getByLabel('Material description and specification').fill('Synthetic material specification');
   const response = page.waitForResponse((result) =>
@@ -730,9 +734,18 @@ test('a Quantity Surveyor submits an active-project request from a shared store'
   await form.getByRole('button', { name: 'Submit request', exact: true }).click();
   const submitted = await response;
   expect(submitted.status()).toBe(201);
-  expect(await submitted.json()).toMatchObject({
+  const createdRequest = await submitted.json();
+  expect(createdRequest).toMatchObject({
     project_id: director.projectId, status: 'pending_engineer', total_estimated_cost: null
   });
+  await page.getByRole('combobox', { name: 'Request stage' }).selectOption('awaiting_review');
+  await page.getByRole('searchbox', { name: 'Search requests' }).fill(director.projectCode);
+  await page.getByLabel('Required date from').fill(requiredDate);
+  await page.getByLabel('Required date to').fill(requiredDate);
+  await page.getByLabel('Sort requests').selectOption('required_date_asc');
+  await expect(page.getByText(createdRequest.request_number, { exact: false })).toBeVisible();
+  await expect(page.getByText('Showing 1–1 of 1 requests', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear request filters' }).click();
 
   await page.route('**/api/v1/inventory/locations', async (route) =>
     route.fulfill({ status: 200, json: [] })
@@ -756,7 +769,7 @@ test('a Quantity Surveyor submits an active-project request from a shared store'
     'No active source location is available for this project. Material requests need an active project or shared location. Ask an inventory manager to add one.'
   )).toBeVisible();
   await expect(reloadedForm.getByText(
-    'No active catalogue items are available. A request needs an active inventory item. Ask an inventory catalogue manager or inventory manager to add or activate one.'
+    'No active consumable item is available for a material request. Ask an inventory catalogue manager or inventory manager to add or activate one.'
   )).toBeVisible();
   await expect(reloadedForm.getByRole('link', { name: 'Open inventory setup' })).toHaveCount(0);
   await expect(reloadedForm.getByRole('link', { name: 'Open item catalogue' })).toHaveCount(0);
@@ -802,6 +815,7 @@ test('a Quantity Surveyor submits an active-project request from a shared store'
     );
     await signIn(managerPage, director);
     await managerPage.getByRole('link', { name: 'Materials', exact: true }).click();
+    await managerPage.getByRole('button', { name: 'Requests', exact: true }).click();
     const managerForm = managerPage.locator('form').filter({ hasText: 'Search eligible projects' });
     await expect(managerForm.getByRole('link', { name: 'Review projects' })).toHaveAttribute(
       'href', '/projects'
@@ -948,6 +962,99 @@ test('administrative_executive sees aggregate dashboard and read-only documents'
   } finally {
     await context.close();
   }
+});
+
+test('finance invoice discovery filters by source fields and exports exact current-page amounts', async ({
+  page
+}) => {
+  const director = seedAccount('managing_director');
+  const projectId = '11111111-1111-4111-8111-111111111111';
+  const supplierId = '22222222-2222-4222-8222-222222222222';
+  const invoiceId = '33333333-3333-4333-8333-333333333333';
+  const invoiceListRequests: URL[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/v1/finance/invoices' && request.method() === 'GET') {
+      invoiceListRequests.push(url);
+    }
+  });
+  await page.route('**/api/v1/finance/invoices*', (route) => route.fulfill({
+    status: 200,
+    json: {
+      items: [{
+        id: invoiceId,
+        invoice_number: 'INV-2026-009',
+        project_id: projectId,
+        supplier_id: supplierId,
+        supplier_name: '=Synthetic Supplier',
+        project_name: 'Synthetic Finance Project',
+        invoice_date: '2026-12-10',
+        due_date: '2027-01-10',
+        amount: '1.20',
+        tax_amount: '0.12',
+        total_amount: '1.32',
+        status: 'approved',
+        payment_status: 'partial',
+        attachment_key: null,
+        created_by: null,
+        approved_by: null,
+        approved_at: null,
+        notes: null,
+        revision: 1,
+        payments: [],
+        paid_total: '0.42',
+        outstanding_amount: '0.90',
+        allowed_actions: []
+      }],
+      total: 1
+    }
+  }));
+  await page.route('**/api/v1/finance/supplier-options*', (route) => route.fulfill({
+    status: 200,
+    json: { items: [{ id: supplierId, name: '=Synthetic Supplier' }], total: 1 }
+  }));
+  await page.route('**/api/v1/projects*', (route) => route.fulfill({
+    status: 200,
+    json: { items: [{ id: projectId, name: 'Synthetic Finance Project' }], total: 1 }
+  }));
+
+  await signIn(page, director);
+  await page.goto('/finance');
+  await expect(page.getByRole('heading', { name: 'Invoices and payments' })).toBeVisible();
+  await expect(page.getByText('INV-2026-009', { exact: true })).toBeVisible();
+  await expect(page.getByText('Invoice lifecycle status')).toBeVisible();
+  await expect(page.getByLabel('Payment status', { exact: true })).toBeVisible();
+  await page.getByLabel('Invoice lifecycle status').selectOption('approved');
+  await page.getByLabel('Payment status', { exact: true }).selectOption('partial');
+  await page.getByLabel('Invoice date from').fill('2026-12-01');
+  await page.getByLabel('Invoice date to').fill('2026-12-31');
+  await page.getByLabel('Sort invoices').selectOption('invoice_date_asc');
+  await page.getByLabel('Search invoice number').fill('INV-2026-009');
+  const supplierSearch = page.getByLabel('Search supplier filter options');
+  await supplierSearch.fill('Synthetic Supplier');
+  await page.getByLabel('Supplier filter', { exact: true }).selectOption(supplierId);
+
+  await expect.poll(() => invoiceListRequests.some((url) =>
+    url.searchParams.get('search') === 'INV-2026-009' &&
+    url.searchParams.get('supplier_id') === supplierId &&
+    url.searchParams.get('status') === 'approved' &&
+    url.searchParams.get('payment_status') === 'partial' &&
+    url.searchParams.get('invoice_date_from') === '2026-12-01' &&
+    url.searchParams.get('invoice_date_to') === '2026-12-31' &&
+    url.searchParams.get('sort') === 'invoice_date_asc' &&
+    url.searchParams.get('offset') === '0'
+  )).toBe(true);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export current page (CSV)' }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('garrisons-invoices-current-page.csv');
+  const csv = readFileSync((await download.path())!, 'utf8');
+  expect(csv).toContain('"Invoice status","Payment status"');
+  expect(csv).toContain('"\'=Synthetic Supplier"');
+  expect(csv).toContain('"1.32","0.42","0.90"');
 });
 
 test('HR Manager creates a draft in the workspace and it persists across reload', async ({
@@ -1285,18 +1392,18 @@ test('employees can open their own published payslip in My HR', async ({
       ],
       { cwd: BACKEND_DIR, encoding: 'utf8' }
     ).trim();
-    const { runId } = JSON.parse(seedOutput.slice(seedOutput.lastIndexOf('\n') + 1)) as {
-      runId: string;
-    };
+    const { runId, periodStart, periodEnd } = JSON.parse(
+      seedOutput.slice(seedOutput.lastIndexOf('\n') + 1)
+    ) as { runId: string; periodStart: string; periodEnd: string };
     expect(runId).toBeTruthy();
     await ownerPage.reload();
     await ownerPage.getByText('My payslips', { exact: true }).click();
     await ownerPage
-      .getByRole('button', { name: 'Open payslip for 2025-01-01 to 2025-01-31' })
+      .getByRole('button', { name: `Open payslip for ${periodStart} to ${periodEnd}` })
       .click();
     const slip = ownerPage
       .getByRole('article')
-      .filter({ hasText: 'Payslip for 2025-01-01 to 2025-01-31' });
+      .filter({ hasText: `Payslip for ${periodStart} to ${periodEnd}` });
     await expect(slip.getByText('LKR 100.05', { exact: true })).toBeVisible();
     await expect(slip.getByText('LKR 10.01', { exact: true })).toBeVisible();
     await expect(slip.getByText('LKR 90.04', { exact: true })).toBeVisible();
@@ -4941,10 +5048,46 @@ test('payroll operators lock a reviewed snapshot and publish its employee paysli
 
     await page.reload();
     await openPayroll(page);
+    const existingPeriodsResponse = await request.get('/api/v1/hr/payroll/periods', {
+      headers: makerHeaders
+    });
+    expect(existingPeriodsResponse.status()).toBe(200);
+    const existingPeriods = (await existingPeriodsResponse.json() as {
+      items: { period_start: string; period_end: string }[]
+    }).items;
+    const clockResponse = await request.get('/api/v1/auth/business-clock', { headers: makerHeaders });
+    expect(clockResponse.status()).toBe(200);
+    const businessDate = (await clockResponse.json() as { business_date: string }).business_date;
+    const [businessYear, businessMonth] = businessDate.split('-').map(Number);
+    const firstMonthIndex = 2025 * 12 + 5;
+    const latestClosedMonthIndex = businessYear * 12 + businessMonth - 2;
+    const monthCount = latestClosedMonthIndex - firstMonthIndex + 1;
+    expect(monthCount).toBeGreaterThan(0);
+    const monthOffset = Number.parseInt(employeeId.replace(/-/g, '').slice(0, 8), 16) % monthCount;
+    let periodStart = '';
+    let periodEnd = '';
+    let payDate = '';
+    for (let step = 0; step < monthCount; step += 1) {
+      const monthIndex = firstMonthIndex + ((monthOffset + step) % monthCount);
+      const year = Math.floor(monthIndex / 12);
+      const month = monthIndex % 12;
+      const start = new Date(Date.UTC(year, month, 1));
+      const end = new Date(Date.UTC(year, month + 1, 0));
+      const startDate = start.toISOString().slice(0, 10);
+      const endDate = end.toISOString().slice(0, 10);
+      if (existingPeriods.some((period) =>
+        startDate <= period.period_end && endDate >= period.period_start
+      )) continue;
+      periodStart = startDate;
+      periodEnd = endDate;
+      payDate = new Date(end.getTime() + 86_400_000).toISOString().slice(0, 10);
+      break;
+    }
+    expect(periodStart).not.toBe('');
     await preparing.getByLabel('Period code').fill(periodCode);
-    await preparing.getByLabel('Period start').fill('2025-06-01');
-    await preparing.getByLabel('Period end').fill('2025-06-30');
-    await preparing.getByLabel('Pay date').fill('2025-07-02');
+    await preparing.getByLabel('Period start').fill(periodStart);
+    await preparing.getByLabel('Period end').fill(periodEnd);
+    await preparing.getByLabel('Pay date').fill(payDate);
     await preparing.getByRole('button', { name: 'Open payroll period' }).click();
     await expect(preparing.getByText('Payroll period opened.', { exact: true })).toBeVisible();
     await preparing.getByRole('combobox', { name: 'Approved payroll policy' }).selectOption(policyId);
@@ -4993,6 +5136,14 @@ test('payroll operators lock a reviewed snapshot and publish its employee paysli
     await expect(time.getByText(/missing locked timesheet/)).toBeVisible();
 
     const timeDir = mkdtempSync(join(tmpdir(), 'garrison-payroll-time-'));
+    const monthStart = new Date(`${periodStart}T00:00:00.000Z`);
+    const firstMondayOffset = (8 - monthStart.getUTCDay()) % 7;
+    const timesheetStart = new Date(monthStart.getTime() + firstMondayOffset * 86_400_000);
+    const timesheetEnd = new Date(timesheetStart.getTime() + 4 * 86_400_000);
+    const overtimeDate = new Date(timesheetStart.getTime() + 86_400_000)
+      .toISOString().slice(0, 10);
+    const timesheetStartDate = timesheetStart.toISOString().slice(0, 10);
+    const timesheetEndDate = timesheetEnd.toISOString().slice(0, 10);
     try {
       const privateFile = join(timeDir, 'time.json');
       function runTimeCommand(token: string, args: string[], input: Record<string, unknown>) {
@@ -5019,7 +5170,7 @@ test('payroll operators lock a reviewed snapshot and publish its employee paysli
       }
 
       const sourceOvertime = runTimeCommand(makerSession.accessToken, ['overtime', 'create'], {
-        employee_id: employeeId, work_date: '2025-06-03', requested_hours: '2.50',
+        employee_id: employeeId, work_date: overtimeDate, requested_hours: '2.50',
         reason: 'Synthetic payroll source'
       });
       expect(sourceOvertime.status).toBe('submitted');
@@ -5029,7 +5180,7 @@ test('payroll operators lock a reviewed snapshot and publish its employee paysli
       );
       expect(approvedOvertime.status).toBe('approved');
       const sourceSheet = runTimeCommand(makerSession.accessToken, ['timesheets', 'create'], {
-        employee_id: employeeId, period_start: '2025-06-02', period_end: '2025-06-06',
+        employee_id: employeeId, period_start: timesheetStartDate, period_end: timesheetEndDate,
         regular_hours: '40.00', overtime_hours: '2.50', submit: true
       });
       expect(sourceSheet.status).toBe('submitted');
@@ -5080,9 +5231,11 @@ test('payroll operators lock a reviewed snapshot and publish its employee paysli
     expect((await request.post(calculatePath, {
       headers: makerHeaders, data: { employee_ids: [employeeId] }
     })).status()).toBe(409);
+    const laterOvertimeDate = new Date(monthStart.getTime() + 12 * 86_400_000)
+      .toISOString().slice(0, 10);
     const laterOvertime = await request.post('/api/v1/hr/overtime', {
       headers: makerHeaders,
-      data: { employee_id: employeeId, work_date: '2025-06-12', requested_hours: '1.00', reason: 'Synthetic later change' }
+      data: { employee_id: employeeId, work_date: laterOvertimeDate, requested_hours: '1.00', reason: 'Synthetic later change' }
     });
     expect(laterOvertime.status()).toBe(201);
     const laterOvertimeId = (await laterOvertime.json()).id as string;
@@ -5262,7 +5415,7 @@ test('payroll operators lock a reviewed snapshot and publish its employee paysli
     await employeePage.getByRole('navigation', { name: 'HR self-service sections' })
       .getByRole('button', { name: 'Documents', exact: true }).click();
     await employeePage.getByText('My payslips', { exact: true }).click();
-    await employeePage.getByRole('button', { name: 'Open payslip for 2025-06-01 to 2025-06-30' }).click();
+    await employeePage.getByRole('button', { name: `Open payslip for ${periodStart} to ${periodEnd}` }).click();
     await expect(employeePage.getByText('LKR 90.04', { exact: true })).toBeVisible();
   } finally {
     await Promise.all(contexts.map((context) => context.close()));

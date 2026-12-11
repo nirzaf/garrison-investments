@@ -378,6 +378,12 @@ print(json.dumps(asyncio.run(seed())))
   await expect(profile.getByText(/Self-approval prohibited/i)).toBeVisible();
   const desktop = page.viewportSize()!;
   await page.setViewportSize({ width: 320, height: 820 });
+  await profile.getByRole('searchbox', { name: 'Search projects by code or name' })
+    .fill(fixture.projectCode);
+  await profile.getByRole('button', { name: 'Search projects' }).click();
+  await expect(
+    profile.getByRole('status').filter({ hasText: '2 project options shown.' })
+  ).toBeVisible();
   const projectPicker = profile.getByRole('combobox', { name: 'Select project to diagnose' });
   await expect(projectPicker.locator('option').filter({ hasText: fixture.projectCode })).toHaveCount(1);
   const right = await projectPicker.evaluate((picker) => picker.getBoundingClientRect().right);

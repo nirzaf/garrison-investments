@@ -35,19 +35,28 @@ from app.utils.time import utc_now
 router = APIRouter(prefix="/reports", tags=["Daily Reports"])
 
 
-@router.get("/project-options", response_model=ProjectOptionListResponse)
+@router.get(
+    "/project-options", response_model=ProjectOptionListResponse, response_model_exclude_none=True
+)
 async def list_report_project_options(
     current_user: CurrentUser,
     session: DbSession,
     search: Annotated[str | None, Query(max_length=100)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     offset: Annotated[int, Query(ge=0)] = 0,
+    selected_id: Annotated[UUID | None, Query()] = None,
 ) -> ProjectOptionListResponse:
-    projects, total = await ProjectService(session).list_report_project_options(
+    service = ProjectService(session)
+    projects, total = await service.list_report_project_options(
         current_user, search=search, limit=limit, offset=offset
     )
+    selected = (
+        await service.get_report_project_option(selected_id, current_user)
+        if selected_id is not None else None
+    )
     return ProjectOptionListResponse(
-        items=[ProjectOption.model_validate(project) for project in projects], total=total
+        items=[ProjectOption.model_validate(project) for project in projects], total=total,
+        selected=selected,
     )
 
 

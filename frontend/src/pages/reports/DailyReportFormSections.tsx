@@ -6,14 +6,17 @@ import {
   memo,
   useId,
   useState,
-  type ReactNode,
   type RefObject
 } from 'react';
-import type { ProjectOption } from '../../api/projects';
 import type { DailyReportPayload } from '../../api/reports';
 import { extraValue, type ReportExtraField } from './dailyReportForm';
-import { visibleProjectOptions } from './projectOptionSearch';
 import { MaterialNameInput } from './MaterialNameInput';
+import {
+  ProjectOptionPicker,
+  type ProjectPickerPageState,
+  type ProjectPickerSelectionState
+} from '../../components/shared/ProjectOptionPicker';
+import type { ProjectOption } from '../../api/projects';
 
 const noWarnings: Record<number, string> = {};
 
@@ -448,27 +451,21 @@ export const ReportResourceRows = memo(function ReportResourceRows({
 
 export const ReportMetadata = memo(function ReportMetadata({
   form,
-  projects,
-  projectSearch,
-  projectSearchTerm = '',
-  minReportDate,
   late = false,
   projectInputRef,
   errors,
   onChange,
-  onExtraChange
+  onExtraChange,
+  onProjectSelectionState,
+  onProjectPageState
 }: {
   form: DailyReportPayload;
-  projects: ProjectOption[];
-  /** Search above the project list; shown when the page passes one. */
-  projectSearch?: ReactNode;
-  projectSearchTerm?: string;
-  /** Earliest date the picker offers. */
-  minReportDate?: string;
   /** True when the report date is before today, so the late reason field shows. */
   late?: boolean;
   projectInputRef?: RefObject<HTMLSelectElement | null>;
   errors: Record<string, string>;
+  onProjectSelectionState?: (option: ProjectOption | null, state: ProjectPickerSelectionState) => void;
+  onProjectPageState?: (state: ProjectPickerPageState, total: number) => void;
   onChange: (
     field: 'project_id' | 'report_date' | 'work_location' | 'progress_percentage' | 'late_reason',
     value: string
@@ -478,28 +475,19 @@ export const ReportMetadata = memo(function ReportMetadata({
   return (
     <section className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">
       <div className="grid gap-4 md:grid-cols-2">
-        {projectSearch}
-        <Field label="Project" error={errors.project_id}>
-          <select
-            ref={projectInputRef}
-            className="form-field"
-            onChange={(event) => onChange('project_id', event.target.value)}
-            value={form.project_id}
-          >
-            <option value="">Select project</option>
-            {visibleProjectOptions(projects, projectSearchTerm, form.project_id).map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.code} - {project.name}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <ProjectOptionPicker
+          selectedId={form.project_id}
+          onChange={(projectId) => onChange('project_id', projectId)}
+          onSelectionState={onProjectSelectionState}
+          onPageState={onProjectPageState}
+          error={errors.project_id}
+          selectRef={projectInputRef}
+        />
         <Field label="Report date" error={errors.report_date}>
           <input
             className="form-field"
             onChange={(event) => onChange('report_date', event.target.value)}
             type="date"
-            min={minReportDate}
             value={form.report_date}
           />
         </Field>

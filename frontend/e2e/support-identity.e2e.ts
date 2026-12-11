@@ -244,7 +244,7 @@ print(json.dumps({
 });
 
 test('synthetic custodians review grants, enroll two passkeys and close a case in Chrome', async ({ browser }) => {
-  const [maker, reviewer, target, pendingOperator, caseUser, caseProject, projectUser] = JSON.parse(execFileSync(
+  const [maker, reviewer, target, pendingOperator, caseUser, caseProject, projectUser, projectUserName] = JSON.parse(execFileSync(
     env.BROWSER_TEST_PYTHON ?? 'python',
     ['-c', `
 from tests.browser_fixtures import configure
@@ -284,6 +284,7 @@ async def seed():
             )).decode(),
         })
     pending, subject, project, project_user = uuid4(), uuid4(), uuid4(), uuid4()
+    project_user_name = f"Synthetic Project Manager {project_user.hex[:8]}"
     address = f"employee-{subject.hex}@example.com"
     recovery_settings = Settings(support_recovery_key=SecretStr(
         os.environ["BROWSER_TEST_SUPPORT_RECOVERY_KEY"]))
@@ -291,7 +292,7 @@ async def seed():
         session.add(Project(id=project, name="Private synthetic project", code=project.hex[:12],
             scope_of_work="Private synthetic scope", target_end_date=date(2030, 1, 1)))
         session.add(User(id=project_user, email=f"project-{project_user.hex}@example.com",
-            full_name="Synthetic Project Manager", role=ROLE_GROUP_PROJECT_MANAGER))
+            full_name=project_user_name, role=ROLE_GROUP_PROJECT_MANAGER))
         await session.flush()
         session.add(ProjectMember(project_id=project, user_id=project_user))
         session.add(SupportOperatorGrant(operator_id=UUID(fixtures[0]["operator"]), capability="cases.manage"))
@@ -309,12 +310,12 @@ async def seed():
             id=pending, display_label="Synthetic pending", status="pending", grant_epoch=1,
         ))
         await session.commit()
-    fixtures.extend([str(pending), str(subject), str(project), str(project_user)])
+    fixtures.extend([str(pending), str(subject), str(project), str(project_user), project_user_name])
     return fixtures
 print(json.dumps(asyncio.run(seed())))
 `],
     { cwd: backend, encoding: 'utf8' }
-  )) as [OperatorFixture, OperatorFixture, OperatorFixture, string, string, string, string];
+  )) as [OperatorFixture, OperatorFixture, OperatorFixture, string, string, string, string, string];
   const [requestPage, reviewPage, targetPage, firstDevice, secondDevice] = await Promise.all([
     browser.newPage(), browser.newPage(), browser.newPage(), browser.newPage(), browser.newPage()
   ]);
@@ -708,7 +709,7 @@ print(asyncio.run(seed()))
     }
     await openWorkspace(targetPage, 'People & Access');
     const people = targetPage.getByRole('region', { name: 'People and access directory' });
-    await people.getByLabel('Search accounts').fill('Synthetic Project Manager');
+    await people.getByLabel('Search accounts').fill(projectUserName);
     await people.getByRole('button', { name: 'Search directory' }).click();
     await people.getByRole('button', { name: 'Open User 360' }).first().click();
     await targetPage.getByRole('button', { name: 'View as User', exact: true }).click();

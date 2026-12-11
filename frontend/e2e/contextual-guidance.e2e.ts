@@ -325,7 +325,7 @@ test('dismissal is per view and owner, synchronizes tabs and leaves the offline 
     'Choose an eligible project'
   );
 
-  await page.goto('/materials');
+  await page.goto('/materials?view=requests');
   await expect(page.getByRole('button', { name: 'Dismiss tip' })).toBeVisible();
   await page.getByRole('button', { name: 'Account menu', exact: true }).click();
   page.once('dialog', (dialog) => void dialog.accept());

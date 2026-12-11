@@ -1,6 +1,6 @@
 import { apiClient } from './client';
 import { fetchKnownProtectedContent, verifyFileRecordId } from './fileUrls';
-import type { components } from './schema';
+import type { components, paths } from './schema';
 
 export type InvoiceRecord = components['schemas']['InvoiceResponse'];
 export type InvoiceListResponse = components['schemas']['InvoiceListResponse'];
@@ -10,13 +10,11 @@ export type PaymentCreatePayload = components['schemas']['PaymentCreateRequest']
 export type InvoiceAttachmentUrl = components['schemas']['InvoiceAttachmentUrlResponse'];
 export type InvoiceSupplierOptions = components['schemas']['InvoiceSupplierOptionsResponse'];
 export type BudgetSummary = components['schemas']['BudgetSummaryResponse'];
+export type InvoiceListFilters = NonNullable<
+  paths['/api/v1/finance/invoices']['get']['parameters']['query']
+>;
 
-export async function listInvoices(params?: {
-  project_id?: string;
-  status?: string;
-  limit?: number;
-  offset?: number;
-}) {
+export async function listInvoices(params?: InvoiceListFilters) {
   const { data } = await apiClient.get<InvoiceListResponse>('/finance/invoices', { params });
   return data;
 }

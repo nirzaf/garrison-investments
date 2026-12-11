@@ -34,6 +34,104 @@ async function signIn(page: Page, account: Account) {
   return { Authorization: `Bearer ${access_token}` };
 }
 
+test('material request item picker searches active consumables and retains its selection', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const options = Array.from({ length: 135 }, (_, index) => ({
+    id: randomUUID(),
+    name: `Synthetic consumable ${String(index + 1).padStart(3, '0')}`,
+    item_code: `MAT-${String(index + 1).padStart(4, '0')}`,
+    category: 'Synthetic materials',
+    item_type: 'consumable',
+    unit: 'Nos',
+    minimum_stock: '0.000',
+    reorder_level: '0.000',
+    unit_cost: null,
+    supplier_id: null,
+    is_active: true
+  }));
+  await page.route('**/api/v1/inventory/items**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('active') !== 'true' || url.searchParams.get('item_type') !== 'consumable') {
+      return route.continue();
+    }
+    const search = (url.searchParams.get('search') ?? '').toLowerCase();
+    const matches = options.filter((item) =>
+      `${item.name} ${item.item_code} ${item.category}`.toLowerCase().includes(search)
+    );
+    const limit = Number(url.searchParams.get('limit') ?? 30);
+    const offset = Number(url.searchParams.get('offset') ?? 0);
+    await route.fulfill({
+      status: 200,
+      headers: { 'x-total-count': String(matches.length) },
+      contentType: 'application/json',
+      body: JSON.stringify(matches.slice(offset, offset + limit))
+    });
+  });
+  await signIn(page, seed('managing_director'));
+  await page.goto('/materials?view=requests');
+
+  const search = page.getByLabel('Search active consumable items by name, code or category', { exact: true });
+  const itemSelect = page.getByRole('combobox', { name: 'Item 1', exact: true });
+  await expect(page.getByText('Showing 1–30 of 135 active consumable items')).toBeVisible();
+  for (const range of ['31–60', '61–90', '91–120', '121–135']) {
+    await page.getByRole('button', { name: 'Next items', exact: true }).click();
+    await expect(page.getByText(`Showing ${range} of 135 active consumable items`)).toBeVisible();
+  }
+  await expect(itemSelect.locator('option')).toHaveCount(16);
+
+  for (const code of ['MAT-0001', 'MAT-0068', 'MAT-0135']) {
+    await search.fill(code);
+    const option = options.find((candidate) => candidate.item_code === code)!;
+    await expect(itemSelect.locator(`option[value="${option.id}"]`)).toContainText(option.name);
+    await itemSelect.selectOption(option.id);
+  }
+  await search.fill('no-matching-material');
+  await expect(page.getByText('No active consumable item matches “no-matching-material”.')).toBeVisible();
+  await expect(itemSelect).toHaveValue(options[134].id);
+  await expect(itemSelect.locator(`option[value="${options[134].id}"]`)).toContainText('Synthetic consumable 135');
+
+  for (const width of [320, 375, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(search).toBeVisible();
+    await expect(itemSelect).toBeVisible();
+    const searchBox = await search.boundingBox();
+    const itemBox = await itemSelect.boundingBox();
+    expect(searchBox).not.toBeNull();
+    expect(itemBox).not.toBeNull();
+    expect(searchBox!.x).toBeGreaterThanOrEqual(0);
+    expect(searchBox!.x + searchBox!.width).toBeLessThanOrEqual(width);
+    expect(itemBox!.x).toBeGreaterThanOrEqual(0);
+    expect(itemBox!.x + itemBox!.width).toBeLessThanOrEqual(width);
+  }
+});
+
+test('requests section skips unrelated inventory reads and preserves its option search when switching views', async ({ page }) => {
+  const observed: URL[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/api/v1/inventory/')) observed.push(url);
+  });
+  await signIn(page, seed('managing_director'));
+  await page.goto('/materials?view=requests');
+  await expect(page.getByRole('heading', { name: 'Request lifecycle' })).toBeVisible();
+  await expect.poll(() => observed.some((url) => url.pathname === '/api/v1/inventory/requests')).toBe(true);
+  await page.getByLabel('Search active consumable items by name, code or category', { exact: true })
+    .fill('remember this search');
+
+  expect(observed.some((url) => url.pathname === '/api/v1/inventory/low-stock')).toBe(false);
+  expect(observed.some((url) => url.pathname === '/api/v1/inventory/assets')).toBe(false);
+  expect(observed.some((url) => url.pathname === '/api/v1/inventory/movements')).toBe(false);
+  expect(observed.some((url) => url.pathname === '/api/v1/inventory/items' &&
+    url.searchParams.get('active') !== 'true')).toBe(false);
+
+  await page.getByRole('button', { name: 'Stock', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Inventory items' })).toBeVisible();
+  await page.getByRole('button', { name: 'Requests', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Request lifecycle' })).toBeVisible();
+  await expect(page.getByLabel('Search active consumable items by name, code or category', { exact: true }))
+    .toHaveValue('remember this search');
+});
+
 test('inventory creation retains rejected and unconfirmed data and keeps touch targets reachable', async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const headers = await signIn(page, seed('managing_director'));
@@ -81,16 +179,19 @@ test('inventory creation retains rejected and unconfirmed data and keeps touch t
   const rows: { code: string }[] = await locations.json();
   expect(rows.filter((row) => row.code === interrupted)).toHaveLength(1);
 
+  await page.getByRole('button', { name: 'Requests', exact: true }).click();
   const addLine = page.getByRole('button', { name: 'Add line', exact: true });
   await addLine.click();
-  for (const control of [
-    addLine, page.getByRole('button', { name: 'Remove line 2', exact: true }),
-    page.getByRole('button', { name: 'Record movement', exact: true })
-  ]) {
+  for (const control of [addLine, page.getByRole('button', { name: 'Remove line 2', exact: true })]) {
     const box = await control.boundingBox();
     expect(box?.height).toBeGreaterThanOrEqual(44);
     expect(box?.width).toBeGreaterThanOrEqual(44);
   }
+  await page.getByRole('button', { name: 'Movements', exact: true }).click();
+  const recordMovement = page.getByRole('button', { name: 'Record movement', exact: true });
+  const movementBox = await recordMovement.boundingBox();
+  expect(movementBox?.height).toBeGreaterThanOrEqual(44);
+  expect(movementBox?.width).toBeGreaterThanOrEqual(44);
 });
 
 test('selecting new stock items cancels both obsolete stock reads', async ({ page, request }) => {
@@ -253,6 +354,7 @@ test('a Managing Director transfers a tagged asset and preserves reserved stock'
 
   await page.goto('/materials');
   await page.getByRole('textbox', { name: 'Search inventory' }).fill(mark);
+  await page.getByRole('button', { name: 'Movements', exact: true }).click();
   const form = page.getByRole('form', { name: 'Record stock movement' });
   const type = form.getByRole('combobox', { name: 'Movement type' });
   const selected = form.getByRole('combobox', { name: 'Movement item' });
@@ -301,7 +403,9 @@ test('a Managing Director transfers a tagged asset and preserves reserved stock'
     category: 'Electrical', unit: 'Nos', supplier_id: supplierId
   });
   await page.reload();
+  await page.getByRole('button', { name: 'Stock', exact: true }).click();
   await page.getByRole('textbox', { name: 'Search inventory' }).fill(consumable.name);
+  await page.getByRole('button', { name: 'Movements', exact: true }).click();
   await expect(selected.getByRole('option', { name: consumable.name, exact: true })).toHaveCount(1);
   for (const [movement, amount] of [['return', '2.125'], ['adjustment', '-0.125']]) {
     await type.selectOption(movement);
