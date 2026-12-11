@@ -1964,6 +1964,7 @@ async def test_report_material_picker_and_check_flag_lines_before_approval(
         assert options.status_code == 200, options.text
         assert options.headers["Cache-Control"] == "private, no-store"
         [option] = options.json()["items"]
+        assert set(option) == {"id", "item_code", "name", "unit", "available_quantity"}
         assert option["id"] == stock["item_id"]
         assert option["unit"] == "m2"
         assert option["available_quantity"] in ("20", "20.000", 20)
@@ -1991,12 +1992,33 @@ async def test_report_material_picker_and_check_flag_lines_before_approval(
             {"field": "material_consumption[2]", "message": "insufficient_project_stock"},
         ]
 
-        outsider = await client.get(
-            "/api/v1/reports/material-options",
-            params={"project_id": setup["project_id"]},
-            headers={"Authorization": f"Bearer {setup['supervisor_token']}"},
-        )
-        assert outsider.status_code in (403, 404)
+        foreign_manager = await login_for_token(client, *await create_user("mep_project_manager"))
+        for token, status, code in (
+            (setup["supervisor_token"], 403, "DAILY_REPORT_ENGINEER_REQUIRED"),
+            (foreign_manager, 404, "PROJECT_NOT_FOUND"),
+        ):
+            headers = {"Authorization": f"Bearer {token}"}
+            denied_options = await client.get(
+                "/api/v1/reports/material-options",
+                params={"project_id": setup["project_id"]},
+                headers=headers,
+            )
+            denied_check = await client.post(
+                "/api/v1/reports/material-check",
+                json={
+                    "project_id": setup["project_id"],
+                    "lines": [{"material_name": stock["item_code"], "unit": "m2", "quantity": "5"}],
+                },
+                headers=headers,
+            )
+            for denied in (denied_options, denied_check):
+                assert denied.status_code == status
+                assert denied.json()["error_code"] == code
+                assert stock["item_name"] not in denied.text
+
+        unchanged = await client.get(options.request.url, headers=engineer)
+        assert unchanged.status_code == 200
+        assert unchanged.json() == options.json()
 
 
 async def test_past_dated_report_needs_a_late_reason_and_keeps_it(
