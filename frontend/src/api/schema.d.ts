@@ -6243,6 +6243,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/material-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Report Materials
+         * @description Read-only: tells the author which consumption lines approval would refuse today.
+         */
+        post: operations["check_report_materials_api_v1_reports_material_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/material-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Report Material Options */
+        get: operations["list_report_material_options_api_v1_reports_material_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/project-options": {
         parameters: {
             query?: never;
@@ -10244,6 +10281,8 @@ export interface components {
             };
             /** Inspection Status */
             inspection_status: string;
+            /** Late Reason */
+            late_reason?: string | null;
             /** Manpower Entries */
             manpower_entries?: components["schemas"]["ReportManpowerInput"][];
             /** Manpower Total */
@@ -10350,6 +10389,8 @@ export interface components {
             id: string;
             /** Inspection Status */
             inspection_status: string;
+            /** Late Reason */
+            late_reason?: string | null;
             /** Manpower Entries */
             manpower_entries: components["schemas"]["ReportManpowerResponse"][];
             /** Manpower Total */
@@ -10415,6 +10456,8 @@ export interface components {
             };
             /** Inspection Status */
             inspection_status: string;
+            /** Late Reason */
+            late_reason?: string | null;
             /** Manpower Entries */
             manpower_entries?: components["schemas"]["ReportManpowerInput"][];
             /** Manpower Total */
@@ -10462,6 +10505,16 @@ export interface components {
         DashboardSummaryResponse: {
             /** Active Projects */
             active_projects: number;
+            /**
+             * Approvals Overdue
+             * @description Open approvals in the actor's inbox past their due time.
+             */
+            approvals_overdue?: number | null;
+            /**
+             * Approvals Waiting
+             * @description Open approvals in the actor's inbox. Null when the actor cannot approve.
+             */
+            approvals_waiting?: number | null;
             /** Approved Reports */
             approved_reports: number;
             /** Pending Documents */
@@ -10470,6 +10523,11 @@ export interface components {
             pending_reports: number;
             /** Recent Activity */
             recent_activity: string[];
+            /**
+             * Recent Activity Items
+             * @description The same recent reports as recent_activity, with a record id to link to.
+             */
+            recent_activity_items?: components["schemas"]["RecentActivityItem"][];
             site_operations?: components["schemas"]["SiteOperationsSummary"] | null;
             /** Unread Notifications */
             unread_notifications: number;
@@ -14801,15 +14859,21 @@ export interface components {
             notes: string | null;
             /** Previous Id */
             previous_id?: string | null;
+            /** Project Code */
+            project_code?: string | null;
             /**
              * Project Id
              * Format: uuid
              */
             project_id: string;
+            /** Project Name */
+            project_name?: string | null;
             /** Request Number */
             request_number: string;
             /** Requester Id */
             requester_id: string | null;
+            /** Required Date */
+            required_date?: string | null;
             /** Revision */
             revision: number;
             /** Status */
@@ -14818,6 +14882,8 @@ export interface components {
             submission_revision?: number | null;
             /** Total Estimated Cost */
             total_estimated_cost: string | null;
+            /** Urgency */
+            urgency?: string | null;
             /** Valuation Status */
             valuation_status?: ("complete" | "incomplete") | null;
         };
@@ -18036,6 +18102,32 @@ export interface components {
              */
             status: "pending" | "accepted" | "rejected";
         };
+        /** RecentActivityItem */
+        RecentActivityItem: {
+            /** Actor Name */
+            actor_name?: string | null;
+            /**
+             * Entity Id
+             * Format: uuid
+             */
+            entity_id: string;
+            /**
+             * Entity Type
+             * @constant
+             */
+            entity_type: "daily_report";
+            /** Label */
+            label: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Project Name */
+            project_name?: string | null;
+            /** Status */
+            status: string;
+        };
         /** RecoveryCatalog */
         RecoveryCatalog: {
             /**
@@ -18634,6 +18726,33 @@ export interface components {
             /** Trade */
             trade: string;
         };
+        /** ReportMaterialCheckLine */
+        ReportMaterialCheckLine: {
+            /** Material Name */
+            material_name: string;
+            /** Quantity */
+            quantity: number | string;
+            /** Unit */
+            unit: string;
+        };
+        /** ReportMaterialCheckRequest */
+        ReportMaterialCheckRequest: {
+            /** Lines */
+            lines: components["schemas"]["ReportMaterialCheckLine"][];
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+        };
+        /**
+         * ReportMaterialCheckResponse
+         * @description Problems approval would raise today. Empty means every line matches stock now.
+         */
+        ReportMaterialCheckResponse: {
+            /** Problems */
+            problems: components["schemas"]["ReportMaterialProblem"][];
+        };
         /** ReportMaterialConsumptionInput */
         ReportMaterialConsumptionInput: {
             /** Boq Item Id */
@@ -18664,6 +18783,37 @@ export interface components {
             remarks?: string | null;
             /** Unit */
             unit: string;
+        };
+        /**
+         * ReportMaterialOption
+         * @description A consumable item stocked at the report's project, for picking a consumption line.
+         */
+        ReportMaterialOption: {
+            /** Available Quantity */
+            available_quantity: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Item Code */
+            item_code: string | null;
+            /** Name */
+            name: string;
+            /** Unit */
+            unit: string;
+        };
+        /** ReportMaterialOptionListResponse */
+        ReportMaterialOptionListResponse: {
+            /** Items */
+            items: components["schemas"]["ReportMaterialOption"][];
+        };
+        /** ReportMaterialProblem */
+        ReportMaterialProblem: {
+            /** Field */
+            field: string;
+            /** Message */
+            message: string;
         };
         /** RequestAccountRecoveryCommand */
         RequestAccountRecoveryCommand: {
@@ -23523,6 +23673,8 @@ export interface operations {
                 status_group?: string;
                 limit?: number;
                 offset?: number;
+                /** @description Only approvals past their due time. */
+                overdue?: boolean;
             };
             header?: never;
             path?: never;
@@ -35478,7 +35630,10 @@ export interface operations {
     };
     list_import_batches_api_v1_imports_batches_get: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -36671,8 +36826,10 @@ export interface operations {
                 request_id?: string | null;
                 limit?: number | null;
                 offset?: number;
+                /** @description Request number, project code or project name. */
                 search?: string | null;
                 project_id?: string | null;
+                status_group?: ("open" | "closed") | null;
                 status?: ("requested" | "draft" | "pending_engineer" | "pending_gpm" | "pending_operations" | "pending_md" | "approved" | "returned" | "rejected" | "reserved" | "partially_reserved" | "partially_issued" | "issued" | "cancelled") | null;
                 stage?: ("drafts" | "awaiting_review" | "returned" | "approved" | "partially_fulfilled" | "completed") | null;
                 urgency?: ("routine" | "urgent" | "critical") | null;
@@ -37308,6 +37465,10 @@ export interface operations {
             query?: {
                 limit?: number;
                 offset?: number;
+                /** @description Only notifications not yet read. */
+                unread?: boolean;
+                /** @description Approvals, reports, inventory, HR (every hr type), or everything else. */
+                category?: ("approval" | "report" | "inventory" | "hr" | "other") | null;
             };
             header?: never;
             path?: never;
@@ -39138,6 +39299,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DailyReportResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    check_report_materials_api_v1_reports_material_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportMaterialCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportMaterialCheckResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    list_report_material_options_api_v1_reports_material_options_get: {
+        parameters: {
+            query: {
+                project_id: string;
+                search?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportMaterialOptionListResponse"];
                 };
             };
             /** @description Invalid request */

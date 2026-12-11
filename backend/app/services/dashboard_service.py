@@ -25,9 +25,10 @@ from app.schemas.dashboard import (
     BirthdayItem,
     BirthdayPageResponse,
     DashboardSummaryResponse,
+    RecentActivityItem,
     SiteOperationsSummary,
 )
-from app.services.approval_service import MATERIAL_STAGE_STATES
+from app.services.approval_service import MATERIAL_STAGE_STATES, ApprovalService
 from app.services.authorization import accessible_project_ids
 from app.services.evidence_classification import (
     FINANCIAL,
@@ -38,10 +39,12 @@ from app.services.evidence_classification import (
 from app.utils.permissions import (
     PERMISSION_DASHBOARD_COMPANY,
     PERMISSION_FINANCIAL_VIEW,
+    PERMISSION_REPORTS_APPROVE,
     PERMISSION_REPORTS_VIEW,
     PROJECT_OPERATIONAL_MANAGER_ROLES,
     has_permission,
 )
+from app.utils.security import utc_now
 from app.utils.time import business_today
 
 ACTIVE_EMPLOYMENT_STATUSES = ("active", "on_probation", "on_leave", "notice_period")
@@ -62,18 +65,22 @@ class DashboardService:
         # Company dashboard grants apply to operational totals, not document visibility.
         pending_documents = await self._count_documents(assigned_projects, actor)
         unread_notifications = await self._count_notifications(actor)
-        recent_activity = (
+        recent_items = (
             await self._recent_activity(assigned_projects)
             if has_permission(actor, PERMISSION_REPORTS_VIEW)
             else []
         )
+        approvals_waiting, approvals_overdue = await self._approval_counts(actor)
         return DashboardSummaryResponse(
             active_projects=active_projects,
             pending_reports=pending_reports,
             approved_reports=approved_reports,
             pending_documents=pending_documents,
             unread_notifications=unread_notifications,
-            recent_activity=recent_activity,
+            recent_activity=[f"{item.label}: {item.status}" for item in recent_items],
+            recent_activity_items=recent_items,
+            approvals_waiting=approvals_waiting,
+            approvals_overdue=approvals_overdue,
             site_operations=(
                 await self._site_operations(project_ids)
                 if actor.role in PROJECT_OPERATIONAL_MANAGER_ROLES
@@ -414,15 +421,74 @@ class DashboardService:
     async def _count_notifications(self, actor: User) -> int:
         return await NotificationRepository(self.session).unread_count(actor)
 
-    async def _recent_activity(self, project_ids: list[UUID] | None) -> list[str]:
-        query = select(DailyReport.report_number, DailyReport.status).where(
-            DailyReport.deleted_at.is_(None)
+    async def _approval_counts(self, actor: User) -> tuple[int | None, int | None]:
+        """Open and overdue items in the actor's own approvals inbox, or nulls for non-approvers."""
+        if not has_permission(actor, PERMISSION_REPORTS_APPROVE):
+            return None, None
+        service = ApprovalService(self.session)
+        _, waiting = await service.list_for_user(
+            actor=actor, box="inbox", status=None, limit=1, offset=0, status_group="open"
+        )
+        _, overdue = await service.list_for_user(
+            actor=actor,
+            box="inbox",
+            status=None,
+            limit=1,
+            offset=0,
+            status_group="open",
+            due_before=utc_now(),
+        )
+        return waiting, overdue
+
+    async def _recent_activity(self, project_ids: list[UUID] | None) -> list[RecentActivityItem]:
+        engineer = aliased(User)
+        approver = aliased(User)
+        query = (
+            select(
+                DailyReport.id,
+                DailyReport.report_number,
+                DailyReport.status,
+                DailyReport.updated_at,
+                Project.name,
+                engineer.full_name,
+                approver.full_name,
+            )
+            .join(Project, Project.id == DailyReport.project_id)
+            .outerjoin(engineer, engineer.id == DailyReport.engineer_id)
+            .outerjoin(approver, approver.id == DailyReport.approved_by)
+            .where(DailyReport.deleted_at.is_(None))
         )
         if project_ids is not None:
             if not project_ids:
                 return []
             query = query.where(DailyReport.project_id.in_(project_ids))
         result = await self.session.execute(
-            query.order_by(DailyReport.created_at.desc(), DailyReport.id.desc()).limit(5)
+            query.order_by(DailyReport.updated_at.desc(), DailyReport.id.desc()).limit(5)
         )
-        return [f"{number or 'Draft report'}: {status}" for number, status in result.all()]
+        return [
+            RecentActivityItem(
+                entity_type="daily_report",
+                entity_id=report_id,
+                label=number or "Draft report",
+                status=status,
+                project_name=project_name,
+                # Name who acted last only where the record says so.
+                actor_name=(
+                    approver_name
+                    if status == "approved"
+                    else engineer_name
+                    if status in {"draft", "submitted"}
+                    else None
+                ),
+                occurred_at=updated_at,
+            )
+            for (
+                report_id,
+                number,
+                status,
+                updated_at,
+                project_name,
+                engineer_name,
+                approver_name,
+            ) in result.all()
+        ]

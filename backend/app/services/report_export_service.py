@@ -75,6 +75,7 @@ class ReportPdfData:
     materials: tuple[tuple[str, str, str, str], ...]
     project_name: str | None = None
     project_code: str | None = None
+    late_reason: str | None = None
 
 
 def report_pdf_data(report: DailyReport) -> ReportPdfData:
@@ -99,6 +100,7 @@ def report_pdf_data(report: DailyReport) -> ReportPdfData:
         wir_status=report.wir_status,
         inspection_status=report.inspection_status,
         delay_notes=report.delay_notes or "-",
+        late_reason=report.late_reason,
         manpower=tuple(
             (entry.trade, str(entry.count), str(entry.overtime_hours))
             for entry in report.manpower_entries
@@ -144,6 +146,7 @@ def report_document_spec(data: ReportPdfData, template: str) -> PdfDocumentSpec:
                 ("Safety Incidents", data.safety_incidents), ("Safety Notes", data.safety_notes),
                 ("WIR Number", data.wir_number), ("WIR Status", data.wir_status),
                 ("Inspection Status", data.inspection_status), ("Delay Notes", data.delay_notes),
+                *((("Late Submission Reason", data.late_reason),) if data.late_reason else ()),
             ), "Safety And Inspections", (1, 3)),
             PdfTable(("Trade", "Count", "Overtime"), data.manpower, "Manpower", (3, 1, 1)),
             PdfTable(("Equipment", "Qty", "Hours", "Remarks"), data.equipment, "Equipment"),

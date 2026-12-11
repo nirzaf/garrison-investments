@@ -1308,11 +1308,14 @@ test('CE-02 real celebration cards preserve summary and paginate on desktop and 
     const summaryResponse = await request.get('/api/v1/dashboard/summary', { headers });
     expect(summaryResponse.status()).toBe(200);
     const summary = (await summaryResponse.json()) as DashboardSummary;
-    const counts = {
+    // Waiting and overdue lead for approvers; everything else sits under Site status.
+    const counts: Record<string, number> = {
+      ...(summary.approvals_waiting != null
+        ? { 'Waiting on you': summary.approvals_waiting, Overdue: summary.approvals_overdue ?? 0 }
+        : {}),
       'Active projects': summary.active_projects,
-      'Pending reports': summary.pending_reports,
-      'Approved reports': summary.approved_reports,
-      'Pending documents': summary.pending_documents,
+      'Reports awaiting approval': summary.pending_reports,
+      'Documents awaiting approval': summary.pending_documents,
       'Unread alerts': summary.unread_notifications,
       'Confirmed site updates': summary.site_operations!.confirmed_progress,
       'Site updates awaiting review': summary.site_operations!.progress_awaiting_review,
@@ -1320,8 +1323,7 @@ test('CE-02 real celebration cards preserve summary and paginate on desktop and 
         summary.site_operations!.material_requests_awaiting_review,
       'Registrations awaiting engineer review':
         summary.site_operations!.registrations_awaiting_review,
-      'Confirmed inventory registrations': summary.site_operations!.confirmed_registrations,
-      'Confirmed site workers present today': summary.site_operations!.confirmed_present_today
+      'Site workers confirmed present today': summary.site_operations!.confirmed_present_today
     };
 
     for (const viewport of [
@@ -1389,6 +1391,8 @@ test('CE-02 real celebration cards preserve summary and paginate on desktop and 
         expect(bounds!.x).toBeGreaterThanOrEqual(0);
         expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width);
       }
+      const siteStatus = page.locator('details[data-testid="site-status"]');
+      if ((await siteStatus.getAttribute('open')) === null) await siteStatus.locator('summary').click();
       for (const [label, count] of Object.entries(counts)) {
         await expect(
           page

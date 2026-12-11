@@ -17,6 +17,9 @@ import {
 } from '../../api/imports';
 import { formatApiError, formatStoredApiError } from '../../api/errors';
 import { StatusBadge } from '../../components/shared/StatusBadge';
+import { Pagination } from '../../components/shared/Pagination';
+
+const BATCH_PAGE_SIZE = 25;
 
 function batchStatusTone(status: string): 'success' | 'warning' | 'danger' {
   if (status === 'completed') return 'success';
@@ -45,9 +48,10 @@ export function ImportPage() {
   const [busy, setBusy] = useState(false);
   const submissionKey = useRef<string>(null);
   const failedImportIssues = result?.status === 'failed' ? importSummaryIssues(result.summary) : [];
+  const [batchOffset, setBatchOffset] = useState(0);
   const batches = useQuery({
-    queryKey: ['import-batches'],
-    queryFn: () => listImportBatches()
+    queryKey: ['import-batches', batchOffset],
+    queryFn: () => listImportBatches({ limit: BATCH_PAGE_SIZE, offset: batchOffset })
   });
 
   useEffect(() => {
@@ -349,6 +353,10 @@ export function ImportPage() {
           <p className="px-4 py-6 text-sm text-theme-text-muted">
             {batches.isLoading ? 'Loading import batches.' : 'No import batches found.'}
           </p>
+        )}
+        {(batches.data?.total ?? 0) > BATCH_PAGE_SIZE && (
+          <Pagination label="Import history pages" offset={batchOffset} limit={BATCH_PAGE_SIZE}
+            total={batches.data?.total ?? 0} pending={batches.isFetching} onOffsetChange={setBatchOffset} />
         )}
       </div>
     </section>

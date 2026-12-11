@@ -52,6 +52,7 @@ class DailyReportCreateRequest(BaseModel):
     wir_status: str = Field(min_length=1, max_length=50)
     inspection_status: str = Field(min_length=1, max_length=50)
     delay_notes: str | None = None
+    late_reason: str | None = Field(default=None, max_length=1000)
     next_day_plan: str = Field(min_length=1)
     supervisor_update_ids: list[UUID] = Field(default_factory=list)
     photo_refs: list[ReportFileRef] = Field(default_factory=list)
@@ -130,6 +131,7 @@ class DailyReportResponse(BaseModel):
     wir_status: str
     inspection_status: str
     delay_notes: str | None
+    late_reason: str | None = None
     next_day_plan: str
     supervisor_update_ids: list[str]
     photo_refs: list[dict[str, Any]]
@@ -152,3 +154,39 @@ class DailyReportResponse(BaseModel):
 class DailyReportListResponse(BaseModel):
     items: list[DailyReportResponse]
     total: int
+
+
+class ReportMaterialOption(BaseModel):
+    """A consumable item stocked at the report's project, for picking a consumption line."""
+
+    id: UUID
+    item_code: str | None
+    name: str
+    unit: str
+    available_quantity: Decimal
+
+
+class ReportMaterialOptionListResponse(BaseModel):
+    items: list[ReportMaterialOption]
+
+
+class ReportMaterialCheckLine(BaseModel):
+    material_name: str = Field(min_length=1, max_length=160)
+    unit: str = Field(min_length=1, max_length=30)
+    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+
+
+class ReportMaterialCheckRequest(BaseModel):
+    project_id: UUID
+    lines: list[ReportMaterialCheckLine] = Field(max_length=100)
+
+
+class ReportMaterialProblem(BaseModel):
+    field: str
+    message: str
+
+
+class ReportMaterialCheckResponse(BaseModel):
+    """Problems approval would raise today. Empty means every line matches stock now."""
+
+    problems: list[ReportMaterialProblem]

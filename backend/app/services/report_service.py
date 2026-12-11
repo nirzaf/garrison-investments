@@ -1,3 +1,4 @@
+from datetime import date
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -50,6 +51,7 @@ DAILY_REPORT_READ_ROLES = {
     role for role, permissions in ROLE_PERMISSIONS.items() if PERMISSION_REPORTS_VIEW in permissions
 }
 IDEMPOTENCY_ROUTE = "reports.create"
+LATE_REASON_MIN = 10
 
 
 class ReportService:
@@ -166,7 +168,7 @@ class ReportService:
                         error_code="REPORT_CREATE_KEY_CONFLICT",
                     )
                 return existing
-        self._validate_report_date(payload.report_date, actor)
+        self._validate_report_date(payload.report_date, payload.late_reason)
         project = await self._ensure_project_member(payload.project_id, actor)
         report = DailyReport(
             engineer_id=actor.id,
@@ -250,7 +252,7 @@ class ReportService:
             )
         # The report date was accepted when the official number was assigned.
         if not report.report_number or payload.report_date != report.report_date:
-            self._validate_report_date(payload.report_date, actor)
+            self._validate_report_date(payload.report_date, payload.late_reason)
         if payload.project_id != report.project_id:
             await self._ensure_project_member(payload.project_id, actor)
         bound_ids = await self.supervisor_updates.bound_ids(report.id)
@@ -289,7 +291,7 @@ class ReportService:
                 error_code="DAILY_REPORT_LOCKED",
             )
         if not report.report_number:
-            self._validate_report_date(report.report_date, actor)
+            self._validate_report_date(report.report_date, report.late_reason)
         project = await self._ensure_project_member(report.project_id, actor)
         await self._verify_supervisor_updates(report, actor)
         if not report.report_number:
@@ -778,12 +780,14 @@ class ReportService:
                 error_code="DAILY_REPORT_ENGINEER_REQUIRED",
             )
 
-    def _validate_report_date(self, report_date, actor: User) -> None:
-        if report_date < business_today():
+    def _validate_report_date(self, report_date: date, late_reason: str | None) -> None:
+        # A report for an earlier day is accepted when the engineer says why it is late.
+        if report_date < business_today() and len((late_reason or "").strip()) < LATE_REASON_MIN:
             raise AppException(
-                "Past-dated daily reports are not supported.",
+                f"Give a reason of at least {LATE_REASON_MIN} characters for a report dated "
+                "before today.",
                 status_code=422,
-                error_code="DAILY_REPORT_PAST_DATE_UNSUPPORTED",
+                error_code="DAILY_REPORT_LATE_REASON_REQUIRED",
             )
 
     def _report_values(self, payload: DailyReportCreateRequest | DailyReportUpdateRequest) -> dict:
@@ -795,6 +799,9 @@ class ReportService:
                 "expected_revision",
             }
         )
+        reason = (payload.late_reason or "").strip()
+        # Only a past-dated report keeps a reason, so a corrected date clears it.
+        values["late_reason"] = (reason or None) if payload.report_date < business_today() else None
         values["supervisor_update_ids"] = [
             str(update_id) for update_id in payload.supervisor_update_ids
         ]

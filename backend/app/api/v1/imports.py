@@ -3,9 +3,9 @@ from io import StringIO
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Header, UploadFile
+from fastapi import APIRouter, Depends, File, Header, Query, UploadFile
 from fastapi.responses import JSONResponse, Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.api.dependencies import DbSession, require_permission
 from app.models.import_batch import ImportBatch
@@ -70,11 +70,22 @@ async def get_batch_status(
 async def list_import_batches(
     current_user: CanManageImports,
     session: DbSession,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ImportBatchListResponse:
     query = select(ImportBatch).where(ImportBatch.deleted_at.is_(None))
     if current_user.role not in COMPANY_RESOURCE_ROLES:
         query = query.where(ImportBatch.created_by == current_user.id)
-    batches = (await session.scalars(query.order_by(ImportBatch.created_at.desc()).limit(25))).all()
+    total = await session.scalar(
+        select(func.count()).select_from(query.with_only_columns(ImportBatch.id).subquery())
+    )
+    batches = (
+        await session.scalars(
+            query.order_by(ImportBatch.created_at.desc(), ImportBatch.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+    ).all()
     return ImportBatchListResponse(
         items=[
             ImportRunResponse(
@@ -88,7 +99,7 @@ async def list_import_batches(
             )
             for batch in batches
         ],
-        total=len(batches),
+        total=int(total or 0),
     )
 
 

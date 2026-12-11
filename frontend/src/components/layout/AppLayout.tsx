@@ -15,6 +15,9 @@ import { isAxiosError } from 'axios';
 import { useQuery } from '@tanstack/react-query';
 import { getBrowserSession } from '../../api/browserSession';
 import { getUnreadCount, notificationQueryKey } from '../../api/notifications';
+import { listApprovals } from '../../api/approvals';
+import { listDailyReports } from '../../api/reports';
+import { readSidebarCollapsed, writeSidebarCollapsed } from './sidebarPreference';
 import { useAuth } from '../../context/useAuth';
 import { ErrorBoundary } from '../shared/ErrorBoundary';
 import { FeedbackButton } from '../shared/FeedbackButton';
@@ -29,7 +32,7 @@ import { DataState } from '../shared/DataState';
 export function AppLayout() {
   const { isAuthenticated, isLoading, logout, sessionEndReason, user } = useAuth();
   const [sidebarLocation, setSidebarLocation] = useState<string>();
-  const [collapsedFor, setCollapsedFor] = useState<string>();
+  const [collapsedChoice, setCollapsedChoice] = useState<Record<string, boolean>>({});
   const accountButton = useRef<HTMLButtonElement>(null);
   const accountMenu = useRef<HTMLDivElement>(null);
   const accountMenuId = useId();
@@ -41,7 +44,12 @@ export function AppLayout() {
   const sidebarKey = `${identity}:${location.key}`;
   const isSidebarOpen = sidebarLocation === sidebarKey;
   const isUserMenuOpen = accountMenuLocation === sidebarKey;
-  const collapsed = Boolean(user && collapsedFor === identity);
+  const collapsed = Boolean(user && (collapsedChoice[user.id] ?? readSidebarCollapsed(user.id)));
+  const toggleCollapsed = () => {
+    if (!user) return;
+    writeSidebarCollapsed(user.id, !collapsed);
+    setCollapsedChoice((current) => ({ ...current, [user.id]: !collapsed }));
+  };
   const showSidebar = () => setSidebarLocation(sidebarKey);
   const closeSidebar = () => setSidebarLocation(undefined);
 
@@ -92,6 +100,24 @@ export function AppLayout() {
     enabled: isAuthenticated && Boolean(user?.id) && user?.role !== 'inventory_catalogue_manager',
     refetchInterval: 60_000
   });
+  const canApprove = Boolean(user?.permissions?.includes('reports:approve'));
+  const waiting = useQuery({
+    queryKey: ['approvals-waiting', identity],
+    queryFn: async ({ signal }) => {
+      const [inbox, reports] = await Promise.all([
+        listApprovals({ box: 'inbox', status_group: 'open', limit: 1 }),
+        listDailyReports({ status: 'submitted', limit: 1 }, signal)
+      ]);
+      return inbox.total + reports.total;
+    },
+    enabled: isAuthenticated && canApprove,
+    refetchInterval: 60_000,
+    retry: false
+  });
+  const navCounts = useMemo(
+    () => (canApprove && waiting.data ? { approvals: waiting.data } : undefined),
+    [canApprove, waiting.data]
+  );
   const denied = isAxiosError(unread.error) && [401, 403].includes(unread.error.response?.status ?? 0);
   const unreadCount = denied ? undefined : unread.data;
   const staleUnread = unreadCount !== undefined && (unread.isError || unread.fetchStatus === 'paused');
@@ -127,14 +153,14 @@ export function AppLayout() {
         <ShellBrand collapsed={collapsed} home={portalHome} />
         <button type="button" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           aria-expanded={!collapsed} className="mx-3 mt-2 grid size-11 place-items-center rounded-lg hover:bg-theme-card-elevated"
-          onClick={() => setCollapsedFor(collapsed ? undefined : identity)}>
+          onClick={toggleCollapsed}>
           {collapsed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}
         </button>
-        <SidebarNav key={identity} items={visibleNavItems} collapsed={collapsed} />
+        <SidebarNav key={identity} items={visibleNavItems} collapsed={collapsed} counts={navCounts} />
       </aside>
 
       <Drawer key={sidebarKey} open={isSidebarOpen} title="Navigation" onClose={closeSidebar}>
-        <div data-help-avoid=""><SidebarNav items={visibleNavItems} onNavigate={closeSidebar} /></div>
+        <div data-help-avoid=""><SidebarNav items={visibleNavItems} onNavigate={closeSidebar} counts={navCounts} /></div>
         {user?.permissions?.includes('reports:submit') && (
           <div className="help-drawer-info mt-2 flex items-center justify-between gap-2 border-t border-theme-border pt-1 text-sm text-theme-text-secondary">
             <span>Offline access</span>
@@ -303,7 +329,9 @@ function ShellBrand({ collapsed, home }: { collapsed: boolean; home: string }) {
   );
 }
 
-function SidebarNav({ items, collapsed, onNavigate }: { items: NavItem[]; collapsed?: boolean; onNavigate?: () => void }) {
+function SidebarNav({ items, collapsed, onNavigate, counts }: {
+  items: NavItem[]; collapsed?: boolean; onNavigate?: () => void; counts?: Record<string, number>;
+}) {
   const { pathname } = useLocation();
   const activeGroup = resolveScreen(pathname).group;
   const [hidden, setHidden] = useState<Record<string, string>>({});
@@ -311,14 +339,22 @@ function SidebarNav({ items, collapsed, onNavigate }: { items: NavItem[]; collap
   const itemLink = (item: NavItem) => {
     const Icon = item.icon;
     const active = pathname === item.to || (item.id === 'hr-workforce' && pathname === '/hr/employees');
+    const count = counts?.[item.id] ?? 0;
+    const countText = count > 99 ? '99+' : String(count);
     return (
       <Link key={item.id} to={item.to} onClick={onNavigate}
-        aria-current={active ? 'page' : undefined} title={collapsed ? item.label : undefined}
+        aria-current={active ? 'page' : undefined}
+        title={collapsed ? (count ? `${item.label}, ${countText} waiting` : item.label) : undefined}
         className={`flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium md:min-h-10 ${active
           ? 'bg-theme-nav-active text-theme-nav-active-text'
           : 'text-theme-text-secondary hover:bg-theme-card-elevated'}`}>
         <Icon className="size-5 shrink-0" aria-hidden="true" />
         <span className={collapsed ? 'sr-only' : undefined}>{item.label}</span>
+        {count > 0 && (
+          <span className={collapsed ? 'sr-only' : 'ml-auto rounded-full bg-[var(--status-warning-bg)] px-2 text-xs font-semibold text-[var(--status-warning-text)]'}>
+            {countText}<span className="sr-only"> waiting</span>
+          </span>
+        )}
       </Link>
     );
   };

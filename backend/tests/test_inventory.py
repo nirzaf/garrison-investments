@@ -2087,3 +2087,92 @@ async def test_material_director_stage_sequence(
             assert corrected.json()["status"] == "pending_engineer"
             assert corrected.json()["submission_revision"] == 2
             await approve_material_stage(client, tokens[1], request_id, 1, revision=2)
+
+
+async def test_material_request_register_filters_by_project_status_urgency_and_number() -> None:
+    await skip_if_database_unavailable()
+    director, director_password = await create_user("operations_director")
+    engineer, _ = await create_user("mep_project_manager")
+    manager, _ = await create_user("group_project_manager")
+    surveyor, surveyor_password = await create_user("quantity_surveyor")
+    first_project = await create_project(manager, engineer)
+    second_project = await create_project(manager, engineer)
+    item = InventoryItem(
+        name="Register filter item", item_code=f"RF-{uuid4().hex[:8]}",
+        category="Materials", item_type="consumable", unit="Nos", unit_cost=Decimal("1.00"),
+    )
+    async with AsyncSessionLocal() as session:
+        session.add_all([
+            ProjectMember(project_id=first_project.id, user_id=surveyor.id),
+            ProjectMember(project_id=second_project.id, user_id=surveyor.id),
+        ])
+        session.add(item)
+        await session.commit()
+    async with create_test_client() as client:
+        director_headers = {
+            "Authorization": f"Bearer {await login_for_token(client, director, director_password)}"
+        }
+        headers = {
+            "Authorization": f"Bearer {await login_for_token(client, surveyor, surveyor_password)}"
+        }
+        location = await client.post(
+            "/api/v1/inventory/locations",
+            json={
+                "name": "Register filter store", "code": f"RF-{uuid4().hex[:8]}",
+                "location_type": "warehouse",
+            },
+            headers=director_headers,
+        )
+        assert location.status_code == 201, location.text
+
+        async def submit(project: Project, urgency: str) -> dict:
+            response = await client.post(
+                "/api/v1/inventory/requests",
+                json={
+                    "project_id": str(project.id),
+                    "from_location_id": location.json()["id"],
+                    "requirements": {**material_requirements(), "urgency": urgency},
+                    "lines": [{"item_id": str(item.id), "quantity": "1"}],
+                },
+                headers=headers,
+            )
+            assert response.status_code == 201, response.text
+            return response.json()
+
+        routine = await submit(first_project, "routine")
+        critical = await submit(second_project, "critical")
+        cancelled = await client.post(
+            f"/api/v1/inventory/requests/{critical['id']}/cancel", headers=director_headers
+        )
+        assert cancelled.status_code == 200, cancelled.text
+
+        async def ids(**params: str) -> set[str]:
+            response = await client.get(
+                "/api/v1/inventory/requests", params={"limit": "200", **params}, headers=headers
+            )
+            assert response.status_code == 200, response.text
+            assert response.headers["X-Total-Count"] == str(len(response.json()))
+            return {row["id"] for row in response.json()} & {routine["id"], critical["id"]}
+
+        assert await ids(project_id=str(first_project.id)) == {routine["id"]}
+        assert await ids(status_group="open") == {routine["id"]}
+        assert await ids(status_group="closed") == {critical["id"]}
+        assert await ids(status="cancelled") == {critical["id"]}
+        assert await ids(urgency="critical") == {critical["id"]}
+        assert await ids(search=routine["request_number"].lower()) == {routine["id"]}
+        assert await ids(search=second_project.code) == {critical["id"]}
+        assert await ids(search="%") == set()
+
+        listed = await client.get(
+            "/api/v1/inventory/requests", params={"request_id": routine["id"]}, headers=headers
+        )
+        row = listed.json()[0]
+        assert row["project_code"] == first_project.code
+        assert row["project_name"] == first_project.name
+        assert row["urgency"] == "routine"
+        assert row["required_date"] == date.today().isoformat()
+
+        invalid = await client.get(
+            "/api/v1/inventory/requests", params={"urgency": "someday"}, headers=headers
+        )
+        assert invalid.status_code == 422

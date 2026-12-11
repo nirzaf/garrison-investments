@@ -16,6 +16,7 @@ export async function listApprovals(
     status_group?: 'open' | 'all';
     limit?: number;
     offset?: number;
+    overdue?: boolean;
   } = {}
 ) {
   const { data } = await apiClient.get<ApprovalListResponse>('/approvals', { params });

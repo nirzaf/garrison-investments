@@ -2287,6 +2287,15 @@
           "get_db"
         ]
       },
+      "GET /api/v1/reports/material-options": {
+        "handler": "app.api.v1.reports.list_report_material_options",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db"
+        ]
+      },
       "GET /api/v1/reports/project-options": {
         "handler": "app.api.v1.reports.list_report_project_options",
         "dependencies": [
@@ -4831,6 +4840,15 @@
           "get_db"
         ]
       },
+      "POST /api/v1/reports/material-check": {
+        "handler": "app.api.v1.reports.check_report_materials",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db"
+        ]
+      },
       "POST /api/v1/reports/{report_id}/approve": {
         "handler": "app.api.v1.reports.approve_report",
         "dependencies": [
@@ -5607,6 +5625,7 @@
       "GET /api/v1/quotations/{quotation_id}/preview/content",
       "GET /api/v1/quotations/{quotation_id}/record-summary.pdf",
       "GET /api/v1/reports",
+      "GET /api/v1/reports/material-options",
       "GET /api/v1/reports/project-options",
       "GET /api/v1/reports/project-options/{project_id}",
       "GET /api/v1/reports/{report_id}",
@@ -5877,6 +5896,7 @@
       "POST /api/v1/quotations/{quotation_id}/pdf/generate",
       "POST /api/v1/quotations/{quotation_id}/pdf/preview",
       "POST /api/v1/reports",
+      "POST /api/v1/reports/material-check",
       "POST /api/v1/reports/{report_id}/approve",
       "POST /api/v1/reports/{report_id}/override",
       "POST /api/v1/reports/{report_id}/reject",
@@ -8564,6 +8584,49 @@
           201,
           409
         ]
+      }
+    },
+    {
+      "id": "RBAC-DAILY-REPORT-MATERIAL-PREFLIGHT",
+      "operations": [
+        "GET /api/v1/reports/material-options",
+        "POST /api/v1/reports/material-check"
+      ],
+      "actor": "Assigned Quantity Surveyor, assigned site supervisor and unassigned MEP Project Manager",
+      "scope": "Active project with a stocked consumable in its site store",
+      "state": "Before report creation or approval",
+      "policy": "ROLES_AND_PERMISSIONS.md: official daily report authoring and project scope",
+      "expected": "Author sees project stock without costs and checks consumption. Supervisor lacks authoring rights. The project is concealed from the unassigned manager.",
+      "test": "tests/test_daily_reports.py::test_report_material_picker_and_check_flag_lines_before_approval",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "GET /api/v1/reports/material-options": [
+          200,
+          403,
+          404
+        ],
+        "POST /api/v1/reports/material-check": [
+          200,
+          403,
+          404
+        ]
+      },
+      "scenario": {
+        "class": "record_allowed",
+        "revision": "Read-only preflight before a report revision exists",
+        "effects": "Available project stock stays unchanged after valid, invalid and denied checks.",
+        "error_codes": {
+          "GET /api/v1/reports/material-options": {
+            "403": "DAILY_REPORT_ENGINEER_REQUIRED",
+            "404": "PROJECT_NOT_FOUND"
+          },
+          "POST /api/v1/reports/material-check": {
+            "403": "DAILY_REPORT_ENGINEER_REQUIRED",
+            "404": "PROJECT_NOT_FOUND"
+          }
+        },
+        "disposition": "executed_pass"
       }
     },
     {

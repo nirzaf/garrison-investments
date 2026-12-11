@@ -10,12 +10,15 @@ import {
 } from 'react';
 import type { DailyReportPayload } from '../../api/reports';
 import { extraValue, type ReportExtraField } from './dailyReportForm';
+import { MaterialNameInput } from './MaterialNameInput';
 import {
   ProjectOptionPicker,
   type ProjectPickerPageState,
   type ProjectPickerSelectionState
 } from '../../components/shared/ProjectOptionPicker';
 import type { ProjectOption } from '../../api/projects';
+
+const noWarnings: Record<number, string> = {};
 
 export function SectionHeader({ title }: { title: string }) {
   return <h3 className="mb-3 text-base font-semibold text-theme-text-primary">{title}</h3>;
@@ -185,6 +188,8 @@ export const ReportResourceRows = memo(function ReportResourceRows({
   materials,
   manpowerError,
   fieldErrors = {},
+  projectId = '',
+  materialWarnings = noWarnings,
   onRowsChange
 }: {
   manpower: ResourceRows['manpower_entries'];
@@ -192,8 +197,13 @@ export const ReportResourceRows = memo(function ReportResourceRows({
   materials: ResourceRows['material_consumption'];
   manpowerError?: string;
   fieldErrors?: Record<string, string>;
+  /** Project whose stock the material picker suggests from. */
+  projectId?: string;
+  /** Advice per material row from the stock check; it never blocks saving. */
+  materialWarnings?: Record<number, string>;
   onRowsChange: OnResourceRowsChange;
 }) {
+  const warningPrefix = useId();
   const rows = {
     manpower_entries: manpower,
     equipment_entries: equipment,
@@ -361,16 +371,27 @@ export const ReportResourceRows = memo(function ReportResourceRows({
           <>
             <Field label="Material" context={context}
               error={fieldErrors[`material_consumption.${index}.material_name`]}>
-              <input
-                className="form-field"
-                onChange={(event) =>
+              <MaterialNameInput
+                projectId={projectId}
+                value={entry.material_name}
+                warningId={materialWarnings[index] ? `${warningPrefix}-${index}` : undefined}
+                onType={(value) =>
+                  updateRow('material_consumption', index, { ...entry, material_name: value })
+                }
+                onPick={(option) =>
                   updateRow('material_consumption', index, {
                     ...entry,
-                    material_name: event.target.value
+                    material_name: option.item_code ?? option.name,
+                    unit: option.unit
                   })
                 }
-                value={entry.material_name}
               />
+              {materialWarnings[index] && (
+                <span id={`${warningPrefix}-${index}`}
+                  className="mt-1 block text-sm text-theme-status-warning-text">
+                  {materialWarnings[index]}
+                </span>
+              )}
             </Field>
             <Field label="Unit" context={context}
               error={fieldErrors[`material_consumption.${index}.unit`]}>
@@ -430,6 +451,7 @@ export const ReportResourceRows = memo(function ReportResourceRows({
 
 export const ReportMetadata = memo(function ReportMetadata({
   form,
+  late = false,
   projectInputRef,
   errors,
   onChange,
@@ -438,12 +460,14 @@ export const ReportMetadata = memo(function ReportMetadata({
   onProjectPageState
 }: {
   form: DailyReportPayload;
+  /** True when the report date is before today, so the late reason field shows. */
+  late?: boolean;
   projectInputRef?: RefObject<HTMLSelectElement | null>;
   errors: Record<string, string>;
   onProjectSelectionState?: (option: ProjectOption | null, state: ProjectPickerSelectionState) => void;
   onProjectPageState?: (state: ProjectPickerPageState, total: number) => void;
   onChange: (
-    field: 'project_id' | 'report_date' | 'work_location' | 'progress_percentage',
+    field: 'project_id' | 'report_date' | 'work_location' | 'progress_percentage' | 'late_reason',
     value: string
   ) => void;
   onExtraChange: (field: ReportExtraField, value: string) => void;
@@ -467,6 +491,22 @@ export const ReportMetadata = memo(function ReportMetadata({
             value={form.report_date}
           />
         </Field>
+        {late && (
+          <div className="md:col-span-2">
+            <Field label="Why is this report late?" error={errors.late_reason}>
+              <textarea
+                className="form-field min-h-20"
+                aria-describedby="late-reason-hint"
+                maxLength={1000}
+                onChange={(event) => onChange('late_reason', event.target.value)}
+                value={form.late_reason ?? ''}
+              />
+            </Field>
+            <p id="late-reason-hint" className="mt-1 text-sm text-theme-text-secondary">
+              This date is before today. Approvers will see the report marked as late, with your reason.
+            </p>
+          </div>
+        )}
         <Field label="Work area / location" error={errors.work_location}>
           <input
             className="form-field"

@@ -103,9 +103,10 @@ export async function getImportBatchStatus(batchId: string) {
   return data;
 }
 
-export async function listImportBatches() {
+export async function listImportBatches(params: { limit?: number; offset?: number } = {}) {
   const { data } = await apiClient.get<{ items: ImportRunResult[]; total: number }>(
-    '/imports/batches'
+    '/imports/batches',
+    { params }
   );
   return data;
 }

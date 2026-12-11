@@ -687,6 +687,8 @@ for (const [role, budget, roleLabel] of [
     }
 
     await signIn(page, account);
+    // Approvers see their decisions first; project counts sit in the collapsed site status section.
+    await page.locator('details[data-testid="site-status"] > summary').click();
     const activeProjects = page.getByRole('link', { name: /Active projects/ });
     await expect(activeProjects).toContainText('1');
     const recent = page.getByRole('region', { name: 'Recent projects' });
@@ -710,6 +712,7 @@ for (const [role, budget, roleLabel] of [
     await expect(detail.getByText('on hold', { exact: true })).toBeVisible();
 
     await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
+    await page.locator('details[data-testid="site-status"] > summary').click();
     await expect(activeProjects).toContainText('0');
     await expect(recent.getByRole('listitem').filter({ hasText: saved.name })).toContainText('on hold');
     await projectLink.click();

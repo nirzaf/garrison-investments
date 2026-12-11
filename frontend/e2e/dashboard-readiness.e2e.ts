@@ -20,16 +20,19 @@ async function signIn(page: Page, role = 'managing_director') {
   if (!code) throw new Error('Missing synthetic verification code.');
   await page.getByLabel('Verification code').fill(code);
   await page.getByRole('button', { name: 'Verify and sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeVisible();
 }
 
 for (const role of ['managing_director', 'group_project_manager']) {
-  test(`dashboard shows one inline approvals link for ${role}`, async ({ page }) => {
+  test(`dashboard leads ${role} with what waits on them`, async ({ page }) => {
     await signIn(page, role);
-    await expect(page.getByRole('main').locator('a[href="/approvals"]')).toHaveCount(1);
-    await expect(page.getByRole('navigation', { name: 'Portal navigation' }).getByRole('link', { name: 'Approvals', exact: true })).toBeVisible();
+    const main = page.getByRole('main');
+    await expect(main.getByRole('heading', { name: 'Action needed' })).toBeVisible();
+    await expect(main.getByRole('link', { name: /^Waiting on you \d+/ })).toHaveAttribute('href', '/approvals?tab=workflow');
+    await expect(main.locator('details[data-testid="site-status"]')).not.toHaveAttribute('open', '');
+    await expect(page.getByRole('navigation', { name: 'Portal navigation' }).getByRole('link', { name: /^Approvals( \d+\+? waiting)?$/ })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole('main').locator('a[href="/approvals"]')).toHaveCount(1);
+    await expect(main.getByRole('link', { name: /^Waiting on you \d+/ })).toBeVisible();
     const feedback = await page.getByRole('button', { name: 'Send feedback', exact: true }).boundingBox();
     expect(feedback?.height).toBeGreaterThanOrEqual(44);
     expect(feedback?.width).toBeGreaterThanOrEqual(44);
@@ -132,11 +135,11 @@ test('dashboard keeps independently fetched dates below the first summary layout
   try {
     await signIn(page);
     await Promise.all([birthdayRequest, anniversaryRequest]);
-    await expect(page.getByRole('link', { name: 'Open reports' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Action needed' })).toBeVisible();
     expect(await birthdays.count()).toBe(0);
     expect(await anniversaries.count()).toBe(0);
     finishSummary();
-    await expect(page.getByText('Active projects', { exact: true })).toBeVisible();
+    await expect(page.getByText(/^(Waiting on you|Active projects)$/).first()).toBeVisible();
     await expect(birthdays).toBeVisible();
     await expect(anniversaries).toBeVisible();
   } finally {

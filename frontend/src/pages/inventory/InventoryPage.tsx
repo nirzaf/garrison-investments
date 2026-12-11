@@ -42,6 +42,7 @@ import {
   MaterialRequestReview,
   type MaterialOptionStatus
 } from './MaterialRequestControls';
+import { materialStatusLabel, requiredByText } from './materialRequestRegister';
 
 const inventoryPageSize = 20;
 const movementPageSize = 8;
@@ -116,6 +117,7 @@ export function InventoryPage() {
   const materialRequestRefs = useRef<Record<string, HTMLElement | null>>({});
   const canManageInventory = user?.permissions?.includes('inventory:manage') ?? false;
   const { data: businessPolicy } = useBusinessPolicy();
+  const registerToday = businessDate(undefined, businessPolicy?.business_timezone);
   const canCreateMaterialRequest = canManageInventory ||
     user?.role === 'quantity_surveyor' ||
     user?.role === 'site_supervisor' || user?.role === 'senior_site_supervisor';
@@ -803,12 +805,35 @@ export function InventoryPage() {
                 >
                   <div className="flex flex-wrap justify-between gap-2">
                     <p className="font-medium">
-                      {request.request_number} · {request.lines.length} lines
+                      {request.request_number} · {request.lines.length}{' '}
+                      {request.lines.length === 1 ? 'line' : 'lines'}
                     </p>
-                    <StatusBadge tone={request.status === 'issued' ? 'success' : 'warning'}>
-                      {request.status === 'pending_operations' ? 'Pending Operations approval'
-                        : request.status === 'pending_md' ? 'Pending MD approval' : request.status}
+                    <StatusBadge tone={materialStatusLabel(request.status).tone}>
+                      {materialStatusLabel(request.status).label}
                     </StatusBadge>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-theme-text-secondary">
+                    {request.project_code && (
+                      <button
+                        type="button"
+                        className="min-h-11 underline-offset-2 hover:underline"
+                        aria-label={`Show only requests for ${request.project_code}`}
+                        onClick={() => updateRequestFilters({ projectId: request.project_id })}
+                      >
+                        {request.project_code}
+                        {request.project_name ? ` · ${request.project_name}` : ''}
+                      </button>
+                    )}
+                    {request.urgency && request.urgency !== 'routine' && (
+                      <StatusBadge tone={request.urgency === 'critical' ? 'danger' : 'warning'}>
+                        {request.urgency === 'critical' ? 'Critical' : 'Urgent'}
+                      </StatusBadge>
+                    )}
+                    {requiredByText(request.required_date, registerToday) && (
+                      <span className="tabular-nums">
+                        {requiredByText(request.required_date, registerToday)}
+                      </span>
+                    )}
                   </div>
                   <PdfRecordActions
                     label="material request PDF" preview={false}
@@ -851,6 +876,17 @@ export function InventoryPage() {
                 </article>
               ))}
             </div>
+          ) : materialRequests.isSuccess && hasRequestFilters ? (
+            <EmptyState
+              title="No requests match these filters"
+              description="Try another search, or clear the filters to see every request you can view."
+              action={
+                <Button variant="secondary"
+                  onClick={clearRequestFilters}>
+                  Clear filters
+                </Button>
+              }
+            />
           ) : materialRequests.isSuccess ? (
             <EmptyState
               title="No material requests"

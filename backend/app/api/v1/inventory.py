@@ -403,8 +403,12 @@ async def list_material_requests(
     request_id: Annotated[UUID | None, Query()] = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
-    search: Annotated[str | None, Query(max_length=100)] = None,
+    search: Annotated[
+        str | None,
+        Query(max_length=100, description="Request number, project code or project name."),
+    ] = None,
     project_id: Annotated[UUID | None, Query()] = None,
+    status_group: Annotated[Literal["open", "closed"] | None, Query()] = None,
     status_filter: Annotated[
         Literal[
             "requested", "draft", "pending_engineer", "pending_gpm", "pending_operations",
@@ -425,7 +429,8 @@ async def list_material_requests(
     required_to: Annotated[date | None, Query()] = None,
     sort: Annotated[Literal["newest", "required_date_asc"] , Query()] = "newest",
 ) -> list[MaterialRequestResponse]:
-    requests, total = await InventoryService(session).list_material_requests(
+    service = InventoryService(session)
+    requests, total = await service.list_material_requests(
         current_user,
         request_id=request_id,
         limit=limit,
@@ -433,6 +438,7 @@ async def list_material_requests(
         search=search,
         project_id=project_id,
         status=status_filter,
+        status_group=status_group,
         stage=stage,
         urgency=urgency,
         required_from=required_from,
@@ -440,10 +446,16 @@ async def list_material_requests(
         sort=sort,
     )
     response.headers["X-Total-Count"] = str(total)
-    actions = await InventoryService(session).material_request_actions(requests, current_user)
+    actions = await service.material_request_actions(requests, current_user)
+    context = await service.material_request_context(requests)
     responses = [material_request_list_response(request, current_user) for request in requests]
     for item in responses:
         item.allowed_actions = actions.get(item.id, [])
+        labels = context.get(item.id, {})
+        item.project_code = labels.get("project_code")
+        item.project_name = labels.get("project_name")
+        item.urgency = labels.get("urgency")
+        item.required_date = labels.get("required_date")
     return responses
 
 

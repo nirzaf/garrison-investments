@@ -4,7 +4,7 @@ Engineer-authored daily site reports, with workflow status, referenced updates, 
 
 [Schema index](README.md) · [SQLAlchemy model](../../backend/app/models/daily_report.py)
 
-The [report service](../../backend/app/services/report_service.py) assigns `report_number` on submission. The unique index applies once the number is present. The revision advances on report edits, workflow transitions, and linked media changes.
+The [report service](../../backend/app/services/report_service.py) assigns `report_number` on submission. The unique index applies once the number is present. The revision advances on report edits, workflow transitions, and linked media changes. A report dated before the current business day needs a `late_reason` of at least 10 characters when it is created, edited to that date, or submitted; the service clears the reason when the date is today or later ([revision 202612110001](../../backend/alembic/versions/202612110001_daily_report_late_reason.py)).
 
 ## Columns
 
@@ -26,6 +26,7 @@ The [report service](../../backend/app/services/report_service.py) assigns `repo
 | `wir_status` | `varchar(50)` | No | — |
 | `inspection_status` | `varchar(50)` | No | — |
 | `delay_notes` | `text` | Yes | — |
+| `late_reason` | `text` | Yes | — |
 | `next_day_plan` | `text` | No | — |
 | `supervisor_update_ids` | `jsonb` | No | — |
 | `photo_refs` | `jsonb` | No | — |

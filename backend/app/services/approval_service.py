@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -258,6 +258,7 @@ class ApprovalService:
         limit: int,
         offset: int,
         status_group: str = "all",
+        due_before: datetime | None = None,
     ) -> tuple[list[Approval], int]:
         if box not in {"inbox", "outbox"}:
             raise AppException("Invalid approval box.", status_code=422, error_code="INVALID_BOX")
@@ -293,6 +294,7 @@ class ApprovalService:
                 else None
             ),
             request_types=request_types,
+            due_before=due_before,
         )
 
     async def get_for_actor(self, approval_id: UUID, actor: User) -> Approval:

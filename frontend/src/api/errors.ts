@@ -129,10 +129,15 @@ const guidance: Record<string, ErrorGuidance> = {
     reason: 'A report already uses the number assigned for this project and date.',
     resolution: 'Refresh the report register and contact support if the duplicate remains.'
   },
+  DAILY_REPORT_LATE_REASON_REQUIRED: {
+    message: 'The report was not saved.',
+    reason: 'This report is dated before today, so it needs a reason for being late.',
+    resolution: 'Fill in "Why is this report late?" under the report date, then save or submit again.'
+  },
   DAILY_REPORT_PAST_DATE_UNSUPPORTED: {
     message: 'The report was not saved.',
-    reason: 'This workflow does not accept past-dated daily reports.',
-    resolution: 'Choose a supported report date or contact the report owner.'
+    reason: 'Daily reports can only be dated today or later.',
+    resolution: 'Change the report date to today. To record an earlier day, ask your project manager how it should be logged.'
   },
   DAILY_REPORT_ENGINEER_REQUIRED: {
     message: 'The report was not saved.',

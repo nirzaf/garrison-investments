@@ -1,5 +1,6 @@
 import { Button } from '../../components/shared/Button';
 import { Dialog } from '../../components/shared/Dialog';
+import { Pagination } from '../../components/shared/Pagination';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 
 import {
@@ -34,6 +35,8 @@ function roleLabel(role: string) {
     .join(' ');
 }
 
+const USER_PAGE_SIZE = 50;
+
 export function UserManagementPage() {
   const { user: currentUser } = useAuth();
   const canManage = currentUser?.permissions?.includes('users:manage') ?? false;
@@ -67,12 +70,16 @@ export function UserManagementPage() {
     }),
     [activeFilter, roleFilter, debouncedSearch]
   );
+  // A new filter starts again from the first page.
+  const filterKey = JSON.stringify(filters);
+  const [page, setPage] = useState({ filterKey, offset: 0 });
+  const offset = page.filterKey === filterKey ? page.offset : 0;
 
   const loadUsers = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
-      const response = await listUsers(filters);
+      const response = await listUsers({ ...filters, limit: USER_PAGE_SIZE, offset });
       setUsers(response.items);
       setTotal(response.total);
     } catch {
@@ -80,7 +87,7 @@ export function UserManagementPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [filters]);
+  }, [filters, offset]);
 
   useEffect(() => {
     void loadUsers();
@@ -299,7 +306,7 @@ export function UserManagementPage() {
 
       <section className="overflow-hidden rounded-lg border border-theme-border bg-theme-card shadow-xs">
         <div className="border-b border-theme-border px-4 py-3 text-sm text-theme-text-secondary">
-          {isLoading ? 'Loading users' : `${total} users`}
+          {isLoading ? 'Loading users' : `${total} ${total === 1 ? 'user' : 'users'}`}
         </div>
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-theme-border text-sm">
@@ -421,6 +428,10 @@ export function UserManagementPage() {
             </tbody>
           </table>
         </div>
+        {total > USER_PAGE_SIZE && (
+          <Pagination label="User pages" offset={offset} limit={USER_PAGE_SIZE} total={total}
+            pending={isLoading} onOffsetChange={(next) => setPage({ filterKey, offset: next })} />
+        )}
       </section>
 
       {deactivateTarget && <Dialog open title={`Deactivate ${deactivateTarget.full_name}?`}

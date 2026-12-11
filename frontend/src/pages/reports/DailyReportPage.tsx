@@ -40,6 +40,8 @@ import {
   type PhotoRecord
 } from '../../api/photos';
 import type { ProjectOption } from '../../api/projects';
+import { checkReportMaterials } from '../../api/reports';
+import { checkableMaterialLines, materialWarningsByRow } from './materialCheck';
 import {
   getDailyReport,
   downloadReportPdf,
@@ -64,11 +66,15 @@ import {
 import type { EvidenceClassification } from '../../components/evidence/EvidenceClassificationField';
 import { useAuth } from '../../context/useAuth';
 import { createEmptyPayload, emptyPayload, extraValue, formHasDraftContent, parseRefs, reportForm,
-  mapReportValidationIssues, withManpowerTotals, type ReportExtraField } from './dailyReportForm';
+  mapReportValidationIssues, withManpowerTotals, isLateReportDate, lateReasonError,
+  type ReportExtraField } from './dailyReportForm';
+import { LateReportBadge, LateReportReason } from './LateReportNote';
 import { Field, ReportMetadata, ReportResourceRows, SectionHeader, type OnResourceRowsChange } from './DailyReportFormSections';
 import { DailyReportDraftStatus, type DraftStatus } from './DailyReportDraftStatus';
 import { DailyReportEvidencePanel } from './DailyReportEvidencePanel';
-import { useDailyReportHistory } from './useDailyReportHistory';
+import { REPORT_HISTORY_PAGE_SIZE, useDailyReportHistory } from './useDailyReportHistory';
+import { Pagination } from '../../components/shared/Pagination';
+import { reportStatusLabel } from '../approvals/approvalLabels';
 
 const ReportPdfCopyBody = lazy(() => import('./PdfEvidenceActions')
   .then(({ ReportPdfCopyBody }) => ({ default: ReportPdfCopyBody })));
@@ -100,6 +106,8 @@ export function DailyReportPage() {
   const scope = browserScope?.ownerUserId === currentUserId ? browserScope : undefined;
   const [searchParams] = useSearchParams();
   const focusedReportId = searchParams.get('reportId');
+  // A Resume link names the device draft to reopen; without one, the newest draft opens.
+  const requestedDraftId = searchParams.get('draft') ?? undefined;
   const [selectedProject, setSelectedProject] = useState<ProjectOption | null>(null);
   const [projectOptionsState, setProjectOptionsState] = useState<ProjectPickerPageState>('loading');
   const [projectOptionsTotal, setProjectOptionsTotal] = useState(0);
@@ -158,8 +166,15 @@ export function DailyReportPage() {
       reportFormElement.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
     }
   }, [errors]);
-  const { reports, linkedReportError, visibleReportResult, loadReports, removeProjectReports } =
-    useDailyReportHistory(scope, form.project_id, focusedReportId, setError);
+  const {
+    reports, linkedReportError, visibleReportResult, loadReports, removeProjectReports,
+    reportOffset, reportTotal, setReportOffset
+  } = useDailyReportHistory(scope, form.project_id, focusedReportId, setError);
+  const reportPager = reportTotal > REPORT_HISTORY_PAGE_SIZE ? (
+    <Pagination label="Daily report pages" offset={reportOffset} limit={REPORT_HISTORY_PAGE_SIZE}
+      total={reportTotal} pending={visibleReportResult?.offset !== reportOffset}
+      onOffsetChange={setReportOffset} />
+  ) : null;
   const [savedReportId, setSavedReportId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [draftStatus, setDraftStatus] = useState<DraftStatus>('idle');
@@ -171,11 +186,37 @@ export function DailyReportPage() {
   const [draftAccessMessage, setDraftAccessMessage] = useState<string | null>(null);
   const [draftAccessAttempt, setDraftAccessAttempt] = useState(0);
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
+  const [materialWarnings, setMaterialWarnings] = useState<Record<number, string>>({});
   const reportRefs = useRef<Record<string, HTMLElement | null>>({});
   const persistedDraftSnapshot = useRef(JSON.stringify(form));
   const serverSavedSnapshot = useRef(JSON.stringify(form));
   const draftKey = useRef<string | null>(null);
   const baseRevision = useRef<number | undefined>(undefined);
+
+  // Advisory check: flags material lines that approval could not take from stock,
+  // so the supervisor can fix them now instead of the report bouncing back later.
+  const materialRows = form.material_consumption;
+  const materialProjectId = form.project_id;
+  useEffect(() => {
+    const { lines, rowIndexes } = checkableMaterialLines(materialRows);
+    if (!materialProjectId || lines.length === 0 || !isOnline) {
+      setMaterialWarnings((current) => (Object.keys(current).length ? {} : current));
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      checkReportMaterials({ project_id: materialProjectId, lines: lines.slice(0, 100) }, controller.signal)
+        .then((problems) => setMaterialWarnings(materialWarningsByRow(problems, rowIndexes)))
+        .catch(() => {
+          // The check only gives advice; approval still runs the full check.
+          if (!controller.signal.aborted) setMaterialWarnings({});
+        });
+    }, 700);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [materialProjectId, materialRows, isOnline]);
 
   const getDraftKey = useCallback(() => {
     draftKey.current ??= `local-${crypto.randomUUID()}`;
@@ -229,7 +270,7 @@ export function DailyReportPage() {
       if (!scope) return;
       let deniedProject: string | undefined;
       try {
-        const draft = await getReportDraft(scope);
+        const draft = await getReportDraft(scope, requestedDraftId);
         if (!active()) return;
         if (draft?.payload && formHasDraftContent(draft.payload)) {
           const restoredPayload: DailyReportPayload = {
@@ -307,7 +348,7 @@ export function DailyReportPage() {
       controller.abort();
       window.removeEventListener('online', recheck);
     };
-  }, [scope, draftAccessAttempt, removeProjectReports, applyServerValidation]);
+  }, [scope, requestedDraftId, draftAccessAttempt, removeProjectReports, applyServerValidation]);
 
   useEffect(() => {
     if (!draftHydrated || !scope) return;
@@ -526,6 +567,8 @@ export function DailyReportPage() {
     const nextErrors: Record<string, string> = {};
     if (!form.project_id) nextErrors.project_id = 'Select a project.';
     if (!form.report_date) nextErrors.report_date = 'Select a date.';
+    const lateError = lateReasonError(form);
+    if (lateError) nextErrors.late_reason = lateError;
     if (!form.work_location.trim()) nextErrors.work_location = 'Enter the work location.';
     if (!form.work_completed.trim()) nextErrors.work_completed = 'Enter work completed.';
     if (!form.next_day_plan.trim()) nextErrors.next_day_plan = 'Enter the next-day plan.';
@@ -593,7 +636,7 @@ export function DailyReportPage() {
   );
 
   const handleMetadataChange = useCallback(
-    (field: 'project_id' | 'report_date' | 'work_location' | 'progress_percentage', value: string) => {
+    (field: 'project_id' | 'report_date' | 'work_location' | 'progress_percentage' | 'late_reason', value: string) => {
       setForm((current) => ({ ...current, [field]: value }));
       if (field === 'project_id') setSelectedProject(null);
       clearFieldError(field);
@@ -1052,13 +1095,15 @@ export function DailyReportPage() {
                       <h3 className="text-base font-semibold text-theme-text-primary">
                         {report.report_number ?? 'Draft report'}
                       </h3>
-                      <StatusBadge tone={report.status === 'submitted' ? 'info' : 'warning'}>
-                        {report.status}
+                      <StatusBadge tone={reportStatusLabel(report.status).tone}>
+                        {reportStatusLabel(report.status).label}
                       </StatusBadge>
+                      <LateReportBadge lateReason={report.late_reason} />
                     </div>
                     <p className="mt-1 text-sm text-theme-text-muted">
                       {report.report_date} - {report.work_location}
                     </p>
+                    <LateReportReason lateReason={report.late_reason} />
                   </div>
                   <p className="text-sm font-medium text-theme-text-secondary">
                     {report.progress_percentage}% progress
@@ -1119,6 +1164,7 @@ export function DailyReportPage() {
             ))}
           </div>
         )}
+        {reportPager}
       </section>
     );
   }
@@ -1172,6 +1218,7 @@ export function DailyReportPage() {
           {!form.project_id && <GuideHint view="dailyReports" eligible={canChooseProject}
             focusTarget={() => projectInput.current?.focus({ preventScroll: true })} />}
           <ReportMetadata form={form} errors={errors} projectInputRef={projectInput}
+            late={isLateReportDate(form.report_date)}
             onChange={handleMetadataChange} onExtraChange={updateExtraField}
             onProjectSelectionState={handleProjectSelectionState} onProjectPageState={handleProjectPageState} />
 
@@ -1348,6 +1395,8 @@ export function DailyReportPage() {
             manpower={form.manpower_entries}
             equipment={form.equipment_entries}
             materials={form.material_consumption}
+            projectId={form.project_id}
+            materialWarnings={materialWarnings}
             manpowerError={errors.manpower_entries}
             fieldErrors={errors}
             onRowsChange={changeResourceRows}
@@ -1432,10 +1481,13 @@ export function DailyReportPage() {
                     <p className="text-sm font-semibold text-theme-text-primary">
                       {report.report_number ?? 'Draft report'}
                     </p>
-                    <p className="text-xs text-theme-text-muted">{report.report_date}</p>
+                    <p className="text-xs text-theme-text-muted">
+                      {report.report_date}
+                      {report.late_reason && ' · Late'}
+                    </p>
                   </div>
-                  <StatusBadge tone={report.status === 'submitted' ? 'info' : 'warning'}>
-                    {report.status}
+                  <StatusBadge tone={reportStatusLabel(report.status).tone}>
+                    {reportStatusLabel(report.status).label}
                   </StatusBadge>
                 </div>
                 <p className="mt-3 text-sm text-theme-text-secondary">{report.work_location}</p>
@@ -1470,6 +1522,7 @@ export function DailyReportPage() {
             ))}
           </div>
         )}
+        {reportPager}
       </aside>
     </div>
   );

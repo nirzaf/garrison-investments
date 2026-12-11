@@ -29,6 +29,8 @@ export type DailyReportListResponse = components['schemas']['DailyReportListResp
 export async function listDailyReports(params: {
   project_id?: string;
   status?: string;
+  limit?: number;
+  offset?: number;
 }, signal?: AbortSignal): Promise<DailyReportListResponse> {
   const response = await apiClient.get<DailyReportListResponse>('/reports', { params, signal });
   return response.data;
@@ -135,4 +137,29 @@ export async function downloadReportPdf(reportId: string): Promise<Blob> {
     timeout: EXPORT_TIMEOUT_MS
   });
   return response.data;
+}
+
+export type ReportMaterialOption = components['schemas']['ReportMaterialOption'];
+export type ReportMaterialProblem = components['schemas']['ReportMaterialProblem'];
+
+/** Consumable items stocked at the project, for the material picker on a daily report. */
+export async function listReportMaterialOptions(
+  params: { project_id: string; search?: string; limit?: number },
+  signal?: AbortSignal
+) {
+  const response = await apiClient.get<components['schemas']['ReportMaterialOptionListResponse']>(
+    '/reports/material-options', { params, signal }
+  );
+  return response.data.items;
+}
+
+/** Read-only check of consumption lines against today's stock. Nothing is reserved. */
+export async function checkReportMaterials(
+  body: components['schemas']['ReportMaterialCheckRequest'],
+  signal?: AbortSignal
+) {
+  const response = await apiClient.post<components['schemas']['ReportMaterialCheckResponse']>(
+    '/reports/material-check', body, { signal }
+  );
+  return response.data.problems;
 }

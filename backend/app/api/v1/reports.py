@@ -13,10 +13,16 @@ from app.schemas.daily_reports import (
     DailyReportOverrideRequest,
     DailyReportResponse,
     DailyReportUpdateRequest,
+    ReportMaterialCheckRequest,
+    ReportMaterialCheckResponse,
+    ReportMaterialOption,
+    ReportMaterialOptionListResponse,
+    ReportMaterialProblem,
 )
 from app.schemas.projects import ProjectOption, ProjectOptionListResponse
 from app.schemas.supervisor_updates import SupervisorUpdateResponse
 from app.services.idempotency import validate_key
+from app.services.inventory_service import InventoryService
 from app.services.pdf_delivery import PDF_RESPONSES, PdfDisposition, render_authorized_pdf
 from app.services.project_service import ProjectService
 from app.services.report_export_service import PDF_CONTENT_TYPE, ReportExportService
@@ -61,6 +67,44 @@ async def get_report_project_option(
     response.headers["Cache-Control"] = "private, no-store"
     return ProjectOption.model_validate(
         await ReportService(session).get_draft_project(project_id, current_user)
+    )
+
+
+@router.get("/material-options", response_model=ReportMaterialOptionListResponse)
+async def list_report_material_options(
+    current_user: CurrentUser,
+    session: DbSession,
+    response: Response,
+    project_id: Annotated[UUID, Query()],
+    search: Annotated[str | None, Query(max_length=100)] = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+) -> ReportMaterialOptionListResponse:
+    response.headers["Cache-Control"] = "private, no-store"
+    project = await ReportService(session).get_draft_project(project_id, current_user)
+    rows = await InventoryService(session).daily_report_material_options(
+        project.id, search=search, limit=limit
+    )
+    return ReportMaterialOptionListResponse(
+        items=[ReportMaterialOption.model_validate(row) for row in rows]
+    )
+
+
+@router.post("/material-check", response_model=ReportMaterialCheckResponse)
+async def check_report_materials(
+    payload: ReportMaterialCheckRequest,
+    current_user: CurrentUser,
+    session: DbSession,
+) -> ReportMaterialCheckResponse:
+    """Read-only: tells the author which consumption lines approval would refuse today."""
+    project = await ReportService(session).get_draft_project(payload.project_id, current_user)
+    problems = await InventoryService(session).check_daily_report_materials(
+        project.id, payload.lines
+    )
+    return ReportMaterialCheckResponse(
+        problems=[
+            ReportMaterialProblem(field=problem.field or "", message=problem.message)
+            for problem in problems
+        ]
     )
 
 
