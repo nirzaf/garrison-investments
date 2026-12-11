@@ -6,11 +6,13 @@ import {
   memo,
   useId,
   useState,
+  type ReactNode,
   type RefObject
 } from 'react';
 import type { ProjectOption } from '../../api/projects';
 import type { DailyReportPayload } from '../../api/reports';
 import { extraValue, type ReportExtraField } from './dailyReportForm';
+import { visibleProjectOptions } from './projectOptionSearch';
 
 export function SectionHeader({ title }: { title: string }) {
   return <h3 className="mb-3 text-base font-semibold text-theme-text-primary">{title}</h3>;
@@ -426,6 +428,8 @@ export const ReportResourceRows = memo(function ReportResourceRows({
 export const ReportMetadata = memo(function ReportMetadata({
   form,
   projects,
+  projectSearch,
+  projectSearchTerm = '',
   projectInputRef,
   errors,
   onChange,
@@ -433,6 +437,9 @@ export const ReportMetadata = memo(function ReportMetadata({
 }: {
   form: DailyReportPayload;
   projects: ProjectOption[];
+  /** Search above the project list; shown when the page passes one. */
+  projectSearch?: ReactNode;
+  projectSearchTerm?: string;
   projectInputRef?: RefObject<HTMLSelectElement | null>;
   errors: Record<string, string>;
   onChange: (
@@ -444,6 +451,7 @@ export const ReportMetadata = memo(function ReportMetadata({
   return (
     <section className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">
       <div className="grid gap-4 md:grid-cols-2">
+        {projectSearch}
         <Field label="Project" error={errors.project_id}>
           <select
             ref={projectInputRef}
@@ -452,7 +460,7 @@ export const ReportMetadata = memo(function ReportMetadata({
             value={form.project_id}
           >
             <option value="">Select project</option>
-            {projects.map((project) => (
+            {visibleProjectOptions(projects, projectSearchTerm, form.project_id).map((project) => (
               <option key={project.id} value={project.id}>
                 {project.code} - {project.name}
               </option>

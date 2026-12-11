@@ -40,6 +40,13 @@ import {
   type PhotoRecord
 } from '../../api/photos';
 import { listReportProjectOptions, type ProjectOption } from '../../api/projects';
+import { ProjectSearchField } from './ProjectSearchField';
+import {
+  mergeProjectOptions,
+  projectSearchThreshold,
+  useProjectOptionSearch,
+  visibleProjectOptions
+} from './projectOptionSearch';
 import {
   getDailyReport,
   downloadReportPdf,
@@ -98,6 +105,19 @@ export function DailyReportPage() {
   const [searchParams] = useSearchParams();
   const focusedReportId = searchParams.get('reportId');
   const [projects, setProjects] = useState<ProjectOption[]>([]);
+  const [projectTotal, setProjectTotal] = useState(0);
+  const mergeFoundProjects = useCallback((found: ProjectOption[]) => {
+    setProjects((current) => mergeProjectOptions(current, found));
+  }, []);
+  const { search: projectTerm, setSearch: setProjectTerm, searching: projectSearching,
+    lookupFailed: projectLookupFailed } = useProjectOptionSearch(mergeFoundProjects);
+  const showProjectSearch = projects.length >= projectSearchThreshold || projectTotal > projects.length;
+  const projectMatches = visibleProjectOptions(projects, projectTerm, '').length;
+  const projectSearchField = useMemo(() => showProjectSearch ? (
+    <ProjectSearchField search={projectTerm} setSearch={setProjectTerm} searching={projectSearching}
+      lookupFailed={projectLookupFailed} shownCount={projectMatches} />
+  ) : null, [projectLookupFailed, projectMatches, projectSearching, projectTerm, setProjectTerm,
+    showProjectSearch]);
   const [supervisorUpdates, setSupervisorUpdates] = useState<SupervisorUpdateRecord[]>([]);
   const [form, setForm] = useState(createEmptyPayload);
   const currentForm = useRef(form);
@@ -210,7 +230,11 @@ export function DailyReportPage() {
     if (!scope) return;
     const controller = new AbortController();
     void listReportProjectOptions({ limit: 100 }, controller.signal)
-      .then(({ items }) => { if (!controller.signal.aborted) setProjects(items); })
+      .then(({ items, total }) => {
+        if (controller.signal.aborted) return;
+        setProjects(items);
+        setProjectTotal(total);
+      })
       .catch((failure) => {
         if (!controller.signal.aborted && !normalizeApiError(failure, '').cancelled) {
           if (isAccessDenied(failure)) setProjects([]);
@@ -1170,6 +1194,7 @@ export function DailyReportPage() {
           {!form.project_id && <GuideHint view="dailyReports" eligible={canChooseProject}
             focusTarget={() => projectInput.current?.focus({ preventScroll: true })} />}
           <ReportMetadata form={form} projects={projects} errors={errors} projectInputRef={projectInput}
+            projectSearch={projectSearchField} projectSearchTerm={projectTerm}
             onChange={handleMetadataChange} onExtraChange={updateExtraField} />
 
           <section className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">

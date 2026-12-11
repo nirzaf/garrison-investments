@@ -31,6 +31,13 @@ import {
   type PhotoRecord
 } from '../../api/photos';
 import { listReportProjectOptions, type ProjectOption } from '../../api/projects';
+import { ProjectSearchField } from './ProjectSearchField';
+import {
+  mergeProjectOptions,
+  projectSearchThreshold,
+  useProjectOptionSearch,
+  visibleProjectOptions
+} from './projectOptionSearch';
 import {
   correctVerifiedSupervisorUpdate,
   createSupervisorUpdate,
@@ -246,6 +253,11 @@ export function SupervisorUpdatePage() {
   const browserScope = getBrowserSession()?.scope;
   const scope = browserScope?.ownerUserId === user?.id ? browserScope : undefined;
   const [projects, setProjects] = useState<ProjectOption[]>([]);
+  const [projectTotal, setProjectTotal] = useState(0);
+  const mergeFoundProjects = useCallback((found: ProjectOption[]) => {
+    setProjects((current) => mergeProjectOptions(current, found));
+  }, []);
+  const projectSearch = useProjectOptionSearch(mergeFoundProjects);
   const [updates, setUpdates] = useState<SupervisorUpdateRecord[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -480,6 +492,7 @@ export function SupervisorUpdatePage() {
       .then((projectResponse) => {
         if (!active) return;
         setProjects(projectResponse.items);
+        setProjectTotal(projectResponse.total);
       })
       .catch(() => {
         if (active) {
@@ -1259,10 +1272,17 @@ export function SupervisorUpdatePage() {
           }}
         >
           <div className="grid gap-4 md:grid-cols-2">
+            {(projects.length >= projectSearchThreshold || projectTotal > projects.length) && (
+              <ProjectSearchField
+                {...projectSearch}
+                shownCount={visibleProjectOptions(projects, projectSearch.search, '').length}
+              />
+            )}
+
             <Field label="Project" error={errors.project_id?.message}>
               <select className="form-field" disabled={isLoading} {...fieldProps('project_id')}>
                 <option value="">Select project</option>
-                {projects.map((project) => (
+                {visibleProjectOptions(projects, projectSearch.search, selectedProjectId).map((project) => (
                   <option key={project.id} value={project.id}>
                     {project.code} - {project.name}
                   </option>
