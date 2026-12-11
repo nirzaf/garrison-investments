@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
+import { estimatedBusinessClockInstant, formatEventTimestamp } from '../../businessDate';
 import type { components } from '../../api/schema';
 import { supportPasskey, supportPost } from '../../api/support';
 
@@ -19,7 +20,7 @@ function ExportReceipt({ item }: { item: Receipt }) {
       <dt>Status filter</dt><dd>{item.filters.status_code ?? 'All projected statuses'}</dd>
       <dt>Row limit</dt><dd>{item.filters.limit}</dd>
       <dt>Included events</dt><dd>{item.row_count}{item.truncated && ' · Truncated'}</dd>
-      <dt>Review expires</dt><dd>{item.expires_at}</dd>
+      <dt>Review expires</dt><dd>{formatEventTimestamp(item.expires_at)}</dd>
       <dt>SHA-256</dt><dd>{item.sha256}</dd>
     </dl>
   );
@@ -87,7 +88,11 @@ export function SupportEvidenceExportPanel({ onExpired }: { onExpired: () => voi
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const caseId = encodeURIComponent(String(fields.get('case_id')).trim());
-    const now = Date.now();
+    const now = estimatedBusinessClockInstant()?.getTime();
+    if (now === undefined) {
+      setError('Reconnect to the portal to get the current server time before preparing this export.');
+      return;
+    }
     await run(async (signal) => {
       setPrepared(null);
       setReceipt(null);

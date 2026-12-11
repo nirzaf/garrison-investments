@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { formatApiError, isAccessDenied } from '../../api/errors';
 import { decideHrLetter, getHrLetter, listHrLetters } from '../../api/hr';
+import { formatEventTimestamp } from '../../businessDate';
 import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 
 const pageSize = 20;
@@ -60,7 +61,7 @@ export function HRLetterRecords({ employeeId }: { employeeId?: string }) {
             }}
             type="button"
           >
-            {row.template_name} · {row.status} · {row.created_at.slice(0, 10)}
+            {row.template_name} · {row.status} · {formatEventTimestamp(row.created_at)}
           </button>
         </p>
       ))}
@@ -95,7 +96,7 @@ export function HRLetterRecords({ employeeId }: { employeeId?: string }) {
           {detail.data.decided_at && (
             <p role="status">
               {detail.data.status === 'issued' ? 'Issued' : 'Rejected'}{' '}
-              {detail.data.decided_at.slice(0, 10)}
+              {formatEventTimestamp(detail.data.decided_at)}
             </p>
           )}
           {detail.data.rejection_reason && <p>Rejection reason: {detail.data.rejection_reason}</p>}

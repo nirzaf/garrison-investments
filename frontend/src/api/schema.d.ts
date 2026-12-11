@@ -192,6 +192,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/business-clock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Business Clock
+         * @description Expose the trusted business date and its current validation boundary.
+         */
+        get: operations["get_business_clock_api_v1_auth_business_clock_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/change-password": {
         parameters: {
             query?: never;
@@ -9597,6 +9617,26 @@ export interface components {
         BusinessActionReviewContext: {
             /** Contact Ref */
             contact_ref?: string | null;
+        };
+        /** BusinessClockResponse */
+        BusinessClockResponse: {
+            /**
+             * Business Date
+             * Format: date
+             */
+            business_date: string;
+            /** Business Timezone */
+            business_timezone: string;
+            /**
+             * Supervisor Update Earliest Date
+             * Format: date
+             */
+            supervisor_update_earliest_date: string;
+            /**
+             * Utc Now
+             * Format: date-time
+             */
+            utc_now: string;
         };
         /** BusinessPolicyResponse */
         BusinessPolicyResponse: {
@@ -23799,6 +23839,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditLogListResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    get_business_clock_api_v1_auth_business_clock_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessClockResponse"];
                 };
             };
             /** @description Invalid request */

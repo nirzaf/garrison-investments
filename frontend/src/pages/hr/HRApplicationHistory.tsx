@@ -1,3 +1,4 @@
+import { formatEventTimestamp } from '../../businessDate';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
@@ -30,7 +31,7 @@ export function HRApplicationHistory({ applicationId }: { applicationId: string 
             {history.data?.items.map((row) => (
               <li key={row.id}>
                 {row.stage} · {row.actor_name ?? 'Actor unavailable'} ·{' '}
-                {new Date(row.created_at).toLocaleString()}
+                {formatEventTimestamp(row.created_at)}
               </li>
             ))}
           </ol>

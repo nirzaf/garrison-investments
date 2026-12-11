@@ -1,3 +1,4 @@
+import { formatEventTimestamp, getBusinessClock, localDateTimeToUtc, useBusinessClock } from '../../businessDate';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useRef, useState } from 'react';
 
@@ -86,6 +87,8 @@ export function HRHiringPanel({
   const [pending, setPending] = useState(false);
   const writing = useRef(false);
   const [error, setError] = useState('');
+  const [interviewTimeError, setInterviewTimeError] = useState('');
+  const clock = useBusinessClock();
   const [applicationSearch, setApplicationSearch] = useState('');
   const [applicationStage, setApplicationStage] = useState<Stage | ''>('');
   const [applicationFilters, setApplicationFilters] = useState({
@@ -152,6 +155,26 @@ export function HRHiringPanel({
     const form = event.currentTarget;
     const data = new FormData(form);
     const field = (name: string) => String(data.get(name) ?? '');
+    let scheduledAt: string | undefined;
+    if (kind === 'interview') {
+      const schedule = field('schedule');
+      const timezone = getBusinessClock()?.business_timezone;
+      const converted = timezone ? localDateTimeToUtc(schedule, timezone) : null;
+      if (!converted || !converted.ok) {
+        const message = !timezone
+          ? 'Reconnect to load the business timezone before scheduling this interview.'
+          : converted?.reason === 'ambiguous'
+            ? `This local time occurs twice during the clock change in ${timezone}. Choose a different time.`
+            : converted?.reason === 'nonexistent'
+              ? `This local time does not exist during the clock change in ${timezone}. Choose a valid time.`
+              : 'Enter a valid interview date and time.';
+        setInterviewTimeError(message);
+        form.querySelector<HTMLInputElement>('[name="schedule"]')?.focus();
+        return;
+      }
+      scheduledAt = converted.utc;
+      setInterviewTimeError('');
+    }
     void change(async () => {
       if (kind === 'candidate')
         await createCandidate({
@@ -167,7 +190,7 @@ export function HRHiringPanel({
       if (kind === 'interview') {
         const schedule = {
           application_id: field('application'),
-          scheduled_at: new Date(field('schedule')).toISOString(),
+          scheduled_at: scheduledAt!,
           interview_type: 'technical',
           round_number: Number(field('round')),
           interviewer_user_id: interviewerId || null
@@ -389,8 +412,18 @@ export function HRHiringPanel({
         {kind === 'interview' && (
           <>
             <label>
-              Interview time{' '}
-              <input name="schedule" type="datetime-local" className={hrInputClass} required />
+              Interview time ({clock?.business_timezone ?? 'business timezone unavailable'}){' '}
+              <input
+                name="schedule"
+                type="datetime-local"
+                className={hrInputClass}
+                required
+                disabled={!clock || pending}
+                aria-invalid={Boolean(interviewTimeError)}
+                aria-describedby={interviewTimeError ? 'interview-time-error' : undefined}
+                onChange={() => setInterviewTimeError('')}
+              />
+              {interviewTimeError && <span id="interview-time-error" role="alert">{interviewTimeError}</span>}
             </label>
             <label>
               Round number{' '}
@@ -522,7 +555,7 @@ export function HRHiringPanel({
                   <div className="flex items-center gap-2" key={interview.id}>
                     <span>
                       {interview.scheduled_at
-                        ? new Date(interview.scheduled_at).toLocaleString()
+                        ? formatEventTimestamp(interview.scheduled_at)
                         : 'Unscheduled'}{' '}
                       · {interview.status}
                     </span>

@@ -4027,7 +4027,13 @@ test('HR withdraws an application with a retention decision and cancels its inte
   const interviewer = newRecord.getByRole('combobox', { name: 'Portal interviewer', exact: true });
   await interviewer.selectOption(session.userId);
   await expect(interviewer.locator('option:checked')).toHaveText(`${full_name} · ${employee_code}`);
+  const interviewRequestPromise = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname === '/api/v1/hr/interviews' && request.method() === 'POST';
+  });
   await newRecord.getByRole('button', { name: 'Save recruitment record' }).click();
+  const interviewRequest = await interviewRequestPromise;
+  expect(interviewRequest.postDataJSON().scheduled_at).toBe('2028-01-05T07:00:00.000Z');
   await expect(card.getByRole('button', { name: 'Record interview completed' })).toBeVisible();
   await card.getByRole('button', { name: 'Withdraw application' }).click();
   await expect(card.getByRole('button', { name: 'Confirm withdrawal' })).toBeDisabled();

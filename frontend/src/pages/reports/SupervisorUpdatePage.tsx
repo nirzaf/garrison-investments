@@ -39,7 +39,7 @@ import {
   updateSupervisorUpdate,
   type SupervisorUpdateRecord
 } from '../../api/supervisorUpdates';
-import { businessDate } from '../../businessDate';
+import { businessDate, formatEventTimestamp } from '../../businessDate';
 import { EmptyState } from '../../components/shared/EmptyState';
 import { FileUpload } from '../../components/shared/FileUpload';
 import { StatusBadge } from '../../components/shared/StatusBadge';
@@ -1518,7 +1518,7 @@ export function SupervisorUpdatePage() {
                 {scope && !error && <OwnedProgressPdf key={update.revision} update={update} />}
                 {update.verified_at && (
                   <p className="mt-2 text-xs text-theme-text-muted">
-                    Verified {new Date(update.verified_at).toLocaleString()}
+                    Verified {formatEventTimestamp(update.verified_at)}
                     {update.verified_by_name ? ` by ${update.verified_by_name}` : ''}
                     {update.verified_report_id && (
                       <span className="block">Linked report {update.verified_report_id}</span>

@@ -1,3 +1,4 @@
+import { formatEventTimestamp } from '../../businessDate';
 import { useState } from 'react';
 
 import type { components } from '../../api/schema';
@@ -56,7 +57,7 @@ export function SupportTimelinePanel({ caseId, onExpired }: {
               {timeline.events.map((event) => (
                 <li key={event.id}>
                   <p>{labels[event.kind] ?? 'Case decision'}{event.status && ' · ' + event.status}</p>
-                  <time dateTime={event.occurred_at}>{new Date(event.occurred_at).toLocaleString()}</time>
+                  <time dateTime={event.occurred_at}>{formatEventTimestamp(event.occurred_at)}</time>
                   {event.request_id && <p className="break-all">
                     Request {event.request_id}{event.request_status !== null && ' · HTTP ' + event.request_status}
                   </p>}

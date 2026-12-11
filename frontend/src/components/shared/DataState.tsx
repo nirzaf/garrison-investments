@@ -1,3 +1,4 @@
+import { formatEventTimestamp } from '../../businessDate';
 import type { ReactNode } from 'react';
 import type { NormalizedApiError } from '../../api/errors';
 import { ApiErrorNotice } from './ApiErrorNotice';
@@ -42,7 +43,7 @@ export function DataState(view: View) {
     case 'stale':
       return <>
         <div className="alert-warning mb-4 flex flex-wrap items-center gap-3 rounded-lg p-3 text-sm">
-          <p role="status">Stale · Last updated {new Date(view.updatedAt).toLocaleString()}</p>
+          <p role="status">Stale · Last updated {formatEventTimestamp(new Date(view.updatedAt))}</p>
           <Button onClick={view.retry}>Retry</Button>
         </div>
         {view.children}

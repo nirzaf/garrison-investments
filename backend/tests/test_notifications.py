@@ -382,7 +382,7 @@ async def test_notification_email_status_reflects_provider_acceptance(
         assert send_calls == 1
     else:
         result = await _send_email_notification(str(notification.id))
-        assert result == "notification email delivery outcome requires review"
+        assert result == "notification email rejected"
     assert sent_payload["recipients"] == [user_email]
     assert sent_payload["subject"] == "Approval required"
 
@@ -396,9 +396,9 @@ async def test_notification_email_status_reflects_provider_acceptance(
             )
         )
         assert refreshed is not None
-        assert refreshed.email_status == ("sent" if accepted else "unknown")
+        assert refreshed.email_status == ("sent" if accepted else "failed")
         assert outbox is not None
-        assert outbox.status == ("completed" if accepted else "manual_review")
+        assert outbox.status == ("completed" if accepted else "failed")
 
 
 @pytest.mark.asyncio

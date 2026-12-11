@@ -4363,6 +4363,37 @@
         "title": "BusinessActionReviewContext",
         "type": "object"
       },
+      "BusinessClockResponse": {
+        "properties": {
+          "business_date": {
+            "format": "date",
+            "title": "Business Date",
+            "type": "string"
+          },
+          "business_timezone": {
+            "title": "Business Timezone",
+            "type": "string"
+          },
+          "supervisor_update_earliest_date": {
+            "format": "date",
+            "title": "Supervisor Update Earliest Date",
+            "type": "string"
+          },
+          "utc_now": {
+            "format": "date-time",
+            "title": "Utc Now",
+            "type": "string"
+          }
+        },
+        "required": [
+          "utc_now",
+          "business_timezone",
+          "business_date",
+          "supervisor_update_earliest_date"
+        ],
+        "title": "BusinessClockResponse",
+        "type": "object"
+      },
       "BusinessPolicyResponse": {
         "additionalProperties": false,
         "properties": {
@@ -43594,6 +43625,51 @@
         "summary": "List Audit Logs",
         "tags": [
           "Audit Logs"
+        ]
+      }
+    },
+    "/api/v1/auth/business-clock": {
+      "get": {
+        "description": "Expose the trusted business date and its current validation boundary.",
+        "operationId": "get_business_clock_api_v1_auth_business_clock_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessClockResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AppErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Get Business Clock Api V1 Auth Business Clock Get"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Business Clock",
+        "tags": [
+          "Authentication"
         ]
       }
     },

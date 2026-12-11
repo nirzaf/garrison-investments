@@ -68,7 +68,9 @@ export async function uploadMediaFiles(
         files: [intent.file],
         idempotencyKey: intent.key,
         scope,
-        expectedReportRevision: intent.expectedReportRevision
+        expectedReportRevision: entityType === 'daily_report'
+          ? intent.expectedReportRevision
+          : undefined
       });
       uploaded.push(...result.files);
       if (reportRevision !== undefined && result.reportRevision === reportRevision + 1) {

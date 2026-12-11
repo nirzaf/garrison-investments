@@ -1,3 +1,4 @@
+import { formatEventTimestamp } from '../../businessDate';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
@@ -1016,7 +1017,7 @@ export function HRMePage() {
                   )}
                   {['approved', 'rejected', 'cancelled'].includes(r.status) && (
                     <span className="block">
-                      Final result: {r.status}{r.decided_at && ` · ${new Date(r.decided_at).toLocaleString()}`}
+                      Final result: {r.status}{r.decided_at && ` · ${formatEventTimestamp(r.decided_at)}`}
                     </span>
                   )}
                   {r.setup_error_code === 'LEAVE_APPROVER_NOT_CONFIGURED' && (

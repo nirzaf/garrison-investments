@@ -475,7 +475,7 @@ class HrService(HrWorkforceService):
                 HrEmploymentHistory(
                     employee_id=emp.id,
                     change_type="created",
-                    effective_date=emp.join_date or utc_now().date(),
+                    effective_date=emp.join_date or business_today(),
                     previous_snapshot=None,
                     new_snapshot=self._employee_snapshot(emp),
                     reason=payload.reason or "Initial employee record creation",
@@ -764,7 +764,7 @@ class HrService(HrWorkforceService):
                     status_code=409,
                     error_code="PROFILE_CORRECTION_REQUIRED",
                 )
-            await self._stage_employee_update(emp, payload, actor, "updated", utc_now().date())
+            await self._stage_employee_update(emp, payload, actor, "updated", business_today())
 
         if "manager_employee_id" in payload.model_fields_set:
             async with self._manager_change_boundary(employee_id, actor) as emp:
@@ -1976,7 +1976,7 @@ class HrService(HrWorkforceService):
             HrEmploymentHistory(
                 employee_id=emp.id,
                 change_type="portal_account_linked",
-                effective_date=utc_now().date(),
+                effective_date=business_today(),
                 previous_snapshot=None,
                 new_snapshot={"user_id": str(target_user.id)},
                 reason="Linked employee to portal user account",

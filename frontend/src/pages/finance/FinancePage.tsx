@@ -109,7 +109,6 @@ export function FinancePage() {
       {creating && (
         <InvoiceForm
           currency={currency}
-          timeZone={policy.data?.business_timezone}
           onCancel={() => setCreating(false)}
           onSaved={(invoice) => {
             refresh(invoice);
@@ -218,7 +217,6 @@ export function FinancePage() {
           {!detailDenied && detail.data && (
             <InvoiceDetails
               currency={currency}
-              timeZone={policy.data?.business_timezone}
               key={`${user?.id}:${invoiceId}`}
               invoice={detail.data}
               canExport={detail.isSuccess}
@@ -322,14 +320,12 @@ export function FinancePage() {
 
 function InvoiceDetails({
   currency,
-  timeZone,
   invoice,
   canExport,
   refresh,
   reload
 }: {
   currency: string | undefined;
-  timeZone: string | undefined;
   invoice: InvoiceRecord;
   canExport: boolean;
   refresh: (invoice: InvoiceRecord) => void;
@@ -395,7 +391,7 @@ function InvoiceDetails({
       key: crypto.randomUUID(),
       payload: {
         amount: paymentAmount ?? invoice.outstanding_amount,
-        payment_date: businessDate(new Date(), timeZone),
+        payment_date: businessDate(),
         method: 'bank_transfer'
       }
     };
@@ -479,7 +475,6 @@ function InvoiceDetails({
       {editing ? (
         <InvoiceForm
           currency={currency}
-          timeZone={timeZone}
           invoice={invoice}
           onCancel={() => setEditing(false)}
           onSaved={(saved) => {

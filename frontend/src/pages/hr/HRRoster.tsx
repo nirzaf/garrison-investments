@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
+import { formatEventTimestamp } from '../../businessDate';
 import { formatApiError } from '../../api/errors';
 import {
   cancelRosterAllocation,
@@ -13,14 +14,6 @@ import { hrButtonClass, hrInputClass } from './HRAccessForms';
 
 const pageSize = 25;
 const rosterKey = ['hr', 'roster'];
-
-function localTime(value: string, timeZone: string) {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone
-  }).format(new Date(value));
-}
 
 export function HRRoster() {
   const client = useQueryClient();
@@ -333,7 +326,7 @@ export function HRRoster() {
               {row.employee_name} · {row.project_name}
             </p>
             <p className="text-sm">
-              {localTime(row.starts_at, row.timezone)} – {localTime(row.ends_at, row.timezone)}
+              {formatEventTimestamp(row.starts_at, row.timezone)} – {formatEventTimestamp(row.ends_at, row.timezone)}
               {' · '}
               {row.timezone}
               {' · '}

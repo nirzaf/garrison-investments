@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { formatApiError } from '../../api/errors';
 import { getHrLetter, listHrLetters } from '../../api/hr';
+import { formatEventTimestamp } from '../../businessDate';
 import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 
 export function HRResponseLetter({
@@ -111,7 +112,7 @@ export function HRIssuedLetterPicker({
             <option value="">Keep the current response</option>
             {options.map((letter) => (
               <option value={letter.id} key={letter.id}>
-                {letter.template_name} · {letter.decided_at?.slice(0, 10)}
+                {letter.template_name} · {letter.decided_at ? formatEventTimestamp(letter.decided_at) : 'Decision time unavailable'}
               </option>
             ))}
           </select>

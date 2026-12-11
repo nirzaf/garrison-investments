@@ -1,5 +1,6 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { formatEventTimestamp } from '../../businessDate';
 import type { HrSchemas, LeaveRequestRecord, listLeaveRequests } from '../../api/hr';
 import { isAccessDenied, normalizeApiError } from '../../api/errors';
 import { ApiErrorNotice } from '../../components/shared/ApiErrorNotice';
@@ -13,10 +14,7 @@ import { hrInputClass } from './HRAccessForms';
 export const LEAVE_PAGE_SIZE = 25;
 
 function leaveDecisionTimestamp(value: string) {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short'
-  }).format(new Date(value));
+  return formatEventTimestamp(value);
 }
 
 function RestoreLeaveSupervisor({

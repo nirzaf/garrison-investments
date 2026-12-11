@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.models.notification import Notification
 from app.models.photo import Photo
 from app.models.project import Project
 from app.models.project_member import ProjectMember
@@ -773,6 +774,155 @@ class ReportingService:
             notification_type="report",
             reference_type="supervisor_update",
             reference_id=update.id,
+        )
+
+    async def can_deliver_notification_email(self, notification: Notification) -> bool:
+        """Revalidate a queued site-progress email against the current assigned review stage."""
+        if (
+            notification.reference_type != "supervisor_update"
+            or notification.reference_id is None
+            or notification.event_revision is None
+        ):
+            return False
+
+        update = await self.session.scalar(
+            select(SupervisorUpdate)
+            .where(
+                SupervisorUpdate.id == notification.reference_id,
+                SupervisorUpdate.deleted_at.is_(None),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if update is None or update.submission_revision != notification.event_revision:
+            return False
+        submission = await self.session.get(
+            SupervisorUpdateSubmission, (update.id, notification.event_revision)
+        )
+        recipient = await self.session.scalar(
+            select(User).where(
+                User.id == notification.user_id,
+                User.is_active.is_(True),
+                User.deleted_at.is_(None),
+            )
+        )
+        project = await self.session.scalar(
+            select(Project).where(Project.id == update.project_id, Project.deleted_at.is_(None))
+        )
+        if submission is None or recipient is None or recipient.email is None or project is None:
+            return False
+
+        event_code = notification.event_code
+        expected_role: str | tuple[str, ...] | None = None
+        expected_user_id: UUID | None = None
+        needs_open_project = False
+        current_state = False
+
+        if event_code == "submitted_qs":
+            expected_role = ROLE_QUANTITY_SURVEYOR
+            expected_user_id = submission.qs_id
+            needs_open_project = True
+            current_state = update.status == "pending_qs" and submission.qs_decision is None
+        elif event_code == "submitted_engineer":
+            expected_role = PROJECT_ENGINEER_REVIEW_ROLES
+            expected_user_id = submission.engineer_id
+            needs_open_project = True
+            current_state = (
+                update.status == "pending_engineer"
+                and submission.qs_id is None
+                and submission.engineer_decision is None
+            )
+        elif event_code == "qs_approved":
+            expected_role = ROLE_GROUP_PROJECT_MANAGER
+            expected_user_id = submission.engineer_id
+            needs_open_project = True
+            current_state = (
+                update.status == "pending_engineer"
+                and self.uses_gpm_confirmation(submission)
+                and submission.qs_id is not None
+                and submission.qs_decision == "approved"
+                and submission.engineer_decision is None
+            )
+        elif event_code in {"confirmed_supervisor", "returned_supervisor", "rejected_supervisor"}:
+            expected_user_id = update.supervisor_id
+            current_state = (
+                (
+                    event_code == "confirmed_supervisor"
+                    and update.status == "verified"
+                    and submission.engineer_decision == "approved"
+                    and (submission.qs_id is None or submission.qs_decision == "approved")
+                )
+                or (
+                    event_code == "returned_supervisor"
+                    and update.status == "returned"
+                    and (
+                        submission.qs_decision == "returned"
+                        or submission.engineer_decision == "returned"
+                    )
+                )
+                or (
+                    event_code == "rejected_supervisor"
+                    and update.status == "rejected"
+                    and (
+                        submission.qs_decision == "rejected"
+                        or submission.engineer_decision == "rejected"
+                    )
+                )
+            )
+        elif event_code in {"confirmed_qs", "returned_qs", "rejected_qs"}:
+            expected_role = ROLE_QUANTITY_SURVEYOR
+            expected_user_id = submission.qs_id
+            current_state = (
+                (
+                    event_code == "confirmed_qs"
+                    and update.status == "verified"
+                    and self.uses_gpm_confirmation(submission)
+                    and submission.qs_decision == "approved"
+                    and submission.engineer_decision == "approved"
+                )
+                or (
+                    event_code == "returned_qs"
+                    and update.status == "returned"
+                    and submission.qs_decision == "approved"
+                    and submission.engineer_decision == "returned"
+                )
+                or (
+                    event_code == "rejected_qs"
+                    and update.status == "rejected"
+                    and submission.qs_decision == "approved"
+                    and submission.engineer_decision == "rejected"
+                )
+            )
+        else:
+            return False
+
+        if not current_state or expected_user_id != recipient.id:
+            return False
+        if needs_open_project and project.status != "active":
+            return False
+
+        if expected_role is not None:
+            try:
+                await ApprovalService(self.session).require_project_reviewer(
+                    update.project_id,
+                    expected_role,
+                    approver_id=recipient.id,
+                    excluded_user_ids={update.supervisor_id},
+                )
+            except AppException:
+                return False
+            return True
+
+        if recipient.role not in SUPERVISOR_ROLES:
+            return False
+        return bool(
+            await self.session.scalar(
+                select(ProjectMember.id).where(
+                    ProjectMember.project_id == update.project_id,
+                    ProjectMember.user_id == recipient.id,
+                    ProjectMember.deleted_at.is_(None),
+                )
+            )
         )
 
     async def list_supervisor_updates(

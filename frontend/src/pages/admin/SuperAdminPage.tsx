@@ -1,3 +1,4 @@
+import { formatEventTimestamp } from '../../businessDate';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import type { components } from '../../api/schema';
@@ -141,7 +142,7 @@ export function SuperAdminPage() {
                 <dt>Administration API</dt>
                 <dd>Available</dd>
                 <dt>Last checked</dt>
-                <dd><time dateTime={overview.observed_at}>{new Date(overview.observed_at).toLocaleString()}</time></dd>
+                <dd><time dateTime={overview.observed_at}>{formatEventTimestamp(overview.observed_at)}</time></dd>
               </dl>
             )}
             <button className={buttonClass} disabled={pending} onClick={() => void signOut()}>Sign out</button>

@@ -1,3 +1,4 @@
+import { formatEventTimestamp } from '../../businessDate';
 import { useEffect, useState, type FormEvent } from 'react';
 
 import type { components } from '../../api/schema';
@@ -122,7 +123,7 @@ export function SupportPermissionViewPanel({ onExpired }: { onExpired: () => voi
               <p>HTTP {result.projection.method} {result.projection.status_code}</p>
               <p className="break-all">Request {result.projection.request_ref}</p>
               <p>Observed <time dateTime={result.projection.occurred_at}>
-                {new Date(result.projection.occurred_at).toLocaleString()}
+                {formatEventTimestamp(result.projection.occurred_at)}
               </time></p>
             </>
           ) : result.projection.adapter === 'navigation' ? (
@@ -157,7 +158,7 @@ export function SupportPermissionViewPanel({ onExpired }: { onExpired: () => voi
           <p className="break-all">Case {result.projection.case_id}</p>
           <p className="break-all">Account {result.projection.subject_id}</p>
           <p>Expires <time dateTime={new Date(result.expires).toISOString()}>
-            {new Date(result.expires).toLocaleString()}
+            {formatEventTimestamp(new Date(result.expires))}
           </time></p>
           <button type="button" disabled={pending} onClick={() => void end()}>End support view</button>
         </div>

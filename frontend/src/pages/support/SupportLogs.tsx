@@ -1,3 +1,4 @@
+import { estimatedBusinessClockInstant, formatEventTimestamp } from '../../businessDate';
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 
 import type { components } from '../../api/schema';
@@ -40,11 +41,15 @@ export function SupportLogs({ onExpired, canFollow }: {
     const caseId = encodeURIComponent(String(fields.get('case_id')).trim());
     const requestId = String(fields.get('request_id')).trim();
     const hours = String(fields.get('hours'));
-    const now = Date.now();
+    const windowEnd = estimatedBusinessClockInstant();
+    if (!follow && !windowEnd) {
+      setError('Reconnect to the portal to get the current server time before searching.');
+      return;
+    }
     const params = new URLSearchParams(follow ? { request_id: requestId, hours } : {
       request_id: requestId,
-      started_at: new Date(now - Number(hours) * 3600000).toISOString(),
-      ended_at: new Date(now).toISOString()
+      started_at: new Date(windowEnd!.getTime() - Number(hours) * 3600000).toISOString(),
+      ended_at: windowEnd!.toISOString()
     });
     const resume = follow ? cursor.current : null;
     if (!resume) reset();
@@ -147,7 +152,7 @@ export function SupportLogs({ onExpired, canFollow }: {
             <ul className="space-y-2">
               {result.events.map((item) => (
                 <li key={item.id}>
-                  <time dateTime={item.occurred_at}>{new Date(item.occurred_at).toLocaleString()}</time>
+                  <time dateTime={item.occurred_at}>{formatEventTimestamp(item.occurred_at)}</time>
                   {' · '}{item.kind.replace(/_/g, ' ')}{' · '}
                   {item.method ?? 'Unknown method'}{' · '}{item.status_code ?? 'Unknown status'}
                 </li>

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { formatApiError } from '../../api/errors';
+import { formatEventTimestamp } from '../../businessDate';
 import { stageAttendanceImport, type HrSchemas } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
 
@@ -98,8 +99,8 @@ export function HRAttendanceImport() {
               {row.error ?? `${row.attendance_status} · ${row.worked_hours} h`}
               {!row.error && row.check_in_at && row.check_out_at && (
                 <span className="block break-words text-sm text-theme-text-muted">
-                  Check-in <time dateTime={row.check_in_at}>{row.check_in_at}</time>
-                  {' · '}Check-out <time dateTime={row.check_out_at}>{row.check_out_at}</time>
+                  Check-in <time dateTime={row.check_in_at}>{formatEventTimestamp(row.check_in_at)}</time>
+                  {' · '}Check-out <time dateTime={row.check_out_at}>{formatEventTimestamp(row.check_out_at)}</time>
                 </span>
               )}
             </li>

@@ -1,3 +1,4 @@
+import { formatEventTimestamp } from '../../businessDate';
 import { AlertTriangle, Check, Forward, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -523,7 +524,7 @@ export function ApprovalInboxPage() {
                         )}
                     </div>
                     <p className="mt-1 text-sm text-theme-text-muted">
-                      {approval.request_type} - due {new Date(approval.due_at).toLocaleString()}
+                      {approval.request_type} - due {formatEventTimestamp(approval.due_at)}
                     </p>
                   </div>
                   {approval.submission_revision != null && (

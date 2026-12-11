@@ -1,3 +1,4 @@
+import { formatEventTimestamp } from '../../businessDate';
 import { useState, type FormEvent } from 'react';
 
 import type { components } from '../../api/schema';
@@ -89,7 +90,7 @@ export function SupportRecoveryStatusPanel({ onExpired }: { onExpired: () => voi
             ['Delivery updated', result.delivery_resolved_at],
             ['Reset completed', result.completed_at]
           ] as const).map(([label, value]) => value && (
-            <p key={label}>{label} <time dateTime={value}>{new Date(value).toLocaleString()}</time></p>
+            <p key={label}>{label} <time dateTime={value}>{formatEventTimestamp(value)}</time></p>
           ))}
         </div>
       )}

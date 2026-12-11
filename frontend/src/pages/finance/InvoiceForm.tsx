@@ -7,13 +7,11 @@ import { FinancePicker } from './FinancePicker';
 
 export function InvoiceForm({
   currency,
-  timeZone,
   invoice,
   onSaved,
   onCancel
 }: {
   currency: string | undefined;
-  timeZone: string | undefined;
   invoice?: InvoiceRecord;
   onSaved: (saved: InvoiceRecord) => void;
   onCancel: () => void;
@@ -22,7 +20,7 @@ export function InvoiceForm({
     invoice_number: invoice?.invoice_number ?? '',
     project_id: invoice?.project_id ?? '',
     supplier_id: invoice?.supplier_id ?? '',
-    invoice_date: invoice?.invoice_date ?? businessDate(new Date(), timeZone),
+    invoice_date: invoice?.invoice_date ?? businessDate(),
     due_date: invoice?.due_date ?? '',
     amount: invoice?.amount ?? '',
     tax_amount: invoice?.tax_amount ?? '0',

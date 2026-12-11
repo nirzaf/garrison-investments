@@ -7,6 +7,7 @@ from app.config import get_settings
 from app.models.user import User
 from app.schemas.auth import (
     AuthUserResponse,
+    BusinessClockResponse,
     LoginChallengeResponse,
     LoginRequest,
     MessageResponse,
@@ -21,6 +22,7 @@ from app.schemas.auth import (
 from app.services.auth_service import AuthService
 from app.utils.exceptions import AppException
 from app.utils.permissions import permissions_for_role
+from app.utils.time import business_clock_snapshot
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 REFRESH_COOKIE_NAME = "refresh_token"
@@ -118,6 +120,12 @@ async def logout(
 @router.get("/me", response_model=AuthUserResponse)
 async def me(current_user: CurrentUser) -> AuthUserResponse:
     return _auth_user_response(current_user)
+
+
+@router.get("/business-clock", response_model=BusinessClockResponse)
+async def get_business_clock(current_user: CurrentUser) -> BusinessClockResponse:
+    """Expose the trusted business date and its current validation boundary."""
+    return BusinessClockResponse(**business_clock_snapshot())
 
 
 @router.post("/change-password", response_model=MessageResponse)

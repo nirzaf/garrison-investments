@@ -1,3 +1,4 @@
+import { formatEventTimestamp } from '../../businessDate';
 import { useQuery } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -148,7 +149,7 @@ export function AuditLogPage() {
             rows={data.items}
             rowKey={(log) => log.id}
             columns={[
-              { name: 'Time', cell: (log) => new Date(log.created_at).toLocaleString() },
+              { name: 'Time', cell: (log) => formatEventTimestamp(log.created_at) },
               {
                 name: 'Action',
                 cell: (log) => <StatusBadge tone="info">{readableAction(log.action)}</StatusBadge>
@@ -181,7 +182,7 @@ export function AuditLogPage() {
             mobileCard={(log) => (
               <div className="space-y-2 text-sm">
                 <StatusBadge tone="info">{readableAction(log.action)}</StatusBadge>
-                <p>{new Date(log.created_at).toLocaleString()}</p>
+                <p>{formatEventTimestamp(log.created_at)}</p>
                 <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 break-words">
                   <dt>Entity</dt>
                   <dd>

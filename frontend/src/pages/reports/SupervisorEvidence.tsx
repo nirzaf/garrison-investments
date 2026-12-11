@@ -1,3 +1,4 @@
+import { formatEventTimestamp } from '../../businessDate';
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 
@@ -88,12 +89,12 @@ export function SupervisorSubmissionHistory({ updateId }: { updateId: string }) 
       <p>{row.requirements.progress_notes}</p>
       <p>Remaining work — {row.requirements.remaining_work}</p>
       <p>QS — {row.qs_decision ?? (row.qs_id ? 'Pending' : 'Not required')}
-        {row.qs_decided_at && ` · ${new Date(row.qs_decided_at).toLocaleString()}`}
+        {row.qs_decided_at && ` · ${formatEventTimestamp(row.qs_decided_at)}`}
       </p>
       {row.qs_comments && <p>{row.qs_comments}</p>}
       <p>{row.gpm_confirmation ? 'Group Project Manager' : 'Site Engineer'} — {
         row.engineer_decision ?? (row.qs_decision && row.qs_decision !== 'approved' ? 'Not reached' : 'Pending')
-      }{row.engineer_decided_at && ` · ${new Date(row.engineer_decided_at).toLocaleString()}`}</p>
+      }{row.engineer_decided_at && ` · ${formatEventTimestamp(row.engineer_decided_at)}`}</p>
       {row.engineer_comments && <p>{row.engineer_comments}</p>}
     </section>
   ));
@@ -138,10 +139,10 @@ export function SupervisorUpdateDetails({ update, children, initiallyOpen }: {
         </p>
         {update.delay_notes && <p>Delays — {update.delay_notes}</p>}
         <p>Requirements — {update.required_notes}</p>
-        {update.submitted_at && <p>Submitted {new Date(update.submitted_at).toLocaleString()}</p>}
+        {update.submitted_at && <p>Submitted {formatEventTimestamp(update.submitted_at)}</p>}
         {update.verified_at && (
           <p>
-            Verified {new Date(update.verified_at).toLocaleString()}
+            Verified {formatEventTimestamp(update.verified_at)}
             {update.verified_by_name ? ` by ${update.verified_by_name}` : ''}
           </p>
         )}

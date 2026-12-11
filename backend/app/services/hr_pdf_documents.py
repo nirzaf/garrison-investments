@@ -17,6 +17,7 @@ from app.utils.permissions import (
     PERMISSION_HR_RECRUITMENT_MANAGE,
     ensure_permission,
 )
+from app.utils.time import business_date_at
 
 
 async def own_payslip_document(
@@ -128,7 +129,7 @@ async def draft_offer_document(
             "draft-offer.pdf",
             reference=offer.offer_code,
             status=offer.status,
-            source_date=offer.created_at.date(),
+            source_date=business_date_at(offer.created_at),
             revision=offer.version_number,
             document_label="REQUIRES REVIEW",
         ),

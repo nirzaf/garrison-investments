@@ -12,7 +12,11 @@ logger = structlog.get_logger(__name__)
 
 
 class EmailDeliveryError(RuntimeError):
-    """The configured transport did not accept the message."""
+    """The configured transport did not confirm the delivery outcome."""
+
+
+class EmailDeliveryRejected(EmailDeliveryError):
+    """A transport confirmed that it rejected the message before accepting it."""
 
 
 class EmailService:
@@ -35,7 +39,7 @@ class EmailService:
             ):
                 return self._send_usesend(recipients=recipients, subject=subject, body=body)
             refused = self._send_smtp(recipients=recipients, subject=subject, body=body)
-        except EmailDeliveryError:
+        except EmailDeliveryRejected:
             if not allow_fallback or not self._cloudflare_configured():
                 raise
             return self._send_cloudflare(recipients=recipients, subject=subject, body=body)
@@ -52,7 +56,7 @@ class EmailService:
                     if not accepted:
                         raise
         if not accepted:
-            raise EmailDeliveryError("SMTP refused all recipients.")
+            raise EmailDeliveryRejected("SMTP refused all recipients.")
         return accepted
 
     def _cloudflare_configured(self) -> bool:
@@ -84,6 +88,13 @@ class EmailService:
                 if self.settings.smtp_username and self.settings.smtp_password:
                     client.login(self.settings.smtp_username, self.settings.smtp_password)
                 refused = client.send_message(message)
+        except (ConnectionRefusedError, smtplib.SMTPConnectError) as exc:
+            logger.warning(
+                "email_delivery_failed",
+                recipients=len(recipients),
+                error_type=type(exc).__name__,
+            )
+            raise EmailDeliveryRejected("SMTP connection was rejected before delivery.") from None
         except (OSError, smtplib.SMTPException) as exc:
             logger.warning(
                 "email_delivery_failed",
@@ -151,7 +162,7 @@ class EmailService:
         key = self.settings.usesend_api_key
         if url is None or url.scheme != "https" or key is None or not key.get_secret_value():
             logger.warning("usesend_configuration_invalid")
-            raise EmailDeliveryError("useSend is not configured correctly.")
+            raise EmailDeliveryRejected("useSend is not configured correctly.")
 
         try:
             response = httpx.post(
@@ -167,10 +178,16 @@ class EmailService:
             )
             response.raise_for_status()
         except httpx.HTTPStatusError as exc:
-            logger.warning("usesend_delivery_failed", status_code=exc.response.status_code)
-            raise EmailDeliveryError("useSend rejected the message.") from None
+            status_code = exc.response.status_code
+            logger.warning("usesend_delivery_failed", status_code=status_code)
+            if 400 <= status_code < 500:
+                raise EmailDeliveryRejected("useSend rejected the message.") from None
+            raise EmailDeliveryError("useSend delivery outcome is unknown.") from None
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            logger.warning("usesend_delivery_failed", error_type=type(exc).__name__)
+            raise EmailDeliveryRejected("useSend could not be reached.") from None
         except httpx.RequestError as exc:
             logger.warning("usesend_delivery_failed", error_type=type(exc).__name__)
-            raise EmailDeliveryError("useSend could not be reached.") from None
+            raise EmailDeliveryError("useSend delivery outcome is unknown.") from None
 
         return len(recipients)

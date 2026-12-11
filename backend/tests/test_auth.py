@@ -1,7 +1,8 @@
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -121,6 +122,25 @@ async def test_login_otp_me_refresh_and_logout_flow() -> None:
         assert me_response.status_code == 200
         assert me_response.json()["email"] == email
 
+        clock_response = await client.get(
+            "/api/v1/auth/business-clock",
+            headers={"Authorization": f"Bearer {token_payload['access_token']}"},
+        )
+        assert clock_response.status_code == 200
+        clock = clock_response.json()
+        server_instant = datetime.fromisoformat(clock["utc_now"])
+        assert server_instant.tzinfo is not None
+        assert server_instant.astimezone(UTC).isoformat().endswith("+00:00")
+        assert (
+            server_instant.astimezone(ZoneInfo(clock["business_timezone"]))
+            .date()
+            .isoformat()
+            == clock["business_date"]
+        )
+        assert clock["supervisor_update_earliest_date"] == (
+            datetime.fromisoformat(clock["business_date"]).date() - timedelta(days=1)
+        ).isoformat()
+
         refresh_response = await client.post("/api/v1/auth/refresh")
 
         assert refresh_response.status_code == 200
@@ -139,6 +159,12 @@ async def test_login_otp_me_refresh_and_logout_flow() -> None:
             )
         ).status_code == 401
         assert not client.cookies.get("refresh_token")
+
+
+async def test_business_clock_requires_an_authenticated_portal_session() -> None:
+    async with create_test_client() as client:
+        response = await client.get("/api/v1/auth/business-clock")
+    assert response.status_code == 401
 
 
 @pytest.mark.parametrize("retired_role", [*RETIRED_ROLE_KEYS, "hr_executive", "super_admin"])

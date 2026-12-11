@@ -1,9 +1,10 @@
+import { formatEventTimestamp } from '../../businessDate';
 import type { components } from '../../api/schema';
 
 export type Metric = components['schemas']['OversightMetric'];
 
 export function formatObserved(iso: string): string {
-  return new Date(iso).toLocaleString();
+  return formatEventTimestamp(iso);
 }
 
 export function formatMetricValue(metric: Metric): string {

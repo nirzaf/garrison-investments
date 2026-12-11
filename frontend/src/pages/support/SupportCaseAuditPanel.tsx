@@ -1,3 +1,4 @@
+import { estimatedBusinessClockInstant, formatEventTimestamp } from '../../businessDate';
 import { useState, type FormEvent } from 'react';
 
 import type { components } from '../../api/schema';
@@ -15,7 +16,11 @@ export function SupportCaseAuditPanel({ onExpired }: { onExpired: () => void }) 
     if (pending) return;
     const fields = new FormData(event.currentTarget);
     const caseId = encodeURIComponent(String(fields.get('audit_case')));
-    const now = Date.now();
+    const now = estimatedBusinessClockInstant()?.getTime();
+    if (now === undefined) {
+      setError('Reconnect to the portal to get the current server time before loading this window.');
+      return;
+    }
     const params = new URLSearchParams({
       started_at: new Date(now - Number(fields.get('audit_hours')) * 3600000).toISOString(),
       ended_at: new Date(now).toISOString()
@@ -62,7 +67,7 @@ export function SupportCaseAuditPanel({ onExpired }: { onExpired: () => void }) 
               {audit.events.map((event) => (
                 <li key={event.reference_id + ':' + event.operator_id} className="break-all">
                   <p>{event.family.replace(/_/g, ' ')} · {event.event.replace(/_/g, ' ')}</p>
-                  <time dateTime={event.occurred_at}>{new Date(event.occurred_at).toLocaleString()}</time>
+                  <time dateTime={event.occurred_at}>{formatEventTimestamp(event.occurred_at)}</time>
                   <p>Operator {event.operator_id}</p>
                 </li>
               ))}

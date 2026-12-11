@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
@@ -45,6 +45,13 @@ class TokenResponse(BaseModel):
 
 class RefreshResponse(TokenResponse):
     pass
+
+
+class BusinessClockResponse(BaseModel):
+    utc_now: datetime
+    business_timezone: str
+    business_date: date
+    supervisor_update_earliest_date: date
 
 
 class PasswordChangeRequest(BaseModel):

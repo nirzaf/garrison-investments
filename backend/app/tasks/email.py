@@ -12,7 +12,7 @@ from app.models.notification import Notification
 from app.models.task_outbox import TaskOutbox, notification_email_outbox_dedupe_key
 from app.repositories.report_export_repository import ReportExportRepository
 from app.repositories.user_repository import UserRepository
-from app.services.email_service import EmailDeliveryError, EmailService
+from app.services.email_service import EmailDeliveryError, EmailDeliveryRejected, EmailService
 from app.tasks.async_utils import run_async_task
 from app.tasks.celery_app import celery_app
 from app.utils.permissions import BUSINESS_ROLES, PERMISSION_HR_LEAVE_APPROVE, has_permission
@@ -35,6 +35,7 @@ def send_email_notification(notification_id: str | None = None) -> str:
 
 async def _send_email_notification(notification_id: str) -> str:
     from app.services.approval_service import ApprovalService
+    from app.services.reporting_service import ReportingService
 
     parsed_id = UUID(notification_id)
     title: str | None = None
@@ -121,6 +122,18 @@ async def _send_email_notification(notification_id: str) -> str:
                 await session.commit()
                 logger.info("leave_email_no_longer_actionable", notification_id=notification_id)
                 return "notification email skipped"
+        elif notification.reference_type == "supervisor_update":
+            if not await ReportingService(session).can_deliver_notification_email(notification):
+                notification.email_status = "skipped"
+                if outbox is not None:
+                    outbox.status = "completed"
+                    outbox.lease_until = None
+                await session.commit()
+                logger.info(
+                    "supervisor_update_email_no_longer_actionable",
+                    notification_id=notification_id,
+                )
+                return "notification email skipped"
         elif not await ApprovalService(session).can_deliver_scheduled_email(notification):
             if notification.email_status != "sent":
                 notification.email_status = "skipped"
@@ -152,7 +165,33 @@ async def _send_email_notification(notification_id: str) -> str:
             body=body,
         )
         if delivered <= 0:
-            raise EmailDeliveryError("No notification recipient accepted the email.")
+            raise EmailDeliveryRejected("No notification recipient accepted the email.")
+    except EmailDeliveryRejected as exc:
+        async with AsyncSessionLocal() as session:
+            outbox = await session.scalar(
+                select(TaskOutbox)
+                .where(TaskOutbox.dedupe_key == notification_email_outbox_dedupe_key(parsed_id))
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            notification = await session.scalar(
+                select(Notification)
+                .where(Notification.id == parsed_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if notification is not None and notification.email_status == "sending":
+                notification.email_status = "failed"
+            if outbox is not None and outbox.status == "processing":
+                outbox.status = "failed"
+                outbox.lease_until = None
+            await session.commit()
+        logger.warning(
+            "email_delivery_rejected",
+            notification_id=notification_id,
+            error_type=type(exc).__name__,
+        )
+        return "notification email rejected"
     except Exception as exc:
         async with AsyncSessionLocal() as session:
             outbox = await session.scalar(

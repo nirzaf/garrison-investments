@@ -1,12 +1,12 @@
 import { WorkflowNotice } from '../../components/shared/WorkflowNotice';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
 import { formatApiError, normalizeApiError } from '../../api/errors';
 import { ApiErrorNotice } from '../../components/shared/ApiErrorNotice';
 import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
-import { listHrAssignmentProjects } from '../../api/hr';
+import { getWorkSchedule, listHrAssignmentProjects } from '../../api/hr';
 import { listReportProjectOptions } from '../../api/projects';
 import {
   getSiteAttendanceCompleteness,
@@ -20,7 +20,14 @@ import {
   type SiteAttendanceRecord,
   type SiteAttendanceWorker
 } from '../../api/siteAttendance';
-import { businessDate } from '../../businessDate';
+import {
+  businessDate,
+  formatEventTimestamp,
+  getBusinessClock,
+  localDateTimeToUtc,
+  utcToLocalDateTime,
+  useBusinessClock
+} from '../../businessDate';
 import { useAuth } from '../../context/useAuth';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
 
@@ -29,16 +36,23 @@ const isSupervisor = (role?: string) => role === 'site_supervisor' || role === '
 
 export function SiteAttendancePage() {
   const { user } = useAuth();
+  const clock = useBusinessClock();
   const [params] = useSearchParams();
   const focusedEntry = params.get('attendanceId') ?? undefined;
-  const [workDate, setWorkDate] = useState(businessDate);
+  const [workDate, setWorkDate] = useState(() => businessDate());
   const [project, setProject] = useState<{ id: string; name: string; status?: string }>();
   const [projectSearch, setProjectSearch] = useState('');
   const [offset, setOffset] = useState(0);
   const [correction, setCorrection] = useState<SiteAttendanceRecord>();
   const [historical, setHistorical] = useState(false);
   const unsaved = useRef(false);
+  const workDateEdited = useRef(false);
   const supervisor = isSupervisor(user?.role);
+  useEffect(() => {
+    if (workDateEdited.current) return;
+    const currentBusinessDate = businessDate();
+    if (currentBusinessDate) setWorkDate(currentBusinessDate);
+  }, [clock]);
   const historicalDateValid = Boolean(workDate && workDate < businessDate());
   const validSubmissionDate = Boolean(workDate && (!historical || historicalDateValid));
   const eligibleProject = project?.status === 'active' ||
@@ -143,7 +157,10 @@ export function SiteAttendancePage() {
               aria-invalid={historical && !historicalDateValid}
               aria-describedby={historical && !historicalDateValid ? 'attendance-date-error' : undefined}
               onChange={(event) => {
-                if (resetSelection()) setWorkDate(event.target.value);
+                if (resetSelection()) {
+                  workDateEdited.current = true;
+                  setWorkDate(event.target.value);
+                }
               }} />
             {historical && !historicalDateValid && (
               <span id="attendance-date-error" role="alert">Choose a past date for historical attendance.</span>
@@ -240,25 +257,46 @@ function AttendanceForm({ projectId, workDate, correction, historical, onCancel,
   const [worker, setWorker] = useState<SiteAttendanceWorker>(correction?.worker ?? { id: '', employee_code: '', full_name: '' });
   const saved = correction?.submission.requirements;
   const historicalMode = historical ?? Boolean(saved?.historical_reason);
+  const schedule = useQuery({
+    queryKey: ['site-attendance-work-schedule', worker.id, workDate],
+    queryFn: () => getWorkSchedule(worker.id, workDate),
+    enabled: Boolean(worker.id && !correction)
+  });
+  const attendanceTimezone = saved?.arrival_assessment?.timezone ??
+    schedule.data?.calendar?.timezone ??
+    (schedule.isSuccess ? getBusinessClock()?.business_timezone : undefined);
   const [status, setStatus] = useState<SiteAttendanceDraft['attendance_status']>(saved?.attendance_status ?? 'present');
-  const [arrival, setArrival] = useState(toClockInput(saved?.check_in_at));
-  const [departure, setDeparture] = useState(toClockInput(saved?.check_out_at));
+  const [arrival, setArrival] = useState(() => utcToLocalDateTime(
+    saved?.check_in_at,
+    attendanceTimezone ?? getBusinessClock()?.business_timezone ?? 'UTC'
+  ));
+  const [departure, setDeparture] = useState(() => utcToLocalDateTime(
+    saved?.check_out_at,
+    attendanceTimezone ?? getBusinessClock()?.business_timezone ?? 'UTC'
+  ));
   const [worked, setWorked] = useState(String(saved?.worked_hours ?? '0'));
   const [overtime, setOvertime] = useState(String(saved?.overtime_hours ?? '0'));
   const [notes, setNotes] = useState(saved?.notes ?? '');
   const [historicalReason, setHistoricalReason] = useState(saved?.historical_reason ?? '');
   const [correctionReason, setCorrectionReason] = useState('');
+  const [timeError, setTimeError] = useState('');
   const term = useDebouncedSearch(workerSearch);
   const workers = useQuery({
     queryKey: ['site-attendance-workers', projectId, workDate, historicalMode, term],
     queryFn: () => listSiteAttendanceWorkers({ project_id: projectId, work_date: workDate, historical: historicalMode, search: term, limit: pageSize, offset: 0 }),
     enabled: !correction
   });
+  const arrivalInstant = status === 'present' && arrival
+    ? localDateTimeToUtc(arrival, attendanceTimezone ?? '')
+    : null;
+  const departureInstant = status === 'present' && departure
+    ? localDateTimeToUtc(departure, attendanceTimezone ?? '')
+    : null;
   const submit = useMutation({
     mutationFn: () => writeSiteAttendance({
       employee_id: worker.id, project_id: projectId, work_date: workDate, attendance_status: status,
-      check_in_at: status === 'present' && arrival ? new Date(arrival).toISOString() : null,
-      check_out_at: status === 'present' && departure ? new Date(departure).toISOString() : null,
+      check_in_at: arrivalInstant?.ok ? arrivalInstant.utc : null,
+      check_out_at: departureInstant?.ok ? departureInstant.utc : null,
       worked_hours: status === 'present' ? worked : '0',
       overtime_hours: status === 'present' ? overtime : '0',
       notes: notes || null,
@@ -274,6 +312,7 @@ function AttendanceForm({ projectId, workDate, correction, historical, onCancel,
       setWorked('0');
       setOvertime('0');
       setHistoricalReason('');
+      setTimeError('');
       onSuccess();
     }
   });
@@ -283,6 +322,27 @@ function AttendanceForm({ projectId, workDate, correction, historical, onCancel,
       onSubmit={(event) => {
         event.preventDefault();
         if (!submit.isPending && worker.id && (!historicalMode || historicalReason.trim().length >= 2)) {
+          if (status === 'present' && !attendanceTimezone) {
+            setTimeError('Load the work calendar timezone before entering attendance times.');
+            return;
+          }
+          if (arrivalInstant && !arrivalInstant.ok) {
+            setTimeError(arrivalInstant.reason === 'ambiguous'
+              ? `The arrival time occurs twice during the clock change in ${attendanceTimezone}. Choose a different time.`
+              : arrivalInstant.reason === 'nonexistent'
+                ? `The arrival time does not exist during the clock change in ${attendanceTimezone}. Choose a valid local time.`
+                : 'Enter a valid arrival date and time.');
+            return;
+          }
+          if (departureInstant && !departureInstant.ok) {
+            setTimeError(departureInstant.reason === 'ambiguous'
+              ? `The departure time occurs twice during the clock change in ${attendanceTimezone}. Choose a different time.`
+              : departureInstant.reason === 'nonexistent'
+                ? `The departure time does not exist during the clock change in ${attendanceTimezone}. Choose a valid local time.`
+                : 'Enter a valid departure date and time.');
+            return;
+          }
+          setTimeError('');
           submit.mutate();
         }
       }}>
@@ -297,6 +357,9 @@ function AttendanceForm({ projectId, workDate, correction, historical, onCancel,
               onChange={(event) => {
                 const match = workers.data?.items.find((row) => row.id === event.target.value);
                 setWorker(match ?? { id: '', employee_code: '', full_name: '' });
+                setArrival('');
+                setDeparture('');
+                setTimeError('');
               }}>
               <option value="">Choose a {historicalMode ? 'historically assigned' : 'rostered'} worker</option>
               {worker.id && !workers.data?.items.some((row) => row.id === worker.id) && (
@@ -319,14 +382,26 @@ function AttendanceForm({ projectId, workDate, correction, historical, onCancel,
           </select>
         </label>
         {status === 'present' && <>
-          <label>Arrival time (device time)
+          <label>Arrival time{attendanceTimezone ? ` (${attendanceTimezone})` : ''}
             <input className="form-field" type="datetime-local" value={arrival}
-              onChange={(event) => setArrival(event.target.value)} />
+              disabled={!attendanceTimezone || schedule.isPending}
+              onChange={(event) => { setArrival(event.target.value); setTimeError(''); }} />
           </label>
-          <label>Departure time (device time)
+          <label>Departure time{attendanceTimezone ? ` (${attendanceTimezone})` : ''}
             <input className="form-field" type="datetime-local" value={departure}
-              onChange={(event) => setDeparture(event.target.value)} />
+              disabled={!attendanceTimezone || schedule.isPending}
+              onChange={(event) => { setDeparture(event.target.value); setTimeError(''); }} />
           </label>
+          {schedule.isError && !saved?.arrival_assessment?.timezone && (
+            <p className="alert-error sm:col-span-2" role="alert">
+              Unable to load the work calendar timezone. Reconnect before entering attendance times.
+            </p>
+          )}
+          {attendanceTimezone && (
+            <p className="sm:col-span-2 text-xs text-theme-text-muted">
+              Enter these wall-clock times in {attendanceTimezone}; the portal stores the corresponding UTC instants.
+            </p>
+          )}
           <label>Worked hours
             <input className="form-field" type="number" min="0" max="24" step="0.01" required value={worked}
               onChange={(event) => setWorked(event.target.value)} />
@@ -350,12 +425,15 @@ function AttendanceForm({ projectId, workDate, correction, historical, onCancel,
         </label>}
         <div className="flex gap-3">
           <button className="form-button" type="submit"
-            disabled={!worker.id || (Boolean(correction) && correctionReason.trim().length < 2) || (historicalMode && historicalReason.trim().length < 2)}>
+            disabled={!worker.id || (status === 'present' && (!attendanceTimezone || schedule.isPending)) ||
+              (Boolean(correction) && correctionReason.trim().length < 2) ||
+              (historicalMode && historicalReason.trim().length < 2)}>
             {submit.isPending ? 'Submitting…' : correction ? 'Resubmit attendance' : 'Submit site attendance'}
           </button>
           {onCancel && <button type="button" onClick={onCancel}>Cancel</button>}
         </div>
       </fieldset>
+      {timeError && <p className="alert-error mt-2" role="alert">{timeError}</p>}
       {submit.isError && <ApiErrorNotice error={normalizeApiError(submit.error, 'Unable to submit attendance.')} />}
     </form>
   );
@@ -403,7 +481,7 @@ function SiteAttendanceDetails({ record, userId, role, onCorrection, refresh }: 
         ) : (
           <p>
             {details.check_in_at
-              ? `Recorded arrival ${new Date(details.check_in_at).toISOString().replace('T', ' ').replace('Z', ' UTC')}`
+              ? `Recorded arrival ${formatEventTimestamp(details.check_in_at)}`
               : 'Arrival assessment unavailable for this submission.'}
           </p>
         )}
@@ -444,11 +522,7 @@ function ArrivalAssessmentView({ assessment, actualArrival }: {
   actualArrival?: string | null;
 }) {
   const actual = actualArrival
-    ? assessment.timezone
-      ? new Intl.DateTimeFormat(undefined, {
-        dateStyle: 'medium', timeStyle: 'short', timeZone: assessment.timezone, timeZoneName: 'short'
-      }).format(new Date(actualArrival))
-      : new Date(actualArrival).toISOString().replace('T', ' ').replace('Z', ' UTC')
+    ? formatEventTimestamp(actualArrival, assessment.timezone ?? undefined)
     : null;
   if (assessment.status === 'unresolved') {
     return <p>{actual ? `Recorded arrival ${actual} · ` : ''}Arrival timing unresolved from the saved schedule.</p>;
@@ -456,10 +530,8 @@ function ArrivalAssessmentView({ assessment, actualArrival }: {
   if (assessment.status === 'not_applicable') {
     return <p>{actual ? `Recorded arrival ${actual} · ` : ''}Arrival timing is not applicable.</p>;
   }
-  const scheduled = assessment.scheduled_start_at && assessment.timezone
-    ? new Intl.DateTimeFormat(undefined, {
-      dateStyle: 'medium', timeStyle: 'short', timeZone: assessment.timezone, timeZoneName: 'short'
-    }).format(new Date(assessment.scheduled_start_at))
+  const scheduled = assessment.scheduled_start_at
+    ? formatEventTimestamp(assessment.scheduled_start_at, assessment.timezone ?? undefined)
     : null;
   if (!scheduled) {
     return <p>{actual ? `Recorded arrival ${actual} · ` : ''}Arrival timing unresolved from the saved schedule.</p>;
@@ -471,10 +543,4 @@ function ArrivalAssessmentView({ assessment, actualArrival }: {
         : `arrived ${assessment.minutes_after_start ?? 0} minute${assessment.minutes_after_start === 1 ? '' : 's'} after start`}
     </p>
   );
-}
-
-function toClockInput(value?: string | null) {
-  if (!value) return '';
-  const instant = new Date(value);
-  return new Date(instant.getTime() - instant.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }

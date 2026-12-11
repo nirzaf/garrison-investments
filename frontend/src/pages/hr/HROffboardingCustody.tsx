@@ -1,3 +1,4 @@
+import { formatEventTimestamp } from '../../businessDate';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent } from 'react';
 
@@ -176,7 +177,7 @@ export function HROffboardingCustody({
                 {events.data.items.map((event) => (
                   <li className="break-all" key={event.id}>
                     <time dateTime={event.recorded_at}>
-                      {new Date(event.recorded_at).toLocaleString()}
+                      {formatEventTimestamp(event.recorded_at)}
                     </time>
                     {' · '}
                     {event.kind}

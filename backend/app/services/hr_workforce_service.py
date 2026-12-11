@@ -1846,7 +1846,7 @@ class HrWorkforceService:
         name_parts = [p for p in cand.full_name.strip().split() if p]
         first_name = name_parts[0] if name_parts else cand.full_name
         last_name = " ".join(name_parts[1:]) if len(name_parts) > 1 else ""
-        join_date = payload.join_date or offer.proposed_join_date or utc_now().date()
+        join_date = payload.join_date or offer.proposed_join_date or business_today()
 
         emp = HrEmployee(
             employee_code=payload.employee_code.strip(),
@@ -2673,7 +2673,7 @@ class HrWorkforceService:
     async def list_expiring_compliance(
         self, *, within_days: int = 30, actor: User
     ) -> ExpiringComplianceResponse:
-        today = utc_now().date()
+        today = business_today()
         cutoff = today + timedelta(days=within_days)
         items: list[ComplianceItemResponse] = []
 
@@ -7811,7 +7811,7 @@ class HrWorkforceService:
             HrEmploymentHistory(
                 employee_id=emp.id,
                 change_type="offboarding_initiated",
-                effective_date=payload.notice_date or utc_now().date(),
+                effective_date=payload.notice_date or business_today(),
                 previous_snapshot={"employment_status": prev_status},
                 new_snapshot={"employment_status": "notice_period"},
                 reason=payload.reason or f"Separation: {payload.separation_type}",

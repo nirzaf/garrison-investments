@@ -51,6 +51,12 @@ def test_invalid_business_policy_is_rejected(data: dict[str, object]) -> None:
         BusinessPolicy.model_validate(data)
 
 
+@pytest.mark.parametrize("timezone", ["Invalid/Zone", "localtime", "Factory"])
+def test_application_settings_reject_invalid_business_timezone(timezone: str) -> None:
+    with pytest.raises(ValidationError):
+        Settings(app_env="test", business_timezone=timezone)
+
+
 @pytest.mark.parametrize("environment", ["production", "prod", "staging", " Production "])
 def test_deployed_settings_require_currency_migration(
     environment: str, monkeypatch: pytest.MonkeyPatch

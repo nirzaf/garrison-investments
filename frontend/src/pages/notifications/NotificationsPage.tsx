@@ -1,3 +1,4 @@
+import { formatEventTimestamp } from '../../businessDate';
 import { Bell, BellOff, Check, CheckCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -276,7 +277,7 @@ export function NotificationsPage() {
                       </Link>
                     )}
                     <p className="mt-2 text-xs text-theme-text-muted">
-                      {new Date(notification.created_at).toLocaleString()}
+                      {formatEventTimestamp(notification.created_at)}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">

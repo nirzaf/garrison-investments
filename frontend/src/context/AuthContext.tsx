@@ -5,10 +5,12 @@ import {
   changePassword as changePasswordRequest,
   login as loginRequest,
   logout as logoutRequest,
+  refreshBusinessClock,
   refreshSession,
   verifyOtp as verifyOtpRequest,
   type AuthUser
 } from '../api/auth';
+import { clearBusinessClock } from '../businessDate';
 import {
   clearBrowserSession,
   getBrowserSession,
@@ -66,6 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const resetSessionView = useCallback((reason?: SessionEndReason) => {
     void queryClient.cancelQueries();
     queryClient.clear();
+    clearBusinessClock();
     setUser(null);
     setSessionEndReason(reason);
   }, [queryClient]);
@@ -97,6 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       if (!active) return;
       startBrowserSession(scope, restored.access_token);
+      await refreshBusinessClock(scope).catch(() => undefined);
       setSessionEndReason(undefined);
       setUser(restored.user);
     })
@@ -113,6 +117,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unsubscribe();
     };
   }, [resetSessionView]);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    let pending = false;
+    const refreshClock = () => {
+      if (!active || pending || document.visibilityState === 'hidden') return;
+      const session = getBrowserSession();
+      if (!session || session.scope.ownerUserId !== user.id) return;
+      pending = true;
+      void refreshBusinessClock(session.scope)
+        .catch(() => undefined)
+        .finally(() => {
+          pending = false;
+        });
+    };
+    window.addEventListener('online', refreshClock);
+    window.addEventListener('pageshow', refreshClock);
+    document.addEventListener('visibilitychange', refreshClock);
+    const interval = window.setInterval(refreshClock, 5 * 60 * 1000);
+    return () => {
+      active = false;
+      window.removeEventListener('online', refreshClock);
+      window.removeEventListener('pageshow', refreshClock);
+      document.removeEventListener('visibilitychange', refreshClock);
+      window.clearInterval(interval);
+    };
+  }, [user]);
 
   const login = useCallback(async (email: string, password: string): Promise<LoginResult> => {
     const challenge = await loginRequest(email, password);
@@ -139,6 +171,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         clearBrowserSession();
         resetSessionView();
         startBrowserSession(scope, verified.access_token);
+        await refreshBusinessClock(scope).catch(() => undefined);
         setSessionEndReason(undefined);
         setUser(verified.user);
         notifySessionChange();

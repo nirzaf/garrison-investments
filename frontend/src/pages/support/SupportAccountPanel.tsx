@@ -1,3 +1,4 @@
+import { formatEventTimestamp } from '../../businessDate';
 import { useState, type FormEvent } from 'react';
 
 import type { components } from '../../api/schema';
@@ -99,7 +100,7 @@ export function SupportAccountPanel({ onExpired, canRequest, canExplain }: {
           {account.recent_auth_events.length === 0 ? <p>No recent events.</p> : (
             <ul>{account.recent_auth_events.map((event) => (
               <li key={event.id}>
-                <time dateTime={event.occurred_at}>{new Date(event.occurred_at).toLocaleString()}</time>
+                <time dateTime={event.occurred_at}>{formatEventTimestamp(event.occurred_at)}</time>
                 {' · '}{event.category.replace(/_/g, ' ')}
               </li>
             ))}</ul>

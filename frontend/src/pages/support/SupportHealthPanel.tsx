@@ -1,3 +1,4 @@
+import { formatEventTimestamp } from '../../businessDate';
 import { useState } from 'react';
 
 import type { components } from '../../api/schema';
@@ -59,7 +60,7 @@ export function SupportHealthPanel({ onExpired }: { onExpired: () => void }) {
             ))}
           </dl>
           <time className="text-sm" dateTime={result.observed_at}>
-            {new Date(result.observed_at).toLocaleString()}
+            {formatEventTimestamp(result.observed_at)}
           </time>
         </>
       )}

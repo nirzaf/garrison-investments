@@ -25,7 +25,7 @@ from app.schemas.hr import (
 from app.services.audit_service import AuditService
 from app.utils.exceptions import AppException
 from app.utils.permissions import BUSINESS_ROLES
-from app.utils.security import utc_now
+from app.utils.time import business_today
 
 XLSX_NAMESPACE = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 XLSX_RELATIONSHIP_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -501,7 +501,7 @@ async def apply_workbook(
                 HrEmploymentHistory(
                     employee_id=employee.id,
                     change_type="workbook_imported_draft",
-                    effective_date=utc_now().date(),
+                    effective_date=business_today(),
                     previous_snapshot=None,
                     new_snapshot={
                         "employee_code": employee.employee_code,

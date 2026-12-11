@@ -1,3 +1,4 @@
+import { formatEventTimestamp } from '../../businessDate';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { downloadProtectedBlob } from '../../api/fileUrls';
@@ -75,7 +76,7 @@ export function HRMyPolicies() {
           </h4>
           <p>{policy.content_summary}</p>
           {policy.acknowledged_at && (
-            <p>Acknowledged {new Date(policy.acknowledged_at).toLocaleDateString()}</p>
+            <p>Acknowledged {formatEventTimestamp(policy.acknowledged_at)}</p>
           )}
           {policy.document_id && !policy.document_version_number && (
             <p>HR review required to confirm this edition’s file.</p>
