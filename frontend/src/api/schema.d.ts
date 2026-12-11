@@ -6243,6 +6243,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/material-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Report Materials
+         * @description Read-only: tells the author which consumption lines approval would refuse today.
+         */
+        post: operations["check_report_materials_api_v1_reports_material_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/material-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Report Material Options */
+        get: operations["list_report_material_options_api_v1_reports_material_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/project-options": {
         parameters: {
             query?: never;
@@ -18635,6 +18672,33 @@ export interface components {
             /** Trade */
             trade: string;
         };
+        /** ReportMaterialCheckLine */
+        ReportMaterialCheckLine: {
+            /** Material Name */
+            material_name: string;
+            /** Quantity */
+            quantity: number | string;
+            /** Unit */
+            unit: string;
+        };
+        /** ReportMaterialCheckRequest */
+        ReportMaterialCheckRequest: {
+            /** Lines */
+            lines: components["schemas"]["ReportMaterialCheckLine"][];
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+        };
+        /**
+         * ReportMaterialCheckResponse
+         * @description Problems approval would raise today. Empty means every line matches stock now.
+         */
+        ReportMaterialCheckResponse: {
+            /** Problems */
+            problems: components["schemas"]["ReportMaterialProblem"][];
+        };
         /** ReportMaterialConsumptionInput */
         ReportMaterialConsumptionInput: {
             /** Boq Item Id */
@@ -18665,6 +18729,37 @@ export interface components {
             remarks?: string | null;
             /** Unit */
             unit: string;
+        };
+        /**
+         * ReportMaterialOption
+         * @description A consumable item stocked at the report's project, for picking a consumption line.
+         */
+        ReportMaterialOption: {
+            /** Available Quantity */
+            available_quantity: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Item Code */
+            item_code: string | null;
+            /** Name */
+            name: string;
+            /** Unit */
+            unit: string;
+        };
+        /** ReportMaterialOptionListResponse */
+        ReportMaterialOptionListResponse: {
+            /** Items */
+            items: components["schemas"]["ReportMaterialOption"][];
+        };
+        /** ReportMaterialProblem */
+        ReportMaterialProblem: {
+            /** Field */
+            field: string;
+            /** Message */
+            message: string;
         };
         /** RequestAccountRecoveryCommand */
         RequestAccountRecoveryCommand: {
@@ -39129,6 +39224,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DailyReportResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    check_report_materials_api_v1_reports_material_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportMaterialCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportMaterialCheckResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    list_report_material_options_api_v1_reports_material_options_get: {
+        parameters: {
+            query: {
+                project_id: string;
+                search?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportMaterialOptionListResponse"];
                 };
             };
             /** @description Invalid request */

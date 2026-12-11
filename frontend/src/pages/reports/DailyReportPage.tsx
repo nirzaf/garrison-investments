@@ -40,7 +40,10 @@ import {
   type PhotoRecord
 } from '../../api/photos';
 import { listReportProjectOptions, type ProjectOption } from '../../api/projects';
+import { businessDate } from '../../businessDate';
 import { ProjectSearchField } from './ProjectSearchField';
+import { checkReportMaterials } from '../../api/reports';
+import { checkableMaterialLines, materialWarningsByRow } from './materialCheck';
 import {
   mergeProjectOptions,
   projectSearchThreshold,
@@ -186,11 +189,37 @@ export function DailyReportPage() {
   const [draftAccessMessage, setDraftAccessMessage] = useState<string | null>(null);
   const [draftAccessAttempt, setDraftAccessAttempt] = useState(0);
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
+  const [materialWarnings, setMaterialWarnings] = useState<Record<number, string>>({});
   const reportRefs = useRef<Record<string, HTMLElement | null>>({});
   const persistedDraftSnapshot = useRef(JSON.stringify(form));
   const serverSavedSnapshot = useRef(JSON.stringify(form));
   const draftKey = useRef<string | null>(null);
   const baseRevision = useRef<number | undefined>(undefined);
+
+  // Advisory check: flags material lines that approval could not take from stock,
+  // so the supervisor can fix them now instead of the report bouncing back later.
+  const materialRows = form.material_consumption;
+  const materialProjectId = form.project_id;
+  useEffect(() => {
+    const { lines, rowIndexes } = checkableMaterialLines(materialRows);
+    if (!materialProjectId || lines.length === 0 || !isOnline) {
+      setMaterialWarnings((current) => (Object.keys(current).length ? {} : current));
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      checkReportMaterials({ project_id: materialProjectId, lines: lines.slice(0, 100) }, controller.signal)
+        .then((problems) => setMaterialWarnings(materialWarningsByRow(problems, rowIndexes)))
+        .catch(() => {
+          // The check only gives advice; approval still runs the full check.
+          if (!controller.signal.aborted) setMaterialWarnings({});
+        });
+    }, 700);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [materialProjectId, materialRows, isOnline]);
 
   const getDraftKey = useCallback(() => {
     draftKey.current ??= `local-${crypto.randomUUID()}`;
@@ -1195,6 +1224,8 @@ export function DailyReportPage() {
             focusTarget={() => projectInput.current?.focus({ preventScroll: true })} />}
           <ReportMetadata form={form} projects={projects} errors={errors} projectInputRef={projectInput}
             projectSearch={projectSearchField} projectSearchTerm={projectTerm}
+            // A returned report may keep its original earlier date, so only limit new dates.
+            minReportDate={form.report_date && form.report_date < businessDate() ? undefined : businessDate()}
             onChange={handleMetadataChange} onExtraChange={updateExtraField} />
 
           <section className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">
@@ -1370,6 +1401,8 @@ export function DailyReportPage() {
             manpower={form.manpower_entries}
             equipment={form.equipment_entries}
             materials={form.material_consumption}
+            projectId={form.project_id}
+            materialWarnings={materialWarnings}
             manpowerError={errors.manpower_entries}
             fieldErrors={errors}
             onRowsChange={changeResourceRows}

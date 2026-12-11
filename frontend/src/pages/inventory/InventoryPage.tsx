@@ -674,7 +674,7 @@ export function InventoryPage() {
             <label className="grid gap-1 text-sm font-medium text-theme-text-secondary sm:col-span-2">
               Search
               <input
-                className="min-h-11 rounded-md border border-theme-border bg-theme-card px-3 text-theme-text-primary"
+                className="form-field"
                 type="search"
                 maxLength={100}
                 placeholder="Request number, project code or project name"
@@ -685,7 +685,7 @@ export function InventoryPage() {
             <label className="grid gap-1 text-sm font-medium text-theme-text-secondary">
               Status
               <select
-                className="min-h-11 rounded-md border border-theme-border bg-theme-card px-3 text-theme-text-primary"
+                className="form-field"
                 value={registerFilters.status}
                 onChange={(event) => updateRegisterFilters({ status: event.target.value })}
               >
@@ -698,7 +698,7 @@ export function InventoryPage() {
             <label className="grid gap-1 text-sm font-medium text-theme-text-secondary">
               Urgency
               <select
-                className="min-h-11 rounded-md border border-theme-border bg-theme-card px-3 text-theme-text-primary"
+                className="form-field"
                 value={registerFilters.urgency}
                 onChange={(event) => updateRegisterFilters({ urgency: event.target.value })}
               >

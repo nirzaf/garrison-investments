@@ -152,3 +152,39 @@ class DailyReportResponse(BaseModel):
 class DailyReportListResponse(BaseModel):
     items: list[DailyReportResponse]
     total: int
+
+
+class ReportMaterialOption(BaseModel):
+    """A consumable item stocked at the report's project, for picking a consumption line."""
+
+    id: UUID
+    item_code: str | None
+    name: str
+    unit: str
+    available_quantity: Decimal
+
+
+class ReportMaterialOptionListResponse(BaseModel):
+    items: list[ReportMaterialOption]
+
+
+class ReportMaterialCheckLine(BaseModel):
+    material_name: str = Field(min_length=1, max_length=160)
+    unit: str = Field(min_length=1, max_length=30)
+    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+
+
+class ReportMaterialCheckRequest(BaseModel):
+    project_id: UUID
+    lines: list[ReportMaterialCheckLine] = Field(max_length=100)
+
+
+class ReportMaterialProblem(BaseModel):
+    field: str
+    message: str
+
+
+class ReportMaterialCheckResponse(BaseModel):
+    """Problems approval would raise today. Empty means every line matches stock now."""
+
+    problems: list[ReportMaterialProblem]

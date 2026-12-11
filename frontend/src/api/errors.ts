@@ -131,8 +131,8 @@ const guidance: Record<string, ErrorGuidance> = {
   },
   DAILY_REPORT_PAST_DATE_UNSUPPORTED: {
     message: 'The report was not saved.',
-    reason: 'This workflow does not accept past-dated daily reports.',
-    resolution: 'Choose a supported report date or contact the report owner.'
+    reason: 'Daily reports can only be dated today or later.',
+    resolution: 'Change the report date to today. To record an earlier day, ask your project manager how it should be logged.'
   },
   DAILY_REPORT_ENGINEER_REQUIRED: {
     message: 'The report was not saved.',

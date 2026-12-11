@@ -13,6 +13,9 @@ import type { ProjectOption } from '../../api/projects';
 import type { DailyReportPayload } from '../../api/reports';
 import { extraValue, type ReportExtraField } from './dailyReportForm';
 import { visibleProjectOptions } from './projectOptionSearch';
+import { MaterialNameInput } from './MaterialNameInput';
+
+const noWarnings: Record<number, string> = {};
 
 export function SectionHeader({ title }: { title: string }) {
   return <h3 className="mb-3 text-base font-semibold text-theme-text-primary">{title}</h3>;
@@ -182,6 +185,8 @@ export const ReportResourceRows = memo(function ReportResourceRows({
   materials,
   manpowerError,
   fieldErrors = {},
+  projectId = '',
+  materialWarnings = noWarnings,
   onRowsChange
 }: {
   manpower: ResourceRows['manpower_entries'];
@@ -189,8 +194,13 @@ export const ReportResourceRows = memo(function ReportResourceRows({
   materials: ResourceRows['material_consumption'];
   manpowerError?: string;
   fieldErrors?: Record<string, string>;
+  /** Project whose stock the material picker suggests from. */
+  projectId?: string;
+  /** Advice per material row from the stock check; it never blocks saving. */
+  materialWarnings?: Record<number, string>;
   onRowsChange: OnResourceRowsChange;
 }) {
+  const warningPrefix = useId();
   const rows = {
     manpower_entries: manpower,
     equipment_entries: equipment,
@@ -358,16 +368,27 @@ export const ReportResourceRows = memo(function ReportResourceRows({
           <>
             <Field label="Material" context={context}
               error={fieldErrors[`material_consumption.${index}.material_name`]}>
-              <input
-                className="form-field"
-                onChange={(event) =>
+              <MaterialNameInput
+                projectId={projectId}
+                value={entry.material_name}
+                warningId={materialWarnings[index] ? `${warningPrefix}-${index}` : undefined}
+                onType={(value) =>
+                  updateRow('material_consumption', index, { ...entry, material_name: value })
+                }
+                onPick={(option) =>
                   updateRow('material_consumption', index, {
                     ...entry,
-                    material_name: event.target.value
+                    material_name: option.item_code ?? option.name,
+                    unit: option.unit
                   })
                 }
-                value={entry.material_name}
               />
+              {materialWarnings[index] && (
+                <span id={`${warningPrefix}-${index}`}
+                  className="mt-1 block text-sm text-theme-status-warning-text">
+                  {materialWarnings[index]}
+                </span>
+              )}
             </Field>
             <Field label="Unit" context={context}
               error={fieldErrors[`material_consumption.${index}.unit`]}>
@@ -430,6 +451,7 @@ export const ReportMetadata = memo(function ReportMetadata({
   projects,
   projectSearch,
   projectSearchTerm = '',
+  minReportDate,
   projectInputRef,
   errors,
   onChange,
@@ -440,6 +462,8 @@ export const ReportMetadata = memo(function ReportMetadata({
   /** Search above the project list; shown when the page passes one. */
   projectSearch?: ReactNode;
   projectSearchTerm?: string;
+  /** Earliest date the workflow accepts, so the picker never offers a date that would be refused. */
+  minReportDate?: string;
   projectInputRef?: RefObject<HTMLSelectElement | null>;
   errors: Record<string, string>;
   onChange: (
@@ -472,6 +496,7 @@ export const ReportMetadata = memo(function ReportMetadata({
             className="form-field"
             onChange={(event) => onChange('report_date', event.target.value)}
             type="date"
+            min={minReportDate}
             value={form.report_date}
           />
         </Field>

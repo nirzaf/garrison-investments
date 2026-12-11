@@ -1,8 +1,9 @@
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
 from hashlib import sha256
-from typing import Literal
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
 from sqlalchemy import Select, exists, func, or_, select, text, tuple_, update
@@ -88,6 +89,12 @@ STOCK_OUT_TYPES = {"issue", "consume", "wastage", "damaged"}
 MOVEMENT_IDEMPOTENCY_ROUTE = "inventory.movements.create"
 MATERIAL_FULFILLMENT_STATES = {"approved", "partially_reserved", "reserved", "partially_issued"}
 MATERIAL_REPLACEMENT_STATES = MATERIAL_FULFILLMENT_STATES
+class _ConsumptionLine(Protocol):
+    material_name: str
+    unit: str
+    quantity: Decimal
+
+
 def _optional_text(value: object) -> str | None:
     return str(value) if value not in (None, "") else None
 
@@ -666,19 +673,14 @@ class InventoryService:
             await self.session.commit()
         return movement
 
-    async def consume_daily_report_materials(
-        self,
-        report: DailyReport,
-        actor: User,
-    ) -> int:
-        lines = list(report.material_consumption)
-        if not lines:
-            return 0
-
+    async def _resolve_consumption_lines(
+        self, lines: Sequence[_ConsumptionLine], *, lock: bool = True
+    ) -> tuple[list[tuple[int, Any, InventoryItem]], list[ErrorDetail]]:
+        """Match each line to one consumable catalogue item by code (preferred) or name and unit."""
         candidates = await self._find_consumption_items(
-            {self._normalize_consumption_value(line.material_name) for line in lines}
+            {self._normalize_consumption_value(line.material_name) for line in lines}, lock=lock
         )
-        resolved: list[tuple[int, ReportMaterialConsumption, InventoryItem]] = []
+        resolved: list[tuple[int, Any, InventoryItem]] = []
         errors: list[ErrorDetail] = []
         for index, line in enumerate(lines):
             normalized = self._normalize_consumption_value(line.material_name)
@@ -726,6 +728,122 @@ class InventoryService:
                 continue
             resolved.append((index, line, item))
 
+        return resolved, errors
+
+    async def _project_stock_by_item(
+        self, project_id: UUID, item_ids: Sequence[UUID]
+    ) -> dict[UUID, list[Decimal]]:
+        """Unreserved quantity per active project location, read without locking."""
+        if not item_ids:
+            return {}
+        rows = await self.session.execute(
+            select(
+                InventoryLocationStock.item_id,
+                InventoryLocationStock.on_hand_qty - InventoryLocationStock.reserved_qty,
+            )
+            .join(StorageLocation, StorageLocation.id == InventoryLocationStock.location_id)
+            .where(
+                StorageLocation.project_id == project_id,
+                StorageLocation.deleted_at.is_(None),
+                StorageLocation.is_active.is_(True),
+                InventoryLocationStock.deleted_at.is_(None),
+                InventoryLocationStock.item_id.in_(list(item_ids)),
+            )
+        )
+        available: dict[UUID, list[Decimal]] = {}
+        for item_id, quantity in rows:
+            available.setdefault(item_id, []).append(Decimal(quantity))
+        return available
+
+    async def check_daily_report_materials(
+        self, project_id: UUID, lines: Sequence[_ConsumptionLine]
+    ) -> list[ErrorDetail]:
+        """
+        Report the problems approval would raise for these lines, without locking or posting
+        anything, so the engineer can fix them before the report is sent. Stock can still
+        change before approval, so this is advice rather than a reservation.
+        """
+        if not lines:
+            return []
+        resolved, errors = await self._resolve_consumption_lines(lines, lock=False)
+        available = await self._project_stock_by_item(
+            project_id, sorted({item.id for _, _, item in resolved}, key=str)
+        )
+        required: dict[UUID, Decimal] = {}
+        for index, line, item in resolved:
+            required[item.id] = required.get(item.id, Decimal("0")) + line.quantity
+            locations = available.get(item.id)
+            if not locations:
+                errors.append(
+                    ErrorDetail(
+                        field=f"material_consumption[{index}]", message="project_stock_missing"
+                    )
+                )
+            elif max(locations) < required[item.id]:
+                errors.append(
+                    ErrorDetail(
+                        field=f"material_consumption[{index}]", message="insufficient_project_stock"
+                    )
+                )
+        return sorted(errors, key=lambda error: error.field or "")
+
+    async def daily_report_material_options(
+        self, project_id: UUID, *, search: str | None, limit: int
+    ) -> list[dict[str, Any]]:
+        """Consumable items stocked at the project's locations, for the report's material picker."""
+        stocked = (
+            select(InventoryLocationStock.item_id)
+            .join(StorageLocation, StorageLocation.id == InventoryLocationStock.location_id)
+            .where(
+                StorageLocation.project_id == project_id,
+                StorageLocation.deleted_at.is_(None),
+                StorageLocation.is_active.is_(True),
+                InventoryLocationStock.deleted_at.is_(None),
+            )
+        )
+        query = (
+            select(InventoryItem)
+            .where(
+                InventoryItem.deleted_at.is_(None),
+                InventoryItem.is_active.is_(True),
+                InventoryItem.item_type == "consumable",
+                InventoryItem.id.in_(stocked),
+            )
+            .order_by(InventoryItem.name, InventoryItem.id)
+            .limit(limit)
+        )
+        if search and search.strip():
+            term = search.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            pattern = f"%{term}%"
+            query = query.where(
+                or_(
+                    InventoryItem.name.ilike(pattern, escape="\\"),
+                    InventoryItem.item_code.ilike(pattern, escape="\\"),
+                )
+            )
+        items = list((await self.session.scalars(query)).all())
+        available = await self._project_stock_by_item(project_id, [item.id for item in items])
+        return [
+            {
+                "id": item.id,
+                "item_code": item.item_code,
+                "name": item.name,
+                "unit": item.unit,
+                "available_quantity": max(available.get(item.id, [Decimal("0")])),
+            }
+            for item in items
+        ]
+
+    async def consume_daily_report_materials(
+        self,
+        report: DailyReport,
+        actor: User,
+    ) -> int:
+        lines = list(report.material_consumption)
+        if not lines:
+            return 0
+
+        resolved, errors = await self._resolve_consumption_lines(lines)
         if errors:
             self._raise_daily_report_consumption_error(errors)
 
@@ -2272,24 +2390,24 @@ class InventoryService:
             raise NotFoundException("Inventory item")
         return item
 
-    async def _find_consumption_items(self, material_names: set[str]) -> list[InventoryItem]:
+    async def _find_consumption_items(
+        self, material_names: set[str], *, lock: bool = True
+    ) -> list[InventoryItem]:
         if not material_names:
             return []
-        return list(
-            (
-                await self.session.scalars(
-                    select(InventoryItem)
-                    .where(
-                        or_(
-                            func.lower(func.trim(InventoryItem.name)).in_(material_names),
-                            func.lower(func.trim(InventoryItem.item_code)).in_(material_names),
-                        ),
-                    )
-                    .order_by(InventoryItem.id)
-                    .with_for_update(read=True)
-                )
-            ).all()
+        query = (
+            select(InventoryItem)
+            .where(
+                or_(
+                    func.lower(func.trim(InventoryItem.name)).in_(material_names),
+                    func.lower(func.trim(InventoryItem.item_code)).in_(material_names),
+                ),
+            )
+            .order_by(InventoryItem.id)
         )
+        if lock:
+            query = query.with_for_update(read=True)
+        return list((await self.session.scalars(query)).all())
 
     @staticmethod
     def _material_parent_exists() -> ColumnElement[bool]:

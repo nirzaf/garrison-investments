@@ -1943,3 +1943,57 @@ async def test_outbox_recovers_stale_dispatch_caps_retries_and_completes_idempot
                 select(TaskOutbox).where(TaskOutbox.dedupe_key == exhausted_key)
             )
             assert failed_entry is not None and failed_entry.status == "failed"
+
+
+async def test_report_material_picker_and_check_flag_lines_before_approval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await skip_if_database_unavailable()
+    prevent_email_enqueue(monkeypatch)
+
+    async with create_test_client() as client:
+        setup = await setup_project_team(client)
+        stock = await setup_report_consumption_stock(client, setup["project_id"], setup["op_token"])
+        engineer = {"Authorization": f"Bearer {setup['engineer_token']}"}
+
+        options = await client.get(
+            "/api/v1/reports/material-options",
+            params={"project_id": setup["project_id"], "search": stock["item_code"].lower()},
+            headers=engineer,
+        )
+        assert options.status_code == 200, options.text
+        assert options.headers["Cache-Control"] == "private, no-store"
+        [option] = options.json()["items"]
+        assert option["id"] == stock["item_id"]
+        assert option["unit"] == "m2"
+        assert option["available_quantity"] in ("20", "20.000", 20)
+
+        def check(lines: list[dict[str, str]]):
+            return client.post(
+                "/api/v1/reports/material-check",
+                json={"project_id": setup["project_id"], "lines": lines},
+                headers=engineer,
+            )
+
+        clean = await check([{"material_name": stock["item_code"], "unit": "m2", "quantity": "5"}])
+        assert clean.status_code == 200, clean.text
+        assert clean.json() == {"problems": []}
+
+        flagged = await check([
+            {"material_name": "Concrete", "unit": "m3", "quantity": "1"},
+            {"material_name": stock["item_code"], "unit": "m3", "quantity": "1"},
+            {"material_name": stock["item_name"], "unit": "m2", "quantity": "25"},
+        ])
+        assert flagged.status_code == 200, flagged.text
+        assert flagged.json()["problems"] == [
+            {"field": "material_consumption[0]", "message": "item_not_found"},
+            {"field": "material_consumption[1]", "message": "unit_mismatch"},
+            {"field": "material_consumption[2]", "message": "insufficient_project_stock"},
+        ]
+
+        outsider = await client.get(
+            "/api/v1/reports/material-options",
+            params={"project_id": setup["project_id"]},
+            headers={"Authorization": f"Bearer {setup['supervisor_token']}"},
+        )
+        assert outsider.status_code in (403, 404)

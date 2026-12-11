@@ -30473,6 +30473,81 @@
         "title": "ReportManpowerResponse",
         "type": "object"
       },
+      "ReportMaterialCheckLine": {
+        "properties": {
+          "material_name": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Material Name",
+            "type": "string"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "unit": {
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "material_name",
+          "unit",
+          "quantity"
+        ],
+        "title": "ReportMaterialCheckLine",
+        "type": "object"
+      },
+      "ReportMaterialCheckRequest": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ReportMaterialCheckLine"
+            },
+            "maxItems": 100,
+            "title": "Lines",
+            "type": "array"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "lines"
+        ],
+        "title": "ReportMaterialCheckRequest",
+        "type": "object"
+      },
+      "ReportMaterialCheckResponse": {
+        "description": "Problems approval would raise today. Empty means every line matches stock now.",
+        "properties": {
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ReportMaterialProblem"
+            },
+            "title": "Problems",
+            "type": "array"
+          }
+        },
+        "required": [
+          "problems"
+        ],
+        "title": "ReportMaterialCheckResponse",
+        "type": "object"
+      },
       "ReportMaterialConsumptionInput": {
         "properties": {
           "boq_item_id": {
@@ -30585,6 +30660,82 @@
           "id"
         ],
         "title": "ReportMaterialConsumptionResponse",
+        "type": "object"
+      },
+      "ReportMaterialOption": {
+        "description": "A consumable item stocked at the report's project, for picking a consumption line.",
+        "properties": {
+          "available_quantity": {
+            "title": "Available Quantity",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Code"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "item_code",
+          "name",
+          "unit",
+          "available_quantity"
+        ],
+        "title": "ReportMaterialOption",
+        "type": "object"
+      },
+      "ReportMaterialOptionListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReportMaterialOption"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ReportMaterialOptionListResponse",
+        "type": "object"
+      },
+      "ReportMaterialProblem": {
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "message"
+        ],
+        "title": "ReportMaterialProblem",
         "type": "object"
       },
       "RequestAccountRecoveryCommand": {
@@ -74620,6 +74771,146 @@
           }
         ],
         "summary": "Create Report",
+        "tags": [
+          "Daily Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/material-check": {
+      "post": {
+        "description": "Read-only: tells the author which consumption lines approval would refuse today.",
+        "operationId": "check_report_materials_api_v1_reports_material_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportMaterialCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportMaterialCheckResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AppErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Check Report Materials Api V1 Reports Material Check Post"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Check Report Materials",
+        "tags": [
+          "Daily Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/material-options": {
+      "get": {
+        "operationId": "list_report_material_options_api_v1_reports_material_options_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportMaterialOptionListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AppErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 List Report Material Options Api V1 Reports Material Options Get"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Report Material Options",
         "tags": [
           "Daily Reports"
         ]
