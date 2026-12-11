@@ -313,3 +313,47 @@ async def test_material_director_threshold_boundaries_are_independent(
     )
     monkeypatch.setattr("app.services.approval_service.get_settings", lambda: policy)
     assert required_material_stages(Decimal(total) if total is not None else None) == expected
+
+
+async def test_approval_list_can_show_only_overdue_items() -> None:
+    await skip_if_database_unavailable()
+    manager, manager_password = await create_user("group_project_manager")
+    engineer, _ = await create_user("mep_project_manager")
+    project = await create_project(manager, engineer)
+    now = utc_now()
+
+    async with AsyncSessionLocal() as session:
+        overdue, upcoming = (
+            Approval(
+                request_type="material_request",
+                request_id=uuid4(),
+                project_id=project.id,
+                submitter_id=manager.id,
+                status="pending",
+                title=title,
+                submitted_at=now - timedelta(days=3),
+                due_at=due_at,
+            )
+            for title, due_at in (
+                ("Overdue material request", now - timedelta(hours=1)),
+                ("Upcoming material request", now + timedelta(days=1)),
+            )
+        )
+        session.add_all([overdue, upcoming])
+        await session.commit()
+        overdue_id, upcoming_id = str(overdue.id), str(upcoming.id)
+
+    async with create_test_client() as client:
+        token = await login_for_token(client, manager, manager_password)
+        headers = {"Authorization": f"Bearer {token}"}
+        params = {"box": "outbox", "status_group": "open"}
+        everything = await client.get("/api/v1/approvals", params=params, headers=headers)
+        late = await client.get(
+            "/api/v1/approvals", params={**params, "overdue": "true"}, headers=headers
+        )
+
+    assert everything.status_code == 200
+    assert {overdue_id, upcoming_id} <= {row["id"] for row in everything.json()["items"]}
+    assert late.status_code == 200
+    assert [row["id"] for row in late.json()["items"]] == [overdue_id]
+    assert late.json()["total"] == 1

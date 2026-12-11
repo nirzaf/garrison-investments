@@ -43238,6 +43238,18 @@
               "title": "Offset",
               "type": "integer"
             }
+          },
+          {
+            "description": "Only approvals past their due time.",
+            "in": "query",
+            "name": "overdue",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only approvals past their due time.",
+              "title": "Overdue",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {

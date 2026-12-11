@@ -110,6 +110,8 @@ export function DailyReportPage() {
   const scope = browserScope?.ownerUserId === currentUserId ? browserScope : undefined;
   const [searchParams] = useSearchParams();
   const focusedReportId = searchParams.get('reportId');
+  // A Resume link names the device draft to reopen; without one, the newest draft opens.
+  const requestedDraftId = searchParams.get('draft') ?? undefined;
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectTotal, setProjectTotal] = useState(0);
   const mergeFoundProjects = useCallback((found: ProjectOption[]) => {
@@ -293,7 +295,7 @@ export function DailyReportPage() {
       if (!scope) return;
       let deniedProject: string | undefined;
       try {
-        const draft = await getReportDraft(scope);
+        const draft = await getReportDraft(scope, requestedDraftId);
         if (!active()) return;
         if (draft?.payload && formHasDraftContent(draft.payload)) {
           const restoredPayload: DailyReportPayload = {
@@ -371,7 +373,7 @@ export function DailyReportPage() {
       controller.abort();
       window.removeEventListener('online', recheck);
     };
-  }, [scope, draftAccessAttempt, removeProjectReports, applyServerValidation]);
+  }, [scope, requestedDraftId, draftAccessAttempt, removeProjectReports, applyServerValidation]);
 
   useEffect(() => {
     if (!draftHydrated || !scope) return;

@@ -18,6 +18,7 @@ from app.schemas.approvals import (
 from app.services.approval_service import ENTITY_BACKED_REQUEST_TYPES, ApprovalService
 from app.utils.exceptions import AppException, PermissionDeniedException
 from app.utils.permissions import PERMISSION_REPORTS_APPROVE, ROLE_INVENTORY_CATALOGUE_MANAGER
+from app.utils.security import utc_now
 
 
 def restrict_catalogue_manager_approvals(current_user: CurrentUser) -> None:
@@ -42,6 +43,7 @@ async def list_approvals(
     status_group: Annotated[str, Query(pattern="^(open|all)$")] = "all",
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
+    overdue: Annotated[bool, Query(description="Only approvals past their due time.")] = False,
 ) -> ApprovalListResponse:
     service = ApprovalService(session)
     approvals, total = await service.list_for_user(
@@ -51,6 +53,7 @@ async def list_approvals(
         limit=limit,
         offset=offset,
         status_group=status_group,
+        due_before=utc_now() if overdue else None,
     )
     return ApprovalListResponse(
         items=await service.describe_approvals(approvals, current_user),

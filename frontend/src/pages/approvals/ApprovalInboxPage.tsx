@@ -228,6 +228,12 @@ export function ApprovalInboxPage() {
     void loadReports();
   }, [loadReports]);
 
+  // After the last item on a later page is decided, step back to the last page that still has items.
+  useEffect(() => {
+    if (isLoading || offset === 0 || offset < total) return;
+    setOffset(total === 0 ? 0 : Math.floor((total - 1) / pageSize) * pageSize);
+  }, [isLoading, offset, total]);
+
   useEffect(() => {
     if (tab === 'reports' || !focusedApprovalId) return;
     const element = approvalRefs.current[focusedApprovalId];
@@ -453,7 +459,7 @@ export function ApprovalInboxPage() {
         </div>
       )}
 
-      {total > pageSize && (
+      {(total > pageSize || offset > 0) && (
         <div className="flex flex-wrap items-center gap-3">
           <Button
             disabled={offset === 0 || isLoading}

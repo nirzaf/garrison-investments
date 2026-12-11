@@ -17,9 +17,9 @@ describe('summarizeLocalWork', () => {
       ]
     );
     expect(items.map((item) => [item.title, item.detail, item.to])).toEqual([
-      ['Daily report draft', 'Changed elsewhere. Open it to choose a version', '/reports/daily'],
+      ['Daily report draft', 'Changed elsewhere. Open it to choose a version', '/reports/daily?draft=r-2'],
       ['New project setup', 'Saved on this device and not yet submitted', '/projects?create=1'],
-      ['Daily report draft', 'Waiting to sync when the connection returns', '/reports/daily'],
+      ['Daily report draft', 'Waiting to sync when the connection returns', '/reports/daily?draft=r-1'],
       ['Site update draft', 'Saved on this device and not yet submitted', '/reports/supervisor-update']
     ]);
   });

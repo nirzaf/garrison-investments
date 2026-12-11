@@ -23666,6 +23666,8 @@ export interface operations {
                 status_group?: string;
                 limit?: number;
                 offset?: number;
+                /** @description Only approvals past their due time. */
+                overdue?: boolean;
             };
             header?: never;
             path?: never;

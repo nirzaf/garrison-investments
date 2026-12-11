@@ -59,7 +59,7 @@ export function summarizeLocalWork(
       kind: 'daily-report',
       title: 'Daily report draft',
       detail: state.detail,
-      to: '/reports/daily',
+      to: `/reports/daily?draft=${encodeURIComponent(report.localDraftId)}`,
       updatedAt: report.savedAt,
       attention: state.attention
     });

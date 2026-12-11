@@ -34,7 +34,17 @@ export function MyWorkPanel({ viewAllTo }: { viewAllTo?: string }) {
 
   const approvals = useQuery({
     queryKey: ['approvals', 'my-work', ...scope],
-    queryFn: () => listApprovals({ box: 'inbox', status_group: 'open', limit: 5 }),
+    // Overdue decisions come first, so an old one is never pushed out by five newer submissions.
+    queryFn: async () => {
+      const [overdue, newest] = await Promise.all([
+        listApprovals({ box: 'inbox', status_group: 'open', overdue: true, limit: 5 }),
+        listApprovals({ box: 'inbox', status_group: 'open', limit: 5 })
+      ]);
+      const seen = new Set<string>();
+      const items = [...overdue.items, ...newest.items].filter((item) =>
+        seen.has(item.id) ? false : (seen.add(item.id), true));
+      return { items, total: newest.total };
+    },
     enabled: Boolean(user?.id) && canApprove,
     refetchInterval: 180_000,
     retry
