@@ -1,4 +1,4 @@
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
@@ -382,17 +382,42 @@ async def list_material_requests(
     session: DbSession,
     response: Response,
     request_id: Annotated[UUID | None, Query()] = None,
+    project_id: Annotated[UUID | None, Query()] = None,
+    request_status: Annotated[
+        str | None, Query(alias="status", pattern=r"^[a-z_]{1,30}$")
+    ] = None,
+    status_group: Annotated[Literal["open", "closed"] | None, Query()] = None,
+    urgency: Annotated[Literal["routine", "urgent", "critical"] | None, Query()] = None,
+    search: Annotated[
+        str | None,
+        Query(max_length=100, description="Request number, project code or project name."),
+    ] = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[MaterialRequestResponse]:
-    requests, total = await InventoryService(session).list_material_requests(
-        current_user, request_id=request_id, limit=limit, offset=offset
+    service = InventoryService(session)
+    requests, total = await service.list_material_requests(
+        current_user,
+        request_id=request_id,
+        project_id=project_id,
+        status=request_status,
+        status_group=status_group,
+        urgency=urgency,
+        search=search,
+        limit=limit,
+        offset=offset,
     )
     response.headers["X-Total-Count"] = str(total)
-    actions = await InventoryService(session).material_request_actions(requests, current_user)
+    actions = await service.material_request_actions(requests, current_user)
+    context = await service.material_request_context(requests)
     responses = [material_request_response(request, current_user) for request in requests]
     for item in responses:
         item.allowed_actions = actions.get(item.id, [])
+        labels = context.get(item.id, {})
+        item.project_code = labels.get("project_code")
+        item.project_name = labels.get("project_name")
+        item.urgency = labels.get("urgency")
+        item.required_date = labels.get("required_date")
     return responses
 
 

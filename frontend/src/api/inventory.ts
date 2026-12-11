@@ -193,8 +193,17 @@ export async function createMovement(payload: MovementCreatePayload, idempotency
   return data;
 }
 
+export type MaterialRequestFilters = {
+  request_id?: string;
+  project_id?: string;
+  status?: string;
+  status_group?: 'open' | 'closed';
+  urgency?: 'routine' | 'urgent' | 'critical';
+  search?: string;
+};
+
 export function listMaterialRequests(
-  params: InventoryPageParams & { request_id?: string },
+  params: InventoryPageParams & MaterialRequestFilters,
   signal?: AbortSignal
 ) {
   return getInventoryPage<MaterialRequestRecord>('/inventory/requests', params, signal);

@@ -88,6 +88,23 @@ STOCK_OUT_TYPES = {"issue", "consume", "wastage", "damaged"}
 MOVEMENT_IDEMPOTENCY_ROUTE = "inventory.movements.create"
 MATERIAL_FULFILLMENT_STATES = {"approved", "partially_reserved", "reserved", "partially_issued"}
 MATERIAL_REPLACEMENT_STATES = MATERIAL_FULFILLMENT_STATES
+def _optional_text(value: object) -> str | None:
+    return str(value) if value not in (None, "") else None
+
+
+# Register filters: "open" still needs a decision, correction or fulfilment step.
+MATERIAL_REQUEST_STATUS_GROUPS: dict[str, tuple[str, ...]] = {
+    "open": (
+        "requested",
+        "pending_engineer",
+        "pending_gpm",
+        "pending_operations",
+        "pending_md",
+        "returned",
+        *sorted(MATERIAL_FULFILLMENT_STATES),
+    ),
+    "closed": ("issued", "rejected", "cancelled"),
+}
 
 
 class InventoryService:
@@ -1533,6 +1550,11 @@ class InventoryService:
         actor: User,
         *,
         request_id: UUID | None = None,
+        project_id: UUID | None = None,
+        status: str | None = None,
+        status_group: Literal["open", "closed"] | None = None,
+        urgency: Literal["routine", "urgent", "critical"] | None = None,
+        search: str | None = None,
         limit: int | None = None,
         offset: int = 0,
     ) -> tuple[list[MaterialRequest], int]:
@@ -1548,12 +1570,96 @@ class InventoryService:
         )
         if request_id:
             query = query.where(MaterialRequest.id == request_id)
+        if project_id:
+            query = query.where(MaterialRequest.project_id == project_id)
+        if status:
+            query = query.where(MaterialRequest.status == status)
+        if status_group:
+            query = query.where(
+                MaterialRequest.status.in_(MATERIAL_REQUEST_STATUS_GROUPS[status_group])
+            )
+        if search and search.strip():
+            # People quote the request number printed on the PDF or the project code.
+            term = search.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            pattern = f"%{term}%"
+            query = query.where(
+                or_(
+                    MaterialRequest.request_number.ilike(pattern, escape="\\"),
+                    exists().where(
+                        Project.id == MaterialRequest.project_id,
+                        or_(
+                            Project.code.ilike(pattern, escape="\\"),
+                            Project.name.ilike(pattern, escape="\\"),
+                        ),
+                    ),
+                )
+            )
+        if urgency:
+            query = query.where(
+                exists().where(
+                    MaterialRequestSubmission.request_id == MaterialRequest.id,
+                    MaterialRequestSubmission.submission_revision
+                    == MaterialRequest.submission_revision,
+                    # The submission column stores the whole snapshot; the form's
+                    # requirement fields sit under its own "requirements" key.
+                    MaterialRequestSubmission.requirements["requirements"]["urgency"].astext
+                    == urgency,
+                )
+            )
         project_ids = await self._inventory_project_scope(actor)
         if project_ids is not None:
             if not project_ids:
                 return [], 0
             query = query.where(MaterialRequest.project_id.in_(project_ids))
         return await self._list_page(query, limit, offset)
+
+    async def material_request_context(
+        self, requests: list[MaterialRequest]
+    ) -> dict[UUID, dict[str, str | None]]:
+        """Return register labels for requests that the caller already listed in scope."""
+        if not requests:
+            return {}
+        project_ids = {request.project_id for request in requests}
+        projects = {
+            row.id: row
+            for row in await self.session.execute(
+                select(Project.id, Project.code, Project.name).where(Project.id.in_(project_ids))
+            )
+        }
+        keys = [
+            (request.id, request.submission_revision)
+            for request in requests
+            if request.submission_revision is not None
+        ]
+        requirements: dict[UUID, dict] = {}
+        if keys:
+            rows = await self.session.execute(
+                select(
+                    MaterialRequestSubmission.request_id, MaterialRequestSubmission.requirements
+                ).where(
+                    tuple_(
+                        MaterialRequestSubmission.request_id,
+                        MaterialRequestSubmission.submission_revision,
+                    ).in_(keys)
+                )
+            )
+            requirements = {
+                row.request_id: (row.requirements or {}).get("requirements") or {} for row in rows
+            }
+        context: dict[UUID, dict[str, str | None]] = {}
+        for request in requests:
+            project = projects.get(request.project_id)
+            submitted = requirements.get(request.id, {})
+            draft = request.draft_payload or {}
+            context[request.id] = {
+                "project_code": project.code if project else None,
+                "project_name": project.name if project else None,
+                "urgency": _optional_text(submitted.get("urgency") or draft.get("urgency")),
+                "required_date": _optional_text(
+                    submitted.get("required_date") or draft.get("required_date")
+                ),
+            }
+        return context
 
     async def _inventory_project_scope(self, actor: User) -> list[UUID] | None:
         if actor.role in COMPANY_RESOURCE_ROLES:

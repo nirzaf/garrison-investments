@@ -14795,15 +14795,21 @@ export interface components {
             notes: string | null;
             /** Previous Id */
             previous_id?: string | null;
+            /** Project Code */
+            project_code?: string | null;
             /**
              * Project Id
              * Format: uuid
              */
             project_id: string;
+            /** Project Name */
+            project_name?: string | null;
             /** Request Number */
             request_number: string;
             /** Requester Id */
             requester_id: string | null;
+            /** Required Date */
+            required_date?: string | null;
             /** Revision */
             revision: number;
             /** Status */
@@ -14812,6 +14818,8 @@ export interface components {
             submission_revision?: number | null;
             /** Total Estimated Cost */
             total_estimated_cost: string | null;
+            /** Urgency */
+            urgency?: string | null;
             /** Valuation Status */
             valuation_status?: ("complete" | "incomplete") | null;
         };
@@ -36654,6 +36662,12 @@ export interface operations {
         parameters: {
             query?: {
                 request_id?: string | null;
+                project_id?: string | null;
+                status?: string | null;
+                status_group?: ("open" | "closed") | null;
+                urgency?: ("routine" | "urgent" | "critical") | null;
+                /** @description Request number, project code or project name. */
+                search?: string | null;
                 limit?: number | null;
                 offset?: number;
             };

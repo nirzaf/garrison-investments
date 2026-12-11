@@ -366,6 +366,10 @@ class MaterialRequestResponse(BaseModel):
     draft_payload: MaterialDraftPayload | None = None
     correction_target_id: UUID | None = None
     correction_expected_revision: int | None = None
+    project_code: str | None = None
+    project_name: str | None = None
+    urgency: str | None = None
+    required_date: str | None = None
 
     allowed_actions: list[MaterialRequestAction] = Field(default_factory=list)
 

@@ -41,6 +41,17 @@ import {
   MaterialRequestReview,
   type MaterialOptionStatus
 } from './MaterialRequestControls';
+import {
+  activeRegisterFilterCount,
+  emptyRegisterFilters,
+  materialStatusChoices,
+  materialStatusLabel,
+  materialUrgencyChoices,
+  registerFilterParams,
+  requiredByText,
+  type RegisterFilterState
+} from './materialRequestRegister';
+import { useDebouncedSearch } from '../../useDebouncedSearch';
 
 const inventoryPageSize = 20;
 const movementPageSize = 8;
@@ -90,10 +101,20 @@ export function InventoryPage() {
   const [committedSearch, setCommittedSearch] = useState('');
   const [itemOffset, setItemOffset] = useState(0);
   const [requestOffset, setRequestOffset] = useState(0);
+  const [registerFilters, setRegisterFilters] =
+    useState<RegisterFilterState>(emptyRegisterFilters);
+  const registerSearch = useDebouncedSearch(registerFilters.search);
+  const registerParams = registerFilterParams({ ...registerFilters, search: registerSearch });
+  const registerFilterCount = activeRegisterFilterCount(registerFilters);
+  function updateRegisterFilters(change: Partial<RegisterFilterState>) {
+    setRegisterFilters((current) => ({ ...current, ...change }));
+    setRequestOffset(0);
+  }
   const [movementOffset, setMovementOffset] = useState(0);
   const materialRequestRefs = useRef<Record<string, HTMLElement | null>>({});
   const canManageInventory = user?.permissions?.includes('inventory:manage') ?? false;
   const { data: businessPolicy } = useBusinessPolicy();
+  const registerToday = businessDate(undefined, businessPolicy?.business_timezone);
   const canCreateMaterialRequest = canManageInventory ||
     user?.role === 'quantity_surveyor' ||
     user?.role === 'site_supervisor' || user?.role === 'senior_site_supervisor';
@@ -140,9 +161,12 @@ export function InventoryPage() {
       listMovements({ limit: movementPageSize, offset: movementOffset }, signal)
   });
   const materialRequests = useQuery({
-    queryKey: ['material-requests', requestOffset, requestScope],
+    queryKey: ['material-requests', requestOffset, requestScope, registerParams],
     queryFn: ({ signal }) =>
-      listMaterialRequests({ limit: inventoryPageSize, offset: requestOffset }, signal)
+      listMaterialRequests(
+        { limit: inventoryPageSize, offset: requestOffset, ...registerParams },
+        signal
+      )
   });
   const focusedRequest = useQuery({
     queryKey: ['material-requests', 'detail', focusedRequestId, requestScope],
@@ -167,7 +191,7 @@ export function InventoryPage() {
   const linkedRequest = focusedRequest.isError || isAccessDenied(materialRequests.error)
     ? undefined : focusedRequest.data?.items[0];
   const visibleRequests =
-    requestOffset === 0 && linkedRequest && !pageRequests.some((row) => row.id === linkedRequest.id)
+    requestOffset === 0 && registerFilterCount === 0 && linkedRequest && !pageRequests.some((row) => row.id === linkedRequest.id)
       ? [linkedRequest, ...pageRequests]
       : pageRequests;
   const projects = useQuery({
@@ -645,6 +669,65 @@ export function InventoryPage() {
             <HelpTooltip topic="materialStages" reserve
               authorized={visibleRequests.some((request) => request.submission_revision != null)} />
           </div>
+          <section aria-label="Find material requests"
+            className="grid gap-3 border-b border-theme-border p-4 sm:grid-cols-2">
+            <label className="grid gap-1 text-sm font-medium text-theme-text-secondary sm:col-span-2">
+              Search
+              <input
+                className="min-h-11 rounded-md border border-theme-border bg-theme-card px-3 text-theme-text-primary"
+                type="search"
+                maxLength={100}
+                placeholder="Request number, project code or project name"
+                value={registerFilters.search}
+                onChange={(event) => updateRegisterFilters({ search: event.target.value })}
+              />
+            </label>
+            <label className="grid gap-1 text-sm font-medium text-theme-text-secondary">
+              Status
+              <select
+                className="min-h-11 rounded-md border border-theme-border bg-theme-card px-3 text-theme-text-primary"
+                value={registerFilters.status}
+                onChange={(event) => updateRegisterFilters({ status: event.target.value })}
+              >
+                <option value="">All statuses</option>
+                {materialStatusChoices.map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-1 text-sm font-medium text-theme-text-secondary">
+              Urgency
+              <select
+                className="min-h-11 rounded-md border border-theme-border bg-theme-card px-3 text-theme-text-primary"
+                value={registerFilters.urgency}
+                onChange={(event) => updateRegisterFilters({ urgency: event.target.value })}
+              >
+                <option value="">Any urgency</option>
+                {materialUrgencyChoices.map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </label>
+            {(registerFilterCount > 0) && (
+              <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
+                {registerFilters.projectId && (
+                  <span className="text-sm text-theme-text-secondary">
+                    Project: {registerFilters.projectLabel}
+                  </span>
+                )}
+                <Button variant="secondary"
+                  onClick={() => { setRegisterFilters(emptyRegisterFilters); setRequestOffset(0); }}>
+                  Clear filters
+                </Button>
+                <span className="text-sm text-theme-text-secondary" role="status">
+                  {materialRequests.isSuccess
+                    ? `${materialRequests.data.total} matching ${
+                      materialRequests.data.total === 1 ? 'request' : 'requests'}`
+                    : ''}
+                </span>
+              </div>
+            )}
+          </section>
           {visibleRequests.length ? (
             <div className="divide-y divide-theme-border">
               {visibleRequests.map((request) => (
@@ -659,12 +742,40 @@ export function InventoryPage() {
                 >
                   <div className="flex flex-wrap justify-between gap-2">
                     <p className="font-medium">
-                      {request.request_number} · {request.lines.length} lines
+                      {request.request_number} · {request.lines.length}{' '}
+                      {request.lines.length === 1 ? 'line' : 'lines'}
                     </p>
-                    <StatusBadge tone={request.status === 'issued' ? 'success' : 'warning'}>
-                      {request.status === 'pending_operations' ? 'Pending Operations approval'
-                        : request.status === 'pending_md' ? 'Pending MD approval' : request.status}
+                    <StatusBadge tone={materialStatusLabel(request.status).tone}>
+                      {materialStatusLabel(request.status).label}
                     </StatusBadge>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-theme-text-secondary">
+                    {request.project_code && (
+                      <button
+                        type="button"
+                        className="min-h-11 underline-offset-2 hover:underline"
+                        aria-label={`Show only requests for ${request.project_code}`}
+                        onClick={() => updateRegisterFilters({
+                          projectId: request.project_id,
+                          projectLabel: request.project_name
+                            ? `${request.project_code} · ${request.project_name}`
+                            : request.project_code ?? ''
+                        })}
+                      >
+                        {request.project_code}
+                        {request.project_name ? ` · ${request.project_name}` : ''}
+                      </button>
+                    )}
+                    {request.urgency && request.urgency !== 'routine' && (
+                      <StatusBadge tone={request.urgency === 'critical' ? 'danger' : 'warning'}>
+                        {request.urgency === 'critical' ? 'Critical' : 'Urgent'}
+                      </StatusBadge>
+                    )}
+                    {requiredByText(request.required_date, registerToday) && (
+                      <span className="tabular-nums">
+                        {requiredByText(request.required_date, registerToday)}
+                      </span>
+                    )}
                   </div>
                   <PdfRecordActions
                     label="material request PDF" preview={false}
@@ -707,6 +818,17 @@ export function InventoryPage() {
                 </article>
               ))}
             </div>
+          ) : materialRequests.isSuccess && registerFilterCount > 0 ? (
+            <EmptyState
+              title="No requests match these filters"
+              description="Try another search, or clear the filters to see every request you can view."
+              action={
+                <Button variant="secondary"
+                  onClick={() => { setRegisterFilters(emptyRegisterFilters); setRequestOffset(0); }}>
+                  Clear filters
+                </Button>
+              }
+            />
           ) : materialRequests.isSuccess ? (
             <EmptyState
               title="No material requests"
