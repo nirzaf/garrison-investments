@@ -56,9 +56,17 @@ class NotificationService:
         return notification
 
     async def list_for_user(
-        self, user: User, *, limit: int = 100, offset: int = 0
+        self,
+        user: User,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+        unread_only: bool = False,
+        category: str | None = None,
     ) -> tuple[list[Notification], int]:
-        return await self.notifications.list_for_user(user.id, limit=limit, offset=offset)
+        return await self.notifications.list_for_user(
+            user.id, limit=limit, offset=offset, unread_only=unread_only, category=category
+        )
 
     async def actionability_for_user(
         self, notifications: list[Notification], user: User

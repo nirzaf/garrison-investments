@@ -37394,6 +37394,10 @@ export interface operations {
             query?: {
                 limit?: number;
                 offset?: number;
+                /** @description Only notifications not yet read. */
+                unread?: boolean;
+                /** @description Approvals, reports, inventory, HR (every hr type), or everything else. */
+                category?: ("approval" | "report" | "inventory" | "hr" | "other") | null;
             };
             header?: never;
             path?: never;

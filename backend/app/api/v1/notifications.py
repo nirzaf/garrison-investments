@@ -1,3 +1,4 @@
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -31,9 +32,16 @@ async def list_notifications(
     session: DbSession,
     limit: int = Query(default=100, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    unread: bool = Query(default=False, description="Only notifications not yet read."),
+    category: Literal["approval", "report", "inventory", "hr", "other"] | None = Query(
+        default=None,
+        description="Approvals, reports, inventory, HR (every hr type), or everything else.",
+    ),
 ) -> NotificationListResponse:
     service = NotificationService(session)
-    notifications, total = await service.list_for_user(current_user, limit=limit, offset=offset)
+    notifications, total = await service.list_for_user(
+        current_user, limit=limit, offset=offset, unread_only=unread, category=category
+    )
     actionability = await service.actionability_for_user(notifications, current_user)
     return NotificationListResponse(
         items=[

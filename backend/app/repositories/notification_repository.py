@@ -18,6 +18,7 @@ from app.utils.permissions import (
 from app.utils.time import business_today
 
 PENDING_LEAVE_EVENTS = ("submitted", "resubmitted", "rerouted")
+NOTIFICATION_MAIN_CATEGORIES = ("approval", "report", "inventory")
 
 
 def _manager_exists(
@@ -167,12 +168,29 @@ class NotificationRepository:
         return result.scalar_one_or_none()
 
     async def list_for_user(
-        self, user_id: UUID, *, limit: int = 100, offset: int = 0
+        self,
+        user_id: UUID,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+        unread_only: bool = False,
+        category: str | None = None,
     ) -> tuple[list[Notification], int]:
         query = select(Notification).where(
             Notification.user_id == user_id,
             Notification.deleted_at.is_(None),
         )
+        if unread_only:
+            query = query.where(Notification.is_read.is_(False), Notification.muted.is_(False))
+        if category == "hr":
+            query = query.where(Notification.notification_type.like("hr%"))
+        elif category == "other":
+            query = query.where(
+                Notification.notification_type.not_in(NOTIFICATION_MAIN_CATEGORIES),
+                Notification.notification_type.not_like("hr%"),
+            )
+        elif category is not None:
+            query = query.where(Notification.notification_type == category)
         total = await self.session.scalar(
             select(func.count()).select_from(query.with_only_columns(Notification.id).subquery())
         )

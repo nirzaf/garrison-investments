@@ -6,22 +6,36 @@ import { useAuth } from '../../context/useAuth';
 import { formatApiError } from '../../api/errors';
 import { PageHeader } from '../../components/shared/PageHeader';
 import { Pagination } from '../../components/shared/Pagination';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import {
   getUnreadCount,
   listNotifications,
   notificationQueryKey,
+  type NotificationCategory,
   markAllNotificationsRead,
   markNotificationRead,
   muteNotification,
   unmuteNotification
 } from '../../api/notifications';
 import { EmptyState } from '../../components/shared/EmptyState';
+import { Button } from '../../components/shared/Button';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { isNotificationActionable, notificationWorkflowLink } from './workflowLinks';
 
 const PAGE_SIZE = 100;
+
+const categoryChoices: { value: NotificationCategory; label: string }[] = [
+  { value: 'approval', label: 'Approvals' },
+  { value: 'report', label: 'Reports' },
+  { value: 'inventory', label: 'Inventory' },
+  { value: 'hr', label: 'HR' },
+  { value: 'other', label: 'Other' }
+];
+
+function readCategory(value: string | null): NotificationCategory | undefined {
+  return categoryChoices.find((choice) => choice.value === value)?.value;
+}
 
 type FailedNotificationAction =
   | { kind: 'read' | 'mute' | 'unmute'; id: string; title: string }
@@ -37,6 +51,21 @@ export function NotificationsPage() {
   const [failedAction, setFailedAction] = useState<FailedNotificationAction | null>(null);
   const [isRetryingMutation, setIsRetryingMutation] = useState(false);
   const key = notificationQueryKey(user?.id);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const unreadOnly = searchParams.get('show') === 'unread';
+  const category = readCategory(searchParams.get('type'));
+  const filtered = unreadOnly || Boolean(category);
+  const updateFilters = (next: { unread?: boolean; category?: NotificationCategory }) => {
+    setSearchParams((current) => {
+      const params = new URLSearchParams(current);
+      if (next.unread) params.set('show', 'unread');
+      else params.delete('show');
+      if (next.category) params.set('type', next.category);
+      else params.delete('type');
+      return params;
+    }, { replace: true });
+    setOffset(0);
+  };
 
   useEffect(() => {
     setOffset(0);
@@ -45,8 +74,9 @@ export function NotificationsPage() {
   }, [user?.id]);
 
   const list = useQuery({
-    queryKey: [...key, 'list', offset],
-    queryFn: ({ signal }) => listNotifications(PAGE_SIZE, offset, signal),
+    queryKey: [...key, 'list', offset, unreadOnly, category ?? ''],
+    queryFn: ({ signal }) =>
+      listNotifications(PAGE_SIZE, offset, signal, { unread: unreadOnly, category }),
     enabled: Boolean(user?.id)
   });
 
@@ -145,7 +175,10 @@ export function NotificationsPage() {
           return;
         }
       } else {
-        const currentPage = await listNotifications(PAGE_SIZE, offset);
+        const currentPage = await listNotifications(PAGE_SIZE, offset, undefined, {
+          unread: unreadOnly,
+          category
+        });
         const target = currentPage.items.find((item) => item.id === spec.id);
         if (target) {
           const alreadyApplied =
@@ -204,6 +237,35 @@ export function NotificationsPage() {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="inline-flex rounded-md border border-theme-border bg-theme-card p-1" role="group"
+          aria-label="Show">
+          {[{ unread: false, label: 'All' }, { unread: true, label: 'Unread' }].map((choice) => (
+            <button key={choice.label} type="button" aria-pressed={unreadOnly === choice.unread}
+              className={`min-h-11 rounded px-3 text-sm font-medium ${unreadOnly === choice.unread
+                ? 'bg-brand-600 text-white' : 'text-theme-text-secondary hover:bg-theme-card-elevated'}`}
+              onClick={() => updateFilters({ unread: choice.unread, category })}>
+              {choice.label}
+            </button>
+          ))}
+        </div>
+        <label className="text-sm">
+          Type
+          <select className="form-field" value={category ?? ''}
+            onChange={(event) =>
+              updateFilters({ unread: unreadOnly, category: readCategory(event.target.value) })
+            }>
+            <option value="">All types</option>
+            {categoryChoices.map((choice) => (
+              <option key={choice.value} value={choice.value}>{choice.label}</option>
+            ))}
+          </select>
+        </label>
+        <span className="text-sm text-theme-text-secondary" role="status">
+          {isLoading || list.isError ? '' : `${total} ${filtered ? 'matching' : 'in total'}`}
+        </span>
+      </div>
+
       {notice && (
         <p role="status" className="alert-success rounded-lg p-3 text-sm">
           {notice}
@@ -243,10 +305,18 @@ export function NotificationsPage() {
           Loading notifications…
         </p>
       ) : list.isError ? null : notifications.length === 0 ? (
-        <EmptyState
-          description="Workflow alerts, approvals, and reminders will appear here."
-          title="No notifications"
-        />
+        filtered ? (
+          <EmptyState
+            title="No notifications match"
+            description={unreadOnly ? 'You have read everything that matches.' : 'Nothing of this type yet.'}
+            action={<Button onClick={() => updateFilters({})}>Show all notifications</Button>}
+          />
+        ) : (
+          <EmptyState
+            description="Workflow alerts, approvals, and reminders will appear here."
+            title="No notifications"
+          />
+        )
       ) : (
         <div className="space-y-3">
           {notifications.map((notification) => {

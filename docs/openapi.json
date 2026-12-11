@@ -71000,6 +71000,43 @@
               "title": "Offset",
               "type": "integer"
             }
+          },
+          {
+            "description": "Only notifications not yet read.",
+            "in": "query",
+            "name": "unread",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only notifications not yet read.",
+              "title": "Unread",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Approvals, reports, inventory, HR (every hr type), or everything else.",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "approval",
+                    "report",
+                    "inventory",
+                    "hr",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Approvals, reports, inventory, HR (every hr type), or everything else.",
+              "title": "Category"
+            }
           }
         ],
         "responses": {

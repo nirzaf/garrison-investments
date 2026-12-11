@@ -1399,3 +1399,66 @@ async def test_leave_notification_reads_recheck_live_routes_without_revision_cha
         assert supervisor_request_saved.record_revision == revision + 1
         assert fallback_request_saved.record_revision == revision
         assert ordinary_saved.is_read is False and ordinary_saved.muted is False
+
+
+@pytest.mark.asyncio
+async def test_notification_list_filters_by_unread_and_category() -> None:
+    await skip_if_database_unavailable()
+    user_email, user_password = await create_user("group_project_manager")
+
+    async with create_test_client() as client:
+        token = await login_for_token(client, user_email, user_password)
+        headers = {"Authorization": f"Bearer {token}"}
+        async with AsyncSessionLocal() as session:
+            user = await UserRepository(session).get_by_email(user_email)
+            assert user is not None
+            created_at = datetime(2026, 11, 2, tzinfo=UTC)
+            rows = [
+                ("approval", False, False),
+                ("approval", True, False),
+                ("report", False, False),
+                ("inventory", False, True),
+                ("hr", False, False),
+                ("hr_probation_review", False, False),
+                ("security_alert", False, False),
+            ]
+            session.add_all(
+                [
+                    Notification(
+                        id=uuid4(),
+                        user_id=user.id,
+                        title=f"Synthetic {kind}",
+                        body="Synthetic test notification.",
+                        notification_type=kind,
+                        is_read=is_read,
+                        muted=muted,
+                        created_at=created_at,
+                    )
+                    for kind, is_read, muted in rows
+                ]
+            )
+            await session.commit()
+
+        async def kinds(**params: object) -> list[str]:
+            response = await client.get("/api/v1/notifications", params=params, headers=headers)
+            assert response.status_code == 200
+            body = response.json()
+            assert body["total"] == len(body["items"])
+            return sorted(item["notification_type"] for item in body["items"])
+
+        assert await kinds(unread="true") == [
+            "approval",
+            "hr",
+            "hr_probation_review",
+            "report",
+            "security_alert",
+        ]
+        assert await kinds(category="approval") == ["approval", "approval"]
+        assert await kinds(category="approval", unread="true") == ["approval"]
+        assert await kinds(category="hr") == ["hr", "hr_probation_review"]
+        assert await kinds(category="other") == ["security_alert"]
+        assert await kinds(category="inventory", unread="true") == []
+        invalid = await client.get(
+            "/api/v1/notifications", params={"category": "finance"}, headers=headers
+        )
+        assert invalid.status_code == 422
