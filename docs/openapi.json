@@ -6056,6 +6056,18 @@
             "title": "Inspection Status",
             "type": "string"
           },
+          "late_reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Late Reason"
+          },
           "manpower_entries": {
             "items": {
               "$ref": "#/components/schemas/ReportManpowerInput"
@@ -6341,6 +6353,17 @@
             "title": "Inspection Status",
             "type": "string"
           },
+          "late_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Late Reason"
+          },
           "manpower_entries": {
             "items": {
               "$ref": "#/components/schemas/ReportManpowerResponse"
@@ -6550,6 +6573,18 @@
             "minLength": 1,
             "title": "Inspection Status",
             "type": "string"
+          },
+          "late_reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Late Reason"
           },
           "manpower_entries": {
             "items": {

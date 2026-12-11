@@ -15,6 +15,7 @@ export const emptyPayload: DailyReportPayload = {
   wir_status: 'pending',
   inspection_status: 'pending',
   delay_notes: '',
+  late_reason: '',
   next_day_plan: '',
   supervisor_update_ids: [],
   photo_refs: [],
@@ -31,6 +32,21 @@ export const emptyPayload: DailyReportPayload = {
   }
 };
 
+/** The server asks for at least this many characters when a report is dated before today. */
+export const LATE_REASON_MIN = 10;
+
+export function isLateReportDate(reportDate: string, today = businessDate()) {
+  return Boolean(reportDate) && reportDate < today;
+}
+
+/** The message to show when a past-dated report has no usable reason, or null when it is fine. */
+export function lateReasonError(form: Pick<DailyReportPayload, 'report_date' | 'late_reason'>, today = businessDate()) {
+  if (!isLateReportDate(form.report_date, today)) return null;
+  return (form.late_reason ?? '').trim().length >= LATE_REASON_MIN
+    ? null
+    : `Say why this report is late, in at least ${LATE_REASON_MIN} characters.`;
+}
+
 export function createEmptyPayload(): DailyReportPayload {
   return { ...emptyPayload, report_date: businessDate() };
 }
@@ -46,7 +62,7 @@ export type MappedReportValidation = {
 const reportFields = new Set([
   'project_id', 'report_date', 'work_location', 'work_completed', 'progress_percentage',
   'safety_incidents', 'safety_notes', 'wir_status', 'inspection_status', 'delay_notes',
-  'next_day_plan'
+  'late_reason', 'next_day_plan'
 ]);
 const extraFields = new Set<ReportExtraField>([
   'day_type', 'weather_condition', 'site_visitors', 'subcontractors', 'wir_number'
@@ -179,6 +195,7 @@ export function reportForm(report: DailyReportRecord): DailyReportPayload {
     wir_status: report.wir_status,
     inspection_status: report.inspection_status,
     delay_notes: report.delay_notes,
+    late_reason: report.late_reason ?? '',
     next_day_plan: report.next_day_plan,
     supervisor_update_ids: report.supervisor_update_ids,
     photo_refs: restoreRefs(report.photo_refs, 'photo'),

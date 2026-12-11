@@ -40,7 +40,6 @@ import {
   type PhotoRecord
 } from '../../api/photos';
 import { listReportProjectOptions, type ProjectOption } from '../../api/projects';
-import { businessDate } from '../../businessDate';
 import { ProjectSearchField } from './ProjectSearchField';
 import { checkReportMaterials } from '../../api/reports';
 import { checkableMaterialLines, materialWarningsByRow } from './materialCheck';
@@ -71,7 +70,9 @@ import { StatusBadge } from '../../components/shared/StatusBadge';
 import type { EvidenceClassification } from '../../components/evidence/EvidenceClassificationField';
 import { useAuth } from '../../context/useAuth';
 import { createEmptyPayload, emptyPayload, extraValue, formHasDraftContent, parseRefs, reportForm,
-  mapReportValidationIssues, withManpowerTotals, type ReportExtraField } from './dailyReportForm';
+  mapReportValidationIssues, withManpowerTotals, isLateReportDate, lateReasonError,
+  type ReportExtraField } from './dailyReportForm';
+import { LateReportBadge, LateReportReason } from './LateReportNote';
 import { Field, ReportMetadata, ReportResourceRows, SectionHeader, type OnResourceRowsChange } from './DailyReportFormSections';
 import { DailyReportDraftStatus, type DraftStatus } from './DailyReportDraftStatus';
 import { DailyReportEvidencePanel } from './DailyReportEvidencePanel';
@@ -589,6 +590,8 @@ export function DailyReportPage() {
     const nextErrors: Record<string, string> = {};
     if (!form.project_id) nextErrors.project_id = 'Select a project.';
     if (!form.report_date) nextErrors.report_date = 'Select a date.';
+    const lateError = lateReasonError(form);
+    if (lateError) nextErrors.late_reason = lateError;
     if (!form.work_location.trim()) nextErrors.work_location = 'Enter the work location.';
     if (!form.work_completed.trim()) nextErrors.work_completed = 'Enter work completed.';
     if (!form.next_day_plan.trim()) nextErrors.next_day_plan = 'Enter the next-day plan.';
@@ -656,7 +659,7 @@ export function DailyReportPage() {
   );
 
   const handleMetadataChange = useCallback(
-    (field: 'project_id' | 'report_date' | 'work_location' | 'progress_percentage', value: string) => {
+    (field: 'project_id' | 'report_date' | 'work_location' | 'progress_percentage' | 'late_reason', value: string) => {
       setForm((current) => ({ ...current, [field]: value }));
       clearFieldError(field);
     },
@@ -1117,10 +1120,12 @@ export function DailyReportPage() {
                       <StatusBadge tone={reportStatusLabel(report.status).tone}>
                         {reportStatusLabel(report.status).label}
                       </StatusBadge>
+                      <LateReportBadge lateReason={report.late_reason} />
                     </div>
                     <p className="mt-1 text-sm text-theme-text-muted">
                       {report.report_date} - {report.work_location}
                     </p>
+                    <LateReportReason lateReason={report.late_reason} />
                   </div>
                   <p className="text-sm font-medium text-theme-text-secondary">
                     {report.progress_percentage}% progress
@@ -1234,8 +1239,7 @@ export function DailyReportPage() {
             focusTarget={() => projectInput.current?.focus({ preventScroll: true })} />}
           <ReportMetadata form={form} projects={projects} errors={errors} projectInputRef={projectInput}
             projectSearch={projectSearchField} projectSearchTerm={projectTerm}
-            // A returned report may keep its original earlier date, so only limit new dates.
-            minReportDate={form.report_date && form.report_date < businessDate() ? undefined : businessDate()}
+            late={isLateReportDate(form.report_date)}
             onChange={handleMetadataChange} onExtraChange={updateExtraField} />
 
           <section className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">
@@ -1497,7 +1501,10 @@ export function DailyReportPage() {
                     <p className="text-sm font-semibold text-theme-text-primary">
                       {report.report_number ?? 'Draft report'}
                     </p>
-                    <p className="text-xs text-theme-text-muted">{report.report_date}</p>
+                    <p className="text-xs text-theme-text-muted">
+                      {report.report_date}
+                      {report.late_reason && ' · Late'}
+                    </p>
                   </div>
                   <StatusBadge tone={reportStatusLabel(report.status).tone}>
                     {reportStatusLabel(report.status).label}

@@ -452,6 +452,7 @@ export const ReportMetadata = memo(function ReportMetadata({
   projectSearch,
   projectSearchTerm = '',
   minReportDate,
+  late = false,
   projectInputRef,
   errors,
   onChange,
@@ -462,12 +463,14 @@ export const ReportMetadata = memo(function ReportMetadata({
   /** Search above the project list; shown when the page passes one. */
   projectSearch?: ReactNode;
   projectSearchTerm?: string;
-  /** Earliest date the workflow accepts, so the picker never offers a date that would be refused. */
+  /** Earliest date the picker offers. */
   minReportDate?: string;
+  /** True when the report date is before today, so the late reason field shows. */
+  late?: boolean;
   projectInputRef?: RefObject<HTMLSelectElement | null>;
   errors: Record<string, string>;
   onChange: (
-    field: 'project_id' | 'report_date' | 'work_location' | 'progress_percentage',
+    field: 'project_id' | 'report_date' | 'work_location' | 'progress_percentage' | 'late_reason',
     value: string
   ) => void;
   onExtraChange: (field: ReportExtraField, value: string) => void;
@@ -500,6 +503,22 @@ export const ReportMetadata = memo(function ReportMetadata({
             value={form.report_date}
           />
         </Field>
+        {late && (
+          <div className="md:col-span-2">
+            <Field label="Why is this report late?" error={errors.late_reason}>
+              <textarea
+                className="form-field min-h-20"
+                aria-describedby="late-reason-hint"
+                maxLength={1000}
+                onChange={(event) => onChange('late_reason', event.target.value)}
+                value={form.late_reason ?? ''}
+              />
+            </Field>
+            <p id="late-reason-hint" className="mt-1 text-sm text-theme-text-secondary">
+              This date is before today. Approvers will see the report marked as late, with your reason.
+            </p>
+          </div>
+        )}
         <Field label="Work area / location" error={errors.work_location}>
           <input
             className="form-field"

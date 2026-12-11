@@ -572,7 +572,7 @@ async def test_rejected_report_can_resubmit_its_verified_supervisor_evidence(
             f"/api/v1/reports/{first_draft.json()['id']}/submit", headers=engineer
         )
         assert old_unsubmitted.status_code == 422
-        assert old_unsubmitted.json()["error_code"] == "DAILY_REPORT_PAST_DATE_UNSUPPORTED"
+        assert old_unsubmitted.json()["error_code"] == "DAILY_REPORT_LATE_REASON_REQUIRED"
 
         rejected = await client.post(f"{url}/reject", json={"comments": "Revise"}, headers=manager)
         assert rejected.status_code == 200
@@ -1997,3 +1997,76 @@ async def test_report_material_picker_and_check_flag_lines_before_approval(
             headers={"Authorization": f"Bearer {setup['supervisor_token']}"},
         )
         assert outsider.status_code in (403, 404)
+
+
+async def test_past_dated_report_needs_a_late_reason_and_keeps_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await skip_if_database_unavailable()
+
+    async with create_test_client() as client:
+        setup = await setup_project_team(client)
+        engineer = {"Authorization": f"Bearer {setup['engineer_token']}"}
+        payload = report_payload_without_materials(setup["project_id"], None)
+        report_day = date.fromisoformat(payload["report_date"])
+        monkeypatch.setattr(
+            "app.services.report_service.business_today", lambda: report_day + timedelta(days=2)
+        )
+
+        missing = await client.post("/api/v1/reports", json=payload, headers=engineer)
+        assert missing.status_code == 422
+        assert missing.json()["error_code"] == "DAILY_REPORT_LATE_REASON_REQUIRED"
+        too_short = await client.post(
+            "/api/v1/reports", json={**payload, "late_reason": "  late  "}, headers=engineer
+        )
+        assert too_short.status_code == 422
+
+        reason = "Site office had no network on the report day."
+        created = await client.post(
+            "/api/v1/reports", json={**payload, "late_reason": f"  {reason} "}, headers=engineer
+        )
+        assert created.status_code == 201, created.json()
+        assert created.json()["late_reason"] == reason
+        submitted = await client.post(
+            f"/api/v1/reports/{created.json()['id']}/submit", headers=engineer
+        )
+        assert submitted.status_code == 200, submitted.json()
+        assert submitted.json()["late_reason"] == reason
+
+
+async def test_draft_submitted_on_a_later_day_asks_for_a_reason_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await skip_if_database_unavailable()
+
+    async with create_test_client() as client:
+        setup = await setup_project_team(client)
+        engineer = {"Authorization": f"Bearer {setup['engineer_token']}"}
+        payload = report_payload_without_materials(setup["project_id"], None)
+        created = await client.post(
+            "/api/v1/reports",
+            json={**payload, "late_reason": "Not late yet, so this is dropped."},
+            headers=engineer,
+        )
+        assert created.status_code == 201
+        assert created.json()["late_reason"] is None
+        url = f"/api/v1/reports/{created.json()['id']}"
+        next_day = date.fromisoformat(payload["report_date"]) + timedelta(days=1)
+        monkeypatch.setattr("app.services.report_service.business_today", lambda: next_day)
+
+        refused = await client.post(f"{url}/submit", headers=engineer)
+        assert refused.status_code == 422
+        assert refused.json()["error_code"] == "DAILY_REPORT_LATE_REASON_REQUIRED"
+        explained = await client.put(
+            url,
+            json={
+                **payload,
+                "late_reason": "Waited for the consultant's inspection note.",
+                "expected_revision": created.json()["revision"],
+            },
+            headers=engineer,
+        )
+        assert explained.status_code == 200, explained.json()
+        submitted = await client.post(f"{url}/submit", headers=engineer)
+        assert submitted.status_code == 200, submitted.json()
+        assert submitted.json()["late_reason"] == "Waited for the consultant's inspection note."

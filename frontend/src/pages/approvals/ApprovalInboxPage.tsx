@@ -31,6 +31,7 @@ import { labelledAmount } from '../../api/businessPolicy';
 import { ReportSupervisorEvidence } from '../reports/SupervisorEvidence';
 import { requestTypeLabel } from '../dashboard/myWork';
 import { approvalStatusLabel, pageRangeText, reportStatusLabel } from './approvalLabels';
+import { LateReportBadge, LateReportReason } from '../reports/LateReportNote';
 
 const pageSize = 20;
 
@@ -763,10 +764,12 @@ export function ApprovalInboxPage() {
                     <StatusBadge tone={reportStatusLabel(report.status).tone}>
                       {reportStatusLabel(report.status).label}
                     </StatusBadge>
+                    <LateReportBadge lateReason={report.late_reason} />
                   </div>
                   <p className="mt-1 text-sm text-theme-text-muted">
                     {report.report_date} - {report.work_location}
                   </p>
+                  <LateReportReason lateReason={report.late_reason} />
                 </div>
                 <p className="text-sm font-medium text-theme-text-secondary">
                   {report.progress_percentage}% progress

@@ -129,6 +129,11 @@ const guidance: Record<string, ErrorGuidance> = {
     reason: 'A report already uses the number assigned for this project and date.',
     resolution: 'Refresh the report register and contact support if the duplicate remains.'
   },
+  DAILY_REPORT_LATE_REASON_REQUIRED: {
+    message: 'The report was not saved.',
+    reason: 'This report is dated before today, so it needs a reason for being late.',
+    resolution: 'Fill in "Why is this report late?" under the report date, then save or submit again.'
+  },
   DAILY_REPORT_PAST_DATE_UNSUPPORTED: {
     message: 'The report was not saved.',
     reason: 'Daily reports can only be dated today or later.',

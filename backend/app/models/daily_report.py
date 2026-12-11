@@ -46,6 +46,8 @@ class DailyReport(TimestampMixin, SoftDeleteMixin, Base):
     wir_status: Mapped[str] = mapped_column(String(50), nullable=False)
     inspection_status: Mapped[str] = mapped_column(String(50), nullable=False)
     delay_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Required when the report date is before the business day it is created or submitted on.
+    late_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     next_day_plan: Mapped[str] = mapped_column(Text, nullable=False)
     supervisor_update_ids: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
     photo_refs: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)

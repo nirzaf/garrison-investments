@@ -52,6 +52,7 @@ class DailyReportCreateRequest(BaseModel):
     wir_status: str = Field(min_length=1, max_length=50)
     inspection_status: str = Field(min_length=1, max_length=50)
     delay_notes: str | None = None
+    late_reason: str | None = Field(default=None, max_length=1000)
     next_day_plan: str = Field(min_length=1)
     supervisor_update_ids: list[UUID] = Field(default_factory=list)
     photo_refs: list[ReportFileRef] = Field(default_factory=list)
@@ -130,6 +131,7 @@ class DailyReportResponse(BaseModel):
     wir_status: str
     inspection_status: str
     delay_notes: str | None
+    late_reason: str | None = None
     next_day_plan: str
     supervisor_update_ids: list[str]
     photo_refs: list[dict[str, Any]]

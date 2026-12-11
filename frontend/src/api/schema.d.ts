@@ -10281,6 +10281,8 @@ export interface components {
             };
             /** Inspection Status */
             inspection_status: string;
+            /** Late Reason */
+            late_reason?: string | null;
             /** Manpower Entries */
             manpower_entries?: components["schemas"]["ReportManpowerInput"][];
             /** Manpower Total */
@@ -10387,6 +10389,8 @@ export interface components {
             id: string;
             /** Inspection Status */
             inspection_status: string;
+            /** Late Reason */
+            late_reason?: string | null;
             /** Manpower Entries */
             manpower_entries: components["schemas"]["ReportManpowerResponse"][];
             /** Manpower Total */
@@ -10452,6 +10456,8 @@ export interface components {
             };
             /** Inspection Status */
             inspection_status: string;
+            /** Late Reason */
+            late_reason?: string | null;
             /** Manpower Entries */
             manpower_entries?: components["schemas"]["ReportManpowerInput"][];
             /** Manpower Total */
