@@ -1,7 +1,7 @@
 import asyncio
 import base64
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from hashlib import sha256
 from ipaddress import ip_address
 from secrets import token_hex, token_urlsafe
@@ -173,7 +173,12 @@ async def test_passkey_replay_cookie_realm_and_csrf() -> None:
         assert "domain=" not in cookie.lower()
         secret = winner.cookies[SESSION_COOKIE]
         assert secret not in response.text
-        assert (await winner.get(f"{API}/me")).json()["operator_id"] == str(operator)
+        profile = await winner.get(f"{API}/me")
+        assert profile.status_code == 200
+        assert profile.json()["operator_id"] == str(operator)
+        assert profile.json()["business_clock"]["business_date"]
+        observed_at = datetime.fromisoformat(profile.json()["business_clock"]["utc_now"])
+        assert observed_at.tzinfo is not None
         assert (await winner.get("/api/v1/auth/me")).status_code == 401
         assert (await winner.post(f"{API}/auth/logout")).status_code == 403
         assert (

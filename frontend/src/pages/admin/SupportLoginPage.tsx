@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 
 import type { components } from '../../api/schema';
 import { supportCsrf, supportPasskey, supportPost, supportRequest } from '../../api/support';
+import { clearBusinessClock, setBusinessClock } from '../../businessDate';
 import { SupportCliLoginPanel } from '../support/SupportCliLoginPanel';
 import { SupportCliProofPanel } from '../support/SupportCliProofPanel';
 import { SupportOtpForm } from '../support/SupportOtpForm';
@@ -10,6 +11,15 @@ import { SupportShell } from '../support/SupportShell';
 
 type LoginOptions = components['schemas']['SupportLoginOptions'];
 type Session = components['schemas']['SupportProfile'];
+
+function hydrateSupportClock(identity: Session) {
+  try {
+    setBusinessClock(identity.business_clock);
+  } catch {
+    // Leave time-dependent actions unavailable; never use the device wall clock.
+    clearBusinessClock();
+  }
+}
 
 function readCliReference() {
   if (typeof window === 'undefined') return null;
@@ -47,7 +57,10 @@ export function SupportLoginPage() {
         }
         if (meResponse.ok) {
           const identity = (await meResponse.json()) as Session;
-          if (!controller.signal.aborted) setSession(identity);
+          if (!controller.signal.aborted) {
+            hydrateSupportClock(identity);
+            setSession(identity);
+          }
         }
       })
       .catch(() => {
@@ -107,7 +120,9 @@ export function SupportLoginPage() {
   async function loadProfile() {
     const profile = await supportRequest('/me');
     if (!profile.ok) throw new Error();
-    setSession((await profile.json()) as Session);
+    const identity = (await profile.json()) as Session;
+    hydrateSupportClock(identity);
+    setSession(identity);
     setOtpReference(null);
   }
 
@@ -122,6 +137,7 @@ export function SupportLoginPage() {
         headers: csrf ? { 'X-Support-CSRF': csrf } : {}
       });
       if (!response.ok && response.status !== 401) throw new Error();
+      clearBusinessClock();
       setSession(null);
     } catch {
       setMessage('The server could not confirm sign-out. Try again.');
@@ -131,6 +147,7 @@ export function SupportLoginPage() {
   }
 
   const handleExpiry = useCallback(() => {
+    clearBusinessClock();
     setSession(null);
     setMessage('Your support session expired. Sign in again.');
   }, []);

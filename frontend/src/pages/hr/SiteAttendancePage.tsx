@@ -322,7 +322,7 @@ function AttendanceForm({ projectId, workDate, correction, historical, onCancel,
       onSubmit={(event) => {
         event.preventDefault();
         if (!submit.isPending && worker.id && (!historicalMode || historicalReason.trim().length >= 2)) {
-          if (status === 'present' && !attendanceTimezone) {
+          if (status === 'present' && (arrival || departure) && !attendanceTimezone) {
             setTimeError('Load the work calendar timezone before entering attendance times.');
             return;
           }
@@ -425,7 +425,7 @@ function AttendanceForm({ projectId, workDate, correction, historical, onCancel,
         </label>}
         <div className="flex gap-3">
           <button className="form-button" type="submit"
-            disabled={!worker.id || (status === 'present' && (!attendanceTimezone || schedule.isPending)) ||
+            disabled={!worker.id ||
               (Boolean(correction) && correctionReason.trim().length < 2) ||
               (historicalMode && historicalReason.trim().length < 2)}>
             {submit.isPending ? 'Submitting…' : correction ? 'Resubmit attendance' : 'Submit site attendance'}

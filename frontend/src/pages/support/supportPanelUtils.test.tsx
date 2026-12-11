@@ -99,6 +99,12 @@ describe('support oversight UI helpers and gating', () => {
         session={{
           operator_id: '00000000-0000-0000-0000-000000000001',
           expires_at: '2026-11-20T18:00:00Z',
+          business_clock: {
+            utc_now: '2026-11-20T17:00:00Z',
+            business_timezone: 'UTC',
+            business_date: '2026-11-20',
+            supervisor_update_earliest_date: '2026-11-19'
+          },
           capabilities: ['company.directory.read', 'overview.company.read']
         }}
         pending={false}

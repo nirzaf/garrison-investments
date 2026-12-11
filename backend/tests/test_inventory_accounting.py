@@ -493,7 +493,7 @@ async def test_cancelled_material_approval_suppresses_queued_and_retried_email(
     )
     assert attempts == []
     assert await _send_email_notification(deliveries["Approval escalated"]) == (
-        "notification email delivery outcome requires review"
+        "notification email rejected"
     )
     assert attempts == ["Approval escalated"]
     async with AsyncSessionLocal() as session:
@@ -508,7 +508,7 @@ async def test_cancelled_material_approval_suppresses_queued_and_retried_email(
         email_statuses = await session.scalars(
             select(Notification.email_status).where(Notification.reference_id == approval_id)
         )
-        assert set(email_statuses.all()) == {"skipped", "unknown"}
+        assert set(email_statuses.all()) == {"skipped", "failed"}
 
 
 async def test_cancelled_request_cannot_be_revived_by_an_open_approval() -> None:

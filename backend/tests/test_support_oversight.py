@@ -268,7 +268,7 @@ async def _seed_domain_data(operator_id: UUID) -> dict[str, str]:
 
         session.add(
             Invoice(
-                invoice_number="INV-SECRET-999",
+                invoice_number=f"INV-SECRET-{uuid4().hex[:12]}",
                 project_id=p_in_case.id,
                 supplier_id=supplier.id,
                 invoice_date=today - timedelta(days=40),
@@ -314,10 +314,18 @@ async def _seed_domain_data(operator_id: UUID) -> dict[str, str]:
                 comments="Secret stack detail",
             )
         )
+        # Use a separate authorized case for exact pattern counts. The company
+        # report is a ranked top-50 over the entire shared CI database.
+        pattern_case = SupportCase(id=uuid4(), status="investigating")
+        session.add(pattern_case)
+        await session.flush()
+        session.add(SupportCaseMember(case_id=pattern_case.id, operator_id=operator_id))
         for release_sha in ("a" * 40, "a" * 40, "b" * 40):
+            pattern_request = uuid4().hex
+            session.add(SupportCaseRequest(case_id=pattern_case.id, request_id=pattern_request))
             session.add(
                 ActivityLog(
-                    request_id=uuid4().hex,
+                    request_id=pattern_request,
                     action="http.request",
                     event_type="api_request",
                     severity="WARNING",
@@ -334,9 +342,11 @@ async def _seed_domain_data(operator_id: UUID) -> dict[str, str]:
                 )
             )
         for _ in range(2):
+            pattern_request = uuid4().hex
+            session.add(SupportCaseRequest(case_id=pattern_case.id, request_id=pattern_request))
             session.add(
                 ActivityLog(
-                    request_id=uuid4().hex,
+                    request_id=pattern_request,
                     action="http.request",
                     event_type="api_request",
                     severity="ERROR",
@@ -380,6 +390,7 @@ async def _seed_domain_data(operator_id: UUID) -> dict[str, str]:
         await session.commit()
         return {
             "case_id": str(case.id),
+            "pattern_case_id": str(pattern_case.id),
             "project_in": str(p_in_case.id),
             "project_out": str(p_out_case.id),
             "user_id": str(user.id),
@@ -642,7 +653,12 @@ async def test_oversight_authorization_suppression_redaction_and_degraded_fallba
 
         company_inc = await actor.get(f"{API}/incidents/summary")
         assert company_inc.status_code == 200
-        patterns = company_inc.json()["failure_patterns"]
+        assert company_inc.json()["scope"]["kind"] == "approved_company_aggregate"
+        pattern_inc = await actor.get(
+            f"{API}/incidents/summary", params={"case_id": seeded["pattern_case_id"]}
+        )
+        assert pattern_inc.status_code == 200
+        patterns = pattern_inc.json()["failure_patterns"]
         inventory_patterns = [
             row
             for row in patterns
@@ -655,9 +671,13 @@ async def test_oversight_authorization_suppression_redaction_and_degraded_fallba
         assert inventory_patterns[0]["release_sha"] == "a" * 40
         assert inventory_patterns[0]["occurrences"] == 2
         assert "SYNTHETIC_PRIVATE_DIAGNOSTIC_SENTINEL" not in company_inc.text
+        assert "SYNTHETIC_PRIVATE_DIAGNOSTIC_SENTINEL" not in pattern_inc.text
         assert "SENSITIVE-ERROR-VALUE-SENTINEL" not in company_inc.text
+        assert "SENSITIVE-ERROR-VALUE-SENTINEL" not in pattern_inc.text
         assert "SENSITIVE-RELEASE-SENTINEL" not in company_inc.text
+        assert "SENSITIVE-RELEASE-SENTINEL" not in pattern_inc.text
         assert "/api/v1/inventory/catalogue/items/" not in company_inc.text
+        assert "/api/v1/inventory/catalogue/items/" not in pattern_inc.text
         sanitized_patterns = [row for row in patterns if row["error_code"] == "HTTP_ERROR"]
         assert len(sanitized_patterns) == 1
         assert sanitized_patterns[0]["release_sha"] == "unknown"

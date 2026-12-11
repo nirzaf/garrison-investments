@@ -21851,6 +21851,7 @@ export interface components {
         };
         /** SupportProfile */
         SupportProfile: {
+            business_clock: components["schemas"]["BusinessClockResponse"];
             /** Capabilities */
             capabilities: string[];
             /**

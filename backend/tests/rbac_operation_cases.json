@@ -112,6 +112,15 @@
           "permission_dependency"
         ]
       },
+      "GET /api/v1/auth/business-clock": {
+        "handler": "app.api.v1.auth.get_business_clock",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db"
+        ]
+      },
       "GET /api/v1/auth/me": {
         "handler": "app.api.v1.auth.me",
         "dependencies": [
@@ -5375,6 +5384,7 @@
       "GET /api/v1/approvals/{approval_id}",
       "GET /api/v1/approvals/{approval_id}/delegates",
       "GET /api/v1/audit-logs",
+      "GET /api/v1/auth/business-clock",
       "GET /api/v1/auth/me",
       "GET /api/v1/dashboard/anniversaries",
       "GET /api/v1/dashboard/birthdays",
@@ -7100,6 +7110,7 @@
       "id": "RBAC-DOMAIN-PUBLIC-AND-AUTH",
       "operations": [
         "GET /api/v1/",
+        "GET /api/v1/auth/business-clock",
         "GET /api/v1/auth/me",
         "GET /docs",
         "GET /docs/oauth2-redirect",
@@ -7123,7 +7134,7 @@
       "scope": "not applicable: public, framework or identity route",
       "state": "valid and invalid credentials, unauthenticated change-password",
       "policy": "Public routes stay reachable; authenticated identity routes reject anonymous callers (401)",
-      "expected": "Public routes return 200; /auth/me and /change-password enforce a bearer identity; refresh and logout use the session cookie",
+      "expected": "Public routes return 200; /auth/me, /auth/business-clock and /change-password enforce a bearer identity; refresh and logout use the session cookie",
       "test": "tests/test_rbac_domain_parity.py::test_public_and_auth_endpoints_parity",
       "layer": "HTTP",
       "evidence": "entry",

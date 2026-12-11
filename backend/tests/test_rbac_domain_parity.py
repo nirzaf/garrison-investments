@@ -186,6 +186,11 @@ async def test_public_and_auth_endpoints_parity() -> None:
         assert me_resp.status_code == 200
         assert me_resp.json()["role"] == "site_supervisor"
 
+        assert (await client.get("/api/v1/auth/business-clock")).status_code == 401
+        clock_resp = await client.get("/api/v1/auth/business-clock", headers=auth_headers)
+        assert clock_resp.status_code == 200
+        assert clock_resp.json()["business_date"]
+
         anon_change = await client.post(
             "/api/v1/auth/change-password",
             json={"current_password": "Start123!", "new_password": "NewPassword!987"},

@@ -2476,8 +2476,14 @@ test('HR staff draft, approve and publish a calendar and download the aggregate 
     });
     await page.getByRole('button', { name: 'Preview attendance', exact: true }).click();
     await expect(importPreview).toContainText(employeeCode);
-    await expect(importPreview).toContainText(start);
-    await expect(importPreview).toContainText(end);
+    const previewTimes = importPreview.locator('time');
+    await expect(previewTimes).toHaveCount(2);
+    const instants = await previewTimes.evaluateAll((elements) =>
+      elements.map((element) => new Date((element as HTMLTimeElement).dateTime).toISOString())
+    );
+    expect(instants).toEqual(['2027-01-04T17:00:00.000Z', '2027-01-05T00:30:00.000Z']);
+    await expect(previewTimes.nth(0)).toContainText(/\([^()]+\)$/);
+    await expect(previewTimes.nth(1)).toContainText(/\([^()]+\)$/);
     await applyImport.click();
     await expect(page.getByText('1 attendance entries submitted for review.')).toBeVisible();
 

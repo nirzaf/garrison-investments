@@ -13,6 +13,7 @@ from app.api.dependencies import DbSession
 from app.api.streaming import ManagedEventStream
 from app.config import get_settings
 from app.models.support_cases import SupportOperatorGrant
+from app.schemas.auth import BusinessClockResponse
 from app.schemas.feedback import (
     FeedbackInboxItem,
     FeedbackInboxPage,
@@ -154,6 +155,7 @@ from app.services.support_timeline import SupportTimelineRead, read_case_timelin
 from app.utils.exceptions import AppException, NotFoundException
 from app.utils.request import is_trusted_proxy
 from app.utils.security import utc_now
+from app.utils.time import business_clock_snapshot
 
 SESSION_COOKIE = "__Host-garrison-support"
 CSRF_COOKIE = "__Host-garrison-support-csrf"
@@ -282,6 +284,7 @@ class SupportOtpVerification(_StrictPayload):
 
 class SupportProfile(SupportSessionRead):
     capabilities: list[str]
+    business_clock: BusinessClockResponse
 
 
 def require_support_ingress(request: Request) -> None:
@@ -485,7 +488,10 @@ async def read_me(request: Request, session: DbSession) -> SupportProfile:
     active.last_seen_at = utc_now()
     await session.commit()
     return SupportProfile(
-        operator_id=operator.id, expires_at=active.expires_at, capabilities=capabilities
+        operator_id=operator.id,
+        expires_at=active.expires_at,
+        capabilities=capabilities,
+        business_clock=BusinessClockResponse(**business_clock_snapshot()),
     )
 
 

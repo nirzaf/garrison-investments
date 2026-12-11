@@ -38726,6 +38726,9 @@
       },
       "SupportProfile": {
         "properties": {
+          "business_clock": {
+            "$ref": "#/components/schemas/BusinessClockResponse"
+          },
           "capabilities": {
             "items": {
               "type": "string"
@@ -38747,7 +38750,8 @@
         "required": [
           "operator_id",
           "expires_at",
-          "capabilities"
+          "capabilities",
+          "business_clock"
         ],
         "title": "SupportProfile",
         "type": "object"
