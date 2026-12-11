@@ -1439,7 +1439,7 @@ async def test_notification_list_filters_by_unread_and_category() -> None:
             )
             await session.commit()
 
-        async def kinds(**params: object) -> list[str]:
+        async def kinds(**params: str) -> list[str]:
             response = await client.get("/api/v1/notifications", params=params, headers=headers)
             assert response.status_code == 200
             body = response.json()
