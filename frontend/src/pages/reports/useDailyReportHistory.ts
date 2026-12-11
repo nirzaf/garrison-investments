@@ -7,6 +7,7 @@ import { sameScope, type OfflineScope } from '../../api/offlineDb';
 import { getDailyReport, listDailyReports, type DailyReportRecord } from '../../api/reports';
 
 const emptyReports: DailyReportRecord[] = [];
+export const REPORT_HISTORY_PAGE_SIZE = 20;
 
 export function useDailyReportHistory(
   scope: OfflineScope | undefined,
@@ -17,8 +18,20 @@ export function useDailyReportHistory(
   const [reportResult, setReportResult] = useState<{
     scope: OfflineScope;
     projectId: string;
+    offset: number;
+    total: number;
     items: DailyReportRecord[];
   }>();
+  const [page, setPage] = useState({ projectId, offset: 0 });
+  const offset = page.projectId === projectId ? page.offset : 0;
+  const currentOffset = useRef(offset);
+  useLayoutEffect(() => {
+    currentOffset.current = offset;
+  }, [offset]);
+  const setReportOffset = useCallback(
+    (next: number) => setPage({ projectId, offset: Math.max(0, next) }),
+    [projectId]
+  );
   const visibleReportResult =
     reportResult?.projectId === projectId && sameScope(scope, reportResult.scope)
       ? reportResult
@@ -63,12 +76,19 @@ export function useDailyReportHistory(
       const controller = new AbortController();
       reportRequest.current = controller;
       try {
+        const pageOffset = currentOffset.current;
         const response = await listDailyReports(
-          { project_id: projectId || undefined },
+          { project_id: projectId || undefined, limit: REPORT_HISTORY_PAGE_SIZE, offset: pageOffset },
           controller.signal
         );
         if (!controller.signal.aborted && sameScope(getBrowserSession()?.scope, scope)) {
-          setReportResult({ scope, projectId, items: response.items });
+          setReportResult({
+            scope,
+            projectId,
+            offset: pageOffset,
+            total: response.total,
+            items: response.items
+          });
         }
       } catch (failure) {
         if (controller.signal.aborted || !sameScope(getBrowserSession()?.scope, scope)) return;
@@ -88,7 +108,7 @@ export function useDailyReportHistory(
       active = false;
       reportRequest.current?.abort();
     };
-  }, [projectId, loadReports, setError]);
+  }, [projectId, offset, loadReports, setError]);
 
   const removeProjectReports = useCallback((deniedProject: string) => {
     setReportResult(
@@ -100,5 +120,14 @@ export function useDailyReportHistory(
     );
   }, []);
 
-  return { reports, linkedReportError, visibleReportResult, loadReports, removeProjectReports };
+  return {
+    reports,
+    linkedReportError,
+    visibleReportResult,
+    loadReports,
+    removeProjectReports,
+    reportOffset: offset,
+    reportTotal: visibleReportResult?.total ?? 0,
+    setReportOffset
+  };
 }

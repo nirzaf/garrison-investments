@@ -35568,7 +35568,10 @@ export interface operations {
     };
     list_import_batches_api_v1_imports_batches_get: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;

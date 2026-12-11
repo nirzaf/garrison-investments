@@ -1264,3 +1264,48 @@ async def test_material_import_rejects_inactive_and_ambiguous_suppliers(duplicat
         assert await session.scalar(select(InventoryItem.id).where(
             InventoryItem.item_code == code
         )) is None
+
+
+async def test_import_history_pages_with_true_total() -> None:
+    await skip_if_database_unavailable()
+    from tests.test_daily_reports import create_test_client, create_user, login_for_token
+
+    email, password = await create_user(ROLE_MANAGING_DIRECTOR)
+    async with AsyncSessionLocal() as session:
+        actor = await UserRepository(session).get_by_email(email)
+        assert actor is not None
+        session.add_all(
+            [
+                ImportBatch(
+                    id=uuid4(),
+                    template_type="opening_stock",
+                    file_name=f"history-{index}.csv",
+                    status="completed",
+                    created_by=actor.id,
+                )
+                for index in range(3)
+            ]
+        )
+        await session.commit()
+        expected_total = await session.scalar(
+            select(func.count()).select_from(ImportBatch).where(ImportBatch.deleted_at.is_(None))
+        )
+
+    async with create_test_client() as client:
+        token = await login_for_token(client, email, password)
+        headers = {"Authorization": f"Bearer {token}"}
+        first = await client.get("/api/v1/imports/batches", params={"limit": 2}, headers=headers)
+        second = await client.get(
+            "/api/v1/imports/batches", params={"limit": 2, "offset": 2}, headers=headers
+        )
+        too_many = await client.get(
+            "/api/v1/imports/batches", params={"limit": 101}, headers=headers
+        )
+
+    assert first.status_code == second.status_code == 200
+    assert first.json()["total"] == second.json()["total"] == expected_total
+    assert len(first.json()["items"]) == 2
+    first_ids = {item["batch_id"] for item in first.json()["items"]}
+    second_ids = {item["batch_id"] for item in second.json()["items"]}
+    assert second_ids and not first_ids & second_ids
+    assert too_many.status_code == 422

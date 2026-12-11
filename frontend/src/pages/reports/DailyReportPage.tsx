@@ -75,7 +75,9 @@ import { createEmptyPayload, emptyPayload, extraValue, formHasDraftContent, pars
 import { Field, ReportMetadata, ReportResourceRows, SectionHeader, type OnResourceRowsChange } from './DailyReportFormSections';
 import { DailyReportDraftStatus, type DraftStatus } from './DailyReportDraftStatus';
 import { DailyReportEvidencePanel } from './DailyReportEvidencePanel';
-import { useDailyReportHistory } from './useDailyReportHistory';
+import { REPORT_HISTORY_PAGE_SIZE, useDailyReportHistory } from './useDailyReportHistory';
+import { Pagination } from '../../components/shared/Pagination';
+import { reportStatusLabel } from '../approvals/approvalLabels';
 
 const ReportPdfCopyBody = lazy(() => import('./PdfEvidenceActions')
   .then(({ ReportPdfCopyBody }) => ({ default: ReportPdfCopyBody })));
@@ -176,8 +178,15 @@ export function DailyReportPage() {
       reportFormElement.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
     }
   }, [errors]);
-  const { reports, linkedReportError, visibleReportResult, loadReports, removeProjectReports } =
-    useDailyReportHistory(scope, form.project_id, focusedReportId, setError);
+  const {
+    reports, linkedReportError, visibleReportResult, loadReports, removeProjectReports,
+    reportOffset, reportTotal, setReportOffset
+  } = useDailyReportHistory(scope, form.project_id, focusedReportId, setError);
+  const reportPager = reportTotal > REPORT_HISTORY_PAGE_SIZE ? (
+    <Pagination label="Daily report pages" offset={reportOffset} limit={REPORT_HISTORY_PAGE_SIZE}
+      total={reportTotal} pending={visibleReportResult?.offset !== reportOffset}
+      onOffsetChange={setReportOffset} />
+  ) : null;
   const [savedReportId, setSavedReportId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [draftStatus, setDraftStatus] = useState<DraftStatus>('idle');
@@ -1105,8 +1114,8 @@ export function DailyReportPage() {
                       <h3 className="text-base font-semibold text-theme-text-primary">
                         {report.report_number ?? 'Draft report'}
                       </h3>
-                      <StatusBadge tone={report.status === 'submitted' ? 'info' : 'warning'}>
-                        {report.status}
+                      <StatusBadge tone={reportStatusLabel(report.status).tone}>
+                        {reportStatusLabel(report.status).label}
                       </StatusBadge>
                     </div>
                     <p className="mt-1 text-sm text-theme-text-muted">
@@ -1172,6 +1181,7 @@ export function DailyReportPage() {
             ))}
           </div>
         )}
+        {reportPager}
       </section>
     );
   }
@@ -1489,8 +1499,8 @@ export function DailyReportPage() {
                     </p>
                     <p className="text-xs text-theme-text-muted">{report.report_date}</p>
                   </div>
-                  <StatusBadge tone={report.status === 'submitted' ? 'info' : 'warning'}>
-                    {report.status}
+                  <StatusBadge tone={reportStatusLabel(report.status).tone}>
+                    {reportStatusLabel(report.status).label}
                   </StatusBadge>
                 </div>
                 <p className="mt-3 text-sm text-theme-text-secondary">{report.work_location}</p>
@@ -1525,6 +1535,7 @@ export function DailyReportPage() {
             ))}
           </div>
         )}
+        {reportPager}
       </aside>
     </div>
   );
