@@ -26,7 +26,7 @@ async function signInSupervisor(page: Page, account: {
 async function clearLocalSupervisorRecovery(page: Page) {
   await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('garrisons-offline', 3);
+      const request = indexedDB.open('garrisons-offline');
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });

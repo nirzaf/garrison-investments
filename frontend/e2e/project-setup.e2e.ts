@@ -113,6 +113,32 @@ async function openSetup(page: Page, name: string) {
   await page.getByLabel('Target end date').fill('2027-12-31');
 }
 
+test('project setup restores intermediate BOQ values and discards only the selected draft', async ({ page }) => {
+  await signIn(page, seedAdministrator());
+  await openSetup(page, 'First draft');
+  await page.getByRole('button', { name: 'Add BOQ item', exact: true }).click();
+  await page.getByLabel('Planned quantity', { exact: true }).fill('0.');
+  await page.getByLabel('BOQ description').fill('  unfinished  ');
+  await expect(page.getByText(/Saved on this device/)).toBeVisible();
+  await page.reload();
+  const open = page.getByRole('button', { name: 'New project', exact: true });
+  await open.click();
+  await page.getByRole('button', { name: 'Start new project draft' }).click();
+  await page.getByLabel('Project name', { exact: true }).fill('Second draft');
+  await page.getByRole('button', { name: 'Cancel project setup' }).click();
+  await open.click();
+  await page.getByRole('button', { name: /Resume First draft/ }).click();
+  await expect(page.getByLabel('Planned quantity', { exact: true })).toHaveValue('0.');
+  await expect(page.getByLabel('BOQ description')).toHaveValue('  unfinished  ');
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Discard draft' }).click();
+  await expect(page.getByLabel('Project name', { exact: true })).toHaveValue('');
+  await page.reload();
+  await open.click();
+  await expect(page.getByRole('button', { name: /Resume Second draft/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Resume First draft/ })).toHaveCount(0);
+});
+
 test('a lost project-create response retries the exact committed attempt', async ({ page, request }) => {
   const headers = { Authorization: `Bearer ${await signIn(page, seedAdministrator())}` };
   const name = `Recover project ${randomUUID().slice(0, 12)}`;
@@ -138,6 +164,10 @@ test('a lost project-create response retries the exact committed attempt', async
   });
   await page.getByRole('button', { name: 'Create project', exact: true }).click();
   await expect(page.getByText(/Save not confirmed/)).toBeVisible();
+  await expect(page.getByLabel('Project name', { exact: true })).toBeDisabled();
+  await page.reload();
+  await page.getByRole('button', { name: 'New project', exact: true }).click();
+  await page.getByRole('button', { name: `Resume ${name}`, exact: false }).click();
   await expect(page.getByLabel('Project name', { exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Retry project save', exact: true }).click();
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();

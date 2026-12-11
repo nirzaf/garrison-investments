@@ -22,7 +22,7 @@ const LEGACY_CACHES = new Set([
   'garrisons-app-shell-v3'
 ]);
 const DB_NAME = 'garrisons-offline';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const OFFLINE_OPEN_WAIT_MS = 3000;
 const REPORT_DRAFTS = 'ownedReportDrafts';
 const PHOTO_QUEUE = 'ownedPhotoQueue';
@@ -138,8 +138,14 @@ function openOfflineDb() {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = (event) => {
-      if (event.oldVersion >= 2) return;
       const db = request.result;
+      if (event.oldVersion < 4) {
+        const context = ['namespace', 'ownerUserId', 'route', 'formId', 'contextId'];
+        const drafts = db.createObjectStore('ownedFormDrafts', { keyPath: [...context, 'localDraftId'] });
+        drafts.createIndex(OWNER_INDEX, ['namespace', 'ownerUserId']);
+        drafts.createIndex('byFormContext', context);
+      }
+      if (event.oldVersion >= 2) return;
       db.createObjectStore(REPORT_DRAFTS, {
         keyPath: ['namespace', 'ownerUserId', 'localDraftId']
       }).createIndex(OWNER_INDEX, ['namespace', 'ownerUserId']);

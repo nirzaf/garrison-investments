@@ -339,7 +339,7 @@ test('a blocked offline storage upgrade leaves the verification code usable', as
         (await indexedDB.databases()).find(({ name }) => name === 'garrisons-offline')?.version
       )
     )
-    .toBe(3);
+    .toBe(4);
   await verify.click();
   await expect(page).toHaveURL(/\/dashboard$/);
   expect(verificationRequests).toHaveLength(1);

@@ -97,7 +97,7 @@ export function ProjectListPage() {
           planningOnly={user?.role === 'mep_project_manager'}
           allowFinancialSetup={canSetUpFinances}
           onCancel={() => setCreating(false)}
-          onCreated={(project) => {
+          onCreated={(project, draftCleared) => {
             setCreating(false);
             if (needsAssignment) {
               setSearch('');
@@ -105,11 +105,12 @@ export function ProjectListPage() {
               setPage(0);
             }
             setProjectId(needsAssignment ? '' : project.id);
-            setCreatedNotice(
+            setCreatedNotice([
               needsAssignment
                 ? `Project ${project.code} created. A director must assign your project access.`
-                : ''
-            );
+                : '',
+              draftCleared ? '' : 'Project saved. Its local draft could not be cleared; check the register before retrying.'
+            ].filter(Boolean).join(' '));
             void queryClient.invalidateQueries({ queryKey: ['projects'] });
             void queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
           }}

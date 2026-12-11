@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 
 import { normalizeApiError, type NormalizedApiError } from '../../api/errors';
 import {
@@ -12,6 +12,9 @@ import {
 } from '../../api/projectSetup';
 import { createProject, type ProjectRecord } from '../../api/projects';
 import { ApiErrorNotice } from '../../components/shared/ApiErrorNotice';
+import { FormDraftStatus } from '../../components/shared/FormDraftStatus';
+import { usePersistentForm } from '../../hooks/usePersistentForm';
+import { projectDraftAdapter } from './projectDraftAdapter';
 import {
   ProjectInput,
   ProjectSelect,
@@ -56,12 +59,14 @@ export function ProjectCreateForm({
   planningOnly,
   allowFinancialSetup
 }: {
-  onCreated: (project: ProjectRecord) => void;
+  onCreated: (project: ProjectRecord, draftCleared: boolean) => void;
   onCancel: () => void;
   planningOnly: boolean;
   allowFinancialSetup: boolean;
 }) {
   const [draft, setDraft] = useState(initialDraft);
+  const adapter = useMemo(() => projectDraftAdapter(planningOnly, allowFinancialSetup), [planningOnly, allowFinancialSetup]);
+  const local = usePersistentForm(adapter, `create:${planningOnly ? 'planning' : 'general'}:${allowFinancialSetup ? 'financial' : 'standard'}`);
   const [issues, setIssues] = useState<ReturnType<typeof projectSetupIssues>>([]);
   const [error, setError] = useState<NormalizedApiError | null>(null);
   const [pending, setPending] = useState(false);
@@ -83,7 +88,9 @@ export function ProjectCreateForm({
   }, [error, issues, pending]);
 
   function setField<K extends keyof ProjectSetupDraft>(field: K, value: ProjectSetupDraft[K], changedPaths: string[] = [field]) {
-    setDraft((current) => ({ ...current, [field]: value }));
+    const updated = { ...draft, [field]: value };
+    setDraft(updated);
+    local.edit({ draft: updated, attemptKey: null });
     setIssues((current) => current.filter(({ field: issuePath }) => {
       const path = projectFieldPath(issuePath);
       return !changedPaths.some((changed) => path === changed || path.startsWith(`${changed}.`));
@@ -139,7 +146,7 @@ export function ProjectCreateForm({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current || (unconfirmed && (!error?.retryable || error.retryAfterTooLong ||
+    if (!local.state.ready || submitting.current || (unconfirmed && (!error?.retryable || error.retryAfterTooLong ||
         (error.retryAfter !== undefined && error.retryAfter > Date.now())))) return;
     submitting.current = true;
     setPending(true);
@@ -147,27 +154,34 @@ export function ProjectCreateForm({
     setIssues([]);
     try {
       attempt.current ??= { payload: normalizeProjectCreate(draft), key: crypto.randomUUID() };
+      const receipt = await local.captureSubmission({ draft, attemptKey: attempt.current.key });
+      if (!receipt) { if (!unconfirmed) attempt.current = null; return; }
       const project = await createProject(attempt.current.payload, attempt.current.key);
+      const draftCleared = await local.acknowledgeSuccess(receipt);
       attempt.current = null;
       setUnconfirmed(false);
       setDraft(initialDraft());
-      onCreated(project);
+      onCreated(project, draftCleared);
     } catch (failure) {
       const problem = normalizeApiError(failure, 'Unable to create project.');
-      if (problem.cancelled) return;
-      if (attempt.current && (unconfirmed || problem.status === undefined || problem.retryable ||
+      if (attempt.current && (problem.cancelled || unconfirmed || problem.status === undefined || problem.retryable ||
           problem.code === 'PROJECT_CREATE_KEY_CONFLICT')) {
         focusAfterApiError.current = true;
         setUnconfirmed(true);
-        setError(problem.code === 'PROJECT_CREATE_KEY_CONFLICT' ||
+        const recoveryError = problem.code === 'PROJECT_CREATE_KEY_CONFLICT' ||
           (problem.status !== undefined && !problem.retryable) ? problem : {
             ...problem,
             message: 'Save not confirmed — retry the same attempt or review the project register.',
+            cancelled: false,
             retryable: true
-          });
+          };
+        setError(recoveryError);
+        const { retryable, retryAfter, retryAfterTooLong } = recoveryError;
+        await local.recordFailure({ draft, attemptKey: attempt.current.key, retryPolicy: { retryable, retryAfter, retryAfterTooLong } }, problem.code ?? 'UNCONFIRMED');
         return;
       }
       attempt.current = null;
+      await local.recordFailure({ draft, attemptKey: null }, problem.code ?? 'VALIDATION');
       const fieldIssues = projectSetupIssues(failure).filter(({ field }) => {
         const path = projectFieldPath(field);
         return (allowFinancialSetup || (path !== 'budget_amount' && !/^boq_items(?:\.|$)/.test(path))) &&
@@ -193,7 +207,19 @@ export function ProjectCreateForm({
       {error && <ApiErrorNotice error={error} pending={pending} className="mt-3" actions={unconfirmed ? [{
         label: 'Retry project save', onClick: () => formRef.current?.requestSubmit(), retry: true
       }] : []} />}
-      <fieldset disabled={pending || unconfirmed} className="space-y-5 pt-3">
+      {local.state.candidates.length > 0 && <div className="my-3 flex flex-wrap gap-2" aria-label="Available project drafts">
+        {local.state.candidates.map(row => <button key={row.localDraftId} type="button" className={projectActionClass} onClick={() => {
+          const restored = local.resume(row);
+          setDraft(restored.draft);
+          if (restored.attemptKey) {
+            attempt.current = { payload: normalizeProjectCreate(restored.draft), key: restored.attemptKey };
+            setUnconfirmed(true);
+            setError({ ...normalizeApiError(null, 'Previous save not confirmed. Review the project register.'), retryable: true, ...restored.retryPolicy });
+          }
+        }}>Resume {row.values.draft.name || 'untitled project'} · {new Date(row.updatedAt).toLocaleString()}</button>)}
+        <button type="button" className={projectActionClass} onClick={local.startNew}>Start new project draft</button>
+      </div>}
+      <fieldset disabled={pending || unconfirmed || !local.state.ready} className="space-y-5 pt-3">
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <div>
             <ProjectInput
@@ -493,13 +519,23 @@ export function ProjectCreateForm({
           </div>
           )}
       </fieldset>
+        <FormDraftStatus {...local.state} warning={local.state.warning && !error} />
         <div className="mt-5 flex flex-wrap gap-2">
-          {!unconfirmed && <button className={projectSubmitClass} type="submit" disabled={pending}>
+          {!unconfirmed && <button className={projectSubmitClass} type="submit" disabled={pending || !local.state.ready}>
             {pending ? 'Creating…' : 'Create project'}
           </button>}
-          <button className={projectActionClass} type="button" onClick={onCancel} disabled={pending}>
+          <button className={projectActionClass} type="button" onClick={async () => {
+            await local.flush();
+            if (!local.isDirty() || window.confirm('The latest changes are not saved on this device. Leave project setup?')) onCancel();
+          }} disabled={pending}>
             {unconfirmed ? 'Review project register' : 'Cancel project setup'}
           </button>
+          {local.state.warning && local.isDirty() && <button type="button" className={projectActionClass} onClick={() => void local.flush()}>Retry local save</button>}
+          {!unconfirmed && (local.state.savedAt || local.isDirty()) && <button type="button" className={projectActionClass} disabled={pending} onClick={async () => {
+            setPending(true);
+            try { if (await local.discard()) { setDraft(initialDraft()); setIssues([]); setError(null); } }
+            finally { setPending(false); }
+          }}>Discard draft</button>}
         </div>
     </form>
   );

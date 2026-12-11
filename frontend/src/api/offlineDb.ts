@@ -1,6 +1,8 @@
 // Keep the schema in step with the standalone drain in public/sw.js.
 export const OFFLINE_DB = 'garrisons-offline';
-export const OFFLINE_DB_VERSION = 3;
+export const OFFLINE_DB_VERSION = 4;
+export const FORM_DRAFTS = 'ownedFormDrafts';
+export const FORM_CONTEXT_INDEX = 'byFormContext';
 export const REPORT_DRAFTS = 'ownedReportDrafts';
 export const PHOTO_QUEUE = 'ownedPhotoQueue';
 export const SUPERVISOR_DRAFTS = 'ownedSupervisorDrafts';
@@ -56,8 +58,14 @@ function openDb(): Promise<IDBDatabase> {
     };
     request.onblocked = rejectWhileWaiting;
     request.onupgradeneeded = (event) => {
-      if (event.oldVersion >= 2) return;
       const db = request.result;
+      if (event.oldVersion < 4) {
+        const context = ['namespace', 'ownerUserId', 'route', 'formId', 'contextId'];
+        const drafts = db.createObjectStore(FORM_DRAFTS, { keyPath: [...context, 'localDraftId'] });
+        drafts.createIndex(OWNER_INDEX, ['namespace', 'ownerUserId']);
+        drafts.createIndex(FORM_CONTEXT_INDEX, context);
+      }
+      if (event.oldVersion >= 2) return;
       // The v1 stores, when present, remain quarantined. Their keys do not prove ownership.
       db.createObjectStore(REPORT_DRAFTS, {
         keyPath: ['namespace', 'ownerUserId', 'localDraftId']
@@ -120,7 +128,7 @@ export async function writeOfflineSession(
   purgeOwner?: OfflineScope
 ): Promise<boolean> {
   const stores = [SESSION_STORE];
-  if (purgeOwner) stores.push(REPORT_DRAFTS, PHOTO_QUEUE, SUPERVISOR_DRAFTS);
+  if (purgeOwner) stores.push(REPORT_DRAFTS, PHOTO_QUEUE, SUPERVISOR_DRAFTS, FORM_DRAFTS);
   const applied = await transaction<boolean>(stores, 'readwrite', (tx, result) => {
     const sessions = tx.objectStore(SESSION_STORE);
     const request = sessions.get(session.namespace);
@@ -139,7 +147,7 @@ export async function writeOfflineSession(
         ]) {
           supervisorDrafts.delete([...key, localDraftId]);
         }
-        for (const name of [REPORT_DRAFTS, PHOTO_QUEUE]) {
+        for (const name of [REPORT_DRAFTS, PHOTO_QUEUE, FORM_DRAFTS]) {
           const matches = tx.objectStore(name).index(OWNER_INDEX).openCursor(key);
           matches.onsuccess = () => {
             const cursor = matches.result;
