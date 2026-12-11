@@ -29,6 +29,10 @@ import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/useAuth';
 import { labelledAmount } from '../../api/businessPolicy';
 import { ReportSupervisorEvidence } from '../reports/SupervisorEvidence';
+import { requestTypeLabel } from '../dashboard/myWork';
+import { approvalStatusLabel, pageRangeText, reportStatusLabel } from './approvalLabels';
+
+const pageSize = 20;
 
 function roleLabel(role: string) {
   return role
@@ -173,13 +177,14 @@ export function ApprovalInboxPage() {
     setErrorReportId(null);
     try {
       if (tab === 'reports' && canApprove) {
-        const response = await listDailyReports({ status: 'submitted' });
+        const response = await listDailyReports({ status: 'submitted', limit: pageSize, offset });
         const focusedReport =
           focusedReportId && !response.items.some((report) => report.id === focusedReportId)
             ? await getDailyReport(focusedReportId).catch(() => null)
             : null;
         if (version === requestVersion.current) {
           setLastLoaded({ view: viewRevision, at: Date.now() });
+          setTotal(response.total);
           setReports(
             focusedReport?.status === 'submitted' ? [focusedReport, ...response.items] : response.items
           );
@@ -192,7 +197,7 @@ export function ApprovalInboxPage() {
           box,
           status_group: statusFilter === 'open' ? 'open' : 'all',
           status: ['open', 'all'].includes(statusFilter) ? undefined : statusFilter,
-          limit: 20,
+          limit: pageSize,
           offset
         }),
         focusedApprovalId
@@ -359,7 +364,7 @@ export function ApprovalInboxPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge tone="info">
-            {isLoading ? 'Loading' : `${tab === 'reports' ? reports.length : total} matching`}
+            {isLoading ? 'Loading' : `${total} ${tab === 'reports' || (tab === 'workflow' && statusFilter === 'open') ? 'waiting' : 'matching'}`}
           </StatusBadge>
           <HelpTooltip topic="approvalRevision" reserve={tab === 'workflow'} authorized={hasRevisionedDecision} />
           <PageGuide view="approvals" freshAt={currentResults ? lastLoaded?.at : undefined} steps={[
@@ -380,7 +385,10 @@ export function ApprovalInboxPage() {
                   ? 'bg-brand-600 text-white'
                   : 'text-theme-text-secondary hover:bg-theme-card-elevated'
               }`}
-              onClick={() => setTab('reports')}
+              onClick={() => {
+                setTab('reports');
+                setOffset(0);
+              }}
               type="button"
             >
               Report approvals
@@ -441,22 +449,26 @@ export function ApprovalInboxPage() {
               ))}
             </select>
           </label>
-          <button
-            type="button"
-            className="form-button"
+        </div>
+      )}
+
+      {total > pageSize && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
             disabled={offset === 0 || isLoading}
-            onClick={() => setOffset(offset - 20)}
+            onClick={() => setOffset(Math.max(0, offset - pageSize))}
           >
             Previous
-          </button>
-          <button
-            type="button"
-            className="form-button"
-            disabled={offset + 20 >= total || isLoading}
-            onClick={() => setOffset(offset + 20)}
+          </Button>
+          <Button
+            disabled={offset + pageSize >= total || isLoading}
+            onClick={() => setOffset(offset + pageSize)}
           >
             Next
-          </button>
+          </Button>
+          <span className="text-sm text-theme-text-secondary" role="status">
+            {isLoading ? '' : pageRangeText(offset, tab === 'reports' ? reports.length : genericApprovals.length, total)}
+          </span>
         </div>
       )}
 
@@ -513,10 +525,8 @@ export function ApprovalInboxPage() {
                       <h3 className="text-base font-semibold text-theme-text-primary">
                         {approval.title}
                       </h3>
-                      <StatusBadge tone="info">
-                        {approval.submission_revision != null && ['pending', 'delegated'].includes(approval.status)
-                          ? ({ 3: 'Pending Operations approval', 4: 'Pending MD approval' } as Record<number, string>)[approval.step_order] ?? approval.status
-                          : approval.status}
+                      <StatusBadge tone={approvalStatusLabel(approval).tone}>
+                        {approvalStatusLabel(approval).label}
                       </StatusBadge>
                       {approval.submission_revision != null && approval.escalated_at &&
                         ['pending', 'delegated'].includes(approval.status) && (
@@ -524,7 +534,7 @@ export function ApprovalInboxPage() {
                         )}
                     </div>
                     <p className="mt-1 text-sm text-theme-text-muted">
-                      {approval.request_type} - due {formatEventTimestamp(approval.due_at)}
+                      {requestTypeLabel(approval.request_type)} · due {formatEventTimestamp(approval.due_at)}
                     </p>
                   </div>
                   {approval.submission_revision != null && (
@@ -750,7 +760,9 @@ export function ApprovalInboxPage() {
                     <h3 className="text-base font-semibold text-theme-text-primary">
                       {report.report_number}
                     </h3>
-                    <StatusBadge tone="info">{report.status}</StatusBadge>
+                    <StatusBadge tone={reportStatusLabel(report.status).tone}>
+                      {reportStatusLabel(report.status).label}
+                    </StatusBadge>
                   </div>
                   <p className="mt-1 text-sm text-theme-text-muted">
                     {report.report_date} - {report.work_location}

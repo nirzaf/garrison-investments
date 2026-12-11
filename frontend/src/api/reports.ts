@@ -29,6 +29,8 @@ export type DailyReportListResponse = components['schemas']['DailyReportListResp
 export async function listDailyReports(params: {
   project_id?: string;
   status?: string;
+  limit?: number;
+  offset?: number;
 }, signal?: AbortSignal): Promise<DailyReportListResponse> {
   const response = await apiClient.get<DailyReportListResponse>('/reports', { params, signal });
   return response.data;
