@@ -97,8 +97,16 @@ export function FinancePicker({
           </button>
         </div>
       )}
-      {options.isSuccess && !items.length && (
-        <p className="text-xs">No options match this search.</p>
+      {options.isSuccess && !items.length && search.trim() === query && (
+        <p role="status" className="text-xs">
+          {page > 0
+            ? 'No more options. Go back to the previous page.'
+            : query
+              ? 'No options match this search.'
+              : kind === 'supplier'
+                ? 'No suppliers are available.'
+                : 'No projects are available.'}
+        </p>
       )}
       {Boolean(page || (options.data?.total ?? 0) > pageSize) && (
         <div className="flex flex-wrap gap-3 text-xs">

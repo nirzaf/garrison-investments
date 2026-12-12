@@ -50,6 +50,8 @@ export function FinancePage() {
   const requestedInvoiceId = params.get('invoiceId');
   const invoiceId = requestedInvoiceId && invoiceIdPattern.test(requestedInvoiceId) ? requestedInvoiceId : null;
   const [projectId, setProjectId] = useState('');
+  const [pickerReset, setPickerReset] = useState(0);
+  const clearButton = useRef<HTMLButtonElement>(null);
   // The supplier directory is company-wide. Project finance readers only get scoped invoices.
   const canFilterBySupplier = user?.role === 'managing_director' || user?.role === 'operations_director';
   const [supplierSelection, setSupplierId] = useState('');
@@ -91,6 +93,8 @@ export function FinancePage() {
     invoiceDateFrom || invoiceDateTo || invoiceSort !== 'invoice_date_desc'
   );
   const clearInvoiceFilters = () => {
+    // Reset the pickers' local searches and option pages as well as the invoice query.
+    setPickerReset((version) => version + 1);
     setProjectId('');
     setSupplierId('');
     setStatus('');
@@ -100,6 +104,7 @@ export function FinancePage() {
     setInvoiceDateTo('');
     setInvoiceSort('invoice_date_desc');
     setPage(0);
+    clearButton.current?.focus();
   };
   const budget = useQuery({
     queryKey: ['finance', 'budget', projectId, user?.id],
@@ -179,6 +184,7 @@ export function FinancePage() {
       <div className="rounded-lg border border-theme-border bg-theme-card p-4">
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <FinancePicker
+            key={`project-${pickerReset}`}
             kind="project"
             label="Project filter"
             value={projectId}
@@ -189,6 +195,7 @@ export function FinancePage() {
           />
           {canFilterBySupplier && (
             <FinancePicker
+              key={`supplier-${pickerReset}`}
               kind="supplier"
               label="Supplier filter"
               emptyLabel="All suppliers"
@@ -266,9 +273,11 @@ export function FinancePage() {
               <option value="invoice_date_asc">Invoice date, oldest first</option>
             </select>
           </div>
-          {hasInvoiceFilters && <div className="flex items-end">
-            <Button variant="secondary" onClick={clearInvoiceFilters}>Clear invoice filters</Button>
-          </div>}
+          <div className="flex items-end">
+            <Button ref={clearButton} variant="secondary" onClick={clearInvoiceFilters}>
+              Clear invoice filters
+            </Button>
+          </div>
         </div>
         {projectId && (
           <div className="mt-4 border-t border-theme-border pt-3">

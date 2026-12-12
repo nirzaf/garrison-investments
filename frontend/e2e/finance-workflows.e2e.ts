@@ -95,6 +95,37 @@ test('directors can read finance while invoice mutations remain unavailable', as
   expect(await after.json()).toEqual(await before.json());
 });
 
+test('clearing invoice filters restores both option lists and keeps keyboard focus', async ({ page }) => {
+  await signIn(page, seedAdmin());
+  await page.goto('/finance');
+  const project = page.getByRole('searchbox', { name: 'Search project filter options' });
+  const supplier = page.getByRole('searchbox', { name: 'Search supplier filter options' });
+  const sort = page.getByLabel('Sort invoices');
+  const clear = page.getByRole('button', { name: 'Clear invoice filters' });
+  const projectOptions = page.getByRole('combobox', { name: 'Project filter', exact: true });
+  const noMatches = page.getByText('No options match this search.', { exact: true });
+
+  await expect(projectOptions.locator('option').nth(1)).toBeAttached();
+  await expect(noMatches).toHaveCount(0);
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    const term = randomUUID();
+    await project.fill(term);
+    await supplier.fill(term);
+    await expect(noMatches).toHaveCount(2);
+    await expect(clear).toBeVisible();
+    if (width === 390) await sort.selectOption('invoice_date_asc');
+    await clear.focus();
+    await page.keyboard.press('Enter');
+    await expect(project).toHaveValue('');
+    await expect(supplier).toHaveValue('');
+    await expect(sort).toHaveValue('invoice_date_desc');
+    await expect(projectOptions.locator('option').nth(1)).toBeAttached();
+    await expect(noMatches).toHaveCount(0);
+    await expect(clear).toBeFocused();
+  }
+});
+
 test('mobile invoice details return keyboard focus to the selected invoice', async ({ page }) => {
   const director = seedAdmin();
   execFileSync(python, [
