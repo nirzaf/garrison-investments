@@ -41,7 +41,6 @@ describe('daily report memoized sections', () => {
           <div>
             <DailyReportDraftStatus
               draftStatus="saved"
-              syncConflicts={0}
               savedReportId={null}
               isOnline={true}
               isSaving={false}
@@ -49,7 +48,8 @@ describe('daily report memoized sections', () => {
               queuedUploadIssues={[]}
               queuedUploadPending={false}
               queuedUploads={0}
-              draftAccessMessage={null}
+              recoveryReason={null}
+              startNewReport={stableHandler}
               reloadServerDraft={stableHandler}
               copyDraftText={stableHandler}
               saveDraft={stableHandler}

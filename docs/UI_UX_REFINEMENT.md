@@ -230,6 +230,20 @@ overhead.
 ## Local draft access and protected previews
 
 Daily-report recovery restores current-generation, local-only input offline.
+If a saved draft cannot open, **Start new report** opens a separate editor
+with its own draft key, revision and upload list. Return to the original from
+**Dashboard → Action needed → Resume**. For a previous session's device-only
+draft with no project, **Recover saved draft** verifies the signed-in owner and
+report submission permission online, then lets the owner choose an eligible
+project. A linked report, pending creation attempt or linked supervisor update
+cannot use this path. Recovery never transfers files to the new report.
+
+The recovery screen and browser console show a fixed reason code only
+(`PROJECT_MISSING`, `REPORT_LOCKED`, `REVIEW_REQUIRED`, `ACCESS_DENIED` or
+`CHECK_FAILED`). Include the code in Feedback for support. Local refusals
+may have no server request ID. Retry a temporary connection failure after
+reconnecting. Keep the browser's site data intact while recovering work.
+
 The form waits for authorized live project and record checks before reopening
 persisted server-linked content. Connection and storage failures keep work
 sealed for later recovery. Confirmed loss of project access clears only the

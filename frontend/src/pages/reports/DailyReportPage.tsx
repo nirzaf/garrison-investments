@@ -3,6 +3,7 @@ import { AlertTriangle, Check, Save, Send } from 'lucide-react';
 import { FormEvent, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
+import { getMe } from '../../api/auth';
 import { getBrowserSession } from '../../api/browserSession';
 import { sameScope, type OfflineScope } from '../../api/offlineDb';
 import {
@@ -21,11 +22,9 @@ import {
   flushAfterQueueWrite,
   flushPhotoQueue,
   getReportDraft,
-  getQueuedUploadIssues,
+  getDraftQueueSummary,
   isReportSyncActive,
   queueFiles,
-  queuedPhotoCount,
-  queuedDraftPhotoCount,
   acknowledgeReportEvidenceRevision,
   registerBackgroundSync,
   removeQueuedUploadIssue,
@@ -70,7 +69,7 @@ import { createEmptyPayload, emptyPayload, extraValue, formHasDraftContent, pars
   type ReportExtraField } from './dailyReportForm';
 import { LateReportBadge, LateReportReason } from './LateReportNote';
 import { Field, ReportMetadata, ReportResourceRows, SectionHeader, type OnResourceRowsChange } from './DailyReportFormSections';
-import { DailyReportDraftStatus, type DraftStatus } from './DailyReportDraftStatus';
+import { DailyReportDraftStatus, type RecoveryReason, type DraftStatus } from './DailyReportDraftStatus';
 import { DailyReportEvidencePanel } from './DailyReportEvidencePanel';
 import { REPORT_HISTORY_PAGE_SIZE, useDailyReportHistory } from './useDailyReportHistory';
 import { Pagination } from '../../components/shared/Pagination';
@@ -100,14 +99,31 @@ function ReportPdfCopy({ reportId, revision }: { reportId: string; revision: num
 }
 
 export function DailyReportPage() {
+  const [params, setParams] = useSearchParams();
+  const requestedDraftId = params.get('draft') ?? undefined;
+  const [freshId, setFreshId] = useState<string>();
+  const startNewReport = useCallback(() => {
+    const id = `local-${crypto.randomUUID()}`;
+    setFreshId(id);
+    setParams({ draft: id }, { replace: true });
+  }, [setParams]);
+
+  // Remount on a draft switch so uploads, revisions and form state stay separate.
+  return <DailyReportEditor key={requestedDraftId} requestedDraftId={requestedDraftId}
+    freshId={freshId === requestedDraftId ? freshId : undefined} startNewReport={startNewReport} />;
+}
+
+function DailyReportEditor({ requestedDraftId, freshId, startNewReport }: {
+  requestedDraftId?: string;
+  freshId?: string;
+  startNewReport: () => void;
+}) {
   const { user } = useAuth();
   const currentUserId = user?.id;
   const browserScope = getBrowserSession()?.scope;
   const scope = browserScope?.ownerUserId === currentUserId ? browserScope : undefined;
   const [searchParams] = useSearchParams();
   const focusedReportId = searchParams.get('reportId');
-  // A Resume link names the device draft to reopen; without one, the newest draft opens.
-  const requestedDraftId = searchParams.get('draft') ?? undefined;
   const [selectedProject, setSelectedProject] = useState<ProjectOption | null>(null);
   const [projectOptionsState, setProjectOptionsState] = useState<ProjectPickerPageState>('loading');
   const [projectOptionsTotal, setProjectOptionsTotal] = useState(0);
@@ -130,7 +146,9 @@ export function DailyReportPage() {
   const [uploadPending, setUploadPending] = useState(false);
   const uploadInProgress = useRef(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(freshId
+    ? 'New report. To resume another device draft, open Action needed on the Dashboard.'
+    : null);
   const [error, setError] = useState<string | null>(null);
   const applyServerValidation = useCallback((
     currentPayload: DailyReportPayload,
@@ -179,11 +197,12 @@ export function DailyReportPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [draftStatus, setDraftStatus] = useState<DraftStatus>('idle');
   const [queuedUploads, setQueuedUploads] = useState(0);
-  const [syncConflicts, setSyncConflicts] = useState(0);
   const [queuedUploadIssues, setQueuedUploadIssues] = useState<QueuedUploadIssue[]>([]);
   const [queuedUploadPending, setQueuedUploadPending] = useState(false);
   const [draftHydrated, setDraftHydrated] = useState(false);
-  const [draftAccessMessage, setDraftAccessMessage] = useState<string | null>(null);
+  const [recoveryReason, setRecoveryReason] = useState<RecoveryReason | null>(null);
+  const incompleteDraft = useRef<string | null>(null);
+  const recoverRequested = useRef(false);
   const [draftAccessAttempt, setDraftAccessAttempt] = useState(0);
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [materialWarnings, setMaterialWarnings] = useState<Record<number, string>>({});
@@ -266,12 +285,21 @@ export function DailyReportPage() {
     const controller = new AbortController();
     const active = () => mounted && sameScope(getBrowserSession()?.scope, scope);
 
+    function blockDraft(reason: RecoveryReason) {
+      // Fixed codes only. A local refusal may have no HTTP request to correlate.
+      console.warn('Daily report recovery:', reason);
+      setRecoveryReason(reason);
+    }
+
     async function restoreDraft() {
       if (!scope) return;
       let deniedProject: string | undefined;
       try {
-        const draft = await getReportDraft(scope, requestedDraftId);
+        const draft = await getReportDraft(scope, draftKey.current ?? incompleteDraft.current ?? requestedDraftId);
         if (!active()) return;
+        // Only bootstrap the editor once. Reconnecting after submission must
+        // never reuse the completed report's create key.
+        if (!draft && freshId && draftAccessAttempt === 0) draftKey.current = freshId;
         if (draft?.payload && formHasDraftContent(draft.payload)) {
           const restoredPayload: DailyReportPayload = {
             ...draft.payload,
@@ -282,19 +310,41 @@ export function DailyReportPage() {
                 }))
               : []
           };
-          const localOnly = !draft.serverReport && !draft.pendingCreate &&
-            draft.authoredGeneration === scope.generation;
-          if (!(localOnly && (!navigator.onLine || !draft.payload.project_id))) {
+          const deviceOnly = !draft.serverReport && !draft.pendingCreate &&
+            draft.baseServerRevision == null && draft.lastSyncedLocalRevision === 0;
+          const unassigned = deviceOnly && draft.payload.project_id === '' &&
+            draft.payload.supervisor_update_ids.length === 0;
+          const currentSession = draft.authoredGeneration === scope.generation;
+          if (unassigned && !currentSession) {
+            if (!recoverRequested.current || incompleteDraft.current !== draft.localDraftId) {
+              incompleteDraft.current = draft.localDraftId;
+              blockDraft('PROJECT_MISSING');
+              return;
+            }
+            // A new session must verify its owner before opening older device-only text.
+            const actor = await getMe(scope);
+            if (!active()) return;
+            if (actor.id !== scope.ownerUserId || !actor.permissions?.includes('reports:submit')) {
+              blockDraft('ACCESS_DENIED');
+              return;
+            }
+          } else if (!unassigned && !(deviceOnly && currentSession && !navigator.onLine)) {
+            let reportRead = false;
             const authorized = await checkReportDraftAccess(
-              scope, draft, controller.signal, (id) => { deniedProject = id; }
+              scope, draft, controller.signal, (id) => { deniedProject = id; }, () => { reportRead = true; }
             );
             if (!active()) return;
             if (!authorized) {
-              setDraftAccessMessage('This saved draft needs review before it can be reopened.');
+              blockDraft(reportRead ? 'REPORT_LOCKED' : 'REVIEW_REQUIRED');
               return;
             }
           }
           if (draftKey.current !== draft.localDraftId) {
+            const summary = await getDraftQueueSummary(scope, draft.localDraftId);
+            if (!active()) return;
+            setQueuedUploads(summary.count);
+            setQueuedDraftPhotos(summary.photos);
+            setQueuedUploadIssues(summary.issues);
             draftKey.current = draft.localDraftId;
             setSavedReportId(draft.serverReport?.id ?? null);
             baseRevision.current = draft.baseServerRevision;
@@ -312,11 +362,11 @@ export function DailyReportPage() {
             }
           }
         }
-        setDraftAccessMessage(null);
+        setRecoveryReason(null);
         setDraftHydrated(true);
-      } catch {
+      } catch (failure) {
         if (!active()) return;
-        setDraftAccessMessage('This draft is unavailable. Connect to the portal and check access again.');
+        blockDraft(deniedProject || isAccessDenied(failure) ? 'ACCESS_DENIED' : 'CHECK_FAILED');
         if (deniedProject) {
           draftKey.current = null;
           setSavedReportId(null);
@@ -337,7 +387,7 @@ export function DailyReportPage() {
 
     function recheck() {
       setDraftHydrated(false);
-      setDraftAccessMessage(null);
+      setRecoveryReason(null);
       setDraftAccessAttempt((attempt) => attempt + 1);
     }
 
@@ -348,7 +398,7 @@ export function DailyReportPage() {
       controller.abort();
       window.removeEventListener('online', recheck);
     };
-  }, [scope, requestedDraftId, draftAccessAttempt, removeProjectReports, applyServerValidation]);
+  }, [scope, requestedDraftId, freshId, draftAccessAttempt, removeProjectReports, applyServerValidation]);
 
   useEffect(() => {
     if (!draftHydrated || !scope) return;
@@ -398,13 +448,11 @@ export function DailyReportPage() {
     if (!scope) return;
     let mounted = true;
     const refreshQueuedCount = () => {
-      void Promise.all([
-        queuedPhotoCount(scope),
-        draftKey.current ? queuedDraftPhotoCount(scope, draftKey.current) : 0,
-        draftKey.current ? getQueuedUploadIssues(scope, draftKey.current) : []
-      ])
-        .then(([count, photos, issues]) => {
-          if (!mounted || !sameScope(getBrowserSession()?.scope, scope)) return;
+      const id = draftKey.current;
+      if (!id) return;
+      void getDraftQueueSummary(scope, id)
+        .then(({ count, photos, issues }) => {
+          if (!mounted || draftKey.current !== id || !sameScope(getBrowserSession()?.scope, scope)) return;
           setQueuedUploads(count);
           setQueuedDraftPhotos(photos);
           setQueuedUploadIssues(issues);
@@ -457,16 +505,11 @@ export function DailyReportPage() {
         .catch(() => {});
     };
     const handleSync = (event: Event) => {
-      const { scope: source, conflicts } = (
-        event as CustomEvent<{
-          scope: OfflineScope;
-          conflicts: number;
-        }>
-      ).detail;
+      // The event's conflict count covers every draft. Read only this draft's state.
+      const { scope: source } = (event as CustomEvent<{ scope: OfflineScope }>).detail;
       if (!sameScope(source, scope)) return;
       refreshQueuedCount();
       refreshDraftState();
-      setSyncConflicts(conflicts);
     };
     const handleOffline = () => setIsOnline(false);
     window.addEventListener('online', syncQueued);
@@ -644,8 +687,15 @@ export function DailyReportPage() {
     [clearFieldError]
   );
 
+  useEffect(() => {
+    if (draftHydrated && (freshId || recoverRequested.current) && !form.project_id) {
+      projectInput.current?.focus();
+    }
+  }, [draftHydrated, freshId, form.project_id]);
+
   const handleCheckDraftAccess = useCallback(() => {
-    setDraftAccessMessage(null);
+    recoverRequested.current = incompleteDraft.current !== null;
+    setRecoveryReason(null);
     setDraftAccessAttempt((attempt) => attempt + 1);
   }, []);
 
@@ -772,13 +822,13 @@ export function DailyReportPage() {
     setQueuedUploadPending(true);
     try {
       await removeQueuedUploadIssue(scope, issue.id);
-      const [count, issues] = await Promise.all([
-        queuedPhotoCount(scope),
-        draftKey.current ? getQueuedUploadIssues(scope, draftKey.current) : []
-      ]);
-      if (!sameScope(getBrowserSession()?.scope, scope)) return;
-      setQueuedUploads(count);
-      setQueuedUploadIssues(issues);
+      const id = draftKey.current;
+      if (!id) return;
+      const summary = await getDraftQueueSummary(scope, id);
+      if (!sameScope(getBrowserSession()?.scope, scope) || draftKey.current !== id) return;
+      setQueuedUploads(summary.count);
+      setQueuedDraftPhotos(summary.photos);
+      setQueuedUploadIssues(summary.issues);
     } catch {
       setError('Unable to remove the local queued file.');
     } finally {
@@ -981,7 +1031,7 @@ export function DailyReportPage() {
     try {
       const serverPhotos = uploadedFiles.filter((file) => file.kind === 'photo').length;
       const localDraftId = getDraftKey();
-      const queued = await queuedDraftPhotoCount(scope, localDraftId);
+      const { photos: queued } = await getDraftQueueSummary(scope, localDraftId);
       const { items, errors } = await prepareMediaFiles(
         selection,
         kind,
@@ -1013,8 +1063,10 @@ export function DailyReportPage() {
         setError('The selected files are queued. Save the report draft locally before uploading them.');
         return;
       }
-      setQueuedUploads(await queuedPhotoCount(scope));
-      setQueuedDraftPhotos(await queuedDraftPhotoCount(scope, localDraftId));
+      const summary = await getDraftQueueSummary(scope, localDraftId);
+      if (!sameScope(getBrowserSession()?.scope, scope) || draftKey.current !== localDraftId) return;
+      setQueuedUploads(summary.count);
+      setQueuedDraftPhotos(summary.photos);
       if (!navigator.onLine) {
         if (!sameScope(getBrowserSession()?.scope, scope)) return;
         void flushAfterQueueWrite(scope).catch(() => {});
@@ -1172,7 +1224,7 @@ export function DailyReportPage() {
   const canChooseProject = Boolean(
     scope && draftHydrated && projectOptionsState === 'ready' && projectOptionsTotal > 0
   );
-  const canWorkOnDraft = Boolean(scope && draftHydrated && !draftAccessMessage &&
+  const canWorkOnDraft = Boolean(scope && draftHydrated && !recoveryReason &&
     (selectedProject || (!isOnline && form.project_id)));
   const canSubmitCurrent = !savedReportId ||
     reports.some((report) => report.id === savedReportId && report.allowed_actions?.includes('submit'));
@@ -1187,30 +1239,30 @@ export function DailyReportPage() {
               <h1 className="text-2xl font-semibold text-theme-text-primary">Engineer Daily Report</h1>
               <HelpTooltip topic="reportDraft" reserve authorized={canChooseProject || canWorkOnDraft} />
             </div>
-            {selectedProject && <p className="mt-1 text-sm text-theme-text-muted">
+            {draftHydrated && selectedProject && <p className="mt-1 text-sm text-theme-text-muted">
               {selectedProject.code} - {selectedProject.name}
             </p>}
           </div>
           <PageGuide view="dailyReports" hint="dailyReports" steps={[
-            canWorkOnDraft && (draftStatus === 'conflict' || syncConflicts > 0) && 'conflict',
+            canWorkOnDraft && draftStatus === 'conflict' && 'conflict',
             canWorkOnDraft && queuedUploads > 0 && 'queued',
             canWorkOnDraft && draftStatus === 'saved' && 'saved',
             canChooseProject && !form.project_id && 'chooseProject',
             canWorkOnDraft && 'start', canWorkOnDraft && 'draft',
-            canWorkOnDraft && isOnline && canSubmitCurrent && draftStatus !== 'conflict' && syncConflicts === 0 && 'submit',
+            canWorkOnDraft && isOnline && canSubmitCurrent && draftStatus !== 'conflict' && 'submit',
             canWorkOnDraft && !isOnline && 'reconnect',
             reports.some((report) => report.id !== savedReportId && report.allowed_actions?.includes('edit')) && 'edit',
             'history'
           ]} />
         </div>
 
-        {notice ? <Alert tone="success" message={notice} /> : null}
-        {error ? <Alert tone="error" message={error} /> : null}
+        {draftHydrated && notice ? <Alert tone="success" message={notice} /> : null}
+        {draftHydrated && error ? <Alert tone="error" message={error} /> : null}
         {linkedReportError ? <Alert tone="error" message={linkedReportError} /> : null}
-        <DailyReportDraftStatus draftStatus={draftStatus} syncConflicts={syncConflicts}
+        <DailyReportDraftStatus draftStatus={draftStatus}
           savedReportId={savedReportId} isOnline={isOnline} isSaving={isSaving} draftHydrated={draftHydrated}
           queuedUploadIssues={queuedUploadIssues} queuedUploadPending={queuedUploadPending} queuedUploads={queuedUploads}
-          draftAccessMessage={draftAccessMessage} reloadServerDraft={handleReloadServerDraft}
+          recoveryReason={recoveryReason} startNewReport={startNewReport} reloadServerDraft={handleReloadServerDraft}
           copyDraftText={handleCopyDraftText} saveDraft={handleSaveDraft}
           removeQueuedUpload={handleRemoveQueuedUpload} retryQueuedUploads={handleRetryQueuedUploads}
           checkDraftAccess={handleCheckDraftAccess} />

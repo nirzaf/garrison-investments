@@ -57,6 +57,10 @@ async function signOut(page: Page, roleLabel = 'Managing Director') {
 
 async function fillReport(page: Page, projectId: string, text: string) {
   await page.getByRole('link', { name: 'Reports', exact: true }).click();
+  await fillOpenReport(page, projectId, text);
+}
+
+async function fillOpenReport(page: Page, projectId: string, text: string) {
   await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption(projectId);
   await page.getByLabel('Work area / location').fill('East wing');
   await page.getByLabel('Work completed').fill(text);
@@ -561,6 +565,11 @@ test('a revoked member cannot reopen a persisted daily report or replay its queu
     await expect.poll(() => ownedRecordCount(page, 'ownedReportDrafts')).toBe(0);
     await expect.poll(() => ownedRecordCount(page, 'ownedPhotoQueue')).toBe(0);
     expect(uploads).toBe(0);
+    await expect(page.getByRole('button', { name: 'Recover saved draft' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Start new report' }).click();
+    await expect(page.getByLabel('Work completed')).toHaveValue('');
+    await expect(page.getByRole('combobox', { name: 'Project', exact: true })
+      .locator(`option[value="${director.projectId}"]`)).toHaveCount(0);
     const evidence = await request.get('/api/v1/photos', {
       headers: directorHeaders, params: { entity_type: 'daily_report', entity_id: report.id }
     });
@@ -911,4 +920,149 @@ test('a browser storage failure preserves the server draft and lets the user ret
     });
     await cdp.detach();
   }
+});
+
+test('a projectless draft from a previous session can be recovered without mixing new work or photos', async ({
+  page, context, request
+}) => {
+  await page.addInitScript(() => Reflect.deleteProperty(window, 'SyncManager'));
+  const account: TestAccount = JSON.parse(execFileSync(
+    env.BROWSER_TEST_PYTHON ?? 'python', ['-m', 'tests.browser_fixtures', 'seed', '--role', 'quantity_surveyor'],
+    { cwd: backend, encoding: 'utf8' }
+  ));
+  const token = await signIn(page, account);
+  await queueReport(page, context, account.projectId, 'Original local work', 'original.jpg');
+  await page.getByLabel('Upload attachments').setInputFiles({
+    name: 'drawing.jpg', mimeType: 'image/jpeg', buffer: photo
+  });
+  await expect.poll(() => ownedRecordCount(page, 'ownedPhotoQueue')).toBe(2);
+  // Model an older, incomplete device draft. Keep the real owner, local ID and queued bytes.
+  const id = await page.evaluate(() => new Promise<string>((resolve, reject) => {
+    const open = indexedDB.open('garrisons-offline');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('ownedReportDrafts', 'readwrite');
+      const store = tx.objectStore('ownedReportDrafts');
+      const rows = store.getAll();
+      rows.onsuccess = () => {
+        const [draft] = rows.result;
+        draft.payload.project_id = '';
+        draft.authoredGeneration = 'previous';
+        store.put(draft);
+      };
+      tx.oncomplete = () => {
+        db.close();
+        resolve(rows.result[0].localDraftId);
+      };
+      tx.onabort = () => reject(tx.error);
+    };
+  }));
+  await page.goto('about:blank');
+  await context.setOffline(false);
+  const diagnostics: string[] = [];
+  const uploads: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.text().startsWith('Daily report recovery:')) diagnostics.push(msg.text());
+  });
+  page.on('request', (req) => {
+    if (req.url().includes('/photos/upload')) uploads.push(req.method());
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/reports/daily');
+  await expect(page.getByRole('button', { name: 'Start new report' })).toBeVisible();
+  await expect(page.getByText(/no project selected/i)).toBeVisible();
+  await expect(page.getByLabel('Work completed')).toHaveCount(0);
+  expect(diagnostics).toEqual(['Daily report recovery: PROJECT_MISSING']);
+  await page.getByRole('button', { name: 'Start new report' }).click();
+  await expect(page.getByLabel('Work completed')).toHaveValue('');
+  await context.setOffline(true);
+  await context.setOffline(false);
+  await page.getByLabel('Work completed').fill('Separate work');
+  await expect.poll(() => ownedRecordCount(page, 'ownedReportDrafts')).toBe(2);
+  expect(await ownedRecordCount(page, 'ownedPhotoQueue')).toBe(2);
+  expect(uploads).toEqual([]);
+  const newDraft = new URL(page.url()).searchParams.get('draft');
+  expect(newDraft).toMatch(/^local-/);
+  expect(newDraft).not.toBe(id);
+  await page.reload();
+  await expect(page.getByLabel('Work completed')).toHaveValue('Separate work');
+  await page.goto('/dashboard');
+  const work = page.getByRole('region', { name: 'Action needed' });
+  await expect(work.getByRole('link', { name: /Daily report draft/ })).toHaveCount(2);
+  const original = work.locator(`a[href="/reports/daily?draft=${encodeURIComponent(id)}"]`);
+  await expect(original.getByText('Resume')).toBeVisible();
+  await original.click();
+  await page.getByRole('button', { name: 'Recover saved draft' }).click();
+  await expect(page.getByLabel('Work completed')).toHaveValue('Original local work');
+  const project = page.getByRole('combobox', { name: 'Project', exact: true });
+  await expect(project).toHaveValue('');
+  expect(uploads).toEqual([]);
+  await project.selectOption(account.projectId);
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  await expect.poll(async () => (await getReports(request, token, account.projectId))
+    .map(({ work_completed, revision }) => [work_completed, revision]))
+    .toEqual([['Original local work', 3]]);
+  expect(uploads).toEqual(['POST', 'POST']);
+  const [report] = await getReports(request, token, account.projectId);
+  const photos = await request.get('/api/v1/photos', {
+    headers: { Authorization: `Bearer ${token}` },
+    params: { entity_type: 'daily_report', entity_id: report.id }
+  });
+  expect(photos.ok()).toBe(true);
+  expect((await photos.json()).items.map((item: { original_name: string }) => item.original_name).sort())
+    .toEqual(['drawing.jpg', 'original.jpg']);
+  await expect.poll(() => ownedRecordCount(page, 'ownedPhotoQueue')).toBe(0);
+});
+
+test('a failed connection can recover but a submitted report stays sealed when starting again', async ({
+  page, request
+}) => {
+  const account = seed();
+  const token = await signIn(page, account);
+  await fillReport(page, account.projectId, 'Retained draft after a temporary outage');
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  await expect(page.getByText('Daily report draft saved.', { exact: true })).toBeVisible();
+  const [report] = await getReports(request, token, account.projectId);
+  const check = '**/api/v1/reports/project-options/' + account.projectId;
+  await page.route(check, (route) => route.abort());
+  await page.reload();
+  await expect(page.getByText('Reference: CHECK_FAILED')).toBeVisible();
+  await expect(page.getByLabel('Work completed')).toHaveCount(0);
+  expect(await ownedRecordCount(page, 'ownedReportDrafts')).toBe(1);
+  await page.unroute(check);
+  await page.getByRole('button', { name: 'Retry connection' }).click();
+  await expect(page.getByLabel('Work completed')).toHaveValue(report.work_completed);
+  const submission = await request.post('/api/v1/reports/' + report.id + '/submit', {
+    headers: { Authorization: 'Bearer ' + token }
+  });
+  expect(submission.status()).toBe(200);
+  const submitted = await submission.json();
+  expect(submitted.status).toBe('submitted');
+  await page.reload();
+  await expect(page.getByText('Reference: REPORT_LOCKED')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Recover saved draft' })).toHaveCount(0);
+  await expect(page.getByLabel('Work completed')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Start new report' }).click();
+  await expect(page.getByLabel('Work completed')).toHaveValue('');
+  expect(await ownedRecordCount(page, 'ownedReportDrafts')).toBe(1);
+  expect(await getReports(request, token, account.projectId)).toMatchObject([
+    { id: report.id, status: 'submitted', revision: submitted.revision }
+  ]);
+
+  const freshId = new URL(page.url()).searchParams.get('draft');
+  await fillOpenReport(page, account.projectId, 'Separate report after recovery');
+  await page.getByRole('button', { name: 'Submit report', exact: true }).click();
+  await expect(page.getByText(/^Daily report .* submitted\.$/)).toBeVisible();
+  await page.context().setOffline(true);
+  await page.context().setOffline(false);
+  await fillOpenReport(page, account.projectId, 'Further work after reconnect');
+  const nextCreate = page.waitForRequest((req) =>
+    req.method() === 'POST' && new URL(req.url()).pathname === '/api/v1/reports');
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  const key = await (await nextCreate).headerValue('idempotency-key');
+  expect(key).toBeTruthy();
+  expect(key).not.toBe(freshId);
+  await expect(page.getByText('Daily report draft saved.', { exact: true })).toBeVisible();
+  expect(await getReports(request, token, account.projectId)).toHaveLength(3);
 });

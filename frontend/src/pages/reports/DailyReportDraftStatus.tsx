@@ -3,9 +3,17 @@ import type { LocalReportDraft, QueuedUploadIssue } from '../../api/offlineQueue
 
 export type DraftStatus = LocalReportDraft['syncState'] | 'idle' | 'syncing' | 'storage-full';
 
+const recoveryMessages = {
+  PROJECT_MISSING: 'This device draft has no project selected. Recover it to choose a project before saving.',
+  REPORT_LOCKED: 'This report is no longer editable by this account. Check Recent Daily Reports for its current status.',
+  REVIEW_REQUIRED: 'This draft cannot be reopened safely. Check Recent Daily Reports for a submitted or approved version. If you still need help, send Feedback with the reference below.',
+  ACCESS_DENIED: 'This draft is unavailable. Ask your project administrator to confirm your access.',
+  CHECK_FAILED: 'This draft is unavailable. Check your connection and try again.',
+} as const;
+export type RecoveryReason = keyof typeof recoveryMessages;
+
 type Props = {
   draftStatus: DraftStatus;
-  syncConflicts: number;
   savedReportId: string | null;
   isOnline: boolean;
   isSaving: boolean;
@@ -13,7 +21,8 @@ type Props = {
   queuedUploadIssues: QueuedUploadIssue[];
   queuedUploadPending: boolean;
   queuedUploads: number;
-  draftAccessMessage: string | null;
+  recoveryReason: RecoveryReason | null;
+  startNewReport: () => void;
   reloadServerDraft: () => void;
   copyDraftText: () => void;
   saveDraft: () => void;
@@ -24,7 +33,6 @@ type Props = {
 
 export const DailyReportDraftStatus = memo(function DailyReportDraftStatus({
   draftStatus,
-  syncConflicts,
   savedReportId,
   isOnline,
   isSaving,
@@ -32,7 +40,8 @@ export const DailyReportDraftStatus = memo(function DailyReportDraftStatus({
   queuedUploadIssues,
   queuedUploadPending,
   queuedUploads,
-  draftAccessMessage,
+  recoveryReason,
+  startNewReport,
   reloadServerDraft,
   copyDraftText,
   saveDraft,
@@ -40,9 +49,31 @@ export const DailyReportDraftStatus = memo(function DailyReportDraftStatus({
   retryQueuedUploads,
   checkDraftAccess
 }: Props) {
+  if (!draftHydrated) {
+    if (!recoveryReason) return <p role="status">Checking saved draft access…</p>;
+    return (
+      <section className="alert-warning space-y-2 rounded-md p-3" aria-label="Draft recovery">
+        <h2 className="font-semibold">Saved draft</h2>
+        <p role="alert">{recoveryMessages[recoveryReason]}</p>
+        <p className="text-sm">Reference: {recoveryReason}</p>
+        <p>Starting a new report keeps other device drafts and their uploads separate.</p>
+        <div className="flex flex-wrap gap-2">
+          {(recoveryReason === 'PROJECT_MISSING' || recoveryReason === 'CHECK_FAILED') && (
+            <button type="button" className="button-secondary min-h-11" onClick={checkDraftAccess}>
+              {recoveryReason === 'PROJECT_MISSING' ? 'Recover saved draft' : 'Retry connection'}
+            </button>
+          )}
+          <button type="button" className="button-secondary min-h-11" onClick={startNewReport}>
+            Start new report
+          </button>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <>
-      {draftStatus === 'conflict' || syncConflicts > 0 ? (
+      {draftStatus === 'conflict' ? (
         <div
           className="alert-warning rounded-md border border-[var(--status-warning-border)] px-3 py-2 text-sm"
           role="alert"
@@ -86,7 +117,7 @@ export const DailyReportDraftStatus = memo(function DailyReportDraftStatus({
           )}
         </div>
       ) : null}
-      {draftHydrated && queuedUploadIssues.length ? (
+      {queuedUploadIssues.length ? (
         <section
           aria-label="Queued uploads needing attention"
           className="alert-warning rounded-md border border-[var(--status-warning-border)] px-3 py-2 text-sm"
@@ -133,16 +164,6 @@ export const DailyReportDraftStatus = memo(function DailyReportDraftStatus({
           . Sync resumes automatically when the connection is available.
         </div>
       ) : null}
-
-      {!draftHydrated && draftAccessMessage && (
-        <div className="alert-warning rounded-md p-3" role="alert">
-          <p>{draftAccessMessage}</p>
-          <button type="button" className="button-secondary mt-2" onClick={checkDraftAccess}>
-            Check draft access
-          </button>
-        </div>
-      )}
-      {!draftHydrated && !draftAccessMessage && <p role="status">Checking saved draft access…</p>}
     </>
   );
 });

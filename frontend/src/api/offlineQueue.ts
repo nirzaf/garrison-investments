@@ -279,7 +279,8 @@ export async function purgeDeniedReportProject(scope: OfflineScope, projectId: s
 
 export async function checkReportDraftAccess(
   scope: OfflineScope, draft: SyncDraft, signal?: AbortSignal,
-  onDeniedProject?: (id: string) => void
+  onDeniedProject?: (id: string) => void,
+  onReportRead?: () => void
 ): Promise<boolean> {
   const sync = await getReportDraftSync();
   return sync.checkDraftAccess(draft, {
@@ -292,7 +293,11 @@ export async function checkReportDraftAccess(
         throw failure;
       }
     },
-    getReport: (id) => getDailyReport(id, scope, signal)
+    getReport: async (id) => {
+      const report = await getDailyReport(id, scope, signal);
+      onReportRead?.();
+      return report;
+    }
   });
 }
 
@@ -456,23 +461,16 @@ async function listQueuedPhotos(
   return queued ?? [];
 }
 
-export async function queuedPhotoCount(scope: OfflineScope): Promise<number> {
-  return (await listQueuedPhotos(scope)).filter(
-    (item) => !isBlocked(item) && item.status !== 'synced'
-  ).length;
-}
-
 export type QueuedUploadIssue = { id: string; name: string; reason: string; canRetry: boolean };
 
 function needsAttention(item: QueuedPhoto): boolean {
   return isBlocked(item) || (item.status === 'failed' && (item.attempts ?? 0) >= 4);
 }
 
-export async function getQueuedUploadIssues(
-  scope: OfflineScope, localDraftId: string
-): Promise<QueuedUploadIssue[]> {
-  return (await listQueuedPhotos(scope))
-    .filter((item) => item.localDraftId === localDraftId && needsAttention(item)).map((item) => ({
+export async function getDraftQueueSummary(scope: OfflineScope, localDraftId: string) {
+  const files = await listQueuedPhotos(scope, localDraftId);
+  const pending = files.filter((item) => !isBlocked(item) && item.status !== 'synced');
+  const issues: QueuedUploadIssue[] = files.filter(needsAttention).map((item) => ({
     id: item.id,
     name: item.file.name,
     reason:
@@ -482,6 +480,7 @@ export async function getQueuedUploadIssues(
         : 'Upload confirmation is pending. Retry or remove the local copy.'),
     canRetry: !isBlocked(item)
   }));
+  return { count: pending.length, photos: pending.filter((file) => file.kind === 'photo').length, issues };
 }
 
 export async function removeQueuedUploadIssue(scope: OfflineScope, id: string): Promise<void> {
@@ -497,27 +496,6 @@ export async function removeQueuedUploadIssue(scope: OfflineScope, id: string): 
         queue.delete(id);
     };
   });
-}
-
-export async function queuedDraftPhotoCount(
-  scope: OfflineScope,
-  localDraftId: string
-): Promise<number> {
-  const count = await withOwnedOfflineData<number>(
-    scope,
-    PHOTO_QUEUE,
-    'readonly',
-    (queue, result) => {
-      const request = queue.index('byOwnerDraft').getAll([...ownerKey(scope), localDraftId]);
-      request.onsuccess = () =>
-        result(
-          (request.result as QueuedPhoto[]).filter(
-            (entry) => entry.kind === 'photo' && !isBlocked(entry) && entry.status !== 'synced'
-          ).length
-        );
-    }
-  );
-  return count ?? 0;
 }
 
 export async function registerBackgroundSync() {
