@@ -423,3 +423,143 @@ technical operator workflows. The separate focused run passed 48 scenarios and
 the backend authorization selection passed 157 tests. Both themes were sampled
 in the shared register and selected shell checks. This evidence does not cover
 every route at every viewport.
+
+## Role-by-role review, 12 December 2026
+
+The local review started at `539e717a` on main. The design keeps the familiar
+navigation, permission boundaries and role-specific workflows. A single page
+heading and matching browser title orient keyboard and screen-reader users.
+Larger controls give touch users more room. The dashboard limits the first
+list to five actions and lets users expand it without changing screens.
+These choices apply Jakob’s, Fitts’s and Hick’s laws respectively.
+
+### Roles and destinations
+
+A destination means a distinct route or technical section reached by that
+synthetic account. Counts include profile and password changes, and the
+manual, notifications and employee directory where available. The two HR
+entry paths count separately. The technical profile used synthetic capabilities
+for the directory and recovery status, with Settings deliberately restricted.
+
+| Role | Destinations | Main findings and changes |
+| --- | ---: | --- |
+| Managing Director | 26 | Quick create covered dashboard content on phones. It now follows the totals. Overdue opens only late workflow decisions. |
+| Operations Director | 26 | Imports, approvals and invoice navigation have larger actions. User creation requires an explicitly entered temporary password. |
+| Group Project Manager | 20 | Finance triggered two forbidden supplier-directory reads. It retains the project filter and no longer requests company-only supplier options. Both director roles retain the filter. |
+| MEP Project Manager | 19 | Quotations now has a page heading, a distinct sidebar icon and larger date actions. |
+| Quantity Surveyor | 15 | The shared supervisor route identifies Site Progress Verification in the breadcrumb, heading and browser tab. |
+| Senior Site Supervisor | 15 | The Materials section switcher and phone inputs use larger targets. Existing read and request scope applies. |
+| Site Supervisor | 15 | Compact header and larger report inputs keep the form usable alongside the existing draft and submit controls. |
+| HR Manager | 14 | Distinct workforce navigation, a page heading and larger access-request actions preserve the existing workspace boundaries. |
+| HR Executive (`hr_executive_reader`) | 11 | The permission comparison has a named keyboard scroll region and larger view controls. |
+| Administrative Executive | 14 | User search and filters keep visible labels. Approval view buttons announce their selected state. |
+| Inventory Catalogue Manager | 3 | One main landmark, no redundant More button, and row controls wait for the refreshed revision after edits or lifecycle changes. |
+| Super Admin | 8 | A scrollable section bar keeps the active tool group visible on rotation. Empty groups explain how to request access. A fresh server time bounds case audit reads. |
+
+### Reproduction and verification
+
+Use the [local browser setup](../README.md#verification) and synthetic fixtures.
+Open every visible sidebar destination and the account destinations above,
+wait for the target title and heading, then check 1440, 1024, 768, 667, 390 and
+320 CSS pixels. The 667 × 375 view uses reduced motion. Check the document
+width, visible main heading, field labels, active section, alert state,
+editable text size and keyboard access to wide tables. Compare the same
+routes with the dark theme. Use the guarded test server only for the extra
+HR fixtures. No production role or employee link is required.
+
+- The ordinary role pass disabled the browser suite’s extra payroll and case
+  flags. It covered 186 role/destination pairs at six widths (1,116 views).
+  The dark pass enabled those fixture flags and included Employee Relations
+  for the HR Manager (187 pairs, 1,122 views). Both passed the layout checks.
+  Ten synthetic accounts lacked linked employee profiles. Their My HR
+  requests returned the expected 404. Linked workflows have separate tests.
+- Across the 930 comparable observations at the five original widths, missing
+  main headings fell from 680 to zero. Fields without label associations
+  appeared on 50 observations before and zero after. Phone inputs below
+  16 CSS pixels appeared on 224 observations before and zero after. These
+  counts are repeated screen observations, not unique defects. The 320 px
+  technical header went from 435 to 239 px in Settings.
+- [Role navigation](../frontend/e2e/role-navigation.e2e.ts) checks the account
+  menu, Escape, keyboard focus, mobile navigation and denied destinations.
+  [User creation](../frontend/e2e/user-role.e2e.ts) verifies the empty password
+  field, successful creation, role change and audit history.
+- [Dashboard](../frontend/e2e/dashboard-readiness.e2e.ts) covers unread
+  actions, explicit expansion, late decisions, browser history and supplier
+  filter scope. [Finance](../frontend/e2e/finance-workflows.e2e.ts) opens a
+  real synthetic invoice from the keyboard, checks payment history and
+  returns focus to the selected invoice after closing at 320 px.
+- [Analytics](../frontend/e2e/materials-analytics.e2e.ts) reproduced a
+  transient 68 px page overflow during rotation. The plot now contains its
+  previous width during the resize. The test checks both SVG widths settle
+  to their containers and verifies the filtered files.
+- [Catalogue](../frontend/e2e/inventory-catalogue.e2e.ts) delays the refresh
+  between activation and archival. Previously the next action could use an
+  old revision and return 409. No automatic write retry was introduced.
+- [Operator sessions](../frontend/e2e/support-identity.e2e.ts) cover empty
+  Settings, section visibility after rotation, and a just-applied decision.
+  A sign-in clock estimate had put the exclusive audit cutoff 4 ms before
+  that event. Each requested read now verifies the operator and capability
+  against a fresh profile and anchors the same window to its UTC instant.
+- The initial integration run also exposed a blocked BOQ help button at
+  200% zoom. Removing the global scroll-padding experiment retained the
+  [existing zoom and contrast checks](../frontend/e2e/contextual-guidance.e2e.ts).
+  Diagnostic dark-theme runs initially sampled loading placeholders. The
+  final pass waited for each intended route title and heading before measuring.
+
+### Sign-out under load
+
+A separate test opened simultaneous dashboards, cancelled sign-out and then
+confirmed it. On the original session lifetime, two director accounts could
+reach the login page without a server logout receipt. Fifteen connections
+were idle in open transactions while request auditing waited for another
+connection. The [backend session lifetime](../backend/ARCHITECTURE.md#http-session-lifetime)
+now releases the handler connection before auditing. A one-slot test failed
+before the fix because a successful dashboard read had no request audit row.
+It now finds exactly one row per tested read and verifies session revocation.
+
+The first diagnostic script dismissed the native confirmation by default and
+was stopped. Explicit cancellation and confirmation reproduced the timeout
+with both two and three workers. With the fix, all 11 business roles passed
+two iterations at two workers and three iterations at three workers. Each
+of the 55 checks verified the warning, zero logout requests on cancellation,
+a 200 logout response on confirmation and the signed-out state after reload.
+No pool size, authentication rule or retry policy changed.
+
+### Local qualification
+
+The implementation and test diff against `539e717a` has SHA-256
+`073d4bd4fc17a8f9235e71c3735b1f793539b47b80b56b6725a2a22fc4eff9d8`
+from `git diff 539e717a --binary -- frontend backend/app backend/tests`.
+This excludes the three documentation files.
+
+- Frontend lint, generated types, browser TypeScript checks and the
+  production build passed. Vitest passed 225 tests across 33 files.
+- The final production-build Chrome suite collected 179 tests in 24 files.
+  `BROWSER_TEST_PREBUILT=true bun run test:browser --workers=2` passed 177
+  in 6.6 minutes. The two conditional tests passed separately with isolated
+  single-owner fixtures and one worker. They exercised protected account
+  confirmation and the synthetic backup and isolated restore controls.
+  All 179 distinct cases passed. No live recovery operation ran.
+- In the built-in browser, the Group Project Manager opened and cleared
+  the overdue filter, visited Finance and used the account menu in landscape.
+  The interactive session timed out before sign-out and viewport reset could
+  be confirmed. The 55 automated sign-out checks above are separate evidence.
+- Ruff, mypy (536 files) and the OpenAPI drift check passed. Two disjoint
+  targeted pytest selections passed 470 and 115 tests, covering 36 modules
+  including permissions, dashboards, request audits, sign-out, concurrent
+  writes, protected file and PDF delivery, offline uploads and support access.
+  This was a focused backend run.
+- With `VITE_API_BASE_URL=/api/v1` on both builds, running
+  `node scripts/measure-startup.mjs` measured business startup at 204,793
+  then 206,002 gzip bytes (+0.59%) and technical startup at 89,872 then
+  90,220 (+0.39%). The bootstrap went from 69,546 to 69,552 gzip bytes.
+  These figures measure downloaded script size. They do not measure speed.
+
+These are Chrome checks using local fixtures. They do not certify physical
+devices, assistive technology or every possible record state. Keep the
+compact inline help controls and inline operations-guide link in their
+existing context. To roll back, restore the prior frontend and its tests
+together. The API dependency change can be reverted independently, with
+the risk of reintroducing request-audit contention under load. Preserve
+all user records, offline drafts, grants, audit events and recovery state.
+No backend contract or migration changed.

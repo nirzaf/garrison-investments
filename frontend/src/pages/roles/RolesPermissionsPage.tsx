@@ -37,7 +37,7 @@ const ROLES = Object.entries(rolePermissions.roles).map(([key, permissions]) => 
 
 function PermissionMatrix({ currentRole }: { currentRole: string }) {
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto" role="region" aria-label="Role permissions comparison" tabIndex={0}>
       <table className="w-full min-w-[800px] border-collapse text-sm">
         <thead>
           <tr className="border-b border-theme-border">
@@ -95,14 +95,14 @@ export function RolesPermissionsPage() {
     <div className="space-y-6">
       <div>
         <p className="text-sm font-medium text-brand-600">Access control</p>
-        <h2 className="text-2xl font-semibold text-theme-text-primary">Roles &amp; permissions</h2>
+        <h1 className="text-2xl font-semibold text-theme-text-primary">Roles &amp; permissions</h1>
       </div>
 
       <div className="flex gap-1 border-b border-theme-border">
         {(['matrix', 'docs'] as const).map((value) => (
           <button
             aria-current={tab === value ? 'page' : undefined}
-            className={`flex items-center gap-2 border-b-2 px-4 py-2 text-sm font-medium ${
+            className={`flex min-h-11 items-center gap-2 border-b-2 px-3 py-2 text-sm font-medium md:min-h-10 ${
               tab === value
                 ? 'border-brand-600 text-brand-600'
                 : 'border-transparent text-theme-text-secondary hover:text-theme-text-primary'

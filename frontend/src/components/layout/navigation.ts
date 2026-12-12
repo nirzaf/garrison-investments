@@ -1,4 +1,4 @@
-import { BookOpen, BriefcaseBusiness, Camera, Cloud, ClipboardList, FileText, Home, Import, LineChart, ListChecks, Package, Receipt, ShieldCheck, Truck, UserCog, UserRound, CalendarCheck } from 'lucide-react';
+import { BookOpen, BookOpenText, ClipboardCheck, FileSignature, IdCard, UsersRound, LockKeyhole, BriefcaseBusiness, Camera, Cloud, ClipboardList, FileText, Home, Import, LineChart, ListChecks, Package, Receipt, ShieldCheck, Truck, UserCog, UserRound, CalendarCheck } from 'lucide-react';
 import { siteAttendanceRoles } from '../../api/siteAttendance';
 import navigationPolicy from './portalNavigation.json';
 
@@ -30,7 +30,7 @@ const navItems: NavItem[] = [
     id: 'supervisor-updates',
     label: 'Supervisor updates',
     to: '/reports/supervisor-update',
-    icon: ClipboardList
+    icon: ClipboardCheck
   },
   {
     id: 'materials',
@@ -49,16 +49,16 @@ const navItems: NavItem[] = [
   { id: 'finance', label: 'Finance', to: '/finance', icon: Receipt },
   { id: 'analytics', label: 'Analytics', to: '/analytics', icon: LineChart },
   { id: 'documents', label: 'Documents', to: '/documents', icon: FileText },
-  { id: 'quotations', label: 'Quotations', to: '/quotations', icon: FileText },
-  { id: 'hr-workforce', label: 'HR & Workforce', to: '/hr', icon: BriefcaseBusiness },
-  { id: 'employee-relations', label: 'Employee relations', to: '/hr/cases', icon: BriefcaseBusiness },
+  { id: 'quotations', label: 'Quotations', to: '/quotations', icon: FileSignature },
+  { id: 'hr-workforce', label: 'HR & Workforce', to: '/hr', icon: UsersRound },
+  { id: 'employee-relations', label: 'Employee relations', to: '/hr/cases', icon: IdCard },
   { id: 'my-hr', label: 'My HR', to: '/me/hr', icon: UserRound },
   { id: 'photos', label: 'Photos', to: '/photos', icon: Camera },
   { id: 'approvals', label: 'Approvals', to: '/approvals', icon: ShieldCheck },
-  { id: 'security', label: 'Security', to: '/security', icon: ShieldCheck },
+  { id: 'security', label: 'Security', to: '/security', icon: LockKeyhole },
   { id: 'launch-readiness', label: 'Launch readiness', to: '/delivery', icon: Cloud },
   { id: 'roles', label: 'Roles & Permissions', to: '/roles', icon: BookOpen },
-  { id: 'manual', label: 'User Manual', to: '/manual', icon: BookOpen },
+  { id: 'manual', label: 'User Manual', to: '/manual', icon: BookOpenText },
   { id: 'audit', label: 'Audit', to: '/admin/audit-logs', icon: ListChecks },
   { id: 'imports', label: 'Imports', to: '/admin/imports', icon: Import },
   { id: 'users', label: 'Users', to: '/admin/users', icon: UserCog },
@@ -151,7 +151,7 @@ const recordParameters: Record<string, string[]> = {
 };
 
 const viewParameters: Record<string, Record<string, string[]>> = {
-  '/approvals': { tab: ['reports', 'workflow', 'outbox'] },
+  '/approvals': { tab: ['reports', 'workflow', 'outbox'], overdue: ['true'] },
   '/hr': { tab: ['overview', 'directory', 'access', 'recruitment', 'documents', 'attendance', 'leave',
     'operations', 'training', 'payroll', 'performance'] },
   '/hr/employees': { tab: ['overview', 'directory', 'access', 'recruitment', 'documents', 'attendance',

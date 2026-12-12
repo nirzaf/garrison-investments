@@ -172,7 +172,7 @@ export function ImportPage() {
     <section className="space-y-6">
       <div>
         <p className="text-sm font-medium text-brand-600">Admin</p>
-        <h2 className="text-2xl font-semibold text-theme-text-primary">Data Imports</h2>
+        <h1 className="text-2xl font-semibold text-theme-text-primary">Data Imports</h1>
       </div>
 
       <div className="rounded-lg border border-theme-border bg-theme-card p-4">
@@ -207,7 +207,7 @@ export function ImportPage() {
             type="file"
           />
           <button
-            className="inline-flex items-center justify-center gap-2 rounded-md border border-theme-border px-3 py-2 text-sm font-semibold text-theme-text-secondary"
+            className="button-secondary gap-2"
             onClick={() => void downloadSelectedTemplate()}
             type="button"
           >
@@ -215,7 +215,7 @@ export function ImportPage() {
             Template
           </button>
           <button
-            className="inline-flex items-center justify-center gap-2 rounded-md bg-brand-600 px-3 py-2 text-sm font-semibold text-white"
+            className="form-button gap-2"
             disabled={!file || busy}
             onClick={() => void previewSelected()}
             type="button"
@@ -260,7 +260,7 @@ export function ImportPage() {
           ) : (
             <div className="mt-4 flex flex-wrap gap-3">
               <button
-                className="rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white"
+                className="form-button"
                 disabled={busy}
                 onClick={() => void runSelected()}
                 type="button"

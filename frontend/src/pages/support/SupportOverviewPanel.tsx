@@ -251,7 +251,7 @@ export function SupportOverviewPanel({
           </dl>
 
           {data.domain === 'projects' && data.by_status && data.by_status.length > 0 && (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" role="region" aria-label="Project status counts" tabIndex={0}>
               <table className="min-w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-theme-border">
@@ -317,7 +317,7 @@ export function SupportOverviewPanel({
           )}
 
           {data.domain === 'approvals' && data.by_workflow && data.by_workflow.length > 0 && (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" role="region" aria-label="Approvals by workflow" tabIndex={0}>
               <table className="min-w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-theme-border">

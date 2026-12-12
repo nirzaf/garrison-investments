@@ -609,7 +609,7 @@ export function HRMePage() {
   if (notLinked || !profile) {
     return (
       <div className="rounded-lg border border-theme-border bg-theme-card p-6">
-        <h2 className="text-xl font-semibold text-theme-text-primary">My HR Self-Service</h2>
+        <h1 className="text-xl font-semibold text-theme-text-primary">My HR Self-Service</h1>
         <p className="mt-2 text-sm text-theme-text-secondary">
           Your portal user account is not linked to an active HR employee record yet. Please ask HR
           or an Administrator to complete your HR link request.
@@ -627,7 +627,7 @@ export function HRMePage() {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="text-sm font-medium text-brand-600">Employee Self-Service</p>
-          <h2 className="text-2xl font-semibold text-theme-text-primary">My HR Profile</h2>
+          <h1 className="text-2xl font-semibold text-theme-text-primary">My HR Profile</h1>
           <p className="text-sm text-theme-text-muted">
             Employee Code: <strong>{profile.employee.employee_code}</strong> · Status:{' '}
             <StatusBadge tone="info">{profile.employee.employment_status}</StatusBadge>

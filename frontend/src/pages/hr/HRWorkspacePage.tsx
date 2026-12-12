@@ -544,7 +544,7 @@ export function HRWorkspacePage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm font-medium text-theme-link">Human Resources</p>
-          <h2 className="text-2xl font-semibold text-theme-text-primary">HR & Workforce Hub</h2>
+          <h1 className="text-2xl font-semibold text-theme-text-primary">HR & Workforce Hub</h1>
           <p className="text-sm text-theme-text-muted">
             Manage workforce records and access requests.
           </p>

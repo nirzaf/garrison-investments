@@ -56,7 +56,7 @@ export function SecurityPage() {
     <section className="space-y-6">
       <div>
         <p className="text-sm font-medium text-brand-600">Governance</p>
-        <h2 className="text-2xl font-semibold text-theme-text-primary">Security And Audit</h2>
+        <h1 className="text-2xl font-semibold text-theme-text-primary">Security And Audit</h1>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">

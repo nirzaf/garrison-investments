@@ -146,3 +146,76 @@ test('dashboard keeps independently fetched dates below the first summary layout
     finishSummary();
   }
 });
+
+test('overdue leads to the filtered inbox and the filter can be cleared', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await signIn(page);
+  const overdue = page.getByRole('link', { name: /^Overdue \d+/ });
+  await expect(overdue).toHaveAttribute('href', '/approvals?tab=workflow&overdue=true');
+  await expect(page.getByRole('region', { name: 'Quick create' })).toHaveCSS('position', 'static');
+  const loaded = (filtered: boolean) => page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/v1/approvals' && url.searchParams.get('box') === 'inbox' &&
+      url.searchParams.get('status_group') === 'open' &&
+      url.searchParams.get('overdue') === (filtered ? 'true' : null) && response.ok();
+  });
+  const filtered = loaded(true);
+  await overdue.click();
+  const body = (await (await filtered).json()) as { total: number };
+  const status = page.getByRole('combobox', { name: 'Approval status' });
+  await expect(status).toHaveValue('overdue');
+  await expect(page.getByText(`${body.total} overdue`, { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Inbox', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const all = loaded(false);
+  await status.selectOption('open');
+  await all;
+  await expect(page).toHaveURL('/approvals?tab=workflow');
+  await page.goBack();
+  await expect(status).toHaveValue('overdue');
+});
+
+for (const role of ['group_project_manager', 'managing_director', 'operations_director']) {
+  test(`finance supplier filter follows company scope for ${role}`, async ({ page }) => {
+    const reads: number[] = [];
+    page.on('response', (response) => {
+      if (new URL(response.url()).pathname === '/api/v1/finance/supplier-options') {
+        reads.push(response.status());
+      }
+    });
+    await signIn(page, role);
+    await page.getByRole('navigation', { name: 'Portal navigation' }).getByRole('link', { name: 'Finance' }).click();
+    await expect(page.getByRole('heading', { name: 'Invoices and payments' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    const supplier = page.getByRole('combobox', { name: 'Supplier filter', exact: true });
+    if (role === 'group_project_manager') {
+      await expect(supplier).toHaveCount(0);
+      await expect(page.getByRole('combobox', { name: 'Project filter', exact: true })).toBeVisible();
+      expect(reads).toEqual([]);
+    } else {
+      await expect(supplier).toBeVisible();
+      await expect.poll(() => reads).toEqual([200]);
+    }
+  });
+}
+
+test('action list expands without leaving the dashboard', async ({ page }) => {
+  await page.route('**/api/v1/notifications?*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('unread') !== 'true') return route.continue();
+    const items = Array.from({ length: 7 }, (_, index) => ({
+      id: String(index), title: `Work item ${index}`, is_read: false,
+      body: `Review assigned work.\n\nOpen approvals: ${url.origin}/approvals`,
+      created_at: `2026-12-0${index + 1}T12:00:00Z`
+    }));
+    await route.fulfill({ json: { items, total: items.length } });
+  });
+  await signIn(page);
+  const work = page.getByRole('region', { name: 'Action needed' });
+  await expect(work.getByRole('listitem')).toHaveCount(5);
+  await work.getByRole('button', { name: 'Show 2 more' }).click();
+  await expect(work.getByRole('listitem')).toHaveCount(7);
+  await expect(work.getByRole('link', { name: 'View unread notifications' }))
+    .toHaveAttribute('href', '/notifications?show=unread');
+  await work.getByRole('button', { name: 'Show fewer' }).click();
+  await expect(work.getByRole('listitem')).toHaveCount(5);
+});

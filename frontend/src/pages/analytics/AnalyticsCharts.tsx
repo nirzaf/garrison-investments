@@ -2,7 +2,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 
 export function ProjectProgressChart({ data }: { data: { name: string; Progress: number }[] }) {
   return (
-    <ResponsiveContainer height={300} width="100%">
+    <ResponsiveContainer className="overflow-x-clip" height={300} width="100%">
       <BarChart data={data} margin={{ top: 4, right: 4, left: 0, bottom: 4 }}>
         <CartesianGrid strokeDasharray="3 3" />
         <XAxis dataKey="name" fontSize={11} tickLine={false} />
@@ -20,7 +20,7 @@ export function MaterialUsageChart({
   data: { name: string; Issued: number; Consumed: number }[];
 }) {
   return (
-    <ResponsiveContainer height={300} width="100%">
+    <ResponsiveContainer className="overflow-x-clip" height={300} width="100%">
       <BarChart data={data} margin={{ top: 4, right: 4, left: 0, bottom: 4 }}>
         <CartesianGrid strokeDasharray="3 3" />
         <XAxis dataKey="name" fontSize={11} tickLine={false} />

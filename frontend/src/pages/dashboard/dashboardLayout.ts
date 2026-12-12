@@ -55,7 +55,7 @@ export function headlineMetrics(
       headline: [
         { id: 'waiting', label: 'Waiting on you', value: data.approvals_waiting, to: inbox,
           tone: data.approvals_waiting > 0 ? 'warning' : undefined },
-        { id: 'overdue', label: 'Overdue', value: overdue, to: inbox,
+        { id: 'overdue', label: 'Overdue', value: overdue, to: inbox && `${inbox}&overdue=true`,
           tone: overdue > 0 ? 'danger' : undefined },
         pendingReports
       ],
@@ -110,9 +110,11 @@ export function quickCreateActions(input: {
   return actions.slice(0, 4);
 }
 
-/** "Good morning, Fazrin" by the local hour. */
-export function greeting(fullName: string | undefined, now: Date) {
-  const hour = now.getHours();
+/** "Good morning, Fazrin" by the business hour. */
+export function greeting(fullName: string | undefined, now: Date, timeZone: string) {
+  const hour = Number(new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit', hourCycle: 'h23', timeZone
+  }).format(now));
   const part = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const first = fullName?.trim().split(/\s+/)[0];
   return first ? `${part}, ${first}` : part;

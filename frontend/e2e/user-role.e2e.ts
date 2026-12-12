@@ -25,6 +25,16 @@ test('a managing director creates a user, changes their role, and sees the audit
 
   await page.getByRole('link', { name: 'Users', exact: true }).click();
   const email = director.email.replace('browser-', 'role-');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(page.getByRole('textbox', { name: 'Search users' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Filter by role' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Account status' })).toBeVisible();
+  const create = page.getByRole('form', { name: 'Create user' });
+  await expect(create.getByLabel('Temporary password')).toHaveValue('');
+  await expect(create.getByLabel('Full name')).toHaveCSS('font-size', '16px');
+  await page.getByRole('region', { name: 'User accounts' }).focus();
+  await expect(page.getByRole('region', { name: 'User accounts' })).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await page.getByPlaceholder('Full name', { exact: true }).fill('Role Test User');
   await page.getByPlaceholder('Email', { exact: true }).fill(email);
   const role = page.getByRole('combobox', { name: 'Role for new user', exact: true });
@@ -70,7 +80,9 @@ test('a managing director creates a user, changes their role, and sees the audit
   await searchUsers.fill(email);
   await expect(row.getByRole('cell', { name: /Site Supervisor/ })).toBeVisible();
 
+  await page.getByRole('button', { name: 'Open navigation' }).click();
   await page.getByRole('link', { name: 'Audit', exact: true }).click();
+  await page.setViewportSize({ width: 1280, height: 800 });
   await expect(
     page.getByRole('row').filter({ hasText: id }).getByText('users / updated', { exact: true })
   ).toBeVisible();

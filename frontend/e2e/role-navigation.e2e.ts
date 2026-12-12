@@ -213,6 +213,9 @@ test('director navigation surfaces reflow across phone, tablet, and desktop widt
     await expect(page.getByRole('main')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Access denied', exact: true })).toHaveCount(0);
     await page.waitForLoadState('networkidle');
+    const main = page.getByRole('main');
+    await expect(main.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page).toHaveTitle(/ · Garrisons$/);
     for (const width of [320, 375, 390, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 820 });
       const scrollWidth = await page.evaluate(async () => {
@@ -399,6 +402,25 @@ for (const roleCase of cases) {
       await page.setViewportSize({ width: 390, height: 844 });
     const token = await signIn(page, roleCase.role);
     await expect(page).toHaveURL('/dashboard');
+    const originalSize = page.viewportSize()!;
+    await page.setViewportSize({ width: 320, height: 640 });
+    const quick = page.getByRole('navigation', { name: 'Quick navigation' });
+    await expect(quick.getByRole('link', { name: 'Home', exact: true })).toHaveAttribute('aria-current', 'page');
+    const account = page.getByRole('button', { name: 'Account menu' });
+    await account.click();
+    await page.keyboard.press('Escape');
+    await expect(account).toBeFocused();
+    await account.click();
+    await account.press('Shift+Tab');
+    await expect(account).toHaveAttribute('aria-expanded', 'false');
+    if (roleCase.role === 'quantity_surveyor') {
+      await quick.getByRole('link', { name: 'Site Progress Verification' }).click();
+      await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toHaveText(/Site Progress Verification/);
+      await expect(page).toHaveTitle('Site Progress Verification · Garrisons');
+      await expect(page.getByRole('main')).toBeFocused();
+      await quick.getByRole('link', { name: 'Home', exact: true }).click();
+    }
+    await page.setViewportSize(originalSize);
 
     const roleOptions = await request.get('/api/v1/users/roles', {
       headers: { Authorization: `Bearer ${token}` }
@@ -477,6 +499,13 @@ for (const roleCase of cases) {
     await expect(
       content.getByRole('heading', { name: roleCase.heading, exact: true })
     ).toBeVisible();
+    const desktop = page.viewportSize()!;
+    for (const width of [320, 1440]) {
+      await page.setViewportSize({ width, height: 820 });
+      await expect(content.getByRole('heading', { level: 1 })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+    await page.setViewportSize(desktop);
     const action = content.getByRole('button', { name: roleCase.action, exact: true });
     if (roleCase.canAct) await expect(action).toBeVisible();
     else await expect(action).toHaveCount(0);
@@ -500,7 +529,7 @@ for (const roleCase of cases) {
     await page.goto('/delivery');
     if (roleCase.links.some((label) => label === 'Launch readiness')) {
       await expect(
-        page.getByRole('heading', { name: 'Launch readiness', exact: true, level: 2 })
+        page.getByRole('heading', { name: 'Launch readiness', exact: true, level: 1 })
       ).toBeVisible();
     } else {
       await expect(page.getByRole('heading', { name: 'Access denied' })).toBeVisible();

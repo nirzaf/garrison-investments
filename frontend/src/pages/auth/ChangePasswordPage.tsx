@@ -75,10 +75,10 @@ export function ChangePasswordPage() {
           value={confirmPassword}
         />
         {error ? (
-          <p className="text-sm font-medium text-[var(--status-error-text)]">{error}</p>
+          <p role="alert" className="text-sm font-medium text-[var(--status-error-text)]">{error}</p>
         ) : null}
         <button
-          className="w-full rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-70"
+          className="form-button w-full"
           disabled={isSubmitting}
           type="submit"
         >

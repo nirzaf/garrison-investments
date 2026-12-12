@@ -30,7 +30,7 @@ import { useDebouncedSearch } from '../../useDebouncedSearch';
 import { QuotationPdfComposer, QuotationPdfHistory } from './QuotationPdfPanel';
 
 const PAGE_SIZE = 25;
-const BUTTON = 'rounded-md border border-theme-border px-3 py-2 text-sm disabled:opacity-50';
+const BUTTON = 'button-secondary';
 const PRIMARY =
   'rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-50';
 const PANEL = 'rounded-md border border-theme-border bg-theme-card p-4';
@@ -391,6 +391,7 @@ function QuotationRegister({
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-end gap-2">
+        <h1 className="mr-auto text-2xl font-semibold text-theme-text-primary">Quotations</h1>
         {!emptyRegister && newQuotation}
         {currentRows.length > 0 && <div className="md:hidden"><HelpTooltip topic="quotationStatus" /></div>}
         <PageGuide view="quotations" freshAt={register.dataUpdatedAt} steps={['find',

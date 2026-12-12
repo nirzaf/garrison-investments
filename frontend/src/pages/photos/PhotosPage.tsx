@@ -124,7 +124,7 @@ export function PhotosPage() {
       {preview && visiblePhotos.some((photo) => photo.id === preview) && (
         <PhotoPreview key={preview} id={preview} onClose={() => setPreview(null)} />
       )}
-      <h2 className="text-2xl font-semibold text-theme-text-primary">Photos and attachments</h2>
+      <h1 className="text-2xl font-semibold text-theme-text-primary">Photos and attachments</h1>
       <p className="text-sm text-theme-text-secondary">
         Report and site update files have a 10 MiB limit. Each draft can hold up to five photos.
         JPEG and PNG photos have generated previews. HEIC originals are available for download.

@@ -12,7 +12,9 @@ from app.utils.exceptions import AppException
 from app.utils.permissions import ensure_permission
 from app.utils.request import get_client_ip
 
-DbSession = Annotated[AsyncSession, Depends(get_db)]
+# Release the handler connection after serialization, before request auditing
+# needs its own transaction. Protected streams reauthorize in fresh sessions.
+DbSession = Annotated[AsyncSession, Depends(get_db, scope="function")]
 bearer_scheme = HTTPBearer(auto_error=False)
 
 

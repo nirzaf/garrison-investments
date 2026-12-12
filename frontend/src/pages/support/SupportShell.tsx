@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useState, useTransition } from 'react';
+import { Children, Suspense, useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
 
 import type { components } from '../../api/schema';
 import { supportRequest } from '../../api/support';
@@ -124,6 +124,18 @@ const SupportOwnerSecurityPanel = lazyWithRetry(() =>
 type Session = components['schemas']['SupportProfile'];
 type CompanyContext = components['schemas']['SupportCompanyContextRead'];
 
+function SectionTools({ children }: { children: ReactNode }) {
+  if (!Children.toArray(children).length) {
+    return (
+      <p role="status" className="rounded-lg border border-theme-border bg-theme-card p-4 text-sm">
+        No tools are available to your account in this section. Choose another section or ask
+        the system owner to review your access.
+      </p>
+    );
+  }
+  return <div className="space-y-4">{children}</div>;
+}
+
 function SupportToolFocus({ tool }: { tool: string | null }) {
   useEffect(() => {
     if (!tool) return;
@@ -196,6 +208,27 @@ export function SupportShell({
   const [portalPreview, setPortalPreview] = useState<string | null>(null);
   const [activeTool, setActiveTool] = useState(initialRoute.tool);
   const [context, setContext] = useState<CompanyContext | null>(null);
+
+  const currentSection = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const active = currentSection.current;
+    if (!active || portalPreview) return;
+    const initialTitle = document.title;
+    document.title = `${active.textContent} · Garrisons Super Admin`;
+    // Reveal the selected section on narrow screens without disturbing deep-link focus.
+    const nav = active.parentElement;
+    const revealSection = () => {
+      if (nav && nav.scrollWidth > nav.clientWidth) {
+        nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
+      }
+    };
+    const observer = new ResizeObserver(revealSection);
+    if (nav) observer.observe(nav);
+    return () => {
+      observer.disconnect();
+      document.title = initialTitle;
+    };
+  }, [section, portalPreview]);
 
   // Safe job retry state (T-26)
   const [retrySource, setRetrySource] = useState<'task_outbox' | 'support_recovery_delivery'>(
@@ -282,10 +315,10 @@ export function SupportShell({
   }
 
   return (
-    <div key={session.operator_id} className="space-y-4">
+    <div key={session.operator_id} className="support-workspace space-y-4">
       <header
         aria-label="Company control centre header"
-        className="space-y-3 rounded-xl border border-theme-border bg-theme-card p-4 sm:px-5"
+        className="space-y-3 rounded-xl border border-theme-border bg-theme-card p-3 sm:px-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -326,17 +359,18 @@ export function SupportShell({
         <nav
           aria-label="Company control centre navigation"
           aria-busy={navigating || undefined}
-          className="flex flex-wrap gap-1 border-t border-theme-border pt-2"
+          className="relative flex gap-1 overflow-x-auto border-t border-theme-border px-1 pb-1 pt-2 sm:flex-wrap sm:overflow-visible"
         >
           {workspaceSections
             .filter((item) => item.key !== 'feedback' || caps.includes('operator.manage'))
             .map((item) => (
               <button
                 key={item.key}
+                ref={section === item.key ? currentSection : undefined}
                 type="button"
                 aria-current={section === item.key ? 'page' : undefined}
                 onClick={() => navigateTo(item.key, null)}
-                className={`min-h-11 rounded-md px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${
+                className={`min-h-11 shrink-0 rounded-md px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${
                   section === item.key
                     ? 'bg-brand-600 text-white'
                     : 'text-theme-text-secondary hover:bg-theme-main hover:text-theme-text'
@@ -370,7 +404,7 @@ export function SupportShell({
           )}
 
           {section === 'operations' && (
-            <div className="space-y-4">
+            <SectionTools>
               {caps.some((capability) => capability.startsWith('overview.')) && (
                 <div id="tool-analytics" tabIndex={-1}>
                   <SupportOverviewPanel capabilities={caps} onExpired={onExpired} />
@@ -474,11 +508,11 @@ export function SupportShell({
                   <SupportHealthPanel onExpired={onExpired} />
                 </div>
               )}
-            </div>
+            </SectionTools>
           )}
 
           {section === 'support' && (
-            <div className="space-y-4">
+            <SectionTools>
               {caps.includes('incidents.read') && (
                 <div id="tool-incidents" tabIndex={-1}>
                   <SupportIncidentsPanel onExpired={onExpired} />
@@ -525,7 +559,7 @@ export function SupportShell({
               )}
               {caps.includes('logs.audit') && (
                 <div id="tool-case-audit" tabIndex={-1}>
-                  <SupportCaseAuditPanel onExpired={onExpired} />
+                  <SupportCaseAuditPanel operatorId={session.operator_id} onExpired={onExpired} />
                 </div>
               )}
               {caps.includes('logs.runtime') && (
@@ -534,7 +568,7 @@ export function SupportShell({
               {caps.includes('logs.runtime') && caps.includes('logs.export') && (
                 <SupportEvidenceExportPanel onExpired={onExpired} />
               )}
-            </div>
+            </SectionTools>
           )}
 
           {section === 'feedback' &&
@@ -571,7 +605,7 @@ export function SupportShell({
           )}
 
           {section === 'settings' && (
-            <div className="space-y-4">
+            <SectionTools>
               {caps.includes('config.read') && (
                 <div id="tool-configuration" tabIndex={-1}>
                   <SupportConfigPanel onExpired={onExpired} />
@@ -586,7 +620,7 @@ export function SupportShell({
                   />
                 </div>
               )}
-            </div>
+            </SectionTools>
           )}
 
           {section === 'security' && (

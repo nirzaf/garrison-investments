@@ -32,7 +32,7 @@ import { useDebouncedSearch } from '../../useDebouncedSearch';
 
 const pageSize = 25;
 const invoiceIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
-const actionClass = 'rounded-md border border-theme-border px-3 py-2 text-sm disabled:opacity-50';
+const actionClass = 'button-secondary';
 const submitClass =
   'rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-50';
 const paymentRejectedCodes = new Set([
@@ -50,7 +50,10 @@ export function FinancePage() {
   const requestedInvoiceId = params.get('invoiceId');
   const invoiceId = requestedInvoiceId && invoiceIdPattern.test(requestedInvoiceId) ? requestedInvoiceId : null;
   const [projectId, setProjectId] = useState('');
-  const [supplierId, setSupplierId] = useState('');
+  // The supplier directory is company-wide. Project finance readers only get scoped invoices.
+  const canFilterBySupplier = user?.role === 'managing_director' || user?.role === 'operations_director';
+  const [supplierSelection, setSupplierId] = useState('');
+  const supplierId = canFilterBySupplier ? supplierSelection : '';
   const [status, setStatus] = useState('');
   const [paymentStatus, setPaymentStatus] = useState<'' | 'unpaid' | 'partial' | 'paid'>('');
   const [invoiceSearchInput, setInvoiceSearchInput] = useState('');
@@ -111,6 +114,28 @@ export function FinancePage() {
   const detailStatus = isAxiosError(detail.error) ? detail.error.response?.status : undefined;
   const detailDenied = detailStatus === 403 || detailStatus === 404;
 
+  const invoiceOpener = useRef<HTMLButtonElement | null>(null);
+  const invoicePanel = useRef<HTMLDivElement>(null);
+  const register = useRef<HTMLDivElement>(null);
+
+  function revealInvoice() {
+    invoicePanel.current?.focus({ preventScroll: true });
+    invoicePanel.current?.scrollIntoView({ block: 'start' });
+  }
+
+  useEffect(() => {
+    const opener = invoiceOpener.current;
+    if (!opener) return;
+    if (invoiceId) {
+      revealInvoice();
+    } else {
+      invoiceOpener.current = null;
+      const target = opener.isConnected ? opener : register.current;
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'center', inline: 'nearest' });
+    }
+  }, [invoiceId]);
+
   function focus(id?: string) {
     setParams((current) => {
       const next = new URLSearchParams(current);
@@ -131,7 +156,7 @@ export function FinancePage() {
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-2xl font-semibold text-theme-text-primary">Invoices and payments</h2>
+        <h1 className="text-2xl font-semibold text-theme-text-primary">Invoices and payments</h1>
         <PageGuide view="finance" steps={['find', budget.isSuccess && 'budget',
           invoices.isSuccess && !invoices.isPlaceholderData && invoices.data.items.length > 0 && 'detail']} />
       </div>
@@ -162,15 +187,18 @@ export function FinancePage() {
               setPage(0);
             }}
           />
-          <FinancePicker
-            kind="supplier"
-            label="Supplier filter"
-            value={supplierId}
-            onChange={(id) => {
-              setSupplierId(id);
-              setPage(0);
-            }}
-          />
+          {canFilterBySupplier && (
+            <FinancePicker
+              kind="supplier"
+              label="Supplier filter"
+              emptyLabel="All suppliers"
+              value={supplierId}
+              onChange={(id) => {
+                setSupplierId(id);
+                setPage(0);
+              }}
+            />
+          )}
           <label className="block text-sm" htmlFor="invoice-number-search">
             Search invoice number
             <input id="invoice-number-search" type="search" maxLength={100}
@@ -283,7 +311,9 @@ export function FinancePage() {
       )}
       {invoiceId && (
         <div
-          className="rounded-lg border border-theme-border bg-theme-card p-4"
+          ref={invoicePanel}
+          tabIndex={-1}
+          className="scroll-mt-20 rounded-lg border border-theme-border bg-theme-card p-4"
           aria-label="Invoice details"
           role="region"
         >
@@ -344,7 +374,7 @@ export function FinancePage() {
               </Button>
             </div>
             {invoices.data.items.length ? (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto" role="region" aria-label="Invoice register" tabIndex={0} ref={register}>
                 <table className="w-full text-left text-sm">
                   <caption className="mb-2 text-left font-semibold">Invoice register</caption>
                   <thead className="bg-theme-main">
@@ -367,8 +397,12 @@ export function FinancePage() {
                         <td className="p-2">
                           <button
                             type="button"
-                            className="font-semibold text-brand-600 hover:underline"
-                            onClick={() => focus(invoice.id)}
+                            className="min-h-11 font-semibold text-brand-600 hover:underline md:min-h-10"
+                            onClick={(event) => {
+                              invoiceOpener.current = event.currentTarget;
+                              if (invoice.id === invoiceId) revealInvoice();
+                              else focus(invoice.id);
+                            }}
                           >
                             {invoice.invoice_number}
                           </button>
@@ -738,7 +772,7 @@ function InvoiceDetails({
           Processing invoice action…
         </p>
       )}
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto" role="region" aria-label="Payment history" tabIndex={0}>
         <table className="w-full text-left text-sm">
           <caption className="mb-1 text-left font-semibold">Payment history</caption>
           <thead className="bg-theme-main">

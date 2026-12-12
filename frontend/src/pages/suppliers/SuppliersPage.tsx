@@ -24,9 +24,9 @@ const tones = {
   expired: 'danger',
   blocked: 'danger'
 } as const;
-const buttonClass = 'rounded-md border border-theme-border px-3 py-2 text-sm disabled:opacity-50';
+const buttonClass = 'button-secondary';
 const submitClass =
-  'rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-50';
+  'form-button';
 const fields = [
   ['name', 'Supplier name', 'text'],
   ['category', 'Category', 'text'],
@@ -88,7 +88,7 @@ export function SuppliersPage() {
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-2xl font-semibold">Suppliers And Compliance</h2>
+        <h1 className="text-2xl font-semibold">Suppliers And Compliance</h1>
         {!editor && (
           <button className={submitClass} type="button" onClick={() => setEditor('new')}>
             New supplier

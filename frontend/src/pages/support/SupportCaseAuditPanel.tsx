@@ -1,41 +1,63 @@
-import { estimatedBusinessClockInstant, formatEventTimestamp } from '../../businessDate';
-import { useState, type FormEvent } from 'react';
+import { formatEventTimestamp } from '../../businessDate';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import type { components } from '../../api/schema';
 import { supportRequest } from '../../api/support';
 
 type Audit = components['schemas']['SupportAuditPage'];
 
-export function SupportCaseAuditPanel({ onExpired }: { onExpired: () => void }) {
+export function SupportCaseAuditPanel({ operatorId, onExpired }: { operatorId: string; onExpired: () => void }) {
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => { active.current?.abort(); }, []);
   const [audit, setAudit] = useState<Audit | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
 
   async function load(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (active.current) return;
     const fields = new FormData(event.currentTarget);
     const caseId = encodeURIComponent(String(fields.get('audit_case')));
-    const now = estimatedBusinessClockInstant()?.getTime();
-    if (now === undefined) {
-      setError('Reconnect to the portal to get the current server time before loading this window.');
-      return;
-    }
-    const params = new URLSearchParams({
-      started_at: new Date(now - Number(fields.get('audit_hours')) * 3600000).toISOString(),
-      ended_at: new Date(now).toISOString()
-    });
+    active.current = new AbortController();
+    const { signal } = active.current;
     setPending(true);
     setAudit(null);
     setError('');
     try {
-      const response = await supportRequest('/cases/' + caseId + '/audit?' + params);
+      // The exclusive upper bound must include decisions committed just before this click.
+      // A clock estimated from sign-in can lag by the sign-in response's transit time.
+      const profile = await supportRequest('/me', { signal });
+      if (profile.status === 401) return onExpired();
+      if (!profile.ok) {
+        setError('Could not verify the current session. Reconnect before reading the case audit.');
+        return;
+      }
+      const identity = (await profile.json()) as components['schemas']['SupportProfile'];
+      if (signal.aborted) return;
+      if (identity.operator_id !== operatorId) return onExpired();
+      if (!identity.capabilities.includes('logs.audit')) {
+        setError('Audit evidence is unavailable for this account.');
+        return;
+      }
+      const stamp = identity.business_clock?.utc_now;
+      const now = Date.parse(stamp);
+      if (!Number.isFinite(now) || !/(?:Z|[+-]\d{2}:\d{2})$/i.test(stamp)) {
+        setError('Reconnect to the portal to get the current server time before loading this window.');
+        return;
+      }
+      const params = new URLSearchParams({
+        started_at: new Date(now - Number(fields.get('audit_hours')) * 3600000).toISOString(),
+        ended_at: new Date(now).toISOString()
+      });
+      const response = await supportRequest('/cases/' + caseId + '/audit?' + params, { signal });
+      if (signal.aborted) return;
       if (response.status === 401) onExpired();
       else if (!response.ok) setError('Audit evidence is unavailable for this case.');
       else setAudit(await response.json() as Audit);
     } catch {
-      setError('The case audit could not be loaded.');
+      if (!signal.aborted) setError('The case audit could not be loaded.');
     } finally {
+      active.current = null;
       setPending(false);
     }
   }
@@ -46,11 +68,11 @@ export function SupportCaseAuditPanel({ onExpired }: { onExpired: () => void }) 
       <form className="space-y-2" onSubmit={(event) => void load(event)} onChange={() => setAudit(null)}>
         <label className="block">
           Case ID for audit
-          <input name="audit_case" required maxLength={36} className="block w-full rounded border p-2" />
+          <input disabled={pending} name="audit_case" required maxLength={36} className="block w-full rounded border p-2" />
         </label>
         <label className="block">
           Audit time window
-          <select name="audit_hours" className="block rounded border p-2">
+          <select disabled={pending} name="audit_hours" className="block rounded border p-2">
             <option value="1">Last hour</option>
             <option value="6">Last 6 hours</option>
             <option value="24">Last 24 hours</option>

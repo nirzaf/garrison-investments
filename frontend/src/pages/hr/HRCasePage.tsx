@@ -214,7 +214,7 @@ export function HRCasePage() {
 
   return (
     <div className="space-y-4">
-      <h2 className="text-2xl font-semibold">Employee relations</h2>
+      <h1 className="text-2xl font-semibold">Employee relations</h1>
       <form
         className="space-y-2 rounded-lg border border-theme-border bg-theme-card p-4"
         onSubmit={(event) => void create(event)}
@@ -269,8 +269,8 @@ export function HRCasePage() {
               ))}
             </ul>
             <nav className="flex gap-4" aria-label="Case list pages">
-              <button type="button" disabled={offset === 0} onClick={() => changePage(offset - pageSize)}>Previous</button>
-              <button type="button" disabled={offset + pageSize >= listing.total} onClick={() => changePage(offset + pageSize)}>Next</button>
+              <button className="button-secondary" type="button" disabled={offset === 0} onClick={() => changePage(offset - pageSize)}>Previous</button>
+              <button className="button-secondary" type="button" disabled={offset + pageSize >= listing.total} onClick={() => changePage(offset + pageSize)}>Next</button>
             </nav>
           </>
         )}

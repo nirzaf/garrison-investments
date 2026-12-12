@@ -13,6 +13,7 @@ export function FinancePicker({
   label,
   value,
   selectedName,
+  emptyLabel,
   required,
   onChange
 }: {
@@ -20,6 +21,7 @@ export function FinancePicker({
   label: string;
   value: string;
   selectedName?: string | null;
+  emptyLabel?: string;
   required?: boolean;
   onChange: (id: string) => void;
 }) {
@@ -71,7 +73,7 @@ export function FinancePicker({
         }}
       >
         <option value="">
-          {required ? 'Choose a project' : kind === 'supplier' ? 'No supplier' : 'All projects'}
+          {emptyLabel ?? (required ? 'Choose a project' : kind === 'supplier' ? 'No supplier' : 'All projects')}
         </option>
         {value && !items.some((option) => option.id === value) && (
           <option value={value}>{name || selectedName || 'Selected record'}</option>
@@ -90,7 +92,7 @@ export function FinancePicker({
       {options.isError && (
         <div role="alert" className="text-xs">
           <p>{formatApiError(options.error, 'Unable to load options.')}</p>
-          <button className="underline" type="button" onClick={() => void options.refetch()}>
+          <button className="min-h-11 underline md:min-h-10" type="button" onClick={() => void options.refetch()}>
             Retry options
           </button>
         </div>
@@ -102,7 +104,7 @@ export function FinancePicker({
         <div className="flex flex-wrap gap-3 text-xs">
           <button
             type="button"
-            className="underline disabled:opacity-50"
+            className="min-h-11 underline disabled:opacity-50 md:min-h-10"
             disabled={!page || options.isFetching}
             onClick={() => setPage(page - 1)}
           >
@@ -110,7 +112,7 @@ export function FinancePicker({
           </button>
           <button
             type="button"
-            className="underline disabled:opacity-50"
+            className="min-h-11 underline disabled:opacity-50 md:min-h-10"
             disabled={
               !options.data || (page + 1) * pageSize >= options.data.total || options.isFetching
             }

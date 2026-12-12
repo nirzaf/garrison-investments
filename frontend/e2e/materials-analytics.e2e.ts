@@ -512,6 +512,21 @@ test('analytics downloads match the filtered project and material control totals
   });
   await expect(page.getByText(`${project.name}: 0 reports, USD 214.50 invoiced`, { exact: true })).toBeVisible();
 
+  // During rotation the chart may still hold its previous width for one frame.
+  const original = page.viewportSize()!;
+  const plots = page.locator('.recharts-responsive-container');
+  await expect(plots).toHaveCount(2);
+  for (const size of [{ width: 768, height: 844 }, { width: 667, height: 375 }, { width: 320, height: 640 }, original]) {
+    await page.setViewportSize(size);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
+    await expect.poll(() => plots.evaluateAll((charts) =>
+      charts.every((chart) => {
+        const plot = chart.querySelector('svg');
+        return plot && plot.clientWidth > 0 && Math.abs(plot.clientWidth - chart.clientWidth) <= 1;
+      })
+    )).toBe(true);
+  }
+
   for (const [label, filename] of [
     ['Project XLSX', 'project-progress.xlsx'],
     ['Material XLSX', 'material-usage.xlsx'],

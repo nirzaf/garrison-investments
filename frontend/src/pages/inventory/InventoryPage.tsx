@@ -355,7 +355,7 @@ export function InventoryPage() {
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div>
           <p className="text-sm font-medium text-brand-600">Materials</p>
-          <h2 className="text-2xl font-semibold text-theme-text-primary">Inventory And Stores</h2>
+          <h1 className="text-2xl font-semibold text-theme-text-primary">Inventory And Stores</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {activeView === 'stock' && <StatusBadge tone={!lowStock.data || lowStock.isError ? 'neutral' : lowStock.data.length > 0 ? 'warning' : 'success'}>
@@ -370,7 +370,7 @@ export function InventoryPage() {
 
       <nav aria-label="Materials sections" className="flex flex-wrap gap-2">
         {inventoryViews.map(([key, label]) => (
-          <button key={key} type="button" className="button-secondary"
+          <button key={key} type="button" className={activeView === key ? "form-button" : "button-secondary"}
             aria-pressed={activeView === key} onClick={() => {
               if (activeView === key) {
                 const destination = document.getElementById(`inventory-${key}`);

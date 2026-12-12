@@ -25,7 +25,7 @@ const initialForm: CreateUserPayload = {
   employee_code: '',
   phone: '',
   designation: '',
-  temporary_password: 'ChangeMe123!'
+  temporary_password: ''
 };
 
 function roleLabel(role: string) {
@@ -189,40 +189,49 @@ export function UserManagementPage() {
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <p className="text-sm font-medium text-brand-600">Admin</p>
-          <h2 className="text-2xl font-semibold text-theme-text-primary">Users</h2>
+          <h1 className="text-2xl font-semibold text-theme-text-primary">Users</h1>
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
-          <input
-            className="rounded-md border border-theme-border bg-theme-card px-3 py-2 text-sm text-theme-text-primary"
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search"
-            value={search}
-          />
-          <select
-            className="rounded-md border border-theme-border bg-theme-card px-3 py-2 text-sm text-theme-text-primary"
-            onChange={(event) => setRoleFilter(event.target.value)}
-            value={roleFilter}
-          >
-            <option value="">All roles</option>
-            {roleOptions.map((role) => (
-              <option key={role.role} value={role.role}>
-                {role.label}
-              </option>
-            ))}
-          </select>
-          <select
-            className="rounded-md border border-theme-border bg-theme-card px-3 py-2 text-sm text-theme-text-primary"
-            onChange={(event) => setActiveFilter(event.target.value)}
-            value={activeFilter}
-          >
-            <option value="active">Active</option>
-            <option value="inactive">Inactive</option>
-            <option value="all">All statuses</option>
-          </select>
+          <label className="block min-w-0 text-sm font-medium">
+            Search users
+            <input
+              className="form-field mt-1"
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search"
+              value={search}
+            />
+          </label>
+          <label className="block min-w-0 text-sm font-medium">
+            Filter by role
+            <select
+              className="form-field mt-1"
+              onChange={(event) => setRoleFilter(event.target.value)}
+              value={roleFilter}
+            >
+              <option value="">All roles</option>
+              {roleOptions.map((role) => (
+                <option key={role.role} value={role.role}>
+                  {role.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block min-w-0 text-sm font-medium">
+            Account status
+            <select
+              className="form-field mt-1"
+              onChange={(event) => setActiveFilter(event.target.value)}
+              value={activeFilter}
+            >
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+              <option value="all">All statuses</option>
+            </select>
+          </label>
         </div>
       </div>
 
-      {error ? <p className="alert-error rounded-md px-3 py-2 text-sm">{error}</p> : null}
+      {error ? <p role="alert" className="alert-error rounded-md px-3 py-2 text-sm">{error}</p> : null}
       {roleNotice ? (
         <p role="status" className="text-sm text-theme-text-secondary">
           {roleNotice}
@@ -231,84 +240,111 @@ export function UserManagementPage() {
 
       {canManage ? (
         <section className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">
-          <form className="grid gap-3 lg:grid-cols-4" onSubmit={handleCreate}>
+          <h2 className="mb-3 font-semibold">Create user</h2>
+          <form aria-label="Create user" className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-4" onSubmit={handleCreate}>
             <fieldset className="contents" disabled={isCreating}>
-            <input
-              className="rounded-md border border-theme-border bg-theme-card px-3 py-2 text-sm text-theme-text-primary"
-              onChange={(event) => setForm({ ...form, full_name: event.target.value })}
-              placeholder="Full name"
-              required
-              value={form.full_name}
-            />
-            <input
-              className="rounded-md border border-theme-border bg-theme-card px-3 py-2 text-sm text-theme-text-primary"
-              onChange={(event) => setForm({ ...form, email: event.target.value })}
-              placeholder="Email"
-              required
-              type="email"
-              value={form.email}
-            />
-            <select
-              aria-label="Role for new user"
-              className="rounded-md border border-theme-border bg-theme-card px-3 py-2 text-sm text-theme-text-primary"
-              onChange={(event) => setForm({ ...form, role: event.target.value })}
-              required
-              value={form.role}
-            >
-              <option value="" disabled>
-                Select a role
-              </option>
-              {assignableRoles.map((role) => (
-                <option key={role.role} value={role.role}>
-                  {role.label}
-                </option>
-              ))}
-            </select>
-            <input
-              className="rounded-md border border-theme-border bg-theme-card px-3 py-2 text-sm text-theme-text-primary"
-              onChange={(event) => setForm({ ...form, employee_code: event.target.value })}
-              placeholder="Employee code"
-              required
-              value={form.employee_code}
-            />
-            <input
-              className="rounded-md border border-theme-border bg-theme-card px-3 py-2 text-sm text-theme-text-primary"
-              onChange={(event) => setForm({ ...form, phone: event.target.value })}
-              placeholder="Phone"
-              required
-              value={form.phone}
-            />
-            <input
-              className="rounded-md border border-theme-border bg-theme-card px-3 py-2 text-sm text-theme-text-primary"
-              onChange={(event) => setForm({ ...form, designation: event.target.value })}
-              placeholder="Designation"
-              value={form.designation ?? ''}
-            />
-            <input
-              className="rounded-md border border-theme-border bg-theme-card px-3 py-2 text-sm text-theme-text-primary"
-              onChange={(event) => setForm({ ...form, temporary_password: event.target.value })}
-              placeholder="Temporary password"
-              required
-              type="password"
-              value={form.temporary_password}
-            />
-            <button
-              className="rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"
-              disabled={isCreating || !form.role || roleOptions.length === 0}
-              type="submit"
-            >
-              {isCreating ? 'Creating…' : 'Create user'}
-            </button>
+              <label className="block min-w-0 text-sm font-medium">
+                Full name
+                <input
+                  className="form-field mt-1"
+                  onChange={(event) => setForm({ ...form, full_name: event.target.value })}
+                  placeholder="Full name"
+                  required
+                  value={form.full_name}
+                />
+              </label>
+              <label className="block min-w-0 text-sm font-medium">
+                Email
+                <input
+                  className="form-field mt-1"
+                  onChange={(event) => setForm({ ...form, email: event.target.value })}
+                  placeholder="Email"
+                  required
+                  type="email"
+                  value={form.email}
+                />
+              </label>
+              <label className="block min-w-0 text-sm font-medium">
+                Role for new user
+                <select
+                  className="form-field mt-1"
+                  onChange={(event) => setForm({ ...form, role: event.target.value })}
+                  required
+                  value={form.role}
+                >
+                  <option value="" disabled>
+                    Select a role
+                  </option>
+                  {assignableRoles.map((role) => (
+                    <option key={role.role} value={role.role}>
+                      {role.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block min-w-0 text-sm font-medium">
+                Employee code
+                <input
+                  className="form-field mt-1"
+                  onChange={(event) => setForm({ ...form, employee_code: event.target.value })}
+                  placeholder="Employee code"
+                  required
+                  value={form.employee_code}
+                />
+              </label>
+              <label className="block min-w-0 text-sm font-medium">
+                Phone
+                <input
+                  className="form-field mt-1"
+                  onChange={(event) => setForm({ ...form, phone: event.target.value })}
+                  placeholder="Phone"
+                  type="tel"
+                  required
+                  value={form.phone}
+                />
+              </label>
+              <label className="block min-w-0 text-sm font-medium">
+                Designation (optional)
+                <input
+                  className="form-field mt-1"
+                  onChange={(event) => setForm({ ...form, designation: event.target.value })}
+                  placeholder="Designation"
+                  value={form.designation ?? ''}
+                />
+              </label>
+              <label className="block min-w-0 text-sm font-medium">
+                Temporary password
+                <input
+                  aria-describedby="create-password-help"
+                  className="form-field mt-1"
+                  onChange={(event) => setForm({ ...form, temporary_password: event.target.value })}
+                  placeholder="Temporary password"
+                  minLength={8}
+                  maxLength={256}
+                  required
+                  autoComplete="new-password"
+                  type="password"
+                  value={form.temporary_password}
+                />
+                <span id="create-password-help" className="block text-xs font-normal text-theme-text-secondary">Use a unique password of at least 8 characters.</span>
+              </label>
+              <button
+                className="form-button sm:mt-6"
+                disabled={isCreating || !form.role || roleOptions.length === 0}
+                type="submit"
+              >
+                {isCreating ? 'Creating…' : 'Create user'}
+              </button>
             </fieldset>
           </form>
         </section>
       ) : null}
 
       <section className="overflow-hidden rounded-lg border border-theme-border bg-theme-card shadow-xs">
-        <div className="border-b border-theme-border px-4 py-3 text-sm text-theme-text-secondary">
+        <div role="status" className="border-b border-theme-border px-4 py-3 text-sm text-theme-text-secondary">
           {isLoading ? 'Loading users' : `${total} ${total === 1 ? 'user' : 'users'}`}
         </div>
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto" role="region" aria-label="User accounts" tabIndex={0}>
           <table className="min-w-full divide-y divide-theme-border text-sm">
             <thead className="bg-theme-main text-left text-xs font-semibold uppercase text-theme-text-muted">
               <tr>
@@ -317,7 +353,7 @@ export function UserManagementPage() {
                 <th className="px-4 py-3">Employee</th>
                 <th className="px-4 py-3">Phone</th>
                 <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3" />
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-theme-border">
@@ -349,14 +385,14 @@ export function UserManagementPage() {
                           ))}
                         </select>
                         <button
-                          className="font-medium text-brand-600 hover:text-brand-700 disabled:opacity-50"
+                          className="min-h-11 md:min-h-10 font-medium text-brand-600 hover:text-brand-700 disabled:opacity-50"
                           disabled={isSavingRole || roleEdit.role === user.role}
                           type="submit"
                         >
                           {isSavingRole ? 'Saving…' : 'Save role'}
                         </button>
                         <button
-                          className="text-theme-text-secondary hover:opacity-80 disabled:opacity-50"
+                          className="min-h-11 md:min-h-10 text-theme-text-secondary hover:opacity-80 disabled:opacity-50"
                           disabled={isSavingRole}
                           onClick={() => setRoleEdit(null)}
                           type="button"
@@ -372,7 +408,7 @@ export function UserManagementPage() {
                         user.id !== currentUser?.id &&
                         user.is_active ? (
                           <button
-                            className="ml-2 font-medium text-brand-600 hover:text-brand-700 disabled:opacity-50"
+                            className="min-h-11 md:min-h-10 ml-2 font-medium text-brand-600 hover:text-brand-700 disabled:opacity-50"
                             disabled={roleEdit !== null}
                             onClick={() => {
                               setRoleNotice(null);
@@ -406,14 +442,14 @@ export function UserManagementPage() {
                     user.id !== currentUser?.id ? (
                       <div className="flex items-center justify-end gap-3">
                         <button
-                          className="text-sm font-medium text-brand-600 hover:text-brand-700"
+                          className="min-h-11 md:min-h-10 text-sm font-medium text-brand-600 hover:text-brand-700"
                           onClick={() => openResetPassword(user)}
                           type="button"
                         >
                           Reset password
                         </button>
                         <button
-                          className="text-sm font-medium text-[var(--status-error-text)] hover:opacity-80"
+                          className="min-h-11 md:min-h-10 text-sm font-medium text-[var(--status-error-text)] hover:opacity-80"
                           disabled={deactivatingUserId !== null}
                           onClick={() => { setDeactivationError(null); setDeactivateTarget(user); }}
                           type="button"
@@ -469,7 +505,7 @@ export function UserManagementPage() {
               ) : null}
               <div className="flex justify-end gap-2">
                 <button
-                  className="rounded-md px-4 py-2 text-sm font-medium text-theme-text-secondary hover:bg-theme-card-elevated"
+                  className="min-h-11 md:min-h-10 rounded-md px-4 py-2 text-sm font-medium text-theme-text-secondary hover:bg-theme-card-elevated"
                   disabled={isResetting}
                   onClick={() => setResetTarget(null)}
                   type="button"
@@ -477,7 +513,7 @@ export function UserManagementPage() {
                   Cancel
                 </button>
                 <button
-                  className="rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+                  className="min-h-11 md:min-h-10 rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
                   disabled={isResetting}
                   type="submit"
                 >

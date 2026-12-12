@@ -83,7 +83,7 @@ export function SupervisorReviewPage() {
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-2xl font-semibold text-theme-text-primary">{isQs ? 'Site Progress Verification' : 'Supervisor site updates'}</h2>
+        <h1 className="text-2xl font-semibold text-theme-text-primary">{isQs ? 'Site Progress Verification' : 'Supervisor site updates'}</h1>
         <PageGuide view="supervisorReview" reserve authorized={Boolean(visible)} freshAt={updates.dataUpdatedAt} steps={['read',
           !updates.isFetching && visible?.items.some((update) => update.allowed_actions?.includes('review_qs')) && 'qs',
           !updates.isFetching && visible?.items.some((update) => update.allowed_actions?.includes('review_engineer')) && 'engineer'

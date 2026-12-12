@@ -104,6 +104,16 @@ body {
   margin: 0;
 }
 
+/* iOS zooms into smaller editable controls, displacing nearby field guidance. */
+@media (max-width: 47.999rem), (pointer: coarse) {
+  :is(input:not([type='checkbox'], [type='radio'], [type='hidden'], [type='file'], [type='range'], [type='color']), select, textarea) {
+    font-size: max(1rem, 16px);
+    min-height: 2.75rem;
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
 :focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
@@ -139,7 +149,8 @@ body {
     @apply inline-flex min-h-11 items-center justify-center rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60 md:min-h-10;
   }
 
-  .button-secondary {
+  .button-secondary,
+  .support-workspace button:not([class]) {
     @apply inline-flex min-h-11 items-center justify-center rounded-lg border px-4 py-2 text-sm font-semibold hover:bg-theme-card-elevated disabled:opacity-60 md:min-h-10;
     border-color: var(--border-control);
   }

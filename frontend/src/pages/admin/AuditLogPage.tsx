@@ -75,7 +75,7 @@ export function AuditLogPage() {
     <section className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-xl font-semibold text-theme-text-primary">Audit Logs</h2>
+          <h1 className="text-xl font-semibold text-theme-text-primary">Audit Logs</h1>
           <p className="text-sm text-theme-text-secondary">
             Admin-only trace of access, approvals, downloads, and security events.
           </p>

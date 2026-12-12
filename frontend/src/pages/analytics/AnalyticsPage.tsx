@@ -164,12 +164,12 @@ function AnalyticsContent({ identity }: { identity: string }) {
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div>
           <p className="text-sm font-medium text-brand-600">Management</p>
-          <h2 className="text-2xl font-semibold text-theme-text-primary">Analytics And Exports</h2>
+          <h1 className="text-2xl font-semibold text-theme-text-primary">Analytics And Exports</h1>
         </div>
         <div className="flex flex-wrap gap-2">
           {exportOptions.filter(([path]) => path !== 'material-usage' || canViewInventory).map(([path, label]) => (
             <button
-              className="inline-flex items-center gap-2 rounded-md border border-theme-border px-3 py-2 text-sm font-semibold text-theme-text-secondary disabled:opacity-50"
+              className="button-secondary gap-2"
               disabled={pending.includes(path) || !summary.isSuccess || accessDenied}
               key={path}
               onClick={() => void exportData(path)}
@@ -307,9 +307,9 @@ function AnalyticsContent({ identity }: { identity: string }) {
         </div>
       )}
       {displayed ? (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <div className="rounded-lg border border-theme-border bg-theme-card p-4">
-            <h3 className="text-base font-semibold text-theme-text-primary">Project progress</h3>
+            <h2 className="text-base font-semibold text-theme-text-primary">Project progress</h2>
             {progressData.length > 0 ? (
               <div className="mt-4">
                 <ErrorBoundary>
@@ -319,7 +319,7 @@ function AnalyticsContent({ identity }: { identity: string }) {
                 </ErrorBoundary>
                 <div className="mt-2 space-y-2">
                   {displayed.projects.map((project) => (
-                    <p className="text-xs text-theme-text-muted" key={project.project_id}>
+                    <p className="text-xs text-theme-text-muted [overflow-wrap:anywhere]" key={project.project_id}>
                       {project.project_name}: {project.report_count} reports
                       {canViewFinancial && project.invoice_total != null &&
                         `, ${labelledAmount(project.invoice_total, policy.data?.business_currency)} invoiced`}
@@ -336,7 +336,7 @@ function AnalyticsContent({ identity }: { identity: string }) {
           </div>
 
           {canViewInventory && <div className="rounded-lg border border-theme-border bg-theme-card p-4">
-            <h3 className="text-base font-semibold text-theme-text-primary">Material usage</h3>
+            <h2 className="text-base font-semibold text-theme-text-primary">Material usage</h2>
             {materialData.length > 0 ? (
               <div className="mt-4">
                 <ErrorBoundary>

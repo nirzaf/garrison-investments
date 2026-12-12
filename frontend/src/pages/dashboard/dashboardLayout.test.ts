@@ -33,7 +33,8 @@ describe('dashboard layout', () => {
     expect(headline.map((metric) => [metric.label, metric.value])).toEqual([
       ['Waiting on you', 6], ['Overdue', 2], ['Reports awaiting approval', 3]
     ]);
-    expect(headline[1]).toMatchObject({ tone: 'danger', to: '/approvals?tab=workflow' });
+    expect(headline[0].to).toBe('/approvals?tab=workflow');
+    expect(headline[1]).toMatchObject({ tone: 'danger', to: '/approvals?tab=workflow&overdue=true' });
     expect(more.map((metric) => metric.id)).toEqual(['active-projects', 'pending-documents', 'unread-alerts']);
   });
 
@@ -65,7 +66,7 @@ describe('dashboard layout', () => {
   });
 
   it('greets by first name and time of day', () => {
-    expect(greeting('Fazrin Example', new Date(2026, 11, 11, 9))).toBe('Good morning, Fazrin');
-    expect(greeting(undefined, new Date(2026, 11, 11, 19))).toBe('Good evening');
+    expect(greeting('Fazrin Example', new Date('2026-12-11T06:00:00Z'), 'Asia/Qatar')).toBe('Good morning, Fazrin');
+    expect(greeting(undefined, new Date('2026-12-11T06:00:00Z'), 'America/Los_Angeles')).toBe('Good evening');
   });
 });

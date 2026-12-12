@@ -1102,7 +1102,7 @@ export function SupervisorUpdatePage() {
           <div>
             <p className="text-sm font-medium text-brand-600">Reports</p>
             <div className="flex items-center gap-1">
-              <h2 className="text-2xl font-semibold text-theme-text-primary">Supervisor Site Update</h2>
+              <h1 className="text-2xl font-semibold text-theme-text-primary">Supervisor Site Update</h1>
               <HelpTooltip topic="supervisorDraft" reserve authorized={Boolean(scope && draftHydrated)} />
             </div>
           </div>

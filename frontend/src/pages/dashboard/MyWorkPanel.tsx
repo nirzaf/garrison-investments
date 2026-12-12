@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { listApprovals } from '../../api/approvals';
@@ -24,7 +25,8 @@ function denied(error: unknown) {
  * failed source never hides the others; failures are named so the list is never
  * mistaken for "nothing to do".
  */
-export function MyWorkPanel({ viewAllTo }: { viewAllTo?: string }) {
+export function MyWorkPanel({ now }: { now: Date | null }) {
+  const [expanded, setExpanded] = useState(false);
   const { user } = useAuth();
   const session = getBrowserSession();
   const scope = [user?.id, user?.role, session?.scope.generation];
@@ -58,13 +60,14 @@ export function MyWorkPanel({ viewAllTo }: { viewAllTo?: string }) {
   });
   const alerts = useQuery({
     queryKey: ['notifications', 'my-work', ...scope],
-    queryFn: ({ signal }) => listNotifications(10, 0, signal),
+    queryFn: ({ signal }) => listNotifications(10, 0, signal, { unread: true }),
     enabled: Boolean(user?.id),
     refetchInterval: 180_000,
     retry
   });
   const local = useQuery({
     queryKey: ['local-work', ...scope],
+    networkMode: 'always',
     queryFn: async () => (session ? (await listLocalWork(session.scope)) ?? [] : []),
     enabled: Boolean(user?.id && session),
     refetchOnWindowFocus: true,
@@ -77,23 +80,26 @@ export function MyWorkPanel({ viewAllTo }: { viewAllTo?: string }) {
     { query: alerts, enabled: true, name: 'alerts' },
     { query: local, enabled: Boolean(session), name: 'drafts on this device' }
   ].filter((source) => source.enabled);
-  const loading = sources.some((source) => source.query.isPending && source.query.fetchStatus !== 'idle');
+  const loading = sources.some((source) => source.query.isPending && source.query.fetchStatus === 'fetching');
+  const offline = sources.some((source) => source.query.fetchStatus === 'paused');
+  const restricted = sources.filter((source) => denied(source.query.error)).map((source) => source.name);
   const failed = sources
     .filter((source) => source.query.isError && !denied(source.query.error))
     .map((source) => source.name);
 
+  const inbox = canApprove && !denied(approvals.error) ? approvals.data : undefined;
   const items = buildMyWorkItems({
-    approvals: approvals.data?.items,
-    returnedUpdates: returned.data?.items,
-    alerts: (alerts.data?.items ?? []).flatMap((notification) => {
+    approvals: inbox?.items,
+    returnedUpdates: isSupervisor && !denied(returned.error) ? returned.data?.items : undefined,
+    alerts: (denied(alerts.error) ? [] : alerts.data?.items ?? []).flatMap((notification) => {
       const link = notificationWorkflowLink(notification);
       return link ? [{ notification, to: link.to }] : [];
     }),
     localWork: local.data,
-    now: new Date()
+    now
   });
-  const shown = items.slice(0, visibleLimit);
-  const approvalsBeyond = Math.max(0, (approvals.data?.total ?? 0) - (approvals.data?.items.length ?? 0));
+  const shown = expanded ? items : items.slice(0, visibleLimit);
+  const approvalsBeyond = Math.max(0, (inbox?.total ?? 0) - (inbox?.items.length ?? 0));
 
   return (
     <section aria-labelledby="dashboard-my-work" className="rounded-lg border border-theme-border bg-theme-card p-4">
@@ -127,16 +133,30 @@ export function MyWorkPanel({ viewAllTo }: { viewAllTo?: string }) {
             </li>
           ))}
         </ul>
-      ) : failed.length === 0 ? (
+      ) : failed.length === 0 && !offline && !restricted.length ? (
         <p className="mt-2 text-sm text-theme-text-secondary">
           Nothing is waiting for you right now.
         </p>
       ) : null}
-      {(items.length > visibleLimit || approvalsBeyond > 0) && (
+      {offline && (
+        <p className="mt-2 text-sm text-theme-text-secondary" role="status">
+          Offline. Reconnect to refresh online tasks.
+        </p>
+      )}
+      {restricted.length > 0 && (
+        <p className="mt-2 text-sm text-theme-text-secondary" role="status">
+          Access to {restricted.join(' and ')} is unavailable. The list may be incomplete.
+        </p>
+      )}
+      {items.length > visibleLimit && (
+        <button type="button" aria-expanded={expanded}
+          className="button-secondary mt-2" onClick={() => setExpanded(!expanded)}>
+          {expanded ? 'Show fewer' : `Show ${items.length - visibleLimit} more`}
+        </button>
+      )}
+      {approvalsBeyond > 0 && (
         <p className="mt-2 text-sm text-theme-text-secondary">
-          {approvalsBeyond > 0
-            ? `${approvalsBeyond} more ${approvalsBeyond === 1 ? 'approval is' : 'approvals are'} in the approvals inbox.`
-            : `${items.length - visibleLimit} more ${items.length - visibleLimit === 1 ? 'item' : 'items'} not shown.`}
+          {approvalsBeyond} more {approvalsBeyond === 1 ? 'approval is' : 'approvals are'} in the approvals inbox.
         </p>
       )}
       {failed.length > 0 && (
@@ -146,19 +166,19 @@ export function MyWorkPanel({ viewAllTo }: { viewAllTo?: string }) {
             type="button"
             className="min-h-11 underline"
             onClick={() => sources.forEach((source) => {
-              if (source.query.isError) void source.query.refetch();
+              if (source.query.isError && !denied(source.query.error)) void source.query.refetch();
             })}
           >
             Try again
           </button>
         </p>
       )}
-      {viewAllTo && (
+      {(approvalsBeyond > 0 || (!denied(alerts.error) && alerts.data?.total)) && !offline ? (
         <Link className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-theme-link underline"
-          to={viewAllTo}>
-          View all
+          to={approvalsBeyond > 0 ? '/approvals?tab=workflow' : '/notifications?show=unread'}>
+          {approvalsBeyond > 0 ? 'Open approvals inbox' : 'View unread notifications'}
         </Link>
-      )}
+      ) : null}
     </section>
   );
 }

@@ -90,7 +90,7 @@ export function ProjectListPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-2xl font-semibold text-theme-text-primary">Projects</h2>
+        <h1 className="text-2xl font-semibold text-theme-text-primary">Projects</h1>
         <div className="flex flex-wrap items-center gap-2">
           {canCreate && !creating && !emptyRegister && (
             <button className={projectActionClass} type="button" onClick={() => setCreating(true)}>

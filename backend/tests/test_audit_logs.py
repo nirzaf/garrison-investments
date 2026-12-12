@@ -3,6 +3,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.config import get_settings
 from app.database import AsyncSessionLocal, check_database, engine
@@ -63,6 +64,41 @@ async def login_for_token(client: httpx.AsyncClient, email: str, password: str) 
         json={"challenge_id": challenge["challenge_id"], "otp": challenge["dev_otp"]},
     )
     return str(verify_response.json()["access_token"])
+
+
+async def test_dashboard_reads_release_last_connection_for_audit_and_logout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await skip_if_database_unavailable()
+    email, password = await create_user("managing_director")
+    async with create_test_client() as client:
+        token = await login_for_token(client, email, password)
+        headers = {"Authorization": f"Bearer {token}"}
+        # One slot reproduces the point where every other slot is already in use.
+        # Both real dependencies must use it. No overflow or substitute audit sink.
+        constrained = create_async_engine(
+            engine.url, pool_size=1, max_overflow=0, pool_timeout=1
+        )
+        sessions = async_sessionmaker(constrained, expire_on_commit=False)
+        monkeypatch.setattr("app.database.AsyncSessionLocal", sessions)
+        monkeypatch.setattr("app.middleware.audit.AsyncSessionLocal", sessions)
+        try:
+            for path in ("/api/v1/dashboard/summary", "/api/v1/notifications/unread-count"):
+                response = await client.get(path, headers=headers)
+                assert response.status_code == 200
+                async with sessions() as session:
+                    event = (await session.scalars(select(ActivityLog).where(
+                        ActivityLog.action == "http.request",
+                        ActivityLog.request_id == response.headers["X-Request-ID"],
+                    ))).one()
+                    assert event.endpoint == path
+                    assert event.status_code == 200
+                    assert event.user_id is not None
+            logout = await client.post("/api/v1/auth/logout")
+            assert logout.status_code == 200
+            assert (await client.get("/api/v1/auth/me", headers=headers)).status_code == 401
+        finally:
+            await constrained.dispose()
 
 
 async def test_admin_can_filter_audit_logs_and_non_admin_is_blocked() -> None:

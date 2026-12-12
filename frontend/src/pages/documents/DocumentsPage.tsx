@@ -443,7 +443,7 @@ export function DocumentsPage() {
       <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-end">
         <div>
           <p className="text-sm font-medium text-brand-600">Documents</p>
-          <h2 className="text-2xl font-semibold text-theme-text-primary">Document Library</h2>
+          <h1 className="text-2xl font-semibold text-theme-text-primary">Document Library</h1>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <input

@@ -44,6 +44,13 @@ test('catalogue manager uses the dedicated workspace and cannot access broader i
   const session = await signIn(page, seedCatalogueManager());
   const headers = { Authorization: `Bearer ${session.accessToken}` };
   await expect(page).toHaveURL(/\/inventory\/catalogue$/);
+  await expect(page.getByRole('main')).toHaveCount(1);
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 640 });
+  const shortcuts = page.getByRole('navigation', { name: 'Quick navigation' });
+  await expect(shortcuts.getByRole('button', { name: 'More' })).toHaveCount(0);
+  await expect(shortcuts.getByRole('link', { name: 'Inventory Catalogue' })).toBeVisible();
+  await page.setViewportSize(desktop);
   await expect(page.getByRole('heading', { name: 'Inventory Catalogue', exact: true })).toBeVisible();
   await page.waitForLoadState('networkidle');
   await expect(page.getByRole('link', { name: 'Garrisons Construction Internal Portal' }))
@@ -61,6 +68,7 @@ test('catalogue manager uses the dedicated workspace and cannot access broader i
   await expect(returnLink).toBeVisible();
   await returnLink.click();
   await expect(page).toHaveURL(/\/inventory\/catalogue$/);
+  await expect(page.getByRole('main')).toHaveCount(1);
 
   const marker = `CAT-${randomUUID().slice(0, 8)}`;
   await page.getByRole('button', { name: 'Add item', exact: true }).click();
@@ -107,8 +115,21 @@ test('catalogue manager uses the dedicated workspace and cannot access broader i
     new URL(response.url()).pathname === `/api/v1/inventory/catalogue/items/${body.id}/lifecycle` &&
     response.request().method() === 'PATCH'
   );
-  await inactiveRow.getByRole('button', { name: 'Activate' }).click();
-  expect((await activate).status()).toBe(200);
+  let releaseRefresh!: () => void;
+  const holdRefresh = new Promise<void>((resolve) => { releaseRefresh = resolve; });
+  await page.route('**/api/v1/inventory/catalogue/items?*', async (route) => {
+    await holdRefresh;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await inactiveRow.getByRole('button', { name: 'Activate' }).click();
+    expect((await activate).status()).toBe(200);
+    await expect(page.getByText('Refreshing catalogue…')).toBeVisible();
+    await expect(inactiveRow.getByRole('button', { name: 'Archive' })).toBeDisabled();
+    await expect(inactiveRow.getByRole('button', { name: 'Edit' })).toBeDisabled();
+  } finally {
+    releaseRefresh();
+  }
 
   const activeRow = page.getByRole('row').filter({ hasText: editedName });
   await activeRow.getByRole('button', { name: 'Archive' }).click();

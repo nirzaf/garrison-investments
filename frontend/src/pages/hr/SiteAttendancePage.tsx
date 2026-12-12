@@ -115,7 +115,7 @@ export function SiteAttendancePage() {
 
   return (
     <section className="space-y-4">
-      <h2 className="text-2xl font-semibold">Site attendance</h2>
+      <h1 className="text-2xl font-semibold">Site attendance</h1>
       {project && (
         <PdfRecordActions
           label="site attendance PDF" preview={false}

@@ -60,16 +60,18 @@ export function AppLayout() {
       setAccountMenuLocation(undefined);
       accountButton.current?.focus();
     };
-    const outside = (event: PointerEvent) => {
+    const outside = (event: PointerEvent | FocusEvent) => {
       if (event.target instanceof Node && !accountMenu.current?.contains(event.target)) {
         setAccountMenuLocation(undefined);
       }
     };
     document.addEventListener('keydown', dismiss);
     document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
     return () => {
       document.removeEventListener('keydown', dismiss);
       document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
     };
   }, [isUserMenuOpen]);
 
@@ -92,7 +94,27 @@ export function AppLayout() {
     ...visibleNavItems.filter((item) => item.id === 'dashboard'),
     ...preferredNavigation(user?.role ?? '', visibleNavItems).slice(0, 2)
   ];
-  const { title: screenTitle, group } = resolveScreen(location.pathname);
+  const { title, group } = resolveScreen(location.pathname);
+  const screenTitle = visibleNavItems.find((item) =>
+    item.id === 'supervisor-updates' && item.to === location.pathname
+  )?.label ?? title;
+  const hasMore = visibleNavItems.some((item) => !mobileNavItems.includes(item));
+  const previousPath = useRef(location.pathname);
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const initialTitle = document.title;
+    document.title = `${screenTitle} · Garrisons`;
+    return () => { document.title = initialTitle; };
+  }, [isAuthenticated, screenTitle]);
+  useEffect(() => {
+    if (previousPath.current === location.pathname) return;
+    previousPath.current = location.pathname;
+    if (location.hash) return;
+    const main = document.getElementById('portal-content');
+    if (!main || main.contains(document.activeElement)) return;
+    main.focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [location.pathname, location.hash]);
 
   const unread = useQuery({
     queryKey: [...notificationQueryKey(user?.id), 'unread', identity],
@@ -115,8 +137,8 @@ export function AppLayout() {
     retry: false
   });
   const navCounts = useMemo(
-    () => (canApprove && waiting.data ? { approvals: waiting.data } : undefined),
-    [canApprove, waiting.data]
+    () => (canApprove && !waiting.isError && waiting.data ? { approvals: waiting.data } : undefined),
+    [canApprove, waiting.data, waiting.isError]
   );
   const denied = isAxiosError(unread.error) && [401, 403].includes(unread.error.response?.status ?? 0);
   const unreadCount = denied ? undefined : unread.data;
@@ -170,7 +192,7 @@ export function AppLayout() {
       </Drawer>
 
       <div className="min-w-0 pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0">
-        <header className="sticky top-0 z-30 border-b border-theme-border bg-theme-sidebar/95 backdrop-blur">
+        <header className="sticky top-0 z-40 border-b border-theme-border bg-theme-sidebar/95 backdrop-blur">
           <div className="flex min-h-16 items-center justify-between gap-3 px-4 py-3 lg:px-8">
             <div className="flex min-w-0 items-center gap-3">
               <button
@@ -182,13 +204,15 @@ export function AppLayout() {
                 <Menu className="h-5 w-5" />
               </button>
               <nav aria-label="Breadcrumb" className="min-w-0 text-sm text-theme-text-secondary">
-                <Link className="text-theme-link" to={portalHome}>Portal</Link>
+                <Link className="hidden text-theme-link sm:inline" to={portalHome}>Portal</Link>
                 {group && <span className="hidden sm:inline"> / {group}</span>}
-                <span aria-current="page"> / {screenTitle}</span>
+                <span aria-current="page" className="block text-xs font-semibold leading-4 text-theme-text-primary sm:inline sm:text-sm sm:font-normal">
+                  <span className="hidden sm:inline"> / </span>{screenTitle}
+                </span>
               </nav>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1 sm:gap-2">
               <FeedbackButton key={user?.id} screen={screenTitle} />
               {user?.role !== 'inventory_catalogue_manager' ? (
                 <Link
@@ -215,15 +239,16 @@ export function AppLayout() {
                   aria-label="Account menu"
                   aria-expanded={isUserMenuOpen}
                   aria-controls={isUserMenuOpen ? accountMenuId : undefined}
-                  className="flex min-h-11 min-w-11 items-center gap-2 rounded-md border border-theme-border-control px-3 py-2 text-left text-sm hover:bg-theme-card-elevated"
+                  className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-md border border-theme-border-control px-2 sm:px-3 py-2 text-left text-sm hover:bg-theme-card-elevated"
                   onClick={() => setAccountMenuLocation(isUserMenuOpen ? undefined : sidebarKey)}
                   type="button"
                 >
                   <span className="hidden max-w-40 truncate sm:inline">{user?.full_name}</span>
-                  <ChevronDown className="h-4 w-4 text-theme-text-muted" />
+                  <UserRound className="size-5 sm:hidden" aria-hidden="true" />
+                  <ChevronDown className="hidden size-4 text-theme-text-muted sm:block" aria-hidden="true" />
                 </button>
                 {isUserMenuOpen ? (
-                  <div id={accountMenuId} className="absolute right-0 mt-2 w-64 rounded-lg border border-theme-border bg-theme-card p-2 shadow-lg">
+                  <div id={accountMenuId} className="absolute right-0 z-40 mt-2 max-h-[calc(100dvh-6rem-env(safe-area-inset-bottom))] w-64 overflow-y-auto overscroll-contain rounded-lg border border-theme-border bg-theme-card p-2 shadow-lg">
                     <div className="border-b border-theme-border px-3 py-2">
                       <p className="truncate text-sm font-semibold text-theme-text-primary">
                         {user?.full_name}
@@ -295,13 +320,13 @@ export function AppLayout() {
         </main>
       </div>
 
-      <nav aria-label="Quick navigation" style={{ gridTemplateColumns: `repeat(${mobileNavItems.length + 1}, minmax(0, 1fr))` }} className="fixed inset-x-0 bottom-0 z-30 grid border-t border-theme-border bg-theme-sidebar pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <nav aria-label="Quick navigation" style={{ gridTemplateColumns: `repeat(${mobileNavItems.length + Number(hasMore)}, minmax(0, 1fr))` }} className="fixed inset-x-0 bottom-0 z-30 grid border-t border-theme-border bg-theme-sidebar pb-[env(safe-area-inset-bottom)] lg:hidden">
         {mobileNavItems.map((item) => (
           <MobileNavLink key={item.to} item={item} />
         ))}
-        <button type="button" onClick={showSidebar} aria-haspopup="dialog" className="flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-medium">
+        {hasMore && <button type="button" onClick={showSidebar} aria-haspopup="dialog" className="flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-medium">
           <Menu className="size-5" aria-hidden="true" /> More
-        </button>
+        </button>}
       </nav>
     </div>
   );
@@ -371,7 +396,7 @@ function SidebarNav({ items, collapsed, onNavigate, counts }: {
             {!collapsed && <button type="button" aria-expanded={expanded} aria-controls={id}
               className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-2 text-xs font-semibold text-theme-text-muted md:min-h-10"
               onClick={() => setHidden((previous) => ({ ...previous, [group]: expanded ? group === activeGroup ? pathname : '*' : '' }))}>
-              {group}<ChevronDown size={14} aria-hidden="true" />
+              {group}<ChevronDown size={14} aria-hidden="true" className={expanded ? undefined : "-rotate-90"} />
             </button>}
             <div id={id} hidden={!expanded}>{links.map(itemLink)}</div>
           </div>

@@ -93,11 +93,17 @@ export function InventoryCataloguePage() {
   const createMutation = useMutation({ mutationFn: createInventoryCatalogueItem, retry: false });
   const updateMutation = useMutation({ mutationFn: ({ id, payload }: {
     id: string; payload: InventoryCatalogueUpdatePayload
-  }) => updateInventoryCatalogueItem(id, payload), retry: false });
+  }) => updateInventoryCatalogueItem(id, payload), onSuccess: refreshItems, retry: false });
   const lifecycleMutation = useMutation({ mutationFn: ({ id, payload }: {
     id: string; payload: InventoryCatalogueLifecyclePayload
-  }) => changeInventoryCatalogueItemLifecycle(id, payload), retry: false });
+  }) => changeInventoryCatalogueItemLifecycle(id, payload),
+    // Keep the pending guard through refetch so the next action uses the committed revision.
+    onSuccess: refreshItems,
+    retry: false
+  });
   const busy = createMutation.isPending || updateMutation.isPending || lifecycleMutation.isPending;
+
+  const rowActionsDisabled = busy || items.isFetching || formOpen;
 
   function resetForm() {
     setFields(emptyFields);
@@ -162,8 +168,8 @@ export function InventoryCataloguePage() {
         setActiveFilter('active');
         setOffset(0);
         setNotice('Inventory item created.');
+        await refreshItems();
       }
-      await refreshItems();
       resetForm();
     } catch (failure) {
       setError(formatApiError(failure, 'Unable to save this inventory item. Your form values are still available.'));
@@ -182,8 +188,8 @@ export function InventoryCataloguePage() {
       });
       setNotice(action === 'archive' ? 'Inventory item archived.' : `Inventory item ${action}d.`);
       setArchiveTarget(null);
-      await refreshItems();
     } catch (failure) {
+      setArchiveTarget(null);
       setError(formatApiError(failure, 'Unable to change this item. Refresh the catalogue and try again.'));
       void refreshItems();
     }
@@ -193,7 +199,7 @@ export function InventoryCataloguePage() {
   const total = items.data?.total ?? 0;
 
   return (
-    <main className="space-y-5" data-portal-focus tabIndex={-1}>
+    <section className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-sm font-medium text-brand-600">Inventory</p>
@@ -202,7 +208,7 @@ export function InventoryCataloguePage() {
             Maintain item names, codes, categories, units and stock thresholds. Catalogue changes do not record or adjust stock.
           </p>
         </div>
-        {canManage ? <Button variant="primary" onClick={startCreate}>Add item</Button> : null}
+        {canManage ? <Button variant="primary" disabled={busy || formOpen} onClick={startCreate}>Add item</Button> : null}
       </header>
 
       {error ? <p role="alert" className="alert-error rounded-md px-3 py-2 text-sm">{error}</p> : null}
@@ -291,6 +297,9 @@ export function InventoryCataloguePage() {
             </select>}
           </FormField>
         </div>
+        {items.isFetching && !items.isPending && (
+          <p role="status" className="px-4 py-2 text-sm text-theme-text-secondary">Refreshing catalogue…</p>
+        )}
         {items.isPending ? <p role="status" className="p-4 text-sm text-theme-text-secondary">Loading inventory catalogue…</p>
           : items.isError ? <p role="alert" className="p-4 text-sm text-theme-status-error-text">{formatApiError(items.error, 'Unable to load the inventory catalogue.')}</p>
           : rows.length === 0 ? <div className="p-4"><EmptyState title="No catalogue items found"
@@ -313,11 +322,11 @@ export function InventoryCataloguePage() {
                   <td className="p-3">{suppliers.data?.items.find((supplier) => supplier.id === item.supplier_id)?.name ?? (item.supplier_id ? 'Assigned supplier' : '—')}</td>
                   <td className="p-3"><StatusBadge tone={item.is_active ? 'success' : 'neutral'}>{item.is_active ? 'Active' : 'Inactive'}</StatusBadge></td>
                   {canManage ? <td className="p-3"><div className="flex flex-wrap gap-1">
-                    <Button onClick={() => startEdit(item)}>Edit</Button>
-                    <Button disabled={busy} onClick={() => void changeLifecycle(item, item.is_active ? 'deactivate' : 'activate')}>
+                    <Button disabled={rowActionsDisabled} onClick={() => startEdit(item)}>Edit</Button>
+                    <Button disabled={rowActionsDisabled} onClick={() => void changeLifecycle(item, item.is_active ? 'deactivate' : 'activate')}>
                       {item.is_active ? 'Deactivate' : 'Activate'}
                     </Button>
-                    <Button disabled={busy} variant="destructive" onClick={() => setArchiveTarget(item)}>Archive</Button>
+                    <Button disabled={rowActionsDisabled} variant="destructive" onClick={() => setArchiveTarget(item)}>Archive</Button>
                   </div></td> : null}
                 </tr>
               ))}</tbody>
@@ -335,6 +344,6 @@ export function InventoryCataloguePage() {
           {archiveTarget ? <Button variant="destructive" loading={busy} onClick={() => void changeLifecycle(archiveTarget, 'archive')}>Archive item</Button> : null}
         </div>
       </Dialog>
-    </main>
+    </section>
   );
 }

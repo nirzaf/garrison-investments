@@ -274,7 +274,7 @@ function RoleHero({ manual }: { manual: Manual }) {
           </div>
         </div>
         <Link
-          className="shrink-0 rounded-lg border border-theme-border px-3 py-2 text-xs text-theme-text-secondary hover:bg-theme-card-elevated"
+          className="button-secondary shrink-0"
           to="/roles"
         >
           View permission matrix →
@@ -342,7 +342,8 @@ export function ManualPage() {
       <div className="flex gap-1 border-b border-theme-border">
         {tabs.map((t) => (
           <button
-            className={`px-4 py-2 text-sm font-medium transition-colors ${
+            aria-pressed={activeTab === t.key}
+            className={`min-h-11 px-3 py-2 text-sm font-medium transition-colors md:min-h-10 ${
               activeTab === t.key
                 ? 'border-b-2 border-brand-600 text-brand-600'
                 : 'text-theme-text-secondary hover:text-theme-text-primary'
@@ -367,17 +368,18 @@ export function ManualPage() {
             <div className="flex flex-wrap gap-2">
               {manual.sections.map((s) => (
                 <button
-                  className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                  className={`flex min-h-11 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors md:min-h-10 ${
                     activeSectionId === s.id
                       ? 'border-brand-300 bg-brand-50 text-brand-600'
                       : 'border-theme-border text-theme-text-secondary hover:border-brand-300 hover:text-brand-600'
                   }`}
                   key={s.id}
+                  aria-pressed={activeSectionId === s.id}
                   onClick={() => {
                     setActiveSectionId(activeSectionId === s.id ? null : s.id);
                     document
                       .getElementById(`section-${s.id}`)
-                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      ?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
                   }}
                   type="button"
                 >

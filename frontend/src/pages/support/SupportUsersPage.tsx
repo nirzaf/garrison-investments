@@ -468,7 +468,7 @@ export function SupportUsersPage({
             {page.items.length === 0 ? (
               <p>No business accounts matched the current filters.</p>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto" role="region" aria-label="Matching business accounts" tabIndex={0}>
                 <table className="w-full border-collapse text-left">
                   <thead>
                     <tr className="border-b border-theme-border text-theme-text-secondary">

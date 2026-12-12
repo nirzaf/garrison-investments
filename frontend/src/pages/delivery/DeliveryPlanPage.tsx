@@ -69,7 +69,7 @@ export function DeliveryPlanPage() {
   return (
     <section className="space-y-6">
       <div>
-        <h2 className="text-2xl font-semibold text-theme-text-primary">Launch readiness</h2>
+        <h1 className="text-2xl font-semibold text-theme-text-primary">Launch readiness</h1>
         <p className="mt-1 text-sm text-theme-text-secondary">
           Use the{' '}
           <a

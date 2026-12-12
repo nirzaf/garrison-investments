@@ -30,7 +30,7 @@ export function ProfilePage() {
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <p className="text-sm font-medium text-brand-600">My account</p>
-          <h2 className="text-2xl font-semibold text-theme-text-primary">Profile</h2>
+          <h1 className="text-2xl font-semibold text-theme-text-primary">Profile</h1>
           <p className="text-sm text-theme-text-muted">
             Contact an administrator to correct your account details.
           </p>

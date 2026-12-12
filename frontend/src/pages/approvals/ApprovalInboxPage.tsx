@@ -87,9 +87,25 @@ export function ApprovalInboxPage() {
   const setTab = (next: 'reports' | 'workflow' | 'outbox') => {
     const params = new URLSearchParams(searchParams);
     params.set('tab', next);
+    if (next !== tab) params.delete('overdue');
     setSearchParams(params);
   };
-  const [statusFilter, setStatusFilter] = useState('open');
+  const [selectedStatus, setSelectedStatus] = useState('open');
+  const overdue = tab === 'workflow' && searchParams.get('overdue') === 'true' && !focusedApprovalId;
+  const statusFilter = overdue ? 'overdue' : selectedStatus;
+  function setStatusFilter(value: string) {
+    setSelectedStatus(value === 'overdue' ? 'open' : value);
+    if (value === 'overdue' || searchParams.has('overdue')) {
+      const params = new URLSearchParams(searchParams);
+      if (value === 'overdue') {
+        params.set('overdue', 'true');
+        params.delete('approvalId');
+      } else {
+        params.delete('overdue');
+      }
+      setSearchParams(params);
+    }
+  }
   const [offset, setOffset] = useState(0);
   const viewRevision = JSON.stringify([tab, canApprove, focusedApprovalId, focusedReportId, statusFilter, offset]);
   const [lastLoaded, setLastLoaded] = useState<{ view: string; at: number }>();
@@ -196,8 +212,9 @@ export function ApprovalInboxPage() {
       const [genericResponse, focusedApproval] = await Promise.all([
         listApprovals({
           box,
-          status_group: statusFilter === 'open' ? 'open' : 'all',
-          status: ['open', 'all'].includes(statusFilter) ? undefined : statusFilter,
+          status_group: overdue || statusFilter === 'open' ? 'open' : 'all',
+          overdue: overdue || undefined,
+          status: overdue || ['open', 'all'].includes(statusFilter) ? undefined : statusFilter,
           limit: pageSize,
           offset
         }),
@@ -222,7 +239,7 @@ export function ApprovalInboxPage() {
     } finally {
       if (version === requestVersion.current) setIsLoading(false);
     }
-  }, [canApprove, focusedApprovalId, focusedReportId, offset, statusFilter, tab, viewRevision]);
+  }, [canApprove, focusedApprovalId, focusedReportId, offset, overdue, statusFilter, tab, viewRevision]);
 
   useEffect(() => {
     void loadReports();
@@ -366,12 +383,11 @@ export function ApprovalInboxPage() {
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div>
-          <p className="text-sm font-medium text-brand-600">Approvals</p>
-          <h2 className="text-2xl font-semibold text-theme-text-primary">Approvals</h2>
+          <h1 className="text-2xl font-semibold text-theme-text-primary">Approvals</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge tone="info">
-            {isLoading ? 'Loading' : `${total} ${tab === 'reports' || (tab === 'workflow' && statusFilter === 'open') ? 'waiting' : 'matching'}`}
+            {isLoading ? 'Loading' : `${total} ${overdue ? 'overdue' : tab === 'reports' || (tab === 'workflow' && statusFilter === 'open') ? 'waiting' : 'matching'}`}
           </StatusBadge>
           <HelpTooltip topic="approvalRevision" reserve={tab === 'workflow'} authorized={hasRevisionedDecision} />
           <PageGuide view="approvals" freshAt={currentResults ? lastLoaded?.at : undefined} steps={[
@@ -383,11 +399,12 @@ export function ApprovalInboxPage() {
         </div>
       </div>
 
-      <div className="inline-flex rounded-md border border-theme-border bg-theme-card p-1">
+      <div className="inline-flex rounded-md border border-theme-border bg-theme-card p-1" role="group" aria-label="Approval views">
         {canApprove && (
           <>
             <button
-              className={`rounded px-3 py-2 text-sm font-medium ${
+              aria-pressed={tab === 'reports'}
+              className={`min-h-11 rounded px-3 py-2 text-sm font-medium md:min-h-10 ${
                 tab === 'reports'
                   ? 'bg-brand-600 text-white'
                   : 'text-theme-text-secondary hover:bg-theme-card-elevated'
@@ -401,7 +418,8 @@ export function ApprovalInboxPage() {
               Report approvals
             </button>
             <button
-              className={`rounded px-3 py-2 text-sm font-medium ${
+              aria-pressed={tab === 'workflow'}
+              className={`min-h-11 rounded px-3 py-2 text-sm font-medium md:min-h-10 ${
                 tab === 'workflow'
                   ? 'bg-brand-600 text-white'
                   : 'text-theme-text-secondary hover:bg-theme-card-elevated'
@@ -417,7 +435,8 @@ export function ApprovalInboxPage() {
           </>
         )}
         <button
-          className={`rounded px-3 py-2 text-sm font-medium ${tab === 'outbox' ? 'bg-brand-600 text-white' : 'text-theme-text-secondary'}`}
+          aria-pressed={tab === 'outbox'}
+          className={`min-h-11 rounded px-3 py-2 text-sm font-medium md:min-h-10 ${tab === 'outbox' ? 'bg-brand-600 text-white' : 'text-theme-text-secondary'}`}
           onClick={() => {
             setTab('outbox');
             setOffset(0);
@@ -441,6 +460,7 @@ export function ApprovalInboxPage() {
               }}
             >
               <option value="open">Open</option>
+              {tab === 'workflow' && <option value="overdue">Overdue only</option>}
               <option value="all">All statuses</option>
               {[
                 'pending',
@@ -502,10 +522,10 @@ export function ApprovalInboxPage() {
       ) : tab !== 'reports' ? (
         genericApprovals.length === 0 ? (
           <EmptyState
-            description={tab === 'outbox'
+            description={overdue ? 'You have no open approvals past their due time.' : tab === 'outbox'
               ? 'Requests you submit appear here with their current status.'
               : 'Workflow requests assigned to you will appear here.'}
-            title="No workflow approvals"
+            title={overdue ? 'No overdue approvals' : 'No workflow approvals'}
             action={!error && statusFilter !== 'all' && (
               <Button variant="primary" onClick={() => { setStatusFilter('all'); setOffset(0); }}>
                 Show all statuses

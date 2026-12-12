@@ -13,7 +13,7 @@ import { HREmployeePicker } from './HREmployeePicker';
 
 export const hrInputClass = 'w-full rounded border border-theme-border bg-theme-input px-2 py-1.5';
 export const hrButtonClass =
-  'rounded bg-brand-600 px-3 py-1.5 font-semibold text-white disabled:opacity-50';
+  'min-h-11 rounded bg-brand-600 px-3 py-1.5 font-semibold text-white disabled:opacity-50 md:min-h-10';
 
 type Props = {
   employees?: EmployeeDirectoryRecord[];

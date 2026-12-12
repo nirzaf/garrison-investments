@@ -10,6 +10,22 @@ The [portal architecture](../docs/ARCHITECTURE.md) covers runtime dependencies, 
 4. Check the [SQLAlchemy models](app/models/) and [Alembic revisions](alembic/versions/) for constraints, indexes, and existing data rules. The [schema reference](../docs/schema/README.md) links each table to its sources.
 5. Follow side effects into the [Celery tasks](app/tasks/) or [operator scripts](scripts/) where applicable. The [Celery setup](app/tasks/celery_app.py) defines the queues and beat schedule, and the [outbox dispatcher](app/tasks/outbox.py) publishes committed report export tasks.
 
+### HTTP session lifetime
+
+The [route session](app/api/dependencies.py) uses FastAPI function scope.
+It closes after the handler and response serialization, before the response
+is sent. This returns the connection to the pool before the [request audit](app/middleware/audit.py)
+opens its own transaction. Keeping a read transaction open across this step
+can exhaust the pool when several dashboards load together and block sign-out.
+The [single-connection regression](tests/test_audit_logs.py) verifies committed
+audit records, sign-out and rejection of the old token.
+
+Services still commit domain changes and their audit records in the same
+transaction. A response iterator must open its own session when it needs
+the database. Follow the per-chunk checks in [protected content](app/services/storage_service.py)
+and [PDF delivery](app/services/pdf_delivery.py). Never capture the handler
+session in an iterator or background task.
+
 ## Cross-cutting entry points
 
 | Concern | Source |

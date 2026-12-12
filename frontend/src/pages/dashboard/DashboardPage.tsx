@@ -19,7 +19,7 @@ import { ProjectAssignmentNotice } from '../projects/ProjectFields';
 import { MyWorkPanel } from './MyWorkPanel';
 import { greeting, headlineMetrics, quickCreateActions, siteStatusMetrics } from './dashboardLayout';
 import { reportStatusLabel } from '../approvals/approvalLabels';
-import { useBusinessPolicy } from '../../api/businessPolicy';
+import { estimatedBusinessClockInstant, useBusinessClock } from '../../businessDate';
 import { formatEventTimestamp } from '../../businessDate';
 import { ChevronDown } from 'lucide-react';
 
@@ -80,11 +80,11 @@ function DashboardContent() {
     supervisorUpdates: destination('supervisor-updates')
   };
   const canApprove = user?.permissions?.includes('reports:approve') ?? false;
-  const { data: businessPolicy } = useBusinessPolicy();
-  const now = new Date();
-  const today = new Intl.DateTimeFormat(undefined, {
+  const clock = useBusinessClock();
+  const now = estimatedBusinessClockInstant();
+  const today = clock && now && new Intl.DateTimeFormat(undefined, {
     weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
-    timeZone: businessPolicy?.business_timezone
+    timeZone: clock.business_timezone
   }).format(now);
   const createActions = quickCreateActions({
     role: user?.role ?? '', permissions: user?.permissions ?? [], destinations
@@ -98,18 +98,17 @@ function DashboardContent() {
   return (
     <section className="space-y-7">
       <header>
-        <h1 className="text-2xl font-semibold text-theme-text-primary">{greeting(user?.full_name, now)}</h1>
-        <p className="mt-1 text-theme-text-secondary">{today}</p>
+        <h1 className="text-2xl font-semibold text-theme-text-primary">{now && clock ? greeting(user?.full_name, now, clock.business_timezone) : 'Welcome'}</h1>
+        {today && <p className="mt-1 text-theme-text-secondary">{today}</p>}
       </header>
 
-      <MyWorkPanel viewAllTo={canApprove && destinations.approvals
-        ? `${destinations.approvals}?tab=workflow` : '/notifications?show=unread'} />
+      <MyWorkPanel now={now} />
 
       <DashboardData query={summary} message="Could not load the operations overview.">
         {metrics && (
           <section aria-labelledby="dashboard-numbers">
             <h2 id="dashboard-numbers" className="sr-only">Your numbers</h2>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
               {metrics.headline.map((metric) => (
                 <MetricCard key={metric.id} label={metric.label} value={metric.value} to={metric.to}
                   tone={metric.tone} />
@@ -121,9 +120,9 @@ function DashboardContent() {
 
       {createActions.length > 0 && (
         <section aria-labelledby="dashboard-quick-create"
-          className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 rounded-lg border border-theme-border bg-theme-card p-3 shadow-xs lg:static lg:p-4">
-          <h2 id="dashboard-quick-create" className="sr-only lg:not-sr-only lg:mb-3 lg:font-semibold">Quick create</h2>
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+          className="rounded-lg border border-theme-border bg-theme-card p-3 lg:p-4">
+          <h2 id="dashboard-quick-create" className="mb-3 font-semibold">Quick create</h2>
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
             {createActions.map((action) => (
               <Link className="button-secondary justify-center text-center" key={action.id} to={action.to}>
                 {action.label}

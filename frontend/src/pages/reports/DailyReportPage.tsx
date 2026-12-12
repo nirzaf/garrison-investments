@@ -1056,7 +1056,7 @@ export function DailyReportPage() {
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <p className="text-sm font-medium text-brand-600">Reports</p>
-            <h2 className="text-2xl font-semibold text-theme-text-primary">Daily Reports</h2>
+            <h1 className="text-2xl font-semibold text-theme-text-primary">Daily Reports</h1>
             <p className="mt-1 text-sm text-theme-text-muted">
               Review submitted and approved site reports across accessible projects.
             </p>
@@ -1184,7 +1184,7 @@ export function DailyReportPage() {
           <div>
             <p className="text-sm font-medium text-brand-600">Reports</p>
             <div className="flex items-center gap-1">
-              <h2 className="text-2xl font-semibold text-theme-text-primary">Engineer Daily Report</h2>
+              <h1 className="text-2xl font-semibold text-theme-text-primary">Engineer Daily Report</h1>
               <HelpTooltip topic="reportDraft" reserve authorized={canChooseProject || canWorkOnDraft} />
             </div>
             {selectedProject && <p className="mt-1 text-sm text-theme-text-muted">
@@ -1225,7 +1225,7 @@ export function DailyReportPage() {
           <section className="rounded-lg border border-theme-border bg-theme-card p-4 shadow-xs">
             <SectionHeader title="Supervisor Updates" />
             {user?.role === 'quantity_surveyor' && (
-              <Link className="text-brand-600 underline" to="/reports/supervisor-update">
+              <Link className="inline-flex min-h-11 items-center text-theme-link underline md:min-h-10" to="/reports/supervisor-update">
                 Review assigned site progress
               </Link>
             )}

@@ -153,7 +153,22 @@ print(json.dumps({
   expect(scripts.some((asset) => /(?:SupportUserDetailPage|BusinessPortal)-/.test(asset))).toBe(false);
   await page.reload();
   await expect(page.getByText('Technical session active')).toBeVisible();
+  const desktop = page.viewportSize()!;
+  await openWorkspace(page, 'Settings');
+  await expect(page.getByText(/No tools are available to your account in this section/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check configuration posture' })).toHaveCount(0);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(page.getByRole('navigation', { name: 'Company control centre navigation' })
+    .getByRole('button', { name: 'Settings' })).toBeInViewport({ ratio: 1 });
   await openWorkspace(page, 'Support & Audit');
+  await expect(page).toHaveTitle('Support & Audit · Garrisons Super Admin');
+  const current = page.getByRole('navigation', { name: 'Company control centre navigation' })
+    .getByRole('button', { name: 'Support & Audit' });
+  await expect(current).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await expect(page.getByRole('button', { name: 'Create case', exact: true }))
+    .toHaveCSS('min-height', '44px');
+  await page.setViewportSize(desktop);
   await page.getByLabel('Case reference').fill(fixture.case);
   await page.getByLabel('Request ID').fill('00000000000000000000000000000000');
   await page.getByRole('button', { name: 'Search request evidence' }).click();
@@ -544,7 +559,17 @@ print(json.dumps(asyncio.run(seed())))
     await accountDecision(targetPage, 'execute', businessAction, 'Clear failed sign-in lock');
     const audit = targetPage.getByRole('region', { name: 'Case audit' });
     await audit.getByLabel('Case ID for audit').fill(caseId);
+    const refreshed = targetPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/v1/support/me' && response.ok()
+    );
+    const auditRead = targetPage.waitForRequest((req) =>
+      new URL(req.url()).pathname === `/api/v1/support/cases/${caseId}/audit`
+    );
     await audit.getByRole('button', { name: 'Read case audit' }).click();
+    const clock = (await (await refreshed).json()).business_clock;
+    const windowParams = new URL((await auditRead).url()).searchParams;
+    expect(windowParams.get('ended_at')).toBe(new Date(clock.utc_now).toISOString());
+    expect(windowParams.get('started_at')).toBe(new Date(Date.parse(clock.utc_now) - 3_600_000).toISOString());
     await expect(audit.getByText('account decision · applied')).toBeVisible();
     await expect(audit).not.toContainText(caseUser);
     await directory.getByRole('button', { name: 'Look up case account' }).click();

@@ -95,6 +95,34 @@ test('directors can read finance while invoice mutations remain unavailable', as
   expect(await after.json()).toEqual(await before.json());
 });
 
+test('mobile invoice details return keyboard focus to the selected invoice', async ({ page }) => {
+  const director = seedAdmin();
+  execFileSync(python, [
+    '-m', 'tests.browser_fixtures', 'seed-analytics-finance', '--project-id', director.projectId
+  ], { cwd: backendDirectory, encoding: 'utf8' });
+  await signIn(page, director);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/finance');
+  const number = `AN-${director.projectId.slice(0, 8)}-1`;
+  await page.getByLabel('Search invoice number').fill(number);
+  const register = page.getByRole('region', { name: 'Invoice register' });
+  await expect(register).toHaveAttribute('tabindex', '0');
+  const invoice = register.getByRole('button', { name: number, exact: true });
+  await expect(invoice).toHaveCSS('min-height', '44px');
+  await invoice.press('Enter');
+  const details = page.getByRole('region', { name: 'Invoice details' });
+  await expect(details).toBeFocused();
+  await expect(details.getByRole('heading', { name: number })).toBeVisible();
+  const payments = details.getByRole('region', { name: 'Payment history' });
+  await expect(payments).toHaveAttribute('tabindex', '0');
+  await expect(payments).toContainText('42.15');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await details.getByRole('button', { name: 'Close invoice details' }).press('Enter');
+  await expect(invoice).toBeFocused();
+  await expect(invoice).toBeInViewport({ ratio: 1 });
+  await expect(page.getByLabel('Search invoice number')).toHaveValue(number);
+});
+
 test('supplier manager edits expiry, replaces evidence, and deactivates a supplier with history retained', async ({
   page,
   request

@@ -90,7 +90,7 @@ export function SupportBackupsPanel({ onExpired }: { onExpired: () => void }) {
             <time dateTime={data.observed_at}>{formatObserved(data.observed_at)}</time>
           </p>
           {data.receipts.length > 0 ? (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" role="region" aria-label="Backup history" tabIndex={0}>
               <table className="min-w-full text-left">
                 <thead>
                   <tr className="border-b border-theme-border">

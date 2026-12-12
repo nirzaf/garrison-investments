@@ -51,12 +51,12 @@ export function buildMyWorkItems(input: {
   returnedUpdates?: ReturnedUpdateRow[];
   alerts?: { notification: AlertRow; to: string }[];
   localWork?: LocalWorkItem[];
-  now: Date;
+  now: Date | null;
 }): MyWorkItem[] {
   const items: MyWorkItem[] = [];
   for (const approval of input.approvals ?? []) {
     const due = approval.due_at ? new Date(approval.due_at) : undefined;
-    const overdue = Boolean(due && due.getTime() < input.now.getTime());
+    const overdue = Boolean(due && input.now && due.getTime() < input.now.getTime());
     items.push({
       id: `approval:${approval.id}`,
       group: 'decide',
