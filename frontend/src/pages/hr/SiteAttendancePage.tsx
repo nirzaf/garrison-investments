@@ -1,3 +1,4 @@
+import { AttendanceSheet, RosterAdder } from './AttendanceSheet';
 import { WorkflowNotice } from '../../components/shared/WorkflowNotice';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
@@ -6,7 +7,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { formatApiError, normalizeApiError } from '../../api/errors';
 import { ApiErrorNotice } from '../../components/shared/ApiErrorNotice';
 import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
-import { getWorkSchedule, listHrAssignmentProjects } from '../../api/hr';
+import { listHrAssignmentProjects } from '../../api/hr';
 import { listReportProjectOptions } from '../../api/projects';
 import {
   getSiteAttendanceCompleteness,
@@ -34,47 +35,164 @@ import { useDebouncedSearch } from '../../useDebouncedSearch';
 const pageSize = 30;
 const isSupervisor = (role?: string) => role === 'site_supervisor' || role === 'senior_site_supervisor';
 
+type Project = { id: string; name: string; code: string; status?: string };
+type SheetState = 'clean' | 'dirty' | 'saving';
+
 export function SiteAttendancePage() {
   const { user } = useAuth();
-  const clock = useBusinessClock();
   const [params] = useSearchParams();
   const focusedEntry = params.get('attendanceId') ?? undefined;
+  return <AttendanceWorkspace key={JSON.stringify([user?.id, user?.role, user?.permissions, focusedEntry])}
+    focusedEntry={focusedEntry} />;
+}
+
+function AttendanceWorkspace({ focusedEntry }: { focusedEntry?: string }) {
+  const { user } = useAuth();
+  const clock = useBusinessClock();
   const [workDate, setWorkDate] = useState(() => businessDate());
-  const [project, setProject] = useState<{ id: string; name: string; status?: string }>();
-  const [projectSearch, setProjectSearch] = useState('');
-  const [offset, setOffset] = useState(0);
-  const [correction, setCorrection] = useState<SiteAttendanceRecord>();
+  const [projects, setProjects] = useState<Project[]>([]);
   const [historical, setHistorical] = useState(false);
-  const unsaved = useRef(false);
+  const states = useRef(new Map<string, SheetState>());
+  const [projectOffset, setProjectOffset] = useState(0);
+  function canLeave(id?: string) {
+    const selected = id ? [states.current.get(id)] : [...states.current.values()];
+    if (selected.includes('saving')) {
+      window.alert('Wait for attendance to finish saving.');
+      return false;
+    }
+    if (selected.includes('dirty') && !window.confirm('Discard unsaved attendance details for this selection?')) return false;
+    if (id) states.current.delete(id);
+    else states.current.clear();
+    return true;
+  }
+  useEffect(() => {
+    function protect(event: BeforeUnloadEvent) {
+      if (states.current.size) event.preventDefault();
+    }
+    window.addEventListener('beforeunload', protect);
+    return () => window.removeEventListener('beforeunload', protect);
+  }, []);
+  const [projectSearch, setProjectSearch] = useState('');
   const workDateEdited = useRef(false);
   const supervisor = isSupervisor(user?.role);
   useEffect(() => {
-    if (workDateEdited.current) return;
+    if (workDateEdited.current || states.current.size) return;
     const currentBusinessDate = businessDate();
     if (currentBusinessDate) setWorkDate(currentBusinessDate);
   }, [clock]);
   const historicalDateValid = Boolean(workDate && workDate < businessDate());
-  const validSubmissionDate = Boolean(workDate && (!historical || historicalDateValid));
-  const eligibleProject = project?.status === 'active' ||
-    (historical && project?.status === 'completed');
-  const queryClient = useQueryClient();
   const term = useDebouncedSearch(projectSearch);
   const projectChoices = useQuery({
-    queryKey: ['site-attendance-projects', user?.id, user?.role, term, historical],
+    queryKey: ['site-attendance-projects', user?.id, user?.role, term, historical, projectOffset],
     queryFn: async () => {
       if (supervisor) {
         return listSiteAttendanceProjectOptions({
-          historical, search: term || undefined, limit: pageSize, offset: 0
+          historical, search: term || undefined, limit: pageSize, offset: projectOffset
         });
       }
       return user?.role === 'hr_manager'
-        ? listHrAssignmentProjects(term, pageSize)
-        : listReportProjectOptions({ search: term || undefined, limit: pageSize });
+        ? listHrAssignmentProjects(term, pageSize, projectOffset)
+        : listReportProjectOptions({ search: term || undefined, limit: pageSize, offset: projectOffset });
     },
     enabled: Boolean(user && !focusedEntry)
   });
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-semibold">Site attendance</h1>
+      {focusedEntry ? (
+        <Link to="/hr/site-attendance" className="text-brand-600 underline">All site attendance</Link>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-3">
+          {supervisor && (
+            <div className="space-y-1 sm:col-span-3">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={historical} onChange={(event) => {
+                  const next = event.target.checked;
+                  if (!canLeave()) return;
+                  if (!next) setProjects(projects.filter(row => row.status !== 'completed'));
+                  setProjectOffset(0);
+                  setHistorical(next);
+                }} />
+                Record historical attendance using dated employment and project-assignment evidence
+              </label>
+              {historical ? <WorkflowNotice stage="Historical attendance"
+                prerequisites={[
+                  'Choose a past work date and an active or completed project.',
+                  'Verify dated employment and project-assignment evidence and enter a reason.'
+                ]} /> : <WorkflowNotice stage="Current attendance"
+                prerequisites={['Add one or more active projects. Mark workers and submit each sheet for review.']} />}
+            </div>
+          )}
+          <label>Attendance date
+            <input className="form-field" type="date" value={workDate}
+              aria-invalid={historical && !historicalDateValid}
+              aria-describedby={historical && !historicalDateValid ? 'attendance-date-error' : undefined}
+              onChange={(event) => {
+                if (canLeave()) {
+                  workDateEdited.current = true;
+                  setWorkDate(event.target.value);
+                }
+              }} />
+            {historical && !historicalDateValid && (
+              <span id="attendance-date-error" role="alert">Choose a past date for historical attendance.</span>
+            )}
+          </label>
+
+          <label>Search projects
+            <input type="search" className="form-field" value={projectSearch} maxLength={100}
+              onChange={event => { setProjectSearch(event.target.value); setProjectOffset(0); }} />
+          </label>
+          <label>Add attendance project
+            <select className="form-field" value="" disabled={projectChoices.isFetching}
+              onChange={event => {
+                const match = projectChoices.data?.items.find(row => row.id === event.target.value);
+                if (match && !projects.some(row => row.id === match.id)) setProjects([...projects, match]);
+              }}>
+              <option value="">{projects.length ? 'Add another project' : 'All accessible projects'}</option>
+              {projectChoices.data?.items.map(row => <option key={row.id} value={row.id}
+                disabled={projects.some(item => item.id === row.id)}>{row.name} · {row.code}</option>)}
+            </select>
+          </label>
+          <div className="sm:col-span-3 flex flex-wrap items-center gap-2">
+            {projectChoices.isError && <span role="alert">Unable to load projects. <button className="underline" onClick={() => void projectChoices.refetch()}>Retry</button></span>}
+            {projectChoices.isSuccess && !projectChoices.data.items.length && <span>No matching projects.</span>}
+            {projectOffset > 0 && <button className="form-button" onClick={() => setProjectOffset(projectOffset-pageSize)}>Previous projects</button>}
+            {projectChoices.data?.items.length === pageSize && <button className="form-button" onClick={() => setProjectOffset(projectOffset+pageSize)}>More projects</button>}
+            {projects.map(row => <button key={row.id} type="button"
+              className="min-h-11 max-w-full break-words rounded border border-theme-border bg-theme-card px-3 text-sm"
+              aria-label={'Remove '+row.name+' '+row.code} onClick={() => {
+                if (canLeave(row.id)) setProjects(projects.filter(item => item.id !== row.id));
+              }}>{row.name} · {row.code} ×</button>)}
+            {projects.length > 1 && <button className="min-h-11 underline" onClick={() => { if (canLeave()) setProjects([]); }}>Clear projects</button>}
+          </div>
+        </div>
+      )}
+      {(projects.length ? projects : [undefined]).map(project => {
+        const id = project?.id ?? 'all';
+        return <ProjectAttendance key={JSON.stringify([id,workDate,historical])} project={project} workDate={workDate}
+          historical={historical} focusedEntry={focusedEntry} onState={state => {
+            if (state === 'clean') states.current.delete(id);
+            else states.current.set(id, state);
+          }} />;
+      })}
+    </section>
+  );
+}
+
+function ProjectAttendance({project,workDate,historical,focusedEntry,onState}: {
+  project?: Project; workDate: string; historical: boolean; focusedEntry?: string;
+  onState: (state: SheetState) => void;
+}) {
+  const {user} = useAuth();
+  const supervisor = isSupervisor(user?.role);
+  const validSubmissionDate = Boolean(workDate && (historical ? workDate < businessDate() : workDate <= businessDate()));
+  const [offset, setOffset] = useState(0);
+  const [correction, setCorrection] = useState<SiteAttendanceRecord>();
+  const eligibleProject = project?.status === 'active' ||
+    (historical && project?.status === 'completed');
+  const queryClient = useQueryClient();
   const entries = useQuery({
-    queryKey: ['site-attendance', project?.id, workDate, focusedEntry, offset],
+    queryKey: ['site-attendance', user?.id, project?.id, workDate, focusedEntry, offset],
     queryFn: () => listSiteAttendance({
       project_id: project?.id,
       work_date: focusedEntry ? undefined : workDate,
@@ -86,7 +204,7 @@ export function SiteAttendancePage() {
   });
   const [missingOffset, setMissingOffset] = useState(0);
   const completeness = useQuery({
-    queryKey: ['site-attendance-completeness', project?.id, workDate, missingOffset],
+    queryKey: ['site-attendance-completeness', user?.id, project?.id, workDate, missingOffset],
     queryFn: () => getSiteAttendanceCompleteness({
       project_id: project!.id, work_date: workDate, limit: pageSize, offset: missingOffset
     }),
@@ -95,27 +213,23 @@ export function SiteAttendancePage() {
   });
   const maySubmit = supervisor && eligibleProject && validSubmissionDate && !focusedEntry;
 
-  function resetSelection() {
-    if ((unsaved.current || correction) &&
-        !window.confirm('Changing this selection will discard unsaved attendance details. Continue?')) {
-      return false;
-    }
-    unsaved.current = false;
-    setMissingOffset(0);
-    setOffset(0);
-    setCorrection(undefined);
-    return true;
+  const draftState = useRef<SheetState>('clean');
+  function updateDraft(state: SheetState) {
+    draftState.current = state;
+    onState(state);
   }
-
   function refresh() {
     void queryClient.invalidateQueries({ queryKey: ['site-attendance'] });
+    void queryClient.invalidateQueries({ queryKey: ['site-attendance-workers', project?.id] });
     void queryClient.invalidateQueries({ queryKey: ['site-attendance-completeness'] });
     void queryClient.invalidateQueries({ queryKey: ['site-attendance-history'] });
   }
 
+
   return (
-    <section className="space-y-4">
-      <h1 className="text-2xl font-semibold">Site attendance</h1>
+    <section aria-label={project ? project.name+" "+project.code : "Attendance records"} className="min-w-0 space-y-3 rounded-lg border border-theme-border bg-theme-card p-3">
+      {project && <h2 className="break-words text-lg font-semibold">{project.name} · {project.code}</h2>}
+      {project && supervisor && workDate > businessDate() && <p role="alert">Choose today or a past date to record attendance.</p>}
       {project && (
         <PdfRecordActions
           label="site attendance PDF" preview={false}
@@ -126,87 +240,29 @@ export function SiteAttendancePage() {
           onDenied={refresh}
         />
       )}
-      {focusedEntry ? (
-        <Link to="/hr/site-attendance" className="text-brand-600 underline">All site attendance</Link>
-      ) : (
-        <div className="grid gap-3 sm:grid-cols-3">
-          {supervisor && (
-            <div className="space-y-1 sm:col-span-3">
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={historical} onChange={(event) => {
-                  const next = event.target.checked;
-                  if ((correction || (next && !historicalDateValid) ||
-                      (!next && project?.status === 'completed')) && !resetSelection()) return;
-                  if (!next && project?.status === 'completed') setProject(undefined);
-                  setMissingOffset(0);
-                  setOffset(0);
-                  setHistorical(next);
-                }} />
-                Record historical attendance using dated employment and project-assignment evidence
-              </label>
-              {historical ? <WorkflowNotice stage="Historical attendance"
-                prerequisites={[
-                  'Choose a past work date and an active or completed project.',
-                  'Verify dated employment and project-assignment evidence and enter a reason.'
-                ]} /> : <WorkflowNotice stage="Current attendance"
-                prerequisites={['Choose an eligible active project and workers from its roster.']} />}
-            </div>
-          )}
-          <label>Attendance date
-            <input className="form-field" type="date" value={workDate}
-              aria-invalid={historical && !historicalDateValid}
-              aria-describedby={historical && !historicalDateValid ? 'attendance-date-error' : undefined}
-              onChange={(event) => {
-                if (resetSelection()) {
-                  workDateEdited.current = true;
-                  setWorkDate(event.target.value);
-                }
-              }} />
-            {historical && !historicalDateValid && (
-              <span id="attendance-date-error" role="alert">Choose a past date for historical attendance.</span>
-            )}
-          </label>
-          <>
-            <label>Search projects
-              <input className="form-field" value={projectSearch}
-                onChange={(event) => setProjectSearch(event.target.value)} />
-            </label>
-            <label>Attendance project
-              <select className="form-field" value={project?.id ?? ''}
-                onChange={(event) => {
-                  if (resetSelection()) {
-                    setProject(projectChoices.data?.items.find((row) => row.id === event.target.value));
-                  }
-                }}>
-                <option value="">All accessible projects</option>
-                {project && !projectChoices.data?.items.some((row) => row.id === project.id) && (
-                  <option value={project.id}>{project.name}</option>
-                )}
-                {projectChoices.data?.items.map((row) => <option value={row.id} key={row.id}>{row.name}</option>)}
-              </select>
-              {projectChoices.isError && <span role="alert">Unable to load projects.</span>}
-            </label>
-          </>
-        </div>
-      )}
       {project && !focusedEntry && completeness.isError && <p role="alert">Unable to load attendance completeness.</p>}
-      {completeness.data && (
+      {completeness.isSuccess && (
         <section aria-label="Attendance completeness" className="space-y-2">
           <p>Expected: {completeness.data.expected_workers} · Recorded: {completeness.data.recorded_workers}
             {' · '}Missing: {completeness.data.missing_workers} · Confirmed: {completeness.data.confirmed_workers}</p>
           {completeness.data.unresolved_workers > 0 && (
             <p>{completeness.data.unresolved_workers} worker obligation(s) need HR reconciliation.</p>
           )}
-          {completeness.data.empty_roster && <p>No eligible workers are rostered for this project and date.</p>}
+          {(!maySubmit || historical) && completeness.data.empty_roster && <p>No eligible workers are rostered for this project and date.</p>}
           {completeness.data.is_complete && <p>Attendance is complete.</p>}
+          {(!maySubmit || historical) && <>
           <ul>{completeness.data.items.map((worker) => (
             <li key={worker.id}>{worker.full_name} · {worker.employee_code}</li>
           ))}</ul>
           {missingOffset > 0 && <button type="button" onClick={() => setMissingOffset(missingOffset - pageSize)}>Previous missing workers</button>}
           {missingOffset + pageSize < completeness.data.missing_workers &&
             <button type="button" onClick={() => setMissingOffset(missingOffset + pageSize)}>Next missing workers</button>}
+          </>}
         </section>
       )}
+      {project && workDate && completeness.isSuccess && user?.role === 'hr_manager'
+        && user.permissions?.includes('hr:attendance:record') && user.permissions.includes('hr:employees:read') &&
+        <RosterAdder projectId={project.id} workDate={workDate} refresh={refresh} onState={updateDraft} />}
       {correction ? (
         <AttendanceForm
           key={correction.id}
@@ -214,15 +270,17 @@ export function SiteAttendancePage() {
           workDate={correction.submission.requirements.work_date}
           correction={correction}
           historical={Boolean(correction.submission.requirements.historical_reason)}
-          onCancel={() => { unsaved.current = false; setCorrection(undefined); }}
-          onSuccess={() => { unsaved.current = false; setCorrection(undefined); refresh(); }}
+          onCancel={() => { updateDraft('clean'); setCorrection(undefined); }}
+          onSuccess={() => { updateDraft('clean'); setCorrection(undefined); refresh(); }}
         />
       ) : maySubmit && project && (
-        <AttendanceForm key={`${project.id}:${workDate}`} projectId={project.id}
-          workDate={workDate} historical={historical} onEdit={() => { unsaved.current = true; }}
-          onSuccess={() => { unsaved.current = false; refresh(); }} />
+        historical ? <AttendanceForm projectId={project.id}
+          workDate={workDate} historical onEdit={() => updateDraft('dirty')}
+          onSuccess={() => { updateDraft('clean'); refresh(); }} /> :
+        <AttendanceSheet projectId={project.id} workDate={workDate} refresh={refresh}
+          userId={user!.id} onState={updateDraft} />
       )}
-      {entries.isPending && <p role="status">Loading attendance…</p>}
+      {entries.isLoading && <p role="status">Loading attendance…</p>}
       {entries.isError && <ApiErrorNotice error={normalizeApiError(entries.error, 'Unable to load attendance.')} />}
       {entries.isSuccess && !focusedEntry && (
         <p>Present submitted: {entries.data.submitted_present} · Present confirmed by HR: {entries.data.confirmed_present}</p>
@@ -230,7 +288,12 @@ export function SiteAttendancePage() {
       {entries.isSuccess && entries.data.total === 0 && <p>No visible site attendance.</p>}
       {entries.data?.items.map((record) => (
         <SiteAttendanceDetails key={record.id} record={record} userId={user?.id} role={user?.role}
-          onCorrection={() => setCorrection(record)} refresh={refresh} />
+          onCorrection={() => {
+            if (draftState.current === 'saving') return;
+            if ((draftState.current === 'dirty' || correction) && !window.confirm('Discard unsaved attendance details to correct this record?')) return;
+            updateDraft('dirty');
+            setCorrection(record);
+          }} refresh={refresh} />
       ))}
       {!focusedEntry && (entries.data?.total ?? 0) > pageSize && (
         <div className="flex gap-3">
@@ -257,14 +320,8 @@ function AttendanceForm({ projectId, workDate, correction, historical, onCancel,
   const [worker, setWorker] = useState<SiteAttendanceWorker>(correction?.worker ?? { id: '', employee_code: '', full_name: '' });
   const saved = correction?.submission.requirements;
   const historicalMode = historical ?? Boolean(saved?.historical_reason);
-  const schedule = useQuery({
-    queryKey: ['site-attendance-work-schedule', worker.id, workDate],
-    queryFn: () => getWorkSchedule(worker.id, workDate),
-    enabled: Boolean(worker.id && !correction)
-  });
-  const attendanceTimezone = saved?.arrival_assessment?.timezone ??
-    schedule.data?.calendar?.timezone ??
-    (schedule.isSuccess ? getBusinessClock()?.business_timezone : undefined);
+  const clock = useBusinessClock();
+  const attendanceTimezone = saved?.arrival_assessment?.timezone ?? clock?.business_timezone;
   const [status, setStatus] = useState<SiteAttendanceDraft['attendance_status']>(saved?.attendance_status ?? 'present');
   const [arrival, setArrival] = useState(() => utcToLocalDateTime(
     saved?.check_in_at,
@@ -323,7 +380,7 @@ function AttendanceForm({ projectId, workDate, correction, historical, onCancel,
         event.preventDefault();
         if (!submit.isPending && worker.id && (!historicalMode || historicalReason.trim().length >= 2)) {
           if (status === 'present' && (arrival || departure) && !attendanceTimezone) {
-            setTimeError('Load the work calendar timezone before entering attendance times.');
+            setTimeError('Load the business timezone before entering attendance times.');
             return;
           }
           if (arrivalInstant && !arrivalInstant.ok) {
@@ -384,17 +441,17 @@ function AttendanceForm({ projectId, workDate, correction, historical, onCancel,
         {status === 'present' && <>
           <label>Arrival time{attendanceTimezone ? ` (${attendanceTimezone})` : ''}
             <input className="form-field" type="datetime-local" value={arrival}
-              disabled={!attendanceTimezone || schedule.isPending}
+              disabled={!attendanceTimezone}
               onChange={(event) => { setArrival(event.target.value); setTimeError(''); }} />
           </label>
           <label>Departure time{attendanceTimezone ? ` (${attendanceTimezone})` : ''}
             <input className="form-field" type="datetime-local" value={departure}
-              disabled={!attendanceTimezone || schedule.isPending}
+              disabled={!attendanceTimezone}
               onChange={(event) => { setDeparture(event.target.value); setTimeError(''); }} />
           </label>
-          {schedule.isError && !saved?.arrival_assessment?.timezone && (
+          {!attendanceTimezone && (
             <p className="alert-error sm:col-span-2" role="alert">
-              Unable to load the work calendar timezone. Reconnect before entering attendance times.
+              Unable to load the business timezone. Reconnect before entering attendance times.
             </p>
           )}
           {attendanceTimezone && (

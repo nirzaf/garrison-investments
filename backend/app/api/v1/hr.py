@@ -4190,10 +4190,11 @@ async def list_site_attendance_workers(
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     offset: Annotated[int, Query(ge=0)] = 0,
     historical: bool = False,
+    missing_only: bool = False,
 ) -> SiteAttendanceWorkerPage:
     return await HrSiteAttendanceService(session).list_workers(
         project_id, work_date, actor, search=search, limit=limit, offset=offset,
-        historical=historical,
+        historical=historical, missing_only=missing_only,
     )
 
 

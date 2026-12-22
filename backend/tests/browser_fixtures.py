@@ -281,6 +281,7 @@ async def seed_site_worker(project_id: UUID) -> None:
         calendar = HrWorkCalendar(
             code=f"SITE-{code}",
             name="Browser site hours",
+            work_days_json=["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
             project_id=project_id,
             timezone="Asia/Qatar",
             status="published",

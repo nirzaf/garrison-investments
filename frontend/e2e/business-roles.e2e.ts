@@ -5631,8 +5631,10 @@ test('site attendance remains unconfirmed until the assigned GPM and HR verify i
   expect((await historicalProjects).status()).toBe(200);
   await expect(page.getByRole('button', { name: 'Submit site attendance' })).toHaveCount(0);
   await historicalMode.uncheck();
-  await page.getByLabel('Attendance project').selectOption(supervisor.projectId);
-  await page.getByLabel('Site worker').selectOption(worker.id);
+  await page.getByLabel('Add attendance project').selectOption(supervisor.projectId);
+  await expect(page.getByText('Add worker to roster')).toHaveCount(0);
+  await page.getByLabel('Search assigned workers').fill(worker.code);
+  await page.getByRole('group', {name: new RegExp(worker.code)}).getByLabel('Attendance status').selectOption('present');
   await page.getByLabel('Worked hours').fill('8');
   await page.getByLabel('Overtime hours').fill('1');
   const submitted = page.waitForResponse(response =>
@@ -5688,8 +5690,84 @@ test('site attendance remains unconfirmed until the assigned GPM and HR verify i
   await hrPage.close();
 
   await page.reload();
-  await page.getByLabel('Attendance project').selectOption(supervisor.projectId);
+  await page.getByLabel('Add attendance project').selectOption(supervisor.projectId);
   await expect(page.getByText('Present submitted: 1 · Present confirmed by HR: 1')).toBeVisible();
   await page.getByText(new RegExp(worker.code + '.*approved')).click();
   await expect(page.getByText('Submission 1 · Site Engineer: approved · HR: approved')).toBeVisible();
+});
+
+test('site attendance keeps marked rows across searches and submits only selected workers', async ({page}) => {
+  test.setTimeout(90000);
+  const [supervisor] = seedProjectAccounts('site_supervisor', 'group_project_manager');
+  const seedWorker = (): { code: string } => JSON.parse(execFileSync(
+    PYTHON_BIN, ['-m', 'tests.browser_fixtures', 'seed-site-worker', '--project-id', supervisor.projectId],
+    { cwd: BACKEND_DIR, encoding: 'utf8' }
+  ));
+  const [one,two,three]=[seedWorker(),seedWorker(),seedWorker()];
+  await page.setViewportSize({width:375,height:812});
+  await signIn(page,supervisor);
+  await page.goto('/hr/site-attendance');
+  await page.getByLabel('Add attendance project').selectOption(supervisor.projectId);
+  const row=(code:string)=>page.getByRole('group',{name:new RegExp(code)});
+  await row(one.code).getByLabel('Attendance status').selectOption('absent');
+  await page.getByLabel('Search assigned workers').fill(two.code);
+  await expect(row(three.code)).toHaveCount(0);
+  await expect(row(one.code)).toBeVisible();
+  await row(two.code).getByLabel('Attendance status').selectOption('present');
+  await row(two.code).getByLabel('Worked hours').fill('8');
+  await row(two.code).getByRole('button',{name:'Times & notes'}).click();
+  await expect(row(two.code).getByLabel('Exception notes')).toBeVisible();
+  const date=await page.getByLabel('Attendance date').inputValue();
+  await row(two.code).getByLabel('Arrival (Asia/Qatar)').fill(date+'T07:00');
+  await row(two.code).getByLabel('Departure (Asia/Qatar)').fill(date+'T15:00');
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  page.once('dialog', dialog=>dialog.dismiss());
+  await page.getByRole('button',{name:/Remove Browser Test/}).click();
+  await expect(row(two.code).getByLabel('Worked hours')).toHaveValue('8');
+  const writes:string[]=[];
+  const failedPath='**/api/v1/hr/site-attendance';
+  await page.route(failedPath,async route=>{
+    if(route.request().method()==='POST' && route.request().postDataJSON().attendance_status==='present'){
+      await route.fulfill({status:422,json:{message:'Check hours'}});
+    } else await route.continue();
+  });
+  page.on('request',request=>{
+    if (request.method()==='POST' && new URL(request.url()).pathname==='/api/v1/hr/site-attendance')
+      writes.push(request.postDataJSON().attendance_status);
+  });
+  await page.getByRole('button',{name:'Submit site attendance (2)'}).click();
+  await expect(page.getByText('1 submitted for review. 1 still marked.')).toBeVisible();
+  await expect(row(two.code).getByLabel('Worked hours')).toHaveValue('8');
+  await page.unroute(failedPath);
+  await page.getByRole('button',{name:'Submit site attendance (1)'}).click();
+  await expect(page.getByText('1 submitted for review. 0 still marked.')).toBeVisible();
+  expect(writes).toEqual(['absent','present','present']);
+  await page.getByLabel('Search assigned workers').clear();
+  await expect(row(three.code)).toBeVisible();
+  await expect(row(one.code)).toHaveCount(0);
+  await expect(row(two.code)).toHaveCount(0);
+});
+
+test('site attendance HR can select multiple projects and allocate a shift in context',async({page})=>{
+  test.setTimeout(90000);
+  const [supervisor,hr]=seedProjectAccounts('site_supervisor','hr_manager');
+  const other=seedAccount('site_supervisor');
+  const worker: {code:string;id:string}=JSON.parse(execFileSync(
+    PYTHON_BIN, ['-m','tests.browser_fixtures','seed-site-worker','--project-id',supervisor.projectId],
+    {cwd:BACKEND_DIR,encoding:'utf8'}
+  ));
+  await signIn(page,hr);
+  await page.goto('/hr/site-attendance');
+  for (const project of [supervisor,other]){
+    await page.getByLabel('Search projects').fill(project.projectCode);
+    await page.getByLabel('Add attendance project').selectOption(project.projectId);
+    await expect(page.getByRole('heading',{name:new RegExp(project.projectCode)})).toBeVisible();
+  }
+  await expect(page.getByRole('button',{name:'Add worker to roster'})).toHaveCount(2);
+  await page.getByRole('button',{name:new RegExp('Remove .*'+other.projectCode)}).click();
+  await page.getByRole('button',{name:'Add worker to roster'}).click();
+  await page.getByLabel('Search Roster worker').fill(worker.code);
+  await page.getByLabel('Roster worker',{exact:true}).selectOption(worker.id);
+  await page.getByRole('button',{name:'Allocate shift'}).click();
+  await expect(page.getByText('Shift allocated. You can add another worker.')).toBeVisible();
 });

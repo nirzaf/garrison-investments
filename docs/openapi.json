@@ -65971,6 +65971,16 @@
               "title": "Historical",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "missing_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Missing Only",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {

@@ -180,9 +180,18 @@ async def test_site_attendance_requires_independent_engineer_and_hr_checks(
             headers=hr,
         )
         assert empty.json()["empty_roster"] is True
+        outstanding = {**counts_params, "missing_only": "true", "search": employee.employee_code}
+        sheet_rows = await client.get(f"{site_path}/workers", params=outstanding, headers=writer)
+        assert sheet_rows.json() == workers.json()
+        denied = await client.get(f"{site_path}/workers", params=outstanding, headers=outsider)
+        assert denied.status_code in (403, 404)
         created = await client.post(site_path, json=payload, headers=writer)
         assert created.status_code == 201, created.text
         entry = created.json()
+        sheet_rows = await client.get(f"{site_path}/workers", params=outstanding, headers=writer)
+        assert sheet_rows.json() == {"items": [], "total": 0}
+        unchanged = await client.get(f"{site_path}/workers", params=counts_params, headers=writer)
+        assert unchanged.json() == workers.json()
         from tests.test_blocking_io_offload import pdf_text
 
         pdf_path = f"{site_path}/report.pdf"

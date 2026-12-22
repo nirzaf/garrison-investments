@@ -41,6 +41,7 @@ export async function listSiteAttendanceWorkers(params: {
   project_id: string;
   work_date: string;
   historical?: boolean;
+  missing_only?: boolean;
   search?: string;
   limit: number;
   offset: number;

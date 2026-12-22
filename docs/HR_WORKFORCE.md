@@ -1171,8 +1171,27 @@ decision remains a manual action.
 
 In **Site attendance**, an assigned supervisor can record daily attendance for
 an active worker with an eligible roster allocation or effective project shift.
-The worker picker exposes the worker name and employee code. It does not grant
-access to the HR employee directory. A submitted entry shows the worker,
+Use **Add attendance project** repeatedly to open several project sheets for
+one date. Project codes distinguish sites with similar names. Each sheet has
+its own worker search, submission, counts, review records and PDF. Search by
+name or employee code. The supervisor has no access to the HR directory.
+
+For current attendance, mark Present, Absent, Leave or Off day. Unmarked rows
+are excluded. Present workers need worked hours. Expand **Times & notes** for
+business-timezone arrival and departure. Marked rows stay visible across
+searches and pages. Submit once per project. Each worker is saved separately
+and successful rows leave the sheet. Correct failed rows before resubmitting.
+If a response is lost, refresh and check the recorded entries first. Clear a
+mark if the worker is already recorded. Historical entry still requires dated
+evidence and a reason.
+
+For a missing worker, HR can select the date and project, choose **Add worker
+to roster**, search the directory and allocate the published shift. The same
+workday eligibility and overlap checks apply as in Workforce roster. The
+supervisor then chooses **Refresh roster**. The optional `missing_only=true`
+worker filter uses the same project/date access and excludes recorded site
+entries before pagination. The original unfiltered worker lookup is unchanged.
+A submitted entry shows the worker,
 attendance date and status, arrival and departure when recorded, worked hours,
 overtime, and any exception notes.
 

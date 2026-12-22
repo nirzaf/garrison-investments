@@ -4,7 +4,7 @@ from typing import Literal, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -102,6 +102,17 @@ class HrSiteAttendanceService:
             for project in rows
         ]
 
+    @staticmethod
+    def _recorded_for_day(project_id: UUID, work_date: date) -> Select[UUID]:
+        entry = HrAttendanceEntry
+        return select(entry.id).where(
+            entry.employee_id == HrEmployee.id,
+            entry.project_id == project_id,
+            entry.work_date == work_date,
+            entry.source == "site",
+            entry.status != "historical",
+        )
+
     async def list_workers(
         self,
         project_id: UUID,
@@ -112,6 +123,7 @@ class HrSiteAttendanceService:
         limit: int,
         offset: int,
         historical: bool = False,
+        missing_only: bool = False,
     ) -> SiteAttendanceWorkerPage:
         self._ensure_submitter(actor)
         if historical and work_date >= business_today():
@@ -124,6 +136,8 @@ class HrSiteAttendanceService:
         query = select(HrEmployee.id, HrEmployee.employee_code, HrEmployee.full_name).where(
             *self._worker_eligibility(project_id, work_date, historical=historical)
         )
+        if missing_only:
+            query = query.where(~self._recorded_for_day(project_id, work_date).exists())
         if search and search.strip():
             term = f"%{search.strip()}%"
             query = query.where(
@@ -153,13 +167,7 @@ class HrSiteAttendanceService:
             raise NotFoundException("Project")
         entry = HrAttendanceEntry
         review = HrSiteAttendanceSubmission
-        recorded = select(entry.id).where(
-            entry.employee_id == HrEmployee.id,
-            entry.project_id == project_id,
-            entry.work_date == work_date,
-            entry.source == "site",
-            entry.status != "historical",
-        )
+        recorded = self._recorded_for_day(project_id, work_date)
         confirmed = recorded.join(
             review,
             (review.entry_id == entry.id)
