@@ -460,11 +460,30 @@ test('supervisor reporting, finance and quotations guide only their authorized r
 
   const director = await browser.newPage({ baseURL });
   try {
-    await signIn(director, seed());
+    const account = seed();
+    execFileSync(
+      env.BROWSER_TEST_PYTHON ?? 'python',
+      ['-m', 'tests.browser_fixtures', 'seed-analytics-finance', '--project-id', account.projectId],
+      { cwd: backend }
+    );
+    await signIn(director, account);
+    // Exercise a slow register that adds eligible guide steps after the user opens it.
+    let showInvoices!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      showInvoices = resolve;
+    });
+    await director.route('**/api/v1/finance/invoices?*', async (route) => {
+      await ready;
+      await route.continue();
+    });
     await director.goto('/finance');
     await director.getByRole('button', { name: 'Guide: Finance' }).click();
     const finance = director.getByRole('region', { name: 'What to do next' });
     await expect(finance).toContainText('Filter by project or status');
+    await expect(finance).not.toContainText('Open an invoice');
+    showInvoices();
+    await expect(director.getByRole('region', { name: 'Invoice register' })).toBeVisible();
+    await expect(finance).toContainText('Open an invoice');
     await expect(finance).not.toContainText(/create invoice|pay an invoice|approve an invoice/i);
     await director.goto('/quotations');
     await director.getByRole('button', { name: 'Guide: Quotations' }).click();

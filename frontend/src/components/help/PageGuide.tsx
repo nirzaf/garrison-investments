@@ -39,9 +39,10 @@ export function PageGuide<View extends GuideId>({
       <span className="inline-block h-11 w-[4.75rem] shrink-0" aria-hidden="true" />
     ) : null;
   }
+  // Loading authorized steps should update the open guide without resetting its disclosure.
   return (
     <GuideDisclosure
-      key={JSON.stringify([portal.viewKey, view, stage, ...selected.steps.map((step) => step.id)])}
+      key={JSON.stringify([portal.viewKey, view, stage])}
       {...selected}
       stage={stage}
       hint={hint}
