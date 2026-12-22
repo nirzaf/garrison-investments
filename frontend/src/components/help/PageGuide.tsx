@@ -39,10 +39,13 @@ export function PageGuide<View extends GuideId>({
       <span className="inline-block h-11 w-[4.75rem] shrink-0" aria-hidden="true" />
     ) : null;
   }
-  // Loading authorized steps should update the open guide without resetting its disclosure.
+  // Register rows can arrive after opening the guide. Keep it open as the list loads,
+  // but retain step-based resets for sensitive workflows such as payroll access loss.
+  const resetSteps =
+    view === 'finance' || view === 'quotations' ? [] : selected.steps.map((step) => step.id);
   return (
     <GuideDisclosure
-      key={JSON.stringify([portal.viewKey, view, stage])}
+      key={JSON.stringify([portal.viewKey, view, stage, ...resetSteps])}
       {...selected}
       stage={stage}
       hint={hint}
