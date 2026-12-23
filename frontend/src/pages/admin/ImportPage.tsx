@@ -5,7 +5,7 @@ import { Download, Upload } from 'lucide-react';
 import {
   downloadTemplate,
   getImportBatchStatus,
-  importTemplates,
+  importTemplatesFor,
   importSummaryFailureCode,
   importSummaryIssues,
   listImportBatches,
@@ -17,6 +17,7 @@ import {
 } from '../../api/imports';
 import { formatApiError, formatStoredApiError } from '../../api/errors';
 import { StatusBadge } from '../../components/shared/StatusBadge';
+import { useAuth } from '../../context/useAuth';
 import { Pagination } from '../../components/shared/Pagination';
 import { PageGuide } from '../../components/help/PageGuide';
 import { accountGuides, accountHelp } from '../../guidance/content/account';
@@ -42,7 +43,9 @@ function resultBannerClass(status: string): string {
 
 export function ImportPage() {
   const queryClient = useQueryClient();
-  const [template, setTemplate] = useState(importTemplates[0]);
+  const { user } = useAuth();
+  const templates = importTemplatesFor(user?.permissions ?? []);
+  const [template, setTemplate] = useState(templates[0]);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [result, setResult] = useState<ImportRunResult | null>(null);
@@ -194,7 +197,7 @@ export function ImportPage() {
             }}
             value={template}
           >
-            {importTemplates.map((name) => (
+            {templates.map((name) => (
               <option key={name} value={name}>
                 {name.replace('_', ' ')}
               </option>

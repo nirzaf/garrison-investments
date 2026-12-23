@@ -161,7 +161,7 @@ or an actor's role. Actual review/application remains blocked by
 | `reports:submit` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | | | | |
 | `reports:approve` | ✓ | ✓ | ✓ | ✓ | | | | | | | |
 | `inventory:view` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ | | |
-| `inventory:manage` | ✓ | ✓ | | | | | | | | | |
+| `inventory:manage` | ✓ | ✓ | | | | | | | ✓ | | |
 | `inventory:catalogue:read` | | | | | | | | | | | ✓ |
 | `inventory:catalogue:manage` | | | | | | | | | | | ✓ |
 | `suppliers:manage` | ✓ | ✓ | ✓ | ✓ | ✓ | | | | ✓ | | |
@@ -209,6 +209,12 @@ current portal role. [Permission definitions and grants](../backend/app/utils/pe
 
 ## Authorization rules
 
+- Administrative Executives can read operational documents on every non-deleted project
+  without an assignment. Company documents that belong to no project, and financial or
+  unreviewed documents, stay hidden from them. They also manage inventory across all
+  projects and shared locations. Neither rule widens their access to project, report,
+  approval or finance records.
+  [Recorded decision](BUSINESS-ROLE-DECISIONS.md#administrative-executive-access-23-december-2026)
 - Only Managing Director and Operations Director have company-wide resource scope.
   Other project-scoped reads and writes require current project membership where the
   owning service enforces it. Quantity Surveyors have effective default scope on
@@ -226,7 +232,9 @@ current portal role. [Permission definitions and grants](../backend/app/utils/pe
   roles directly. HR access requests require HR review and director fulfillment. Self-elevation,
   self-role change, self-deactivation, and self-password reset are blocked. Changes
   to access revoke refresh sessions and pending OTP challenges.
-- Imports require `users:manage` and the permission for that import domain.
+- Imports require `users:manage` and the permission for that import domain. Accounts with
+  `inventory:manage` alone can import inventory items and opening stock only, and see only
+  their own import history.
   Project and priced BOQ imports require director scope. Queued imports revalidate
   the submitting account before writes.
 - Managing Director and Operations Director have company-wide financial read
@@ -237,7 +245,10 @@ current portal role. [Permission definitions and grants](../backend/app/utils/pe
   unavailable under the current role policy.
 - HR Manager retains existing HR permissions, including attendance review.
   Site-report reading and approval are outside the HR Manager grant.
-- Managing Director and Operations Director retain general inventory management.
+- Managing Director, Operations Director and Administrative Executive hold general
+  inventory management. Administrative Executives cannot raise, replace or approve
+  material requests, receive delegated approvals or sign off offboarding custody. Stock
+  costs stay hidden from them because they lack `financial:view`.
   Quantity Surveyors can submit and correct their own material requests for active
   projects under their default effective scope, or other projects where they have an
   explicit current assignment. A prior explicit revocation opts that QS out of the
@@ -249,9 +260,9 @@ current portal role. [Permission definitions and grants](../backend/app/utils/pe
   verifies a submitted material request. A different assigned Group Project Manager
   then reviews it. When a configured threshold applies, the designated director
   reviews the later stage. Overdue visibility does not confer decision authority.
-  Directors and assigned Administrative Executives can
-  process approved requests within their scope. Directors retain cancellation
-  authority. Assigned Quantity Surveyors can read submitted registrations.
+  Directors and Administrative Executives can process approved requests on any project
+  and cancel unfinished ones. Assigned Quantity Surveyors can read submitted registrations,
+  and Administrative Executives can read them on every project.
   General catalogue and stock permissions remain separate. Inventory viewers,
   including Quantity Surveyors, can select active shared locations from the
   location-options endpoint and project locations within their current scope;

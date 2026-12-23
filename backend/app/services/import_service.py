@@ -1560,6 +1560,9 @@ class ImportService:
                 "Unknown import template.", status_code=404, error_code="IMPORT_UNKNOWN"
             )
         ensure_permission(actor, permission)
+        # Inventory managers import inventory files only, whatever else their role can edit.
+        if permission != PERMISSION_INVENTORY_MANAGE:
+            ensure_permission(actor, PERMISSION_USERS_MANAGE)
         # New project and priced BOQ imports require company resource and financial scope.
         # The source permission matrix does not grant financial reads to project managers.
         if template_type in {"projects", "boq"} and actor.role not in COMPANY_RESOURCE_ROLES:

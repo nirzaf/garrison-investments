@@ -85,7 +85,8 @@ DELEGATION_ELIGIBLE_ROLES: dict[str, frozenset[str]] = {
     "invoice": frozenset(),
     "daily_report": frozenset(REPORT_APPROVER_ROLES),
     "document": frozenset(roles_with_permission(PERMISSION_DOCUMENTS_MANAGE)),
-    "material_request": frozenset(roles_with_permission(PERMISSION_INVENTORY_MANAGE)),
+    # Managing stock does not grant approval authority.
+    "material_request": frozenset(COMPANY_RESOURCE_ROLES),
 }
 
 

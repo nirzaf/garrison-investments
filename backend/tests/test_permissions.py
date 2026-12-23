@@ -114,6 +114,9 @@ EFFECTIVE_GRANTS = {
     "hr_executive_reader": EXPECTED_GRANTS["hr_executive"] - {"reports:view"},
     "group_project_manager": EXPECTED_GRANTS["group_project_manager"]
     | {"financial:view", "suppliers:manage"},
+    # Owner decision of 23 December 2026, recorded in docs/BUSINESS-ROLE-DECISIONS.md.
+    "administrative_executive": EXPECTED_GRANTS["administrative_executive"]
+    | {"inventory:manage"},
     "hr_manager": (
         EXPECTED_GRANTS["hr_manager"]
         - {"users:manage", "audit:view", "documents:view", "reports:view", "reports:approve"}

@@ -54,7 +54,7 @@ Each account has one role. Route permissions, project membership, record ownersh
 | Site Supervisor | Assigned-project viewing, scoped dashboard, report submission, inventory viewing, and document viewing. |
 | HR Manager | Workforce oversight, HR reviews, protected employee records, company/scoped dashboards, and authorized site-report review. |
 | HR Executive | Directory reads and assigned-project dashboards, reports, and documents. |
-| Administrative Executive | User-directory reading, company/scoped dashboards, inventory viewing, supplier management, and document viewing. |
+| Administrative Executive | User-directory reading, company/scoped dashboards, inventory management, inventory imports, supplier management, and viewing operational documents on every project. |
 | Inventory Catalogue Manager | Dedicated item catalogue read and maintenance, including non-financial active-supplier selection; no stock, location, supplier-administration, financial, or unrelated business access. |
 
 ## Architecture

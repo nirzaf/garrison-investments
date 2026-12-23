@@ -38,7 +38,7 @@ const units = ['Nos', 'KG', 'TON', 'SQM', 'bag', 'm', 'm2'] as const;
 const supervisorRoles = new Set(['site_supervisor', 'senior_site_supervisor']);
 const readerRoles = new Set([
   'managing_director', 'operations_director', 'group_project_manager', 'mep_project_manager',
-  'quantity_surveyor'
+  'quantity_surveyor', 'administrative_executive'
 ]);
 
 type InventoryOptions = { items: InventoryItemRecord[]; locations: StorageLocationRecord[] };

@@ -1094,3 +1094,90 @@ async def test_lost_document_commit_acknowledgement_retains_object(monkeypatch) 
         settings = get_settings()
         metadata = minio_client(settings).stat_object(settings.minio_bucket, version.storage_path)
         assert metadata.size == len(pdf_bytes())
+
+
+async def test_administrative_executive_reads_operational_documents_on_every_project() -> None:
+    await skip_if_database_unavailable()
+    async with create_test_client() as client:
+        team = await setup_project_team(client)
+        director = {"Authorization": f"Bearer {team['op_token']}"}
+        account = await create_user("administrative_executive")
+        executive = {"Authorization": f"Bearer {await login_for_token(client, *account)}"}
+        outsider_account = await create_user("site_supervisor")
+        outsider = {"Authorization": f"Bearer {await login_for_token(client, *outsider_account)}"}
+        reviewer_account = await create_user("managing_director")
+        reviewer = {
+            "Authorization": f"Bearer {await login_for_token(client, *reviewer_account)}"
+        }
+
+        async def upload(title: str, **fields: str) -> dict:
+            created = await client.post(
+                "/api/v1/documents",
+                headers=director,
+                data={"title": title, "document_type": "wir", **fields},
+                files={"file": ("evidence.pdf", pdf_bytes(title), "application/pdf")},
+            )
+            assert created.status_code == 201, created.text
+            document = created.json()
+            approved = await client.post(
+                f"/api/v1/documents/{document['id']}"
+                f"/versions/{document['versions'][0]['id']}/approve",
+                json={"comments": "Synthetic review"},
+                headers=reviewer,
+            )
+            assert approved.status_code == 200, approved.text
+            return document
+
+        project = {"project_id": team["project_id"]}
+        operational = await upload("Operational", classification="operational", **project)
+        unreviewed = await upload("Unreviewed", **project)
+        invoice = await upload("Invoice", **{**project, "document_type": "invoice"})
+        company = await upload("Company", classification="operational")
+
+        readable = await client.get(f"/api/v1/documents/{operational['id']}", headers=executive)
+        assert readable.status_code == 200, readable.text
+        download = await client.get(
+            f"/api/v1/documents/{operational['id']}/download", headers=executive
+        )
+        assert download.status_code == 200, download.text
+        listed = await client.get(
+            "/api/v1/documents", params={**project, "limit": 100}, headers=executive
+        )
+        assert [item["id"] for item in listed.json()["items"]] == [operational["id"]]
+        for hidden in (unreviewed, invoice, company):
+            denied = await client.get(f"/api/v1/documents/{hidden['id']}", headers=executive)
+            assert denied.status_code == 404, hidden["title"]
+        assert (
+            await client.get(f"/api/v1/documents/{operational['id']}", headers=outsider)
+        ).status_code == 404
+
+        project_code = (
+            await client.get(f"/api/v1/projects/{team['project_id']}", headers=director)
+        ).json()["code"]
+        for headers, visible in ((executive, True), (outsider, False)):
+            options = await client.get(
+                "/api/v1/documents/project-options",
+                params={"search": project_code},
+                headers=headers,
+            )
+            found = {item["id"] for item in options.json()["items"]}
+            assert (team["project_id"] in found) is visible
+
+        blocked_upload = await client.post(
+            "/api/v1/documents",
+            headers=executive,
+            data={"title": "Blocked", "document_type": "wir", **project},
+            files={"file": ("blocked.pdf", pdf_bytes(), "application/pdf")},
+        )
+        assert blocked_upload.status_code == 403
+        assert (
+            await client.get(f"/api/v1/projects/{team['project_id']}", headers=executive)
+        ).status_code == 403
+
+        async with AsyncSessionLocal.begin() as session:
+            record = await session.get(Project, UUID(team["project_id"]))
+            assert record is not None
+            record.deleted_at = utc_now()
+        assert (
+            await client.get(f"/api/v1/documents/{operational['id']}", headers=executive)
+        ).status_code == 404

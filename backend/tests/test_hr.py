@@ -5175,6 +5175,15 @@ async def test_hr_i_policies_letters_requests_and_offboarding(monkeypatch) -> No
             "evidence_reference": "IT-FINAL-1",
         }
         assert (await client.post(custody_url, headers=hr, json=signoff)).status_code == 403
+        # Managing stock does not open offboarding records or sign-off.
+        _, store_email, _ = await _create_portal_user("administrative_executive", pw)
+        store_auth = _auth(await _login(client, store_email, pw))
+        store_signoff = {**signoff, "area": "store_inventory"}
+        refused = await client.post(custody_url, headers=store_auth, json=store_signoff)
+        assert refused.status_code == 403
+        assert (
+            await client.get(custody_url, headers=store_auth, params={"area": "store_inventory"})
+        ).status_code == 403
         no_deactivation = await client.post(custody_url, headers=admin, json=signoff)
         assert no_deactivation.status_code == 409
         assert no_deactivation.json()["error_code"] == "ACCESS_REVOCATION_REQUIRED"
@@ -8046,7 +8055,7 @@ def test_hr_offboarding_custody_cli_previews_and_verifies_exact_event(
                 json={
                     "id": actor,
                     "role": "managing_director",
-                    "permissions": ["users:manage" if area == "it_admin" else "inventory:manage"],
+                    "permissions": ["users:manage"],
                 },
             )
         assert request.url.path == path

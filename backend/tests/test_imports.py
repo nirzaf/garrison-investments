@@ -172,13 +172,20 @@ async def test_xlsx_preview_enforces_expanded_size_limit(monkeypatch) -> None:
 
 
 async def test_import_template_permissions_follow_the_domain_matrix() -> None:
-    ImportService.ensure_template_access(User(role="mep_project_manager"), "suppliers")
-    ImportService.ensure_template_access(User(role="group_project_manager"), "suppliers")
+    ImportService.ensure_template_access(User(role="managing_director"), "suppliers")
     ImportService.ensure_template_access(User(role="managing_director"), "projects")
     ImportService.ensure_template_access(User(role="managing_director"), "users")
+    for template in ("materials", "opening_stock"):
+        ImportService.ensure_template_access(User(role="administrative_executive"), template)
 
     for role, template in (
+        *(
+            ("administrative_executive", template)
+            for template in ("users", "projects", "suppliers", "documents", "boq")
+        ),
         ("site_supervisor", "suppliers"),
+        ("mep_project_manager", "suppliers"),
+        ("group_project_manager", "suppliers"),
         ("mep_project_manager", "projects"),
         ("hr_manager", "users"),
         ("hr_manager", "materials"),
@@ -1309,3 +1316,58 @@ async def test_import_history_pages_with_true_total() -> None:
     second_ids = {item["batch_id"] for item in second.json()["items"]}
     assert second_ids and not first_ids & second_ids
     assert too_many.status_code == 422
+
+
+async def test_administrative_executive_imports_inventory_files_only() -> None:
+    await skip_if_database_unavailable()
+    from tests.test_daily_reports import create_test_client, create_user, login_for_token
+
+    director = await create_admin()
+    async with AsyncSessionLocal() as session:
+        session.add(
+            ImportBatch(
+                id=uuid4(),
+                template_type="users",
+                file_name="director-users.csv",
+                status="completed",
+                created_by=director.id,
+            )
+        )
+        await session.commit()
+    account = await create_user("administrative_executive")
+    supervisor = await create_user("site_supervisor")
+    code = f"AE-{uuid4().hex[:8]}"
+    async with create_test_client() as client:
+        headers = {"Authorization": f"Bearer {await login_for_token(client, *account)}"}
+        for template in ("users", "projects", "suppliers", "documents", "boq"):
+            denied = await client.get(f"/api/v1/imports/templates/{template}", headers=headers)
+            assert denied.status_code == 403, template
+        materials = await client.get("/api/v1/imports/templates/materials", headers=headers)
+        assert materials.status_code == 200, materials.text
+        columns = materials.text.splitlines()[0].split(",")
+        values = {
+            "item_code": code,
+            "code": code,
+            "name": "Synthetic cement",
+            "category": "Cement",
+            "unit": "bag",
+            "minimum_stock": "1",
+            "unit_cost": "10.00",
+        }
+        content = csv_bytes(
+            ",".join(columns), ",".join(values.get(column, "") for column in columns)
+        )
+        imported = await client.post(
+            "/api/v1/imports/materials/run",
+            headers={**headers, "Idempotency-Key": f"ae-import-{uuid4().hex}"},
+            files={"file": ("materials.csv", content, "text/csv")},
+        )
+        assert imported.status_code in {200, 201}, imported.text
+        history = await client.get("/api/v1/imports/batches", headers=headers)
+        assert history.status_code == 200
+        assert [item["file_name"] for item in history.json()["items"]] == ["materials.csv"]
+
+        other = {"Authorization": f"Bearer {await login_for_token(client, *supervisor)}"}
+        assert (
+            await client.get("/api/v1/imports/templates/materials", headers=other)
+        ).status_code == 403

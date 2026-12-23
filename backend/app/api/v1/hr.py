@@ -1,5 +1,4 @@
 import json
-from collections.abc import Callable
 from datetime import date
 from functools import partial
 from typing import Annotated, Literal
@@ -10,7 +9,12 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import CurrentUser, DbSession, require_permission
+from app.api.dependencies import (
+    CurrentUser,
+    DbSession,
+    require_any_permission,
+    require_permission,
+)
 from app.config import get_settings
 from app.models.hr import HrEmployee, HrLeaveRequest, HrLeaveType
 from app.models.project import Project
@@ -440,7 +444,6 @@ from app.utils.permissions import (
     PERMISSION_HR_REPORTS_VIEW,
     PERMISSION_HR_REQUESTS_PROCESS,
     PERMISSION_HR_TRAINING_MANAGE,
-    PERMISSION_INVENTORY_MANAGE,
     PERMISSION_USERS_MANAGE,
     has_permission,
 )
@@ -537,15 +540,6 @@ async def _leave_request_list_response(
         )
         items.append(response)
     return LeaveRequestListResponse(items=items, total=total)
-
-
-def require_any_permission(*permissions: str) -> Callable[[User], User]:
-    def dependency(current_user: CurrentUser) -> User:
-        if any(has_permission(current_user, perm) for perm in permissions):
-            return current_user
-        raise PermissionDeniedException(permissions[0])
-
-    return dependency
 
 
 CanReadEmployees = Annotated[User, Depends(require_permission(PERMISSION_HR_EMPLOYEES_READ))]
@@ -3069,7 +3063,6 @@ async def get_offboarding_custody(
         Depends(
             require_any_permission(
                 PERMISSION_HR_OFFBOARDING_MANAGE,
-                PERMISSION_INVENTORY_MANAGE,
                 PERMISSION_USERS_MANAGE,
             )
         ),
@@ -3089,9 +3082,7 @@ async def post_offboarding_custody(
     case_id: UUID,
     payload: OffboardingCustodyRequest,
     session: DbSession,
-    actor: Annotated[
-        User, Depends(require_any_permission(PERMISSION_INVENTORY_MANAGE, PERMISSION_USERS_MANAGE))
-    ],
+    actor: CanManageUsers,
 ) -> OffboardingCustodyResponse:
     event = await record_offboarding_custody(session, case_id, payload, actor)
     return OffboardingCustodyResponse.model_validate(event)

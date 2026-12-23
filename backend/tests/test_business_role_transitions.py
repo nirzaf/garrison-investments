@@ -579,13 +579,14 @@ async def test_narrow_project_options_use_effective_scope_without_projects_read_
         await service.list_report_project_options(ae, search=None, limit=50, offset=0)
     assert ae_report_exc.value.status_code == 403
 
-    for scoped_doc_reader in (qs, ae):
+    # Administrative Executives read operational documents on every project.
+    for doc_reader, scope in ((qs, (False, {sample_project.id})), (ae, (True, None))):
         doc_options, doc_total = await service.list_document_project_options(
-            scoped_doc_reader, search=None, limit=50, offset=0
+            doc_reader, search=None, limit=50, offset=0
         )
         assert doc_total == 1
         assert set(doc_options[0].model_dump()) == {"id", "name", "code"}
-        assert observed_scope[-1] == (False, {sample_project.id})
+        assert observed_scope[-1] == scope
 
 
 @pytest.mark.asyncio

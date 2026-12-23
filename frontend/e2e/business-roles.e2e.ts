@@ -959,6 +959,17 @@ test('administrative_executive sees aggregate dashboard and read-only documents'
     expect(apiPaths).not.toContain('/api/v1/projects');
     await expect(page.getByRole('button', { name: 'Upload' })).toHaveCount(0);
     await expect(page.getByLabel('Document title')).toHaveCount(0);
+
+    // Inventory management brings imports of inventory files, but not raising requests.
+    await page.getByRole('link', { name: 'Imports', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Data Imports' })).toBeVisible();
+    await expect(page.getByRole('main').locator('select option')).toHaveText([
+      'materials',
+      'opening stock'
+    ]);
+    await page.getByRole('link', { name: 'Materials', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Add item' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'New material request' })).toHaveCount(0);
   } finally {
     await context.close();
   }

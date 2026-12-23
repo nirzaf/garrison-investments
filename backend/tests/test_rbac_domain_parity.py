@@ -1170,8 +1170,8 @@ async def test_business_core_endpoints_role_and_scope_parity(monkeypatch) -> Non
         ("GET /api/v1/inventory/movements", "group_project_manager", "hr_manager", (403,), None),
         (
             "POST /api/v1/inventory/movements",
-            "managing_director",
             "administrative_executive",
+            "quantity_surveyor",
             (403,),
             {},
         ),

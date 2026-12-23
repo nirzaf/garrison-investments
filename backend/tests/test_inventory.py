@@ -1010,7 +1010,9 @@ async def test_quantity_surveyor_submits_material_request_for_independent_review
         assert await actions(director_headers) == {"resubmit", "reserve", "cancel"}
         assert await actions({"Authorization": f"Bearer {manager_token}"}) == set()
         processor_token = await login_for_token(client, processor, processor_password)
-        assert await actions({"Authorization": f"Bearer {processor_token}"}) == {"reserve"}
+        assert await actions({"Authorization": f"Bearer {processor_token}"}) == {
+            "reserve", "cancel"
+        }
         async with AsyncSessionLocal() as session:
             membership = await session.scalar(
                 select(ProjectMember).where(
@@ -1122,7 +1124,7 @@ async def test_request_project_lookup_and_write_share_active_role_and_membership
             first = await client.get(lookup, params={"search": prefix, "limit": 1}, headers=headers)
             eligible = (
                 {str(assigned.id), str(other.id)}
-                if role in company_creators | {"quantity_surveyor"}
+                if role in company_creators | {"quantity_surveyor", "administrative_executive"}
                 else {str(assigned.id)}
             )
             if role not in inventory_viewers:
@@ -1384,6 +1386,7 @@ async def test_registration_requires_evidence_and_confirms_one_receipt(reviewer_
     supervisor, supervisor_password = await create_user("senior_site_supervisor")
     director, director_password = await create_user("operations_director")
     surveyor, surveyor_password = await create_user("quantity_surveyor")
+    executive, executive_password = await create_user("administrative_executive")
     project = await create_project(pm, engineer)
     async with AsyncSessionLocal() as session:
         location = StorageLocation(
@@ -1472,13 +1475,28 @@ async def test_registration_requires_evidence_and_confirms_one_receipt(reviewer_
         assert scoped.status_code == 200, scoped.text
         assert [row["id"] for row in scoped.json()["items"]] == [created.json()["id"]]
         assert (await client.get(path, headers=denied, params=filters)).json()["items"] == []
+        # Inventory managers read submitted registrations without a project assignment.
+        manager = {
+            "Authorization": (
+                f"Bearer {await login_for_token(client, executive, executive_password)}"
+            )
+        }
+        managed = await client.get(path, headers=manager, params=filters)
+        assert [row["id"] for row in managed.json()["items"]] == [created.json()["id"]]
+        assert (await client.get(f"{first}/history", headers=manager)).status_code == 200
         from tests.test_blocking_io_offload import pdf_text
 
         registration_pdf = await client.get(f"{first}/pdf", headers=reviewer)
         assert registration_pdf.status_code == 200, registration_pdf.text
         assert "INVENTORY REGISTRATION" in pdf_text(registration_pdf.content)
         assert (await client.get(f"{first}/pdf", headers=denied)).status_code == 404
-        for headers, expected in ((owner, 403), (denied, 404), (operations, 403), (qs, 403)):
+        for headers, expected in (
+            (owner, 403),
+            (denied, 404),
+            (operations, 403),
+            (qs, 403),
+            (manager, 403),
+        ):
             forbidden = await client.post(
                 f"{first}/decision", json={**stage1, "decision": "approved"}, headers=headers
             )
@@ -2176,3 +2194,133 @@ async def test_material_request_register_filters_by_project_status_urgency_and_n
             "/api/v1/inventory/requests", params={"urgency": "someday"}, headers=headers
         )
         assert invalid.status_code == 422
+
+
+async def test_administrative_executive_manages_inventory_without_a_project_assignment() -> None:
+    await skip_if_database_unavailable()
+    director, director_password = await create_user("operations_director")
+    engineer, engineer_password = await create_user("mep_project_manager")
+    manager, manager_password = await create_user("group_project_manager")
+    executive, executive_password = await create_user("administrative_executive")
+    supervisor, supervisor_password = await create_user("site_supervisor")
+    project = await create_project(manager, engineer)
+    async with AsyncSessionLocal() as session:
+        session.add(ProjectMember(project_id=project.id, user_id=supervisor.id))
+        await session.commit()
+
+    async with create_test_client() as client:
+
+        async def sign_in(user: User, password: str) -> dict[str, str]:
+            return {"Authorization": f"Bearer {await login_for_token(client, user, password)}"}
+
+        store = await sign_in(executive, executive_password)
+        requester = await sign_in(supervisor, supervisor_password)
+        operations = await sign_in(director, director_password)
+        location = await client.post(
+            "/api/v1/inventory/locations",
+            json={
+                "project_id": str(project.id),
+                "name": "Executive stockroom",
+                "code": f"AE-{uuid4().hex[:8]}",
+                "location_type": "project_site",
+            },
+            headers=store,
+        )
+        assert location.status_code == 201, location.text
+        supplier = await client.post(
+            "/api/v1/suppliers",
+            json={
+                "name": f"Executive supplier {uuid4().hex[:8]}",
+                "category": "Civil",
+                "rating": "A",
+                "payment_terms": "30 days",
+                "contact_person": "Supplier Contact",
+                "phone": "+97455550666",
+                "email": f"supplier-{uuid4().hex}@example.com",
+                "address": "Industrial Area",
+                "tax_registration_number": f"TAX-{uuid4().hex[:8]}",
+                "tds_certificate_number": "TDS-001",
+                "tds_expiry_date": "2027-05-16",
+                "compliance_status": "compliant",
+            },
+            headers=store,
+        )
+        assert supplier.status_code == 201, supplier.text
+        item = await client.post(
+            "/api/v1/inventory/items",
+            json={
+                "name": "Executive test item",
+                "item_code": f"AE-{uuid4().hex[:8]}",
+                "category": "Civil",
+                "item_type": "consumable",
+                "unit": "Nos",
+                "minimum_stock": "1",
+                "reorder_level": "1",
+                "unit_cost": "2.50",
+                "supplier_id": supplier.json()["id"],
+            },
+            headers=store,
+        )
+        assert item.status_code == 201, item.text
+        assert item.json()["unit_cost"] is None
+        received = await client.post(
+            "/api/v1/inventory/movements",
+            json={
+                "item_id": item.json()["id"],
+                "movement_type": "receive",
+                "quantity": "10",
+                "to_location_id": location.json()["id"],
+            },
+            headers={**store, "Idempotency-Key": f"ae-{uuid4().hex}"},
+        )
+        assert received.status_code == 201, received.text
+
+        payload = {
+            "project_id": str(project.id),
+            "from_location_id": location.json()["id"],
+            "requirements": material_requirements(),
+            "lines": [{"item_id": item.json()["id"], "quantity": "4"}],
+        }
+        blocked = await client.post("/api/v1/inventory/requests", json=payload, headers=store)
+        assert blocked.status_code == 403
+        submitted = await client.post(
+            "/api/v1/inventory/requests", json=payload, headers=requester
+        )
+        assert submitted.status_code == 201, submitted.text
+        request = submitted.json()
+        path = f"/api/v1/inventory/requests/{request['id']}"
+
+        async def actions(headers: dict[str, str]) -> set[str]:
+            response = await client.get(
+                "/api/v1/inventory/requests", params={"request_id": request["id"]}, headers=headers
+            )
+            assert response.status_code == 200, response.text
+            return set(response.json()[0]["allowed_actions"])
+
+        assert await actions(store) == {"cancel"}
+        early = await client.post(f"{path}/reserve", headers=store)
+        assert early.status_code in {403, 409}, early.text
+        engineer_token = await login_for_token(client, engineer, engineer_password)
+        manager_token = await login_for_token(client, manager, manager_password)
+        approval = await material_inbox_item(client, engineer_token, request["id"])
+        self_approved = await client.post(
+            f"/api/v1/approvals/{approval['id']}/approve",
+            json={"expected_submission_revision": 1},
+            headers=store,
+        )
+        assert self_approved.status_code in {403, 404}
+        await approve_material_stage(client, engineer_token, request["id"], 1)
+        await approve_material_stage(client, manager_token, request["id"], 2)
+
+        assert await actions(store) == {"reserve", "cancel"}
+        history = await client.get(f"{path}/submissions", headers=store)
+        assert history.status_code == 200, history.text
+        reserved = await client.post(
+            f"{path}/reserve", headers={**store, "Idempotency-Key": f"ae-{uuid4().hex}"}
+        )
+        assert reserved.status_code == 200, reserved.text
+        # Replacing the remainder raises a new request, which this role cannot do.
+        assert "replace_remainder" in await actions(operations)
+        assert await actions(store) == {"issue", "cancel"}
+        cancelled = await client.post(f"{path}/cancel", headers=store)
+        assert cancelled.status_code == 200, cancelled.text

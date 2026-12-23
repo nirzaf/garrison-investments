@@ -784,8 +784,8 @@ A rejection uses `--decision rejected`. Confirm either write with
 `--apply --expect PLAN_SHA256`. Both commands read back the resulting
 receipt. Review approval records the correction for follow-up with Finance.
 
-HR Managers and inventory owners can inspect a case's custody history with
-`hr offboarding custody list --case-id ID`. Inventory owners first post any
+HR Managers and directors can inspect a case's custody history with
+`hr offboarding custody list --case-id ID`. The director acting as inventory owner first posts any
 stock return using the inventory workflow, with reference type
 `hr_offboarding_cases` and the HR case ID as the reference ID. Then run
 `hr offboarding custody record --case-id ID --event-id UUID --kind returned

@@ -215,6 +215,21 @@ describe('App route smoke tests', () => {
     const html = await renderApp({ route: '/admin/imports', permissions: ['users:manage'] });
 
     expect(html).toContain('Data Imports');
+    expect(html).toContain('value="users"');
+  });
+
+  it('offers only inventory files to inventory managers who cannot manage users', async () => {
+    const html = await renderApp({
+      route: '/admin/imports',
+      role: 'administrative_executive',
+      permissions: ['inventory:manage', 'suppliers:manage']
+    });
+
+    expect(html).toContain('value="materials"');
+    expect(html).toContain('value="opening_stock"');
+    for (const template of ['users', 'projects', 'suppliers', 'documents', 'boq']) {
+      expect(html).not.toContain(`value="${template}"`);
+    }
   });
 
   it('renders photos route for report viewers', async () => {

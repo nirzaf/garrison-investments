@@ -27,7 +27,6 @@ from app.services.audit_service import AuditService
 from app.utils.exceptions import AppException, NotFoundException, PermissionDeniedException
 from app.utils.permissions import (
     PERMISSION_HR_OFFBOARDING_MANAGE,
-    PERMISSION_INVENTORY_MANAGE,
     PERMISSION_USERS_MANAGE,
     ensure_permission,
     has_permission,
@@ -36,7 +35,8 @@ from app.utils.security import utc_now
 
 STORE_AREA: Final = "store_inventory"
 IT_AREA: Final = "it_admin"
-OWNER_PERMISSIONS = {STORE_AREA: PERMISSION_INVENTORY_MANAGE, IT_AREA: PERMISSION_USERS_MANAGE}
+# Directors sign off both areas. Managing stock alone does not open offboarding records.
+OWNER_PERMISSIONS = {STORE_AREA: PERMISSION_USERS_MANAGE, IT_AREA: PERMISSION_USERS_MANAGE}
 
 
 async def confirmed_access_revocation(session: AsyncSession, employee: HrEmployee) -> datetime:

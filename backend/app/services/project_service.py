@@ -38,6 +38,7 @@ from app.utils.exceptions import (
     PermissionDeniedException,
 )
 from app.utils.permissions import (
+    ALL_PROJECT_DOCUMENT_ROLES,
     COMPANY_RESOURCE_ROLES,
     PERMISSION_DOCUMENTS_VIEW,
     PERMISSION_FINANCIAL_VIEW,
@@ -151,12 +152,24 @@ class ProjectService:
         self, actor: User, *, search: str | None, limit: int, offset: int
     ) -> tuple[list[ProjectOption], int]:
         ensure_permission(actor, PERMISSION_DOCUMENTS_VIEW)
-        return await self._list_project_options(actor, search=search, limit=limit, offset=offset)
+        return await self._list_project_options(
+            actor,
+            search=search,
+            limit=limit,
+            offset=offset,
+            all_projects=actor.role in ALL_PROJECT_DOCUMENT_ROLES,
+        )
 
     async def _list_project_options(
-        self, actor: User, *, search: str | None, limit: int, offset: int
+        self,
+        actor: User,
+        *,
+        search: str | None,
+        limit: int,
+        offset: int,
+        all_projects: bool = False,
     ) -> tuple[list[ProjectOption], int]:
-        scope = await accessible_project_ids(self.session, actor)
+        scope = None if all_projects else await accessible_project_ids(self.session, actor)
         projects, total = await self.projects.list_projects(
             current_user_id=actor.id,
             unrestricted=scope is None,

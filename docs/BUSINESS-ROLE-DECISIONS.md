@@ -912,3 +912,20 @@ read and PDF download access. The feature uses dedicated quotation permissions,
 free-text client names, the configured business currency and no project
 association. These are feature implementation decisions alongside the
 historical role matrix. [Quotation Register](QUOTATIONS.md)
+
+## Administrative Executive access (23 December 2026)
+
+The portal owner approved two changes for everyone holding the Administrative
+Executive role.
+
+- **Inventory:** the role receives `inventory:manage`. It covers stock movements,
+  locations, assets, reading submitted registrations, request fulfilment and
+  cancellation, and imports of inventory items and opening stock.
+- **Documents:** the role can read operational documents on every project. This changes
+  the D04 proposal for this role only. Documents with no project, financial documents
+  and unreviewed documents stay hidden.
+
+The following stay with the directors because the owner did not ask for them: other
+import types, material request approval and delegation, offboarding custody sign-off,
+document uploads and cost visibility. The original source matrix is unchanged; the
+extra grant is recorded separately in the permission tests.

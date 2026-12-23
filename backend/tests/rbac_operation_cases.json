@@ -1801,30 +1801,30 @@
         "handler": "app.api.v1.imports.list_import_batches",
         "dependencies": [
           "HTTPBearer",
+          "dependency",
           "get_bearer_token",
           "get_current_user",
-          "get_db",
-          "permission_dependency"
+          "get_db"
         ]
       },
       "GET /api/v1/imports/batches/{batch_id}": {
         "handler": "app.api.v1.imports.get_batch_status",
         "dependencies": [
           "HTTPBearer",
+          "dependency",
           "get_bearer_token",
           "get_current_user",
-          "get_db",
-          "permission_dependency"
+          "get_db"
         ]
       },
       "GET /api/v1/imports/templates/{template_type}": {
         "handler": "app.api.v1.imports.download_template",
         "dependencies": [
           "HTTPBearer",
+          "dependency",
           "get_bearer_token",
           "get_current_user",
-          "get_db",
-          "permission_dependency"
+          "get_db"
         ]
       },
       "GET /api/v1/inventory/assets": {
@@ -3980,10 +3980,10 @@
         "handler": "app.api.v1.hr.post_offboarding_custody",
         "dependencies": [
           "HTTPBearer",
-          "dependency",
           "get_bearer_token",
           "get_current_user",
-          "get_db"
+          "get_db",
+          "permission_dependency"
         ]
       },
       "POST /api/v1/hr/offboarding/{case_id}/settlement": {
@@ -4526,30 +4526,30 @@
         "handler": "app.api.v1.imports.preview_import",
         "dependencies": [
           "HTTPBearer",
+          "dependency",
           "get_bearer_token",
           "get_current_user",
-          "get_db",
-          "permission_dependency"
+          "get_db"
         ]
       },
       "POST /api/v1/imports/{template_type}/run": {
         "handler": "app.api.v1.imports.run_import",
         "dependencies": [
           "HTTPBearer",
+          "dependency",
           "get_bearer_token",
           "get_current_user",
-          "get_db",
-          "permission_dependency"
+          "get_db"
         ]
       },
       "POST /api/v1/imports/{template_type}/run-async": {
         "handler": "app.api.v1.imports.run_import_async_endpoint",
         "dependencies": [
           "HTTPBearer",
+          "dependency",
           "get_bearer_token",
           "get_current_user",
-          "get_db",
-          "permission_dependency"
+          "get_db"
         ]
       },
       "POST /api/v1/inventory/assets": {

@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, File, Header, Query, UploadFile
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import func, select
 
-from app.api.dependencies import DbSession, require_permission
+from app.api.dependencies import DbSession, require_any_permission
 from app.models.import_batch import ImportBatch
 from app.models.user import User
 from app.schemas.imports import (
@@ -19,11 +19,18 @@ from app.schemas.imports import (
 from app.services.idempotency import validate_key
 from app.services.import_service import TEMPLATE_COLUMNS, ImportService, spool_upload_file
 from app.tasks.outbox import dispatch_import_outbox_for_batch
-from app.utils.permissions import COMPANY_RESOURCE_ROLES, PERMISSION_USERS_MANAGE
+from app.utils.permissions import (
+    COMPANY_RESOURCE_ROLES,
+    PERMISSION_INVENTORY_MANAGE,
+    PERMISSION_USERS_MANAGE,
+)
 
 router = APIRouter(prefix="/imports", tags=["Imports"])
 
-CanManageImports = Annotated[User, Depends(require_permission(PERMISSION_USERS_MANAGE))]
+# Each template also checks its own permission in ImportService.ensure_template_access.
+CanManageImports = Annotated[
+    User, Depends(require_any_permission(PERMISSION_USERS_MANAGE, PERMISSION_INVENTORY_MANAGE))
+]
 
 
 @router.get("/templates/{template_type}")

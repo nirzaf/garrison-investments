@@ -670,7 +670,7 @@ roster and evidence.
   Where the employee has a linked user, fulfill the deactivation through the
   account queue before closing the case. Closure verifies the director's
   recorded action and that the account is inactive. Open **Inventory custody
-  evidence** and give the inventory owner the case ID. The owner records receipts
+  evidence** and give the inventory owner, who must be a director, the case ID. The owner records receipts
   against posted stock returns, then attests that custody is cleared or explicitly
   waived. A flag or newly recorded return requires fresh sign-off. Use **Refresh
   custody evidence** to reload the receipts and clearance before closing. Legacy

@@ -135,7 +135,8 @@
   },
   "imports": {
     "any_permissions": [
-      "users:manage"
+      "users:manage",
+      "inventory:manage"
     ],
     "excluded_roles": []
   },

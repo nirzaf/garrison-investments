@@ -8,8 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models.user import User
 from app.services.auth_service import AuthService, RequestMeta
-from app.utils.exceptions import AppException
-from app.utils.permissions import ensure_permission
+from app.utils.exceptions import AppException, PermissionDeniedException
+from app.utils.permissions import ensure_permission, has_permission
 from app.utils.request import get_client_ip
 
 # Release the handler connection after serialization, before request auditing
@@ -58,3 +58,12 @@ def require_permission(permission: str) -> Callable[[User], User]:
         return current_user
 
     return permission_dependency
+
+
+def require_any_permission(*permissions: str) -> Callable[[User], User]:
+    def dependency(current_user: CurrentUser) -> User:
+        if any(has_permission(current_user, perm) for perm in permissions):
+            return current_user
+        raise PermissionDeniedException(permissions[0])
+
+    return dependency

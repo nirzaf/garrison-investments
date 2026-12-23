@@ -59,7 +59,11 @@ from app.services.approval_service import (
     frozen_material_stages,
 )
 from app.services.audit_service import AuditService
-from app.services.authorization import accessible_project_ids, ensure_project_access
+from app.services.authorization import (
+    accessible_project_ids,
+    ensure_project_access,
+    inventory_project_ids,
+)
 from app.services.document_service import DocumentService
 from app.services.idempotency import bind, resolve_or_reserve
 from app.services.notification_service import NotificationService
@@ -1213,6 +1217,8 @@ class InventoryService:
         self, request_id: UUID, payload: MaterialRequestReplacementRequest, actor: User
     ) -> MaterialRequest:
         ensure_permission(actor, PERMISSION_INVENTORY_MANAGE)
+        # A replacement is a new request, so the actor must be able to raise and correct one.
+        self._ensure_material_submitter(actor)
         original = await self._get_material_request(request_id, for_update=True, lock_lines=False)
         reason = payload.reason.strip()
         if not reason or original.project_id != payload.project_id:
@@ -1451,7 +1457,8 @@ class InventoryService:
         request = await self._get_material_request(request_id)
         if request.status == "draft" and request.requester_id != actor.id:
             raise NotFoundException("Material request")
-        await ensure_project_access(self.session, request.project_id, actor)
+        if not has_permission(actor, PERMISSION_INVENTORY_MANAGE):
+            await ensure_project_access(self.session, request.project_id, actor)
         submissions = await self.session.scalars(
             select(MaterialRequestSubmission)
             .where(MaterialRequestSubmission.request_id == request.id)
@@ -1617,8 +1624,11 @@ class InventoryService:
                     and not self._material_has_stock_activity(target)
                 ):
                     allowed.append("submit_correction")
-                if managing and row.status in MATERIAL_REPLACEMENT_STATES and (
-                    self._material_has_stock_activity(row)
+                if (
+                    managing
+                    and self._can_submit_material(actor)
+                    and row.status in MATERIAL_REPLACEMENT_STATES
+                    and self._material_has_stock_activity(row)
                     and any(line.quantity > line.issued_quantity for line in row.lines)
                 ):
                     allowed.append("replace_remainder")
@@ -1653,10 +1663,9 @@ class InventoryService:
                 error_code="REQUEST_CREATE_FORBIDDEN",
             )
         query = select(Project).where(Project.deleted_at.is_(None), Project.status == "active")
-        if actor.role not in COMPANY_RESOURCE_ROLES:
-            ids = await accessible_project_ids(self.session, actor)
-            if ids is not None:
-                query = query.where(Project.id.in_(ids))
+        ids = await self._inventory_project_scope(actor)
+        if ids is not None:
+            query = query.where(Project.id.in_(ids))
         return query
 
     async def list_request_projects(
@@ -1852,9 +1861,7 @@ class InventoryService:
         return context
 
     async def _inventory_project_scope(self, actor: User) -> list[UUID] | None:
-        if actor.role in COMPANY_RESOURCE_ROLES:
-            return None
-        return await accessible_project_ids(self.session, actor) or []
+        return await inventory_project_ids(self.session, actor)
 
     async def _list_page[T](
         self, query: Select[T], limit: int | None, offset: int

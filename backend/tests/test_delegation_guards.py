@@ -339,7 +339,7 @@ async def test_candidate_list_matches_the_delegation_guard(monkeypatch: pytest.M
     body = response.json()
     returned = {item["id"] for item in body["items"]}
     assert body["total"] >= len(body["items"])
-    # Only users with inventory:manage are selectable for material approvals.
+    # Only directors are selectable. Managing stock does not grant approval authority.
     assert str(member_pm.id) not in returned
     assert str(foreign_pm.id) not in returned
     # The acting approver, the submitter and ineligible roles are never offered.

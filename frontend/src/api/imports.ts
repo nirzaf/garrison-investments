@@ -17,6 +17,13 @@ export const importTemplates = [
   'opening_stock'
 ];
 
+/** Inventory managers who cannot manage users may import inventory files only. */
+export function importTemplatesFor(permissions: string[]) {
+  return permissions.includes('users:manage')
+    ? importTemplates
+    : importTemplates.filter((name) => ['materials', 'opening_stock'].includes(name));
+}
+
 const safeImportMessages = new Set([
   'Required column missing.',
   'Value is required.',

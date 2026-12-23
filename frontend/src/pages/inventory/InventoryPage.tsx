@@ -119,7 +119,9 @@ export function InventoryPage() {
   const canManageInventory = user?.permissions?.includes('inventory:manage') ?? false;
   const { data: businessPolicy } = useBusinessPolicy();
   const registerToday = businessDate(undefined, businessPolicy?.business_timezone);
-  const canCreateMaterialRequest = canManageInventory ||
+  // Administrative Executives manage stock and fulfil requests, but do not raise them.
+  const canCreateMaterialRequest =
+    (canManageInventory && user?.role !== 'administrative_executive') ||
     user?.role === 'quantity_surveyor' ||
     user?.role === 'site_supervisor' || user?.role === 'senior_site_supervisor';
   useEffect(() => setRequestSearchInput(requestSearchParam), [requestSearchParam]);

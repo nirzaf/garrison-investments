@@ -166,6 +166,7 @@
       "dashboard:company",
       "dashboard:scoped",
       "inventory:view",
+      "inventory:manage",
       "suppliers:manage",
       "documents:view"
     ],

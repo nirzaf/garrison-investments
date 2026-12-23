@@ -237,6 +237,7 @@ ROLE_PERMISSIONS: Final[dict[str, set[str]]] = {
         PERMISSION_DASHBOARD_COMPANY,
         PERMISSION_DASHBOARD_SCOPED,
         PERMISSION_INVENTORY_VIEW,
+        PERMISSION_INVENTORY_MANAGE,
         PERMISSION_SUPPLIERS_MANAGE,
         PERMISSION_DOCUMENTS_VIEW,
     },
@@ -249,6 +250,11 @@ ROLE_PERMISSIONS: Final[dict[str, set[str]]] = {
 COMPANY_RESOURCE_ROLES: Final[set[str]] = {
     ROLE_MANAGING_DIRECTOR,
     ROLE_OPERATIONS_DIRECTOR,
+}
+# Roles that read permitted project documents without an assignment. Company documents that
+# belong to no project stay with the directors.
+ALL_PROJECT_DOCUMENT_ROLES: Final[set[str]] = COMPANY_RESOURCE_ROLES | {
+    ROLE_ADMINISTRATIVE_EXECUTIVE,
 }
 COMPANY_DASHBOARD_ROLES: Final[set[str]] = {
     ROLE_MANAGING_DIRECTOR,

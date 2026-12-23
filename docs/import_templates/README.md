@@ -1,6 +1,6 @@
 # Import templates
 
-Use the [portal import screen](../../frontend/src/pages/admin/ImportPage.tsx) at `/admin/imports` to download templates, preview CSV or XLSX files, and submit a batch. The screen and [import API](../../backend/app/api/v1/imports.py) require `users:manage`.
+Use the [portal import screen](../../frontend/src/pages/admin/ImportPage.tsx) at `/admin/imports` to download templates, preview CSV or XLSX files, and submit a batch. The screen and [import API](../../backend/app/api/v1/imports.py) require `users:manage`. Accounts with `inventory:manage` alone can use the Materials and Opening stock templates only.
 
 The [import service](../../backend/app/services/import_service.py) also checks
 the template's own permission. Suppliers require `suppliers:manage`. Materials

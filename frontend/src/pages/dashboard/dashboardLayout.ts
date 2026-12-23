@@ -98,7 +98,8 @@ export function quickCreateActions(input: {
   if (!supervisor && permissions.includes('reports:submit') && destinations.reports === '/reports/daily') {
     actions.push({ id: 'daily-report', label: 'New daily report', to: destinations.reports });
   }
-  const canRequestMaterials = permissions.includes('inventory:manage') ||
+  const canRequestMaterials =
+    (permissions.includes('inventory:manage') && role !== 'administrative_executive') ||
     supervisor || role === 'quantity_surveyor';
   if (canRequestMaterials && destinations.materials) {
     actions.push({ id: 'material-request', label: 'New material request',

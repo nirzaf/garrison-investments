@@ -1,7 +1,9 @@
 """Shared project/entity authorization helpers.
 
 Only the two director roles have company-wide resource scope. Dashboard grants do
-not grant broad resource access. Other roles require active project membership.
+not grant broad resource access. Administrative Executives read permitted documents
+on every project, and inventory managers work across all inventory locations. Other
+roles require active project membership.
 Quantity Surveyors receive default scope on non-deleted projects unless that
 project has membership history for them; an active membership still grants scope.
 
@@ -26,11 +28,14 @@ from app.models.user import User
 from app.repositories.project_repository import ProjectRepository
 from app.utils.exceptions import AppException, NotFoundException
 from app.utils.permissions import (
+    ALL_PROJECT_DOCUMENT_ROLES,
     BUSINESS_ROLES,
     COMPANY_RESOURCE_ROLES,
+    PERMISSION_INVENTORY_MANAGE,
     PERMISSION_INVENTORY_VIEW,
     PERMISSION_REPORTS_SUBMIT,
     PERMISSION_REPORTS_VIEW,
+    ROLE_ADMINISTRATIVE_EXECUTIVE,
     ROLE_GROUP_PROJECT_MANAGER,
     ROLE_MEP_PROJECT_MANAGER,
     ROLE_QUANTITY_SURVEYOR,
@@ -43,6 +48,7 @@ INVENTORY_REGISTRATION_READER_ROLES = COMPANY_RESOURCE_ROLES | {
     ROLE_GROUP_PROJECT_MANAGER,
     ROLE_MEP_PROJECT_MANAGER,
     ROLE_QUANTITY_SURVEYOR,
+    ROLE_ADMINISTRATIVE_EXECUTIVE,
 }
 
 
@@ -90,10 +96,12 @@ async def _project_exists(session: AsyncSession, project_id: UUID) -> bool:
 async def document_scope_filter(session: AsyncSession, actor: User) -> ColumnElement[bool] | None:
     """Include company evidence or evidence attached to a current permitted project."""
     _ensure_supported_role(actor)
-    if actor.role in COMPANY_WIDE_ROLES:
+    if actor.role in ALL_PROJECT_DOCUMENT_ROLES:
         active_project = select(Project.id).where(
             Project.id == Document.project_id, Project.deleted_at.is_(None)
         ).exists()
+        if actor.role not in COMPANY_WIDE_ROLES:
+            return active_project
         return or_(Document.project_id.is_(None), active_project)
     project_ids = await accessible_project_ids(session, actor) or []
     return Document.project_id.in_(project_ids)
@@ -109,6 +117,10 @@ async def ensure_document_access(session: AsyncSession, document: Document, acto
         return
     if document.project_id is None:
         raise NotFoundException("Document")
+    if actor.role in ALL_PROJECT_DOCUMENT_ROLES:
+        if not await _project_exists(session, document.project_id):
+            raise NotFoundException("Document")
+        return
     project_ids = await accessible_project_ids(
         session, actor, project_ids={document.project_id}
     ) or []
@@ -218,10 +230,17 @@ def _ensure_supported_role(actor: User) -> None:
         )
 
 
+async def inventory_project_ids(session: AsyncSession, actor: User) -> list[UUID] | None:
+    """Return the actor's inventory projects, or None when they manage all inventory."""
+    if has_permission(actor, PERMISSION_INVENTORY_MANAGE):
+        return None
+    return await accessible_project_ids(session, actor)
+
+
 async def ensure_inventory_registration_access(
     session: AsyncSession, registration: InventoryRegistration, actor: User
 ) -> None:
-    scoped = await accessible_project_ids(session, actor)
+    scoped = await inventory_project_ids(session, actor)
     if scoped is not None and registration.project_id not in scoped:
         raise NotFoundException("Inventory registration")
     if scoped is None and not await _project_exists(session, registration.project_id):

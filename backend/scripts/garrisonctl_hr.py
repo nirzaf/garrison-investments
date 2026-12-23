@@ -136,7 +136,7 @@ PERM_ATTENDANCE_REVIEW = "hr:attendance:approve"
 PERM_DOCUMENTS = "hr:documents:manage"
 PERM_COMPLIANCE = "hr:compliance:manage"
 PERM_OFFBOARDING = "hr:offboarding:manage"
-PERM_INVENTORY = "inventory:manage"
+PERM_USERS = "users:manage"
 PERM_REPORTS = "hr:reports:view"
 PERM_CASES = "hr:cases:restricted"
 PERM_REQUESTS_PROCESS = "hr:requests:process"
@@ -839,8 +839,7 @@ def _offboarding_initiate(args: argparse.Namespace, ctx: Context) -> Result:
 
 
 def _list_offboarding_custody(args: argparse.Namespace, ctx: Context) -> Result:
-    owner = "users:manage" if args.area == "it_admin" else PERM_INVENTORY
-    _require_any_permission(ctx, PERM_OFFBOARDING, owner)
+    _require_any_permission(ctx, PERM_OFFBOARDING, PERM_USERS)
     return Result(
         ctx.request(
             "GET",
@@ -851,7 +850,7 @@ def _list_offboarding_custody(args: argparse.Namespace, ctx: Context) -> Result:
 
 
 def _record_offboarding_custody(args: argparse.Namespace, ctx: Context) -> Result:
-    require_preview_permission(ctx, "users:manage" if args.area == "it_admin" else PERM_INVENTORY)
+    require_preview_permission(ctx, PERM_USERS)
     try:
         payload = OffboardingCustodyRequest(
             event_id=args.event_id,

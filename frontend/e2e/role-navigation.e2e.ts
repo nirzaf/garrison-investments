@@ -188,12 +188,12 @@ const cases: RoleCase[] = [
   {
     role: 'administrative_executive',
     label: 'Administrative Executive',
-    links: ['Materials', 'Suppliers', 'Analytics', 'Documents', 'Launch readiness', 'Users'],
+    links: ['Materials', 'Suppliers', 'Analytics', 'Documents', 'Launch readiness', 'Imports', 'Users'],
     inbox: false,
     feature: 'Materials',
     heading: 'Inventory And Stores',
     action: 'Add item',
-    canAct: false,
+    canAct: true,
     denied: { route: '/finance', api: '/api/v1/finance/invoices' }
   }
 ];

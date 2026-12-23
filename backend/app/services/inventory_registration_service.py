@@ -31,6 +31,7 @@ from app.services.authorization import (
     accessible_project_ids,
     ensure_inventory_registration_access,
     ensure_project_access,
+    inventory_project_ids,
 )
 from app.services.inventory_service import InventoryService
 from app.services.notification_service import NotificationService
@@ -200,7 +201,7 @@ class InventoryRegistrationService:
             query = query.where(InventoryRegistration.status != "draft")
         else:
             raise PermissionDeniedException("read inventory registrations")
-        scoped = await accessible_project_ids(self.session, actor)
+        scoped = await inventory_project_ids(self.session, actor)
         if scoped is not None:
             query = query.where(InventoryRegistration.project_id.in_(scoped))
         if registration_id is not None:

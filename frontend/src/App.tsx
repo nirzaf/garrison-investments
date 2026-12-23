@@ -198,7 +198,7 @@ export function App() {
         <Route
           path="/admin/imports"
           element={
-            <RequirePermission permission="users:manage">
+            <RequirePermission permission={['users:manage', 'inventory:manage']}>
               <ImportPage />
             </RequirePermission>
           }

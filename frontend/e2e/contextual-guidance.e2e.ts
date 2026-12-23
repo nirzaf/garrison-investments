@@ -560,6 +560,16 @@ test('HR hub guides follow the open tab and match the manager’s permissions', 
   test.setTimeout(120_000);
   await signIn(page, seed('hr_manager'));
   await page.goto('/hr');
+  const openTab = async (tab: string) => {
+    const before = page.url();
+    const button = page.getByRole('button', { name: tab, exact: true });
+    await button.click();
+    // A guide belongs to one address, so wait for this tab's own address before opening it.
+    await expect(page).not.toHaveURL(before);
+    await expect(page).toHaveURL(/[?&]tab=/);
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await page.waitForLoadState('networkidle');
+  };
   for (const [tab, workspace, panels] of [
     ['Overview', /workforce and attendance summaries/, []],
     ['Directory & Org', /then create the employee/, []],
@@ -572,15 +582,12 @@ test('HR hub guides follow the open tab and match the manager’s permissions', 
     ['Performance', /Open a review cycle/, ['Review setup']],
     ['Policies & Requests', /letters, company policies/, ['HR letters', 'HR policies', 'Service requests', 'Offboarding']]
   ] as const) {
-    await page.getByRole('button', { name: tab, exact: true }).click();
-    // A guide belongs to one address, so wait for the tab change to finish first.
-    await expect(page).toHaveURL(/[?&]tab=/);
-    await expect(page.getByRole('button', { name: tab, exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await openTab(tab);
     expect(await readGuide(page, 'HR workspace')).toMatch(workspace);
     for (const panel of panels) await readGuide(page, panel);
   }
   // Completing an access request belongs to a director.
-  await page.getByRole('button', { name: 'Access & Workbook', exact: true }).click();
+  await openTab('Access & Workbook');
   expect(await readGuide(page, 'Portal access requests')).not.toMatch(/Fulfill access request/);
 });
 

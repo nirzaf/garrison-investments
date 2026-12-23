@@ -62,6 +62,9 @@ describe('dashboard layout', () => {
       role: 'group_project_manager', permissions: ['reports:submit', 'inventory:manage', 'projects:manage'],
       destinations
     }).map((action) => action.label)).toEqual(['New daily report', 'New material request', 'New project']);
+    expect(quickCreateActions({
+      role: 'administrative_executive', permissions: ['inventory:manage'], destinations
+    }).map((action) => action.label)).not.toContain('New material request');
     expect(quickCreateActions({ role: 'hr_manager', permissions: [], destinations: {} })).toEqual([]);
   });
 
