@@ -30,7 +30,7 @@ test('a managing director creates a user, changes their role, and sees the audit
   await expect(page.getByRole('combobox', { name: 'Filter by role' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Account status' })).toBeVisible();
   const create = page.getByRole('form', { name: 'Create user' });
-  await expect(create.getByLabel('Temporary password')).toHaveValue('');
+  await expect(create.getByPlaceholder('Temporary password')).toHaveValue('');
   await expect(create.getByLabel('Full name')).toHaveCSS('font-size', '16px');
   await page.getByRole('region', { name: 'User accounts' }).focus();
   await expect(page.getByRole('region', { name: 'User accounts' })).toBeFocused();

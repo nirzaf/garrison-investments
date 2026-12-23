@@ -14,6 +14,9 @@ import {
 } from '../../api/photos';
 import { EmptyState } from '../../components/shared/EmptyState';
 import { useAuth } from '../../context/useAuth';
+import { PageGuide } from '../../components/help/PageGuide';
+import { recordGuides, recordHelp } from '../../guidance/content/records';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
 
 const pageSize = 25;
 
@@ -124,7 +127,10 @@ export function PhotosPage() {
       {preview && visiblePhotos.some((photo) => photo.id === preview) && (
         <PhotoPreview key={preview} id={preview} onClose={() => setPreview(null)} />
       )}
-      <h1 className="text-2xl font-semibold text-theme-text-primary">Photos and attachments</h1>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h1 className="text-2xl font-semibold text-theme-text-primary">Photos and attachments</h1>
+        <PageGuide guide={recordGuides.photos} steps={['find', user?.permissions?.includes('reports:submit') && 'upload', visiblePhotos.some((photo) => photo.can_delete) && 'remove', canReviewClassification && visiblePhotos.some((photo) => photo.classification === 'unclassified') && 'classify']} />
+      </div>
       <p className="text-sm text-theme-text-secondary">
         Report and site update files have a 10 MiB limit. Each draft can hold up to five photos.
         JPEG and PNG photos have generated previews. HEIC originals are available for download.
@@ -258,13 +264,16 @@ export function PhotosPage() {
         <Dialog open title={`Review ${classificationTarget.original_name ?? 'evidence'}`} busy={classificationPending} onClose={() => setClassificationTarget(null)}>
           <form className="w-full max-w-lg space-y-4 rounded-lg bg-theme-card p-5" onSubmit={reviewClassification}>
             <p className="text-sm text-theme-text-secondary">The original, metadata and previews remain restricted until classification is reviewed.</p>
-            <label className="block space-y-1 text-sm">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
+              <label className="block space-y-1 text-sm">
               <span>Classification</span>
               <select className="form-field w-full" disabled={classificationPending} onChange={(event) => setClassification(event.target.value as 'operational' | 'financial')} value={classification}>
                 <option value="operational">Operational evidence</option>
                 {canViewFinancial ? <option value="financial">Financial evidence</option> : null}
               </select>
             </label>
+              <HelpTooltip topic={recordHelp.classification} />
+            </div>
             <label className="block space-y-1 text-sm">
               <span>Review reason</span>
               <textarea className="form-field min-h-24 w-full" disabled={classificationPending} maxLength={500} minLength={3} onChange={(event) => setClassificationReason(event.target.value)} required value={classificationReason} />

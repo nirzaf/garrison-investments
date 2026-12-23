@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
+import { seedOwner, setupOperator, supportOrigin } from './fixtures/supportOperator';
+
 type Account = { email: string; password: string; projectId: string };
 const backend = fileURLToPath(new URL('../../backend/', import.meta.url));
 
@@ -493,4 +495,220 @@ test('supervisor reporting, finance and quotations guide only their authorized r
   } finally {
     await director.close();
   }
+});
+
+const guideName = /^Guide: /;
+const panelName = 'What to do next';
+
+/** Opens a guide, checks it is readable on this screen, and closes it with Escape. */
+async function readGuide(page: Page, name: string) {
+  const trigger = page.getByRole('button', { name: `Guide: ${name}`, exact: true });
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  const panel = page.getByRole('region', { name: panelName });
+  await expect(panel).toBeVisible();
+  const text = await panel.innerText();
+  const fits = await panel.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    return box.left >= 0 && box.right <= document.documentElement.clientWidth;
+  });
+  expect(fits, `${name} guide stays inside the screen`).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(trigger).toBeFocused();
+  return text;
+}
+
+test('every director page offers one closed guide that explains the page', async ({ page }) => {
+  test.setTimeout(120_000);
+  await signIn(page, seed());
+  for (const [path, label] of [
+    ['/dashboard', 'Dashboard'],
+    ['/projects', 'Projects'],
+    ['/reports/daily', 'Daily reports'],
+    ['/reports/supervisor-update', 'Supervisor update review'],
+    ['/materials', 'Inventory and stores'],
+    ['/suppliers', 'Suppliers'],
+    ['/finance', 'Finance'],
+    ['/analytics', 'Analytics and exports'],
+    ['/documents', 'Document library'],
+    ['/quotations', 'Quotations'],
+    ['/photos', 'Photos and attachments'],
+    ['/approvals', 'Approvals'],
+    ['/hr/site-attendance', 'Site attendance'],
+    ['/admin/users', 'Users'],
+    ['/roles', 'Roles and permissions'],
+    ['/profile', 'My profile'],
+    ['/change-password', 'Change password'],
+    ['/notifications', 'Notifications'],
+    ['/delivery', 'Launch readiness']
+  ] as const) {
+    await page.goto(path);
+    await expect(
+      page.getByRole('button', { name: `Guide: ${label}`, exact: true }),
+      `${path} has a guide`
+    ).toBeVisible();
+    // Nothing opens, floats or takes focus until the person asks.
+    await expect(page.getByRole('region', { name: panelName })).toHaveCount(0);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    expect(await readGuide(page, label)).toMatch(/\S+ \S+ \S+/);
+  }
+});
+
+test('HR hub guides follow the open tab and match the manager’s permissions', async ({ page }) => {
+  test.setTimeout(120_000);
+  await signIn(page, seed('hr_manager'));
+  await page.goto('/hr');
+  for (const [tab, workspace, panels] of [
+    ['Overview', /workforce and attendance summaries/, []],
+    ['Directory & Org', /then create the employee/, []],
+    ['Access & Workbook', /request, review or fulfill/, ['Portal access requests', 'Workbook reconciliation']],
+    ['Recruitment', /Start with a requisition/, ['Recruitment']],
+    ['Docs & Compliance', /documents about to expire/, []],
+    ['Attendance', /Publish a work calendar first/, ['Attendance and time', 'Workforce roster']],
+    ['Leave', /Set up leave types and policies first/, ['Leave requests']],
+    ['Training', /set who must take them/, ['Training']],
+    ['Performance', /Open a review cycle/, ['Review setup']],
+    ['Policies & Requests', /letters, company policies/, ['HR letters', 'HR policies', 'Service requests', 'Offboarding']]
+  ] as const) {
+    await page.getByRole('button', { name: tab, exact: true }).click();
+    // A guide belongs to one address, so wait for the tab change to finish first.
+    await expect(page).toHaveURL(/[?&]tab=/);
+    await expect(page.getByRole('button', { name: tab, exact: true })).toHaveAttribute('aria-pressed', 'true');
+    expect(await readGuide(page, 'HR workspace')).toMatch(workspace);
+    for (const panel of panels) await readGuide(page, panel);
+  }
+  // Completing an access request belongs to a director.
+  await page.getByRole('button', { name: 'Access & Workbook', exact: true }).click();
+  expect(await readGuide(page, 'Portal access requests')).not.toMatch(/Fulfill access request/);
+});
+
+test('site attendance explains marking to supervisors and review to HR', async ({
+  page,
+  browser,
+  baseURL
+}) => {
+  await signIn(page, seed('site_supervisor'));
+  await page.goto('/hr/site-attendance');
+  const supervisor = await readGuide(page, 'Site attendance');
+  expect(supervisor).toContain('mark the workers you checked');
+  expect(supervisor).not.toMatch(/then decide|Add worker to roster/);
+  await page.getByRole('checkbox', { name: /Record historical attendance/ }).check();
+  const historical = await readGuide(page, 'Site attendance');
+  expect(historical).toContain('only for past dates');
+  expect(historical).not.toContain('mark the workers you checked');
+
+  const hr = await browser.newPage({ baseURL });
+  try {
+    await signIn(hr, seed('hr_manager'));
+    await hr.goto('/hr/site-attendance');
+    const review = await readGuide(hr, 'Site attendance');
+    expect(review).toContain('Add worker to roster');
+    expect(review).not.toContain('mark the workers you checked');
+  } finally {
+    await hr.close();
+  }
+});
+
+test('people without a permission are not told about its actions', async ({ page }) => {
+  await signIn(page, seed('site_supervisor'));
+  await page.goto('/admin/users');
+  expect(await readGuide(page, 'Users')).not.toMatch(/Create user|Deactivate|Reset password/);
+  await page.goto('/documents');
+  expect(await readGuide(page, 'Document library')).not.toMatch(/Upload|approve/i);
+  await page.goto('/materials');
+  await expect(page.getByRole('button', { name: 'Guide: Inventory and stores' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Guide: Receive and move stock' })).toHaveCount(0);
+  await page.goto('/hr');
+  await expect(page.getByRole('button', { name: guideName })).toHaveCount(0);
+});
+
+test('guides keep reading help and drop server actions while offline', async ({ page, context }) => {
+  await signIn(page, seed());
+  await page.goto('/suppliers');
+  expect(await readGuide(page, 'Suppliers')).toContain('New supplier');
+  await context.setOffline(true);
+  await expect(page.getByText(/^Offline — /)).toBeVisible();
+  const offline = await readGuide(page, 'Suppliers');
+  expect(offline).toContain('Search by name');
+  expect(offline).not.toContain('New supplier');
+  expect(offline).toContain('Connect to check which server actions are available');
+  await context.setOffline(false);
+});
+
+test.describe('guides on a small touch screen', () => {
+  test.use({ viewport: { width: 320, height: 700 }, hasTouch: true });
+
+  test('open with a tap, wrap inside the page and keep a full-size target', async ({ page }) => {
+    await signIn(page, seed('hr_manager'));
+    for (const [path, label] of [
+      ['/hr', 'HR workspace'],
+      ['/hr/site-attendance', 'Site attendance'],
+      ['/admin/users', 'Users'],
+      ['/notifications', 'Notifications']
+    ] as const) {
+      await page.goto(path);
+      const trigger = page.getByRole('button', { name: `Guide: ${label}`, exact: true });
+      await trigger.tap();
+      const panel = page.getByRole('region', { name: panelName });
+      await expect(panel).toBeVisible();
+      expect((await trigger.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBe(320);
+      await panel.getByRole('button', { name: 'Close guide' }).tap();
+      await expect(panel).toBeHidden();
+    }
+  });
+});
+
+test('technical portal guides match the operator’s capabilities', async ({ page }) => {
+  test.setTimeout(90_000);
+  const operator = seedOwner([
+    'company.directory.read',
+    'cases.manage',
+    'jobs.read',
+    'backups.read',
+    'config.read'
+  ]);
+  await setupOperator(page, operator);
+  const requests: string[] = [];
+  await page.goto(supportOrigin);
+  await page.getByLabel('Operator reference').fill(operator.operator);
+  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await expect(page.getByText('Technical session active')).toBeVisible();
+  const nav = page.getByRole('navigation', { name: 'Company control centre navigation' });
+  const open = (name: string) => nav.getByRole('button', { name, exact: true }).click();
+
+  expect(await readGuide(page, 'Overview')).toContain('Unavailable');
+  await open('People & Access');
+  const people = await readGuide(page, 'People & Access');
+  expect(people).toContain('Open User 360');
+  expect(people).not.toMatch(/Create or invite|lifecycle/);
+  await open('Projects & Operations');
+  const operations = await readGuide(page, 'Projects & Operations');
+  expect(operations).toContain('failed or stale work');
+  expect(operations).not.toMatch(/re-queue|data inspector/);
+  await open('Support & Audit');
+  const support = await readGuide(page, 'Support & Audit');
+  expect(support).toContain('Create or open a case first');
+  expect(support).not.toMatch(/case audit|request evidence|approving an action/);
+  await readGuide(page, 'Support cases');
+  await open('Recovery');
+  expect(await readGuide(page, 'Recovery')).not.toMatch(/Back up now|restore point/);
+  await open('Settings');
+  const settings = await readGuide(page, 'Settings');
+  expect(settings).toContain('stay locked');
+  expect(settings).not.toContain('Edit setting');
+
+  page.on('request', (request) => requests.push(request.url()));
+  await open('Owner Security');
+  await readGuide(page, 'Owner Security');
+  const custody = page.getByRole('button', { name: 'About Custody mode' });
+  if (await custody.count()) {
+    await custody.focus();
+    await checkTopLayer(page.getByRole('tooltip'));
+    await page.keyboard.press('Escape');
+  }
+  // The technical portal never loads business guidance or business sessions.
+  expect(requests.filter((url) => /BusinessPortal|\/api\/v1\/(?!support)/.test(url))).toEqual([]);
 });

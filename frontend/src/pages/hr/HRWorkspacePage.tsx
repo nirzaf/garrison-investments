@@ -53,6 +53,8 @@ import { useDebouncedSearch } from '../../useDebouncedSearch';
 import { useAuth } from '../../context/useAuth';
 
 import { useHRWorkspaceData, tabResources, type HrTab, type CoreResource } from './useHRWorkspaceData';
+import { hrGuides, hrHelp } from '../../guidance/content/hr';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
 
 const HROffboarding = lazyWithRetry(() =>
   import('./HROffboarding').then(({ HROffboarding }) => ({ default: HROffboarding }))
@@ -560,9 +562,21 @@ export function HRWorkspacePage() {
           >
             Refresh
           </button>
-          {tab && <PageGuide view="hrWorkspace" steps={['tabs',
+          {tab && <PageGuide guide={hrGuides.workspace} steps={['tabs',
+            tab === 'overview' && 'overview',
             tab === 'directory' && !coreErrors.employees && 'directory',
-            tab === 'overview' && 'overview']} />}
+            tab === 'directory' && hasPerm('hr:employees:manage') && 'createEmployee',
+            tab === 'directory' && hasPerm('hr:employees:sensitive') && 'dataQuality',
+            tab === 'access' && (hasPerm('hr:employees:manage') || hasPerm('users:manage')) && 'access',
+            tab === 'recruitment' && 'recruitment',
+            tab === 'documents' && 'documents',
+            tab === 'attendance' && hasPerm('hr:attendance:approve') && 'attendance',
+            tab === 'leave' && hasPerm('hr:policy:manage') && 'leave',
+            tab === 'training' && 'training',
+            tab === 'performance' && 'performance',
+            tab === 'payroll' && hasPerm('hr:payroll:prepare') && 'payroll',
+            tab === 'operations' && hasPerm('hr:policy:manage') && hasPerm('hr:requests:process') &&
+              hasPerm('hr:offboarding:manage') && 'operations']} />}
         </div>
       </div>
 
@@ -1075,10 +1089,13 @@ export function HRWorkspacePage() {
                   )}
                   {hasPerm('hr:policy:manage') && selectedEmp.manager_employee_id && (
                     <div className="space-y-2">
-                      <p className="text-sm text-theme-text-muted">
-                        Line-manager review for future requests:{' '}
-                        {selectedEmp.line_manager_reviewer_id ? 'authorized' : 'not authorized'}
-                      </p>
+                      <div className="flex items-center gap-1">
+                        <p className="text-sm text-theme-text-muted">
+                          Line-manager review for future requests:{' '}
+                          {selectedEmp.line_manager_reviewer_id ? 'authorized' : 'not authorized'}
+                        </p>
+                        <HelpTooltip topic={hrHelp.managerReview} />
+                      </div>
                       <button
                         className="rounded border border-theme-border px-2.5 py-1 text-xs font-semibold"
                         disabled={pending}
@@ -1146,9 +1163,12 @@ export function HRWorkspacePage() {
                       className="border-t border-theme-border pt-3 space-y-2"
                       onSubmit={(e) => void handleSavePrivateVault(e)}
                     >
-                      <p className="text-xs font-semibold uppercase text-theme-text-muted">
+                      <div className="flex items-center gap-1">
+                        <p className="text-xs font-semibold uppercase text-theme-text-muted">
                         Encrypted Private Vault
                       </p>
+                        <HelpTooltip topic={hrHelp.privateVault} />
+                      </div>
                       <label className="block">
                         Verified date of birth
                         <input
@@ -1216,7 +1236,10 @@ export function HRWorkspacePage() {
       {tab === 'access' && (
         <div className="grid gap-6 lg:grid-cols-2">
           <div className="rounded-lg border border-theme-border bg-theme-card p-5 space-y-4">
-            <h3 className="text-base font-semibold">3-Party Portal Access Requests</h3>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <h3 className="text-base font-semibold">3-Party Portal Access Requests</h3>
+              <PageGuide guide={hrGuides.accessRequests} steps={[hasPerm('hr:employees:manage') && 'request', hasPerm('hr:employees:sensitive') && accessRequests.some((row) => row.status === 'submitted' && row.requested_by_id !== user?.id) && 'review', hasPerm('users:manage') && 'fulfill']} />
+            </div>
             <HRAccessForms
               employees={employees}
               selectedEmployee={selectedEmp}
@@ -1242,7 +1265,10 @@ export function HRWorkspacePage() {
 
       {tab === 'recruitment' && (
         <div className="rounded-lg border border-theme-border bg-theme-card p-5 space-y-4">
-          <h3 className="text-base font-semibold">Requisitions ({requisitions.length})</h3>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h3 className="text-base font-semibold">Requisitions ({requisitions.length})</h3>
+            <PageGuide guide={hrGuides.recruitment} steps={['requisition', requisitions.length > 0 && 'candidate', requisitions.length > 0 && 'interview', requisitions.length > 0 && 'offer']} />
+          </div>
           <form
             className="flex flex-wrap items-end gap-2"
             onSubmit={(e) => {
@@ -1278,7 +1304,8 @@ export function HRWorkspacePage() {
               required
               value={reqTitle}
             />
-            <label className="flex items-center gap-1.5 text-sm">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
+              <label className="flex items-center gap-1.5 text-sm">
               Requested headcount
               <input
                 className="w-20 rounded border border-theme-border bg-theme-input px-2.5 py-1.5 text-sm"
@@ -1289,6 +1316,8 @@ export function HRWorkspacePage() {
                 value={reqHeadcount}
               />
             </label>
+              <HelpTooltip topic={hrHelp.headcount} />
+            </div>
             <button className="rounded bg-brand-600 px-3 py-1.5 text-sm text-white" type="submit">
               Create requisition
             </button>
@@ -1610,6 +1639,7 @@ export function HRWorkspacePage() {
             )}
             {hasPerm('hr:leave:approve') && (
               <>
+                <PageGuide guide={hrGuides.leaveBalances} steps={['preview', 'baseline', 'accrual', 'rollover']} />
                 <HRLeaveBaseline employees={employees} leaveTypes={leaveTypes} />
                 <HRLeaveAccrual employees={employees} leaveTypes={leaveTypes} />
                 <HRLeaveRollover employees={employees} leaveTypes={leaveTypes} />
@@ -1622,6 +1652,7 @@ export function HRWorkspacePage() {
             {hasPerm('hr:policy:manage') && leaveTypes.length > 0 && (
               <details className="border-t border-theme-border pt-3 text-sm">
                 <summary>Record opening leave balance</summary>
+                <HelpTooltip topic={hrHelp.openingBalance} />
                 <form
                   className="mt-4 grid gap-2"
                   onSubmit={(event) => {
@@ -1723,10 +1754,13 @@ export function HRWorkspacePage() {
           />
 
           <div className="rounded-lg border border-theme-border bg-theme-card p-5 space-y-3">
-            <h3 className="text-base font-semibold">
-              Service Requests{requestQueue.data && ` (${requestQueue.data.total})`}
-              {' · '}Offboarding ({offboarding.length})
-            </h3>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <h3 className="text-base font-semibold">
+                Service Requests{requestQueue.data && ` (${requestQueue.data.total})`}
+                {' · '}Offboarding ({offboarding.length})
+              </h3>
+              <PageGuide guide={hrGuides.serviceRequests} steps={[canLoadServiceRequests && 'assign', canLoadServiceRequests && 'respond']} />
+            </div>
             {canLoadServiceRequests && (
               <>
                 <label className="block">

@@ -18,6 +18,8 @@ import { ErrorBoundary } from '../../components/shared/ErrorBoundary';
 import { useAuth } from '../../context/useAuth';
 import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
+import { PageGuide } from '../../components/help/PageGuide';
+import { recordGuides } from '../../guidance/content/records';
 
 const ProjectProgressChart = lazy(() =>
   import('./AnalyticsCharts').then(({ ProjectProgressChart }) => ({ default: ProjectProgressChart }))
@@ -164,7 +166,10 @@ function AnalyticsContent({ identity }: { identity: string }) {
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div>
           <p className="text-sm font-medium text-brand-600">Management</p>
-          <h1 className="text-2xl font-semibold text-theme-text-primary">Analytics And Exports</h1>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h1 className="text-2xl font-semibold text-theme-text-primary">Analytics And Exports</h1>
+            <PageGuide guide={recordGuides.analytics} steps={['filter', 'dates', 'export']} />
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           {exportOptions.filter(([path]) => path !== 'material-usage' || canViewInventory).map(([path, label]) => (

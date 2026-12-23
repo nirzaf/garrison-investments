@@ -27,6 +27,9 @@ import {
   WEEKDAYS,
   type CalendarRules
 } from './hrCalendarRules';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrGuides, hrHelp } from '../../guidance/content/hr';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
 
 function readRules(form: HTMLFormElement): CalendarRules {
   const fields = new FormData(form);
@@ -200,6 +203,7 @@ export function HRWorkCalendar({
       <summary className="cursor-pointer font-semibold">
         Work calendars, holidays and shifts
       </summary>
+      <PageGuide guide={hrGuides.schedules} steps={['calendar', canReview && 'replace', canReview && 'shift', canReview && 'changeShift']} />
       {schedule.isLoading && <p role="status">Loading schedules…</p>}
       {schedule.isError && (
         <p role="alert">{formatApiError(schedule.error, 'Could not load schedules.')}</p>
@@ -313,7 +317,8 @@ export function HRWorkCalendar({
               <input name="default" type="checkbox" defaultChecked={editing?.is_default ?? false} />{' '}
               Company default
             </label>
-            <label>
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
+              <label>
               <input
                 name="rest_day_attendance"
                 type="checkbox"
@@ -321,6 +326,8 @@ export function HRWorkCalendar({
               />{' '}
               Require attendance on rest days and holidays
             </label>
+              <HelpTooltip topic={hrHelp.restDays} />
+            </div>
             <fieldset className="flex flex-wrap gap-2">
               <legend>Workdays</legend>
               {WEEKDAYS.map((day) => (

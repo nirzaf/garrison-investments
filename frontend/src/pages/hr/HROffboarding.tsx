@@ -13,6 +13,8 @@ import { hrButtonClass, hrInputClass } from './HRAccessForms';
 import { HREmployeePicker } from './HREmployeePicker';
 import { HROffboardingCustody } from './HROffboardingCustody';
 import { HRSeparationSettlement } from './HRSeparationSettlement';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrGuides } from '../../guidance/content/hr';
 
 type Separation = components['schemas']['OffboardingInitiateRequest']['separation_type'];
 
@@ -43,7 +45,10 @@ export function HROffboarding({
 
   return (
     <section className="space-y-3 border-t border-theme-border pt-3">
-      <h4 className="font-semibold">Offboarding</h4>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h4 className="font-semibold">Offboarding</h4>
+        <PageGuide guide={hrGuides.offboarding} steps={['start', cases.length > 0 && 'clear', cases.length > 0 && 'complete']} />
+      </div>
       {error && (
         <p role="alert" className="text-red-700">
           {error}

@@ -14,6 +14,7 @@ import { projectActionClass } from './ProjectFields';
 import { ProjectOverview } from './ProjectOverview';
 import { ProjectTeam } from './ProjectTeam';
 import { ProjectTimeline } from './ProjectTimeline';
+import { projectGuides } from '../../guidance/content/projects';
 
 const views = [
   ['overview', 'Overview'],
@@ -67,7 +68,7 @@ export function ProjectDetailPanel({
           <button className={projectActionClass} type="button" onClick={onClose}>
             Close details
           </button>
-          {project && <PageGuide view="projectDetails" freshAt={detail.dataUpdatedAt} stage={project.status.replace(/_/g, ' ')}
+          {project && <PageGuide guide={projectGuides.projectDetails} freshAt={detail.dataUpdatedAt} stage={project.status.replace(/_/g, ' ')}
             steps={[
               tab === 'overview' && 'overview', tab === 'overview' && detail.isSuccess && canEdit && 'edit',
               tab === 'boq' && 'boq', tab === 'boq' && detail.isSuccess && actions.includes('add_boq_item') && 'addBoq',

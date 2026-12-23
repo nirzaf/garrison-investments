@@ -170,10 +170,10 @@ print(json.dumps({
     .toHaveCSS('min-height', '44px');
   await page.setViewportSize(desktop);
   await page.getByLabel('Case reference').fill(fixture.case);
-  await page.getByLabel('Request ID').fill('00000000000000000000000000000000');
+  await page.getByRole('textbox', { name: 'Request ID' }).fill('00000000000000000000000000000000');
   await page.getByRole('button', { name: 'Search request evidence' }).click();
   await expect(page.getByRole('alert')).toContainText('unavailable to your operator account');
-  await page.getByLabel('Request ID').fill(fixture.request);
+  await page.getByRole('textbox', { name: 'Request ID' }).fill(fixture.request);
   await page.getByRole('button', { name: 'Search request evidence' }).click();
   await expect(page.getByRole('region', { name: 'Request evidence' }))
     .toContainText('request · GET · 200');
@@ -609,7 +609,7 @@ print(json.dumps(asyncio.run(seed())))
     const navigationAction = (await masked.getByLabel('New account action reference').innerText()).trim();
     await accountDecision(requestPage, 'review', navigationAction, 'Inspect portal navigation');
     await accountDecision(targetPage, 'execute', navigationAction, 'Inspect portal navigation');
-    await view.getByLabel('View type').selectOption('navigation');
+    await view.getByRole('combobox', { name: 'View type' }).selectOption('navigation');
     await view.getByLabel('Approved support view reference').fill(navigationAction);
     await view.getByRole('button', { name: 'Load support view' }).click();
     const menu = view.getByRole('list', { name: 'Portal menu visibility' });
@@ -691,7 +691,7 @@ print(asyncio.run(seed()))
     const requestView = (await masked.getByLabel('New account action reference').innerText()).trim();
     await accountDecision(requestPage, 'review', requestView, 'Summarize a linked request');
     await accountDecision(targetPage, 'execute', requestView, 'Summarize a linked request');
-    await view.getByLabel('View type').selectOption('request-summary');
+    await view.getByRole('combobox', { name: 'View type' }).selectOption('request-summary');
     await view.getByLabel('Approved support view reference').fill(requestView);
     await view.getByRole('button', { name: 'Load support view' }).click();
     await expect(view.getByText('HTTP GET 200')).toBeVisible();
@@ -720,7 +720,7 @@ print(asyncio.run(seed()))
       const projectView = (await masked.getByLabel('New account action reference').innerText()).trim();
       await accountDecision(requestPage, 'review', projectView, label, projectUser);
       await accountDecision(targetPage, 'execute', projectView, label, projectUser);
-      await view.getByLabel('View type').selectOption(adapter);
+      await view.getByRole('combobox', { name: 'View type' }).selectOption(adapter);
       await view.getByLabel('Approved support view reference').fill(projectView);
       await view.getByRole('button', { name: 'Load support view' }).click();
       await expect(view.getByText('Project 01 · planning', { exact: true })).toBeVisible();
@@ -911,7 +911,7 @@ print(json.dumps({
 
   const policy = page.getByRole('region', { name: 'Role policy explainer' });
   await policy.getByLabel('Role').selectOption('hr_executive_reader');
-  await policy.getByLabel('Permission key').fill('reports:view');
+  await policy.getByRole('textbox', { name: 'Permission key' }).fill('reports:view');
   await policy.getByRole('button', { name: 'Explain policy rule' }).click();
   await expect(policy).toContainText('HR Executive (reports:view): Denied');
 

@@ -4,6 +4,8 @@ import type { components } from '../../api/schema';
 import { supportRequest } from '../../api/support';
 import { SupportCustodyPanel } from './SupportCustodyPanel';
 import { buttonClass, formatObserved, panelCardClass } from './supportPanelUtils';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
+import { supportHelp } from '../../guidance/content/support';
 
 type OwnerSecurityRead = components['schemas']['SupportOwnerSecurityRead'];
 
@@ -79,7 +81,10 @@ export function SupportOwnerSecurityPanel({
                 </dd>
               </div>
               <div>
-                <dt className="text-theme-text-secondary">Custody mode</dt>
+                <dt className="flex items-center gap-1 text-theme-text-secondary">
+                  Custody mode
+                  <HelpTooltip topic={supportHelp.custodyMode} />
+                </dt>
                 <dd className="font-medium">
                   {data.custody_mode === 'single_owner'
                     ? 'Single-owner custody'

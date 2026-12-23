@@ -1,15 +1,8 @@
-import { sameScope } from '../api/offlineDb';
-import {
-  guideContent,
-  guideHints,
-  helpTopics,
-  offlineSteps,
-  type GuideHintView,
-  type GuideId,
-  type GuideStep,
-  type HelpId
-} from './registry';
-import type { HelpContext } from './types';
+import { sameScope } from '../api/offlineScope';
+import { guideHints, type GuideHintView } from './registry';
+import type { Guide, GuideStepCopy, GuideSteps, HelpContext, HelpEntry } from './types';
+
+export const maxGuideSteps = 6;
 
 function isEligible(context: HelpContext): boolean {
   return (
@@ -17,33 +10,30 @@ function isEligible(context: HelpContext): boolean {
   );
 }
 
-export function selectTooltip(id: HelpId, context: HelpContext) {
-  return isEligible(context) ? helpTopics[id] : undefined;
+export function selectTooltip(entry: HelpEntry, context: HelpContext) {
+  return isEligible(context) ? entry : undefined;
 }
 
-export function selectGuide<View extends GuideId>(
-  view: View,
-  candidates: readonly (GuideStep<NoInfer<View>> | false | undefined)[],
+export function selectGuide<Step extends string>(
+  guide: Guide<Step>,
+  candidates: GuideSteps<Step>,
   context: HelpContext
 ) {
   if (!isEligible(context)) return undefined;
-  const content = guideContent[view];
-  const text: Readonly<Record<string, string>> = content.steps;
-  const availableOffline: readonly string[] = offlineSteps[view] ?? [];
-  const eligible = [
-    ...new Set(
-      candidates.filter((step) => step && Object.prototype.hasOwnProperty.call(text, step))
-    )
-  ].filter((step) => Boolean(step));
-  const steps = eligible.flatMap((step) =>
-    step && (context.online || availableOffline.includes(step))
-      ? [{ id: step, text: text[step] }]
-      : []
+  const copy: Readonly<Record<string, GuideStepCopy>> = guide.steps;
+  const eligible = [...new Set(candidates)].filter(
+    (step): step is Step => typeof step === 'string' && step in copy
   );
+  const steps = eligible.flatMap((id) => {
+    if (!context.online && !guide.offline?.includes(id)) return [];
+    const step = copy[id];
+    return [{ id, ...(typeof step === 'string' ? { text: step } : step) }];
+  });
   return eligible.length
     ? {
-        label: content.label,
-        steps: steps.slice(0, 4),
+        label: guide.label,
+        purpose: guide.purpose,
+        steps: steps.slice(0, maxGuideSteps),
         offline: !context.online && steps.length < eligible.length
       }
     : undefined;

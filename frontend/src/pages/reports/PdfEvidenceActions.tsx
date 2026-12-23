@@ -6,6 +6,7 @@ import { formatApiError, isAccessDenied } from '../../api/errors';
 import { listPhotos, type PhotoRecord } from '../../api/photos';
 import { HelpTooltip } from '../../components/help/HelpTooltip';
 import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
+import { helpTopics } from '../../guidance/registry';
 
 export function PdfEvidenceActions({
   path, source, photos, projectId, label
@@ -61,7 +62,7 @@ export function ReportPdfCopyBody({ reportId, revision }: { reportId: string; re
       {!denied && scope && (
         <>
           <div className="mb-2 flex items-center gap-2">
-            <span>Optional photo appendix</span><HelpTooltip topic="pdfEvidenceCopy" />
+            <span>Optional photo appendix</span><HelpTooltip topic={helpTopics.pdfEvidenceCopy} />
           </div>
           {files.isPending && <p role="status">Loading available photos…</p>}
           <PdfEvidenceActions

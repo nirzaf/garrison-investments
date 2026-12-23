@@ -12,6 +12,8 @@ import { Pagination } from '../../components/shared/Pagination';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/useAuth';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
+import { PageGuide } from '../../components/help/PageGuide';
+import { accountGuides } from '../../guidance/content/account';
 
 const actionOptions = [
   '',
@@ -75,7 +77,10 @@ export function AuditLogPage() {
     <section className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold text-theme-text-primary">Audit Logs</h1>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h1 className="text-xl font-semibold text-theme-text-primary">Audit Logs</h1>
+            <PageGuide guide={accountGuides.auditLogs} steps={['search', 'read']} />
+          </div>
           <p className="text-sm text-theme-text-secondary">
             Admin-only trace of access, approvals, downloads, and security events.
           </p>

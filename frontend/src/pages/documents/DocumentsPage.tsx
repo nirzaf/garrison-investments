@@ -30,6 +30,9 @@ import {
   type EvidenceClassification
 } from '../../components/evidence/EvidenceClassificationField';
 import { useAuth } from '../../context/useAuth';
+import { PageGuide } from '../../components/help/PageGuide';
+import { recordGuides, recordHelp } from '../../guidance/content/records';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
 
 const documentPageSize = 25;
 const documentTypes = [
@@ -443,7 +446,10 @@ export function DocumentsPage() {
       <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-end">
         <div>
           <p className="text-sm font-medium text-brand-600">Documents</p>
-          <h1 className="text-2xl font-semibold text-theme-text-primary">Document Library</h1>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h1 className="text-2xl font-semibold text-theme-text-primary">Document Library</h1>
+            <PageGuide guide={recordGuides.documents} steps={['find', canManageDocuments && 'upload', documents.some((document) => document.allowed_actions?.includes('upload_version')) && 'replace', documents.some((document) => document.versions?.some((version) => version.allowed_actions?.includes('approve'))) && 'approve', documents.some((document) => document.allowed_actions?.includes('review_classification')) && 'classify']} />
+          </div>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <input
@@ -885,13 +891,16 @@ export function DocumentsPage() {
         <Dialog open title={`Review ${classificationTarget.title}`} busy={pending} onClose={() => setClassificationTarget(null)}>
           <form className="w-full max-w-lg space-y-4 rounded-lg bg-theme-card p-5" onSubmit={reviewClassification}>
             <p className="text-sm text-theme-text-secondary">Unclassified files stay restricted until an independent reviewer records their classification.</p>
-            <label className="block space-y-1 text-sm">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
+              <label className="block space-y-1 text-sm">
               <span>Classification</span>
               <select className="form-field w-full" disabled={pending} onChange={(event) => setClassification(event.target.value as 'operational' | 'financial')} value={classification}>
                 <option value="operational">Operational evidence</option>
                 {canViewFinancial ? <option value="financial">Financial evidence</option> : null}
               </select>
             </label>
+              <HelpTooltip topic={recordHelp.classification} />
+            </div>
             <label className="block space-y-1 text-sm">
               <span>Review reason</span>
               <textarea className="form-field min-h-24 w-full" disabled={pending} maxLength={500} minLength={3} onChange={(event) => setClassificationReason(event.target.value)} required value={classificationReason} />

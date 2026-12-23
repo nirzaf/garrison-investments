@@ -15,6 +15,7 @@ import { HelpTooltip } from '../../components/help/HelpTooltip';
 import { ApiErrorNotice } from '../../components/shared/ApiErrorNotice';
 import { Button } from '../../components/shared/Button';
 import { PdfDocumentActions } from '../../components/shared/PdfDocumentActions';
+import { recordHelp } from '../../guidance/content/records';
 
 type Line = QuotationPdfComposition['lines'][number] & { key: number };
 type SaveStatus = 'idle' | 'saving' | 'checking' | 'unconfirmed';
@@ -192,7 +193,7 @@ export function QuotationPdfComposer({
           <h2 id={title} ref={heading} tabIndex={-1} className="break-words font-semibold">
             Compose PDF for {record.quotation_number}
           </h2>
-          <HelpTooltip topic="quotationPdfPreview" />
+          <HelpTooltip topic={recordHelp.quotationPdfPreview} />
         </div>
         <Button onClick={onClose} disabled={busy || uncertain}>Close composer</Button>
       </div>
@@ -320,7 +321,7 @@ export function QuotationPdfHistory({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h2 className="font-semibold">PDF history for {record.quotation_number}</h2>
-          <HelpTooltip topic="quotationPdfHistory" authorized={authorized} />
+          <HelpTooltip topic={recordHelp.quotationPdfHistory} authorized={authorized} />
         </div>
         <Button onClick={onClose}>Close history</Button>
       </div>

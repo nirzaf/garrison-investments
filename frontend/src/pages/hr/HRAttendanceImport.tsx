@@ -5,6 +5,8 @@ import { formatApiError } from '../../api/errors';
 import { formatEventTimestamp } from '../../businessDate';
 import { stageAttendanceImport, type HrSchemas } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrGuides } from '../../guidance/content/hr';
 
 const HEADER = 'employee_code,work_date,attendance_status,worked_hours,check_in_at,check_out_at';
 
@@ -43,6 +45,7 @@ export function HRAttendanceImport() {
   return (
     <details className="space-y-3 rounded border border-theme-border p-3">
       <summary className="cursor-pointer font-semibold">Import attendance CSV</summary>
+      <PageGuide guide={hrGuides.attendanceImport} steps={['header', 'preview', 'apply']} />
       <p>
         Use ISO dates and clock timestamps with offsets. For overnight work, use the start date as
         the work date and enter the actual end date in the check-out timestamp. Leave both clock

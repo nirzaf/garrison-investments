@@ -22,6 +22,8 @@ import { reportStatusLabel } from '../approvals/approvalLabels';
 import { estimatedBusinessClockInstant, useBusinessClock } from '../../businessDate';
 import { formatEventTimestamp } from '../../businessDate';
 import { ChevronDown } from 'lucide-react';
+import { PageGuide } from '../../components/help/PageGuide';
+import { guideContent } from '../../guidance/registry';
 
 export function DashboardPage() {
   const { user } = useAuth();
@@ -98,7 +100,10 @@ function DashboardContent() {
   return (
     <section className="space-y-7">
       <header>
-        <h1 className="text-2xl font-semibold text-theme-text-primary">{now && clock ? greeting(user?.full_name, now, clock.business_timezone) : 'Welcome'}</h1>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h1 className="text-2xl font-semibold text-theme-text-primary">{now && clock ? greeting(user?.full_name, now, clock.business_timezone) : 'Welcome'}</h1>
+          <PageGuide guide={guideContent.dashboard} steps={['act', metrics && 'numbers', createActions.length > 0 && 'create']} />
+        </div>
         {today && <p className="mt-1 text-theme-text-secondary">{today}</p>}
       </header>
 

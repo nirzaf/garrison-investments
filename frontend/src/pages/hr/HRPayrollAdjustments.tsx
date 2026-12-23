@@ -9,6 +9,8 @@ import {
   type PayrollAdjustmentCreate
 } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrPayGuides } from '../../guidance/content/hrPay';
 
 const uuidPattern = '[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}';
 
@@ -82,7 +84,10 @@ export function HRPayrollAdjustments({ actorId }: { actorId: string }) {
 
   return (
     <section aria-label="Payroll adjustments" className="space-y-3 rounded border border-theme-border bg-theme-card p-4">
-      <h3 className="font-semibold">Payroll adjustments</h3>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h3 className="font-semibold">Payroll adjustments</h3>
+        <PageGuide guide={hrPayGuides.payrollAdjustments} steps={['open', review.data?.can_submit && 'propose', review.data?.can_review && 'review']} />
+      </div>
       <form className="space-y-2" onSubmit={(event) => {
         event.preventDefault();
         const id = String(new FormData(event.currentTarget).get('run')).toLowerCase();

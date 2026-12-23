@@ -55,6 +55,7 @@ import {
   type ProjectPickerPageState
 } from '../../components/shared/ProjectOptionPicker';
 import { EvidenceFiles, SupervisorSubmissionHistory } from './SupervisorEvidence';
+import { guideContent, helpTopics } from '../../guidance/registry';
 
 type DayType = 'weekday' | 'friday' | 'public_holiday';
 
@@ -1103,10 +1104,10 @@ export function SupervisorUpdatePage() {
             <p className="text-sm font-medium text-brand-600">Reports</p>
             <div className="flex items-center gap-1">
               <h1 className="text-2xl font-semibold text-theme-text-primary">Supervisor Site Update</h1>
-              <HelpTooltip topic="supervisorDraft" reserve authorized={Boolean(scope && draftHydrated)} />
+              <HelpTooltip topic={helpTopics.supervisorDraft} reserve authorized={Boolean(scope && draftHydrated)} />
             </div>
           </div>
-          <PageGuide view="supervisorUpdate" steps={[
+          <PageGuide guide={guideContent.supervisorUpdate} steps={[
             !selectedProjectId && draftHydrated && projectOptionsTotal > 0 && 'choose',
             eligibleProject && 'draft', eligibleProject && !isSaving &&
               (!savedDraft || savedDraft.allowed_actions?.includes('submit')) && 'submit',

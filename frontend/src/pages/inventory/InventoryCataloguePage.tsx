@@ -20,6 +20,9 @@ import { FormField } from '../../components/shared/FormField';
 import { Pagination } from '../../components/shared/Pagination';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/useAuth';
+import { PageGuide } from '../../components/help/PageGuide';
+import { materialGuides, materialHelp } from '../../guidance/content/materials';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
 
 const pageSize = 20;
 const supplierPageSize = 50;
@@ -203,7 +206,10 @@ export function InventoryCataloguePage() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-sm font-medium text-brand-600">Inventory</p>
-          <h1 className="text-2xl font-semibold text-theme-text-primary">Inventory Catalogue</h1>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h1 className="text-2xl font-semibold text-theme-text-primary">Inventory Catalogue</h1>
+            <PageGuide guide={materialGuides.catalogue} steps={['find', canManage && 'add', canManage && 'edit', canManage && 'retire']} />
+          </div>
           <p className="mt-1 max-w-2xl text-sm text-theme-text-secondary">
             Maintain item names, codes, categories, units and stock thresholds. Catalogue changes do not record or adjust stock.
           </p>
@@ -233,12 +239,15 @@ export function InventoryCataloguePage() {
                 {(control) => <input {...control} className="form-field" value={fields.category} required maxLength={80}
                   onChange={(event) => setFields((current) => ({ ...current, category: event.target.value }))} />}
               </FormField>
-              {!editing ? <FormField label="Item type" required>
+              {!editing ? <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
+                <FormField label="Item type" required>
                 {(control) => <select {...control} className="form-field" value={fields.item_type}
                   onChange={(event) => setFields((current) => ({ ...current, item_type: event.target.value as CatalogueFields['item_type'] }))}>
                   <option value="consumable">Consumable</option><option value="asset">Asset</option>
                 </select>}
-              </FormField> : <div className="grid content-end gap-1 text-sm text-theme-text-secondary">
+              </FormField>
+                <HelpTooltip topic={materialHelp.itemType} />
+              </div> : <div className="grid content-end gap-1 text-sm text-theme-text-secondary">
                 <span>Item type</span><span className="form-field bg-theme-card-elevated">{editing.item_type}</span>
               </div>}
               <FormField label="Unit" required>
@@ -247,14 +256,20 @@ export function InventoryCataloguePage() {
                   {units.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
                 </select>}
               </FormField>
-              <FormField label="Minimum stock">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
+                <FormField label="Minimum stock">
                 {(control) => <input {...control} className="form-field" type="number" min="0" step="0.001" value={fields.minimum_stock}
                   onChange={(event) => setFields((current) => ({ ...current, minimum_stock: event.target.value }))} />}
               </FormField>
-              <FormField label="Reorder level">
+                <HelpTooltip topic={materialHelp.minimumStock} />
+              </div>
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
+                <FormField label="Reorder level">
                 {(control) => <input {...control} className="form-field" type="number" min="0" step="0.001" value={fields.reorder_level}
                   onChange={(event) => setFields((current) => ({ ...current, reorder_level: event.target.value }))} />}
               </FormField>
+                <HelpTooltip topic={materialHelp.reorderLevel} />
+              </div>
               <FormField label="Find an active supplier">
                 {(control) => <input {...control} className="form-field" value={supplierSearch} maxLength={100}
                   onChange={(event) => { setSupplierSearch(event.target.value); setSupplierOffset(0); }} />}

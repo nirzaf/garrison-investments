@@ -17,6 +17,9 @@ import {
 import { formatApiError } from '../../api/errors';
 import { useAuth } from '../../context/useAuth';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
+import { PageGuide } from '../../components/help/PageGuide';
+import { accountGuides, accountHelp } from '../../guidance/content/account';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
 
 const initialForm: CreateUserPayload = {
   email: '',
@@ -189,7 +192,10 @@ export function UserManagementPage() {
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <p className="text-sm font-medium text-brand-600">Admin</p>
-          <h1 className="text-2xl font-semibold text-theme-text-primary">Users</h1>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h1 className="text-2xl font-semibold text-theme-text-primary">Users</h1>
+            <PageGuide guide={accountGuides.users} steps={['find', canManage && 'create', canManage && 'role', canManage && 'reset', canManage && 'deactivate']} />
+          </div>
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="block min-w-0 text-sm font-medium">
@@ -264,7 +270,8 @@ export function UserManagementPage() {
                   value={form.email}
                 />
               </label>
-              <label className="block min-w-0 text-sm font-medium">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
+                <label className="block min-w-0 text-sm font-medium">
                 Role for new user
                 <select
                   className="form-field mt-1"
@@ -282,6 +289,8 @@ export function UserManagementPage() {
                   ))}
                 </select>
               </label>
+                <HelpTooltip topic={accountHelp.businessRole} />
+              </div>
               <label className="block min-w-0 text-sm font-medium">
                 Employee code
                 <input
@@ -312,7 +321,8 @@ export function UserManagementPage() {
                   value={form.designation ?? ''}
                 />
               </label>
-              <label className="block min-w-0 text-sm font-medium">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1">
+                <label className="block min-w-0 text-sm font-medium">
                 Temporary password
                 <input
                   aria-describedby="create-password-help"
@@ -328,6 +338,8 @@ export function UserManagementPage() {
                 />
                 <span id="create-password-help" className="block text-xs font-normal text-theme-text-secondary">Use a unique password of at least 8 characters.</span>
               </label>
+                <HelpTooltip topic={accountHelp.temporaryPassword} />
+              </div>
               <button
                 className="form-button sm:mt-6"
                 disabled={isCreating || !form.role || roleOptions.length === 0}

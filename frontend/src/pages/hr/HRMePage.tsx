@@ -45,6 +45,7 @@ import { HRMeWorkflowPanel } from './HRMeWorkflowPanel';
 import { HRMyTraining } from './HRMyTraining';
 import { HRPerformanceReviews } from './HRPerformanceReviews';
 import { HRMyPolicies } from './HRMyPolicies';
+import { myHrGuides, myHrHelp } from '../../guidance/content/myHr';
 
 type SelfRecordResource =
   | 'balances'
@@ -633,7 +634,11 @@ export function HRMePage() {
             <StatusBadge tone="info">{profile.employee.employment_status}</StatusBadge>
           </p>
         </div>
-        <PageGuide view="myHr" authorized={ownedProfile} steps={[
+        <PageGuide guide={myHrGuides.myHr} authorized={ownedProfile} steps={[
+          section === 'overview' && 'contact',
+          section === 'attendance' && 'attendance',
+          section === 'requests' && 'requests',
+          section === 'documents' && 'policies',
           section !== 'leave' && 'overview',
           section === 'leave' && !recordErrors.leaveRequests && 'leave',
           section === 'leave' && leaveTypesCurrentForDates && leaveTypes.length > 0 &&
@@ -791,7 +796,7 @@ export function HRMePage() {
         <div className="rounded-lg border border-theme-border bg-theme-card p-5 shadow-xs">
           <div className="flex items-center gap-1">
             <h3 className="text-base font-semibold text-theme-text-primary">My Leave Balances</h3>
-            <HelpTooltip topic="myLeaveBalance" authorized={ownedProfile && !recordErrors.balances &&
+            <HelpTooltip topic={myHrHelp.myLeaveBalance} authorized={ownedProfile && !recordErrors.balances &&
               balances.some((balance) => balance.entitlement_status === 'configured' && balance.due_entitlement_days !== null)} />
           </div>
           <div className="mt-3 space-y-2 text-sm">

@@ -5,6 +5,8 @@ import { apiClient } from '../../api/client';
 import { formatApiError } from '../../api/errors';
 import { listEmployees, type HrSchemas } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrReviewGuides } from '../../guidance/content/hrReviews';
 
 const endpoint = '/hr/performance/reviews';
 const pageSize = 20;
@@ -60,6 +62,7 @@ export function HRPerformanceReviews() {
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary className="font-semibold">Performance reviews</summary>
+      <PageGuide guide={hrReviewGuides.performanceReviews} steps={['read', detail.data && detail.data.allowed_actions.length > 0 && 'act']} />
       {open && (
         <>
           <button
@@ -256,7 +259,10 @@ export function HRPerformanceSetup() {
 
   return (
     <section className="space-y-3 rounded border border-theme-border bg-theme-card p-4">
-      <h3 className="font-semibold">Review setup</h3>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h3 className="font-semibold">Review setup</h3>
+        <PageGuide guide={hrReviewGuides.performance} steps={['cycle', 'draft']} />
+      </div>
       {error && <p role="alert">{formatApiError(error, 'Could not update review setup.')}</p>}
       <form
         className="flex flex-wrap items-end gap-2"

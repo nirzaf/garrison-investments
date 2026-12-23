@@ -28,7 +28,7 @@ import { Button } from '../../components/shared/Button';
 import { FormField } from '../../components/shared/FormField';
 import { HelpTooltip } from '../../components/help/HelpTooltip';
 import { PageGuide } from '../../components/help/PageGuide';
-import type { GuideStep } from '../../guidance/registry';
+import type { GuideStepOf } from '../../guidance/types';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 import { useAuth } from '../../context/useAuth';
@@ -43,6 +43,7 @@ import {
   type MaterialOptionStatus
 } from './MaterialRequestControls';
 import { materialStatusLabel, requiredByText } from './materialRequestRegister';
+import { materialGuides, materialHelp } from '../../guidance/content/materials';
 
 const inventoryPageSize = 20;
 const movementPageSize = 8;
@@ -55,7 +56,7 @@ const materialActionSteps = {
   reserve: 'reserve',
   issue: 'issue',
   cancel: 'cancel'
-} as const satisfies Record<MaterialAction, GuideStep<'inventory'>>;
+} as const satisfies Record<MaterialAction, GuideStepOf<typeof materialGuides.inventory>>;
 const inventoryViews = [
   ['stock', 'Stock'], ['requests', 'Requests'], ['registrations', 'Registrations'],
   ['assets', 'Assets'], ['movements', 'Movements']
@@ -362,7 +363,7 @@ export function InventoryPage() {
             {lowStock.isPending ? 'Checking stock…' : lowStock.isError || !lowStock.data
               ? 'Stock status unavailable' : `${lowStock.data.length} low stock`}
           </StatusBadge>}
-          <PageGuide view="inventory" freshAt={materialRequests.dataUpdatedAt} steps={[
+          <PageGuide guide={materialGuides.inventory} freshAt={materialRequests.dataUpdatedAt} steps={[
             ...Array.from(requestActions, (action) => materialActionSteps[action]),
             'track', 'stock']} />
         </div>
@@ -504,6 +505,8 @@ export function InventoryPage() {
                 <p>No recorded balances for this selection.</p>
               )}
               {balances.length > 0 && (
+                <>
+                <div className="flex justify-end"><HelpTooltip topic={materialHelp.stockLevels} /></div>
                 <table className="w-full text-left text-sm">
                   <thead>
                     <tr>
@@ -531,6 +534,7 @@ export function InventoryPage() {
                     ))}
                   </tbody>
                 </table>
+                </>
               )}
             </div>
           )}
@@ -538,7 +542,10 @@ export function InventoryPage() {
 
         {canManageInventory ? (
           <div className="rounded-lg border border-theme-border bg-theme-card p-4">
-            <h3 className="text-base font-semibold text-theme-text-primary">Quick receive</h3>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <h3 className="text-base font-semibold text-theme-text-primary">Quick receive</h3>
+              <PageGuide guide={materialGuides.stockRecords} steps={['receive', 'setup']} />
+            </div>
             <p className="mt-1 text-sm text-theme-text-secondary">
               {selectedItem ? `Receive ${selectedItem.name}` : 'Select an item to receive stock.'}
             </p>
@@ -626,15 +633,19 @@ export function InventoryPage() {
               });
             }}
           >
-            <h3 className="flex items-center gap-2 text-base font-semibold text-theme-text-primary">
-              <ArrowRightLeft className="h-4 w-4" />
-              Movement
-            </h3>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <h3 className="flex items-center gap-2 text-base font-semibold text-theme-text-primary">
+                <ArrowRightLeft className="h-4 w-4" />
+                Movement
+              </h3>
+              <PageGuide guide={materialGuides.stockRecords} steps={['move', 'setup']} />
+            </div>
             <fieldset
               className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2"
               disabled={movementAttempt !== null}
             >
-              <FormField label="Movement type">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
+                <FormField label="Movement type">
                 {(control) => (
                   <select {...control} className="form-field" name="movement_type">
                     <option value="transfer">Transfer</option>
@@ -647,6 +658,8 @@ export function InventoryPage() {
                   </select>
                 )}
               </FormField>
+                <HelpTooltip topic={materialHelp.movementType} />
+              </div>
               <FormField label="Movement item" required>
                 {(control) => (
                   <select {...control} className="form-field" name="item_id" required>
@@ -734,7 +747,7 @@ export function InventoryPage() {
         <div className="rounded-lg border border-theme-border bg-theme-card">
           <div className="flex items-center gap-1 border-b border-theme-border px-4 py-3">
             <h3 id="inventory-requests" tabIndex={-1} className="scroll-mt-28 text-base font-semibold text-theme-text-primary">Request lifecycle</h3>
-            <HelpTooltip topic="materialStages" reserve
+            <HelpTooltip topic={materialHelp.materialStages} reserve
               authorized={visibleRequests.some((request) => request.submission_revision != null)} />
           </div>
           <div className="grid gap-3 border-b border-theme-border p-4 sm:grid-cols-2 xl:grid-cols-3">

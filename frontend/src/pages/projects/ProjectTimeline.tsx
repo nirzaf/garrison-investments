@@ -21,6 +21,8 @@ import {
 import { ProjectUserPicker } from './ProjectUserPicker';
 import { buildSchedule, dateRange, scheduleTypes } from './projectSchedule';
 import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
+import { projectHelp } from '../../guidance/content/projects';
 
 const scheduleLabels = { baseline: 'Baseline', planned: 'Planned', actual: 'Actual' };
 const colors = { baseline: 'bg-slate-500', planned: 'bg-brand-600', actual: 'bg-emerald-600' };
@@ -380,7 +382,8 @@ function TaskEditor({
             </option>
           ))}
         </ProjectSelect>
-        <ProjectSelect
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
+          <ProjectSelect
           label="Depends on"
           value={draft.dependency_task_id ?? ''}
           onChange={(e) => setDraft({ ...draft, dependency_task_id: e.target.value || null })}
@@ -398,6 +401,8 @@ function TaskEditor({
               </option>
             ))}
         </ProjectSelect>
+          <HelpTooltip topic={projectHelp.dependsOn} />
+        </div>
         {scheduleTypes.flatMap((kind) =>
           (['start', 'end'] as const).map((end) => {
             const field = `${kind}_${end}_date` as const;

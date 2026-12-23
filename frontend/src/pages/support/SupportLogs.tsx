@@ -3,6 +3,8 @@ import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 're
 
 import type { components } from '../../api/schema';
 import { readSupportLogStream, supportRequest } from '../../api/support';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
+import { supportHelp } from '../../guidance/content/support';
 
 type LogPage = components['schemas']['SupportRequestLogPage'];
 
@@ -124,11 +126,14 @@ export function SupportLogs({ onExpired, canFollow }: {
           <input className="block w-full rounded border p-2" maxLength={36}
             name="case_id" required disabled={pending} />
         </label>
-        <label className="block">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
+          <label className="block">
           Request ID
           <input className="block w-full rounded border p-2" maxLength={36}
             name="request_id" required disabled={pending} />
         </label>
+          <HelpTooltip topic={supportHelp.requestId} />
+        </div>
         <label className="block">
           Time window
           <select className="block rounded border p-2" name="hours" disabled={pending}>

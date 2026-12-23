@@ -2,6 +2,8 @@ import { Link } from 'react-router-dom';
 
 import { useAuth } from '../../context/useAuth';
 import { StatusBadge } from '../../components/shared/StatusBadge';
+import { PageGuide } from '../../components/help/PageGuide';
+import { accountGuides } from '../../guidance/content/account';
 
 function roleLabel(role: string) {
   return role
@@ -30,7 +32,10 @@ export function ProfilePage() {
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <p className="text-sm font-medium text-brand-600">My account</p>
-          <h1 className="text-2xl font-semibold text-theme-text-primary">Profile</h1>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h1 className="text-2xl font-semibold text-theme-text-primary">Profile</h1>
+            <PageGuide guide={accountGuides.profile} steps={['check', 'password']} />
+          </div>
           <p className="text-sm text-theme-text-muted">
             Contact an administrator to correct your account details.
           </p>

@@ -10,6 +10,8 @@ import {
   type LeaveDateEvidenceCreate
 } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrGuides } from '../../guidance/content/hr';
 
 const uuidPattern = '[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}';
 
@@ -104,7 +106,10 @@ export function HRLeaveDateEvidence({ actorId }: { actorId: string }) {
 
   return (
     <section aria-label="Legacy leave work dates" className="space-y-3 rounded border border-theme-border bg-theme-card p-4">
-      <h3 className="font-semibold">Legacy leave work dates</h3>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h3 className="font-semibold">Legacy leave work dates</h3>
+        <PageGuide guide={hrGuides.leaveEvidence} steps={['find', data?.can_propose && 'propose']} />
+      </div>
       <p className="text-sm">Use historical evidence for approved leave spanning months when the work dates are missing.</p>
       <form className="space-y-2" onSubmit={(event) => {
         event.preventDefault();

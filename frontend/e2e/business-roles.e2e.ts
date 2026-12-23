@@ -1804,7 +1804,7 @@ test('HR Manager creates a multi-headcount requisition, rejects it with a reason
   await page.getByRole('button', { name: 'Recruitment', exact: true }).click();
   await page.getByLabel('Requisition code').fill(reqCode);
   await page.getByLabel('Requisition title').fill('Site Foreman');
-  await page.getByLabel('Requested headcount').fill('3');
+  await page.getByRole('spinbutton', { name: 'Requested headcount' }).fill('3');
   await page.getByRole('button', { name: 'Create requisition' }).click();
 
   const reqItem = page.getByRole('listitem').filter({ hasText: reqCode });
@@ -4652,7 +4652,7 @@ test('HR operators submit, review and reconcile an employee advance', async ({ p
     await makerBenefits.getByLabel('Policy code').fill(policyCode);
     await makerBenefits.getByLabel('Policy name').fill('Synthetic advance coverage');
     await makerBenefits.getByLabel('Benefit category').fill('Travel');
-    await makerBenefits.getByLabel('Coverage ceiling').fill('75.00');
+    await makerBenefits.getByRole('textbox', { name: 'Coverage ceiling' }).fill('75.00');
     await makerBenefits.getByLabel('Benefit currency').fill('LKR');
     await makerBenefits.getByLabel('Allow advances').check();
     await makerBenefits.getByRole('button', { name: 'Submit benefit policy' }).click();

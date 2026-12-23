@@ -28,6 +28,7 @@ import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/useAuth';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
 import { QuotationPdfComposer, QuotationPdfHistory } from './QuotationPdfPanel';
+import { recordGuides, recordHelp } from '../../guidance/content/records';
 
 const PAGE_SIZE = 25;
 const BUTTON = 'button-secondary';
@@ -393,8 +394,8 @@ function QuotationRegister({
       <div className="flex flex-wrap items-center justify-end gap-2">
         <h1 className="mr-auto text-2xl font-semibold text-theme-text-primary">Quotations</h1>
         {!emptyRegister && newQuotation}
-        {currentRows.length > 0 && <div className="md:hidden"><HelpTooltip topic="quotationStatus" /></div>}
-        <PageGuide view="quotations" freshAt={register.dataUpdatedAt} steps={['find',
+        {currentRows.length > 0 && <div className="md:hidden"><HelpTooltip topic={recordHelp.quotationStatus} /></div>}
+        <PageGuide guide={recordGuides.quotations} freshAt={register.dataUpdatedAt} steps={['find',
           canManage && !editor && currentRows.some((row) => row.can_edit) && 'compose',
           canManage && !editor && currentRows.some((row) => row.can_edit && row.attachment) && 'replace',
           canManage && !editor && currentRows.some((row) => row.can_edit && !row.attachment) && 'attach',
@@ -631,7 +632,7 @@ function QuotationRegister({
                             <th scope="col" className="p-2" key={label}
                               aria-label={label === 'Status' ? label : undefined}>
                               {label === 'Status' ? <div className="flex items-center gap-1">
-                                {label}<HelpTooltip topic="quotationStatus" />
+                                {label}<HelpTooltip topic={recordHelp.quotationStatus} />
                               </div> : label}
                             </th>
                           ))}

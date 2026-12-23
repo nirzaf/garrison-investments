@@ -14,6 +14,7 @@ import { useAuth } from '../../context/useAuth';
 import { ProjectInput, projectActionClass, projectSubmitClass } from './ProjectFields';
 import { ProjectHrAssignments } from './ProjectHrAssignments';
 import { ProjectUserPicker } from './ProjectUserPicker';
+import { projectHelp } from '../../guidance/content/projects';
 
 export function ProjectTeam({
   project,
@@ -253,7 +254,7 @@ export function ProjectTeam({
         >
           Cancel
         </button>
-        {removalMember && <HelpTooltip topic="projectAccess" />}
+        {removalMember && <HelpTooltip topic={projectHelp.projectAccess} />}
       </Dialog>
       {canAssign && active && (
         <form

@@ -28,6 +28,7 @@ import { ROLE_LABELS } from './roleLabels';
 import { Drawer } from '../shared/Drawer';
 import { HelpTooltip } from '../help/HelpTooltip';
 import { DataState } from '../shared/DataState';
+import { helpTopics } from '../../guidance/registry';
 
 export function AppLayout() {
   const { isAuthenticated, isLoading, logout, sessionEndReason, user } = useAuth();
@@ -186,7 +187,7 @@ export function AppLayout() {
         {user?.permissions?.includes('reports:submit') && (
           <div className="help-drawer-info mt-2 flex items-center justify-between gap-2 border-t border-theme-border pt-1 text-sm text-theme-text-secondary">
             <span>Offline access</span>
-            <HelpTooltip topic="offlineNavigation" />
+            <HelpTooltip topic={helpTopics.offlineNavigation} />
           </div>
         )}
       </Drawer>

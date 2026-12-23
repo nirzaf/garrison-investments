@@ -14,6 +14,8 @@ import {
 import { useBusinessClock, localDateTimeToUtc } from '../../businessDate';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
 import { HREmployeePicker } from './HREmployeePicker';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
+import { siteAttendanceHelp } from '../../guidance/content/siteAttendance';
 
 type Props = {
   projectId: string;
@@ -417,6 +419,11 @@ export function AttendanceSheet({
           />
         )}
         {rows.length > 0 && counts && <RestDayNotice counts={counts} workDate={workDate} />}
+        {rows.length > 0 && (
+          <div className="flex justify-end">
+            <HelpTooltip topic={siteAttendanceHelp.offDay} />
+          </div>
+        )}
         {workers.isSuccess && rows.length > 0 && (
           <div className="divide-y divide-theme-border">
             <div

@@ -10,6 +10,8 @@ import {
   type ReimbursementPayable
 } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrPayGuides } from '../../guidance/content/hrPay';
 
 type Props = {
   employeeId: string; employeeUserId?: string | null; actorId: string; canReview: boolean;
@@ -217,6 +219,7 @@ function ReimbursementPanel({ employeeId, employeeUserId, actorId, canReview, ca
         ))}
       </ul>
       <Pages label="claims" offset={offset} total={history.data?.total ?? 0} change={(next) => { setOffset(next); openClaim(''); }} disabled={pending} />
+      <PageGuide guide={hrPayGuides.reimbursements} steps={[canManageReceipts && 'receipt', canManageReceipts && Boolean(coverage.data?.length) && 'claim', independent && claim?.status === 'submitted' && 'decide', independent && claim?.status === 'approved' && 'settle']} />
       {claim && (
         <article key={claim.id} aria-label="Claim details" className="space-y-2 rounded border border-theme-border p-3">
           <h4 className="font-semibold">{claim.claim_code}</h4>

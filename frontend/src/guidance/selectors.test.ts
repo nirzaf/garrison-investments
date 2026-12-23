@@ -1,73 +1,137 @@
 import { describe, expect, it } from 'vitest';
-import {
-  guideContent,
-  guideHints,
-  helpSources,
-  helpTopics,
-  offlineSteps,
-  type HelpId
-} from './registry';
-import { selectDecisionHint, selectGuide, selectTooltip } from './selectors';
-import type { HelpContext } from './types';
+
+import { projectGuides, projectHelp } from './content/projects';
+import { recordGuides } from './content/records';
+import { guideContent, guideHints, helpTopics, registrySources } from './registry';
+import { maxGuideSteps, selectDecisionHint, selectGuide, selectTooltip } from './selectors';
+import type { Guide, GuideStepCopy, HelpContext, HelpEntry } from './types';
 
 const owner = { ownerUserId: 'owner-a', namespace: 'synthetic', generation: 'one' };
 const authorized: HelpContext = { authorized: true, owner, current: owner, online: true };
+const words = (text: string) => text.trim().split(/\s+/).length;
 
-describe('guidance eligibility and copy', () => {
-  it('has short copy, valid revisions, and only registered offline steps', () => {
-    for (const [id, entry] of Object.entries(helpTopics)) {
-      expect(entry.revision).toBeGreaterThan(0);
-      expect(helpSources[id as HelpId].length).toBeGreaterThan(0);
-      expect(entry.text.split(/\s+/).length).toBeLessThanOrEqual(45);
-    }
-    for (const entry of Object.values(guideContent)) {
-      for (const step of Object.values(entry.steps))
-        expect(step.split(/\s+/).length).toBeLessThanOrEqual(30);
-    }
-    for (const [view, steps] of Object.entries(offlineSteps)) {
-      expect(
-        steps.every((step) => step in guideContent[view as keyof typeof guideContent].steps)
-      ).toBe(true);
-    }
-    expect(new Set(Object.values(guideHints).map((hint) => hint.id)).size).toBe(
-      Object.keys(guideHints).length
-    );
+type Module = {
+  file: string;
+  guides: Record<string, Guide>;
+  help: Record<string, HelpEntry>;
+  sources: Record<string, string>;
+};
+const modules: Module[] = [
+  {
+    file: 'registry',
+    guides: guideContent as Record<string, Guide>,
+    help: helpTopics,
+    sources: registrySources
+  },
+  ...Object.entries(
+    import.meta.glob<Record<string, Record<string, unknown>>>('./content/*.ts', { eager: true })
+  ).map(([file, exported]) => {
+    const pick = (suffix: string) =>
+      Object.entries(exported).find(([name]) => name.endsWith(suffix))?.[1] ?? {};
+    return {
+      file,
+      guides: pick('Guides') as Module['guides'],
+      help: pick('Help') as Module['help'],
+      sources: pick('Sources') as Module['sources']
+    };
+  })
+];
+const allGuides = modules.flatMap(({ file, guides }) =>
+  Object.entries(guides).map(([id, guide]) => ({ name: `${file} ${id}`, guide }))
+);
+const lines = (step: GuideStepCopy) => (typeof step === 'string' ? [step] : Object.values(step));
+
+describe('guidance copy', () => {
+  it('finds every content module', () => {
+    expect(modules.length).toBeGreaterThanOrEqual(10);
+    expect(allGuides.length).toBeGreaterThanOrEqual(60);
   });
 
+  it.each(modules)('names the controlling evidence for each entry in $file', (module) => {
+    expect(Object.keys(module.sources).sort()).toEqual(
+      [...Object.keys(module.guides), ...Object.keys(module.help)].sort()
+    );
+    for (const source of Object.values(module.sources)) expect(source).toBeTruthy();
+    for (const entry of Object.values(module.help)) {
+      expect(entry.label).toBeTruthy();
+      expect(words(entry.text)).toBeLessThanOrEqual(45);
+    }
+  });
+
+  it.each(allGuides)('keeps $name short and its offline steps real', ({ guide }) => {
+    expect(words(guide.purpose)).toBeLessThanOrEqual(25);
+    for (const step of Object.values(guide.steps))
+      for (const line of lines(step)) expect(words(line), line).toBeLessThanOrEqual(30);
+    for (const step of guide.offline ?? []) expect(guide.steps).toHaveProperty(step);
+  });
+
+  it('gives each guide its own label, so two on one page can be told apart', () => {
+    const labels = allGuides.map(({ guide }) => guide.label);
+    expect(labels.filter((label, index) => labels.indexOf(label) !== index)).toEqual([]);
+  });
+
+  it('gives each hint its own identity', () => {
+    const ids = Object.values(guideHints).map((hint) => hint.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe('guidance eligibility', () => {
   it.each([
     { ...authorized, authorized: false },
     { ...authorized, current: undefined },
     { ...authorized, current: { ...owner, ownerUserId: 'owner-b' } },
     { ...authorized, current: { ...owner, namespace: 'another-api' } },
     { ...authorized, current: { ...owner, generation: 'two' } }
-  ])('filters the entire guide when the surface or active identity is unavailable', (denied) => {
-    expect(selectGuide('projectDetails', ['edit'], denied)).toBeUndefined();
-    expect(selectTooltip('boq', denied)).toBeUndefined();
+  ])('hides everything when the surface or active identity is unavailable', (denied) => {
+    expect(selectGuide(projectGuides.projectDetails, ['edit'], denied)).toBeUndefined();
+    expect(selectTooltip(projectHelp.boq, denied)).toBeUndefined();
     expect(selectDecisionHint('dailyReports', denied)).toBeUndefined();
   });
 
-  it('includes only the supplied actions, deduplicates, and bounds the list', () => {
+  it('includes only the supplied actions, once each', () => {
     expect(
-      selectGuide('projectDetails', ['overview', false, undefined, 'overview'], authorized)?.steps
-    ).toEqual([{ id: 'overview', text: guideContent.projectDetails.steps.overview }]);
-    expect(selectGuide('approvals', [false, undefined], authorized)).toBeUndefined();
-    expect(
-      selectGuide('approvals', ['workflow', 'approve', 'reject', 'return', 'delegate'], authorized)
-        ?.steps
-    ).toHaveLength(4);
+      selectGuide(
+        projectGuides.projectDetails,
+        ['overview', false, undefined, null, '', 'overview'],
+        authorized
+      )?.steps
+    ).toEqual([{ id: 'overview', text: projectGuides.projectDetails.steps.overview }]);
+    expect(selectGuide(recordGuides.approvals, [false, undefined], authorized)).toBeUndefined();
   });
 
-  it('allows only local draft instructions and authorized read help during disconnection', () => {
+  it('bounds the list and keeps the caller’s order', () => {
+    const steps = selectGuide(
+      recordGuides.approvals,
+      ['clear', 'delegate', 'return', 'reject', 'approve', 'workflow', 'reports', 'outbox'],
+      authorized
+    )?.steps;
+    expect(steps).toHaveLength(maxGuideSteps);
+    expect(steps?.[0]?.id).toBe('clear');
+  });
+
+  it('passes on what a step needs, its result and what to avoid', () => {
+    const [step] =
+      selectGuide(projectGuides.projects, ['create'], authorized)?.steps ?? [];
+    expect(step).toMatchObject({
+      id: 'create',
+      needs: expect.any(String),
+      result: expect.any(String),
+      avoid: expect.any(String)
+    });
+  });
+
+  it('allows only local draft instructions and authorized read help while offline', () => {
     const offline = { ...authorized, online: false };
-    expect(selectGuide('dailyReports', ['draft', 'submit'], offline)).toMatchObject({
+    expect(selectGuide(guideContent.dailyReports, ['draft', 'submit'], offline)).toMatchObject({
       offline: true,
       steps: [{ id: 'draft' }]
     });
-    expect(selectGuide('hrLeave', ['reroute'], offline)).toMatchObject({
+    expect(selectGuide(recordGuides.approvals, ['approve'], offline)).toMatchObject({
       offline: true,
       steps: []
     });
-    expect(selectTooltip('reportDraft', offline)).toBeDefined();
+    expect(selectTooltip(helpTopics.reportDraft, offline)).toBeDefined();
     expect(selectDecisionHint('dailyReports', offline)).toBeUndefined();
   });
 });

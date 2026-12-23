@@ -11,6 +11,8 @@ import {
   listRoster
 } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrGuides } from '../../guidance/content/hr';
 
 const pageSize = 25;
 const rosterKey = ['hr', 'roster'];
@@ -76,7 +78,10 @@ export function HRRoster() {
 
   return (
     <section className="space-y-3 rounded border border-theme-border p-3">
-      <h4 className="font-semibold">Workforce roster</h4>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h4 className="font-semibold">Workforce roster</h4>
+        <PageGuide guide={hrGuides.roster} steps={['allocate', 'cancel']} />
+      </div>
       <p className="text-sm">
         Plan a project allocation using the employee’s published work schedule.
       </p>

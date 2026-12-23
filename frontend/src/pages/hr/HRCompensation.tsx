@@ -11,6 +11,8 @@ import {
   type HrSchemas
 } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrPayGuides } from '../../guidance/content/hrPay';
 
 type Props = {
   employeeId: string;
@@ -145,6 +147,7 @@ function CompensationPanel({ employeeId, employeeUserId, actorId, canReview }: P
       {error && <p role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
       {history.isPending && <p role="status">Loading compensation history…</p>}
+      <PageGuide guide={hrPayGuides.compensation} steps={[Boolean(history.data?.length) && 'read', history.isSuccess && !pendingTerm && 'propose', canDecide && 'review']} />
       {history.isError && (
         <p role="alert">
           {formatApiError(history.error, 'Unable to load compensation history.')}{' '}

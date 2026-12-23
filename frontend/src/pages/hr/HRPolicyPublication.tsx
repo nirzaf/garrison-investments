@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { formatApiError } from '../../api/errors';
 import { createPolicy, listHrDocuments, type PolicyDocumentRecord } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrGuides } from '../../guidance/content/hr';
 
 const pageSize = 20;
 
@@ -44,7 +46,10 @@ export function HRPolicyPublication({
 
   return (
     <section className="rounded-lg border border-theme-border bg-theme-card p-5 space-y-3">
-      <h3 className="text-base font-semibold">HR Policies ({policies.length})</h3>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h3 className="text-base font-semibold">HR Policies ({policies.length})</h3>
+        <PageGuide guide={hrGuides.policies} steps={['read', canPublish && 'publish', canPublish && policies.length > 0 && 'replace']} />
+      </div>
       {canPublish && (
         <form
           className="space-y-2"

@@ -35,6 +35,7 @@ import { GuideHint } from '../../components/help/GuideHint';
 import { PageGuide } from '../../components/help/PageGuide';
 import { useAuth } from '../../context/useAuth';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
+import { materialGuides } from '../../guidance/content/materials';
 
 function stockMilliquantity(value: string) {
   const [whole, fraction = ''] = value.split('.');
@@ -309,7 +310,7 @@ export function MaterialRequestForm({
         <h3 className="font-semibold">
           {correction ? 'Correct material request' : 'Material request'}
         </h3>
-        <PageGuide view="materialRequest" reserve freshAt={projects.dataUpdatedAt}
+        <PageGuide guide={materialGuides.materialRequest} reserve freshAt={projects.dataUpdatedAt}
           hint={correction ? undefined : 'materialRequest'} steps={[
           canChooseProject && 'chooseProject',
           canProceed && !correction && 'enterDetails',

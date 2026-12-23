@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { formatApiError } from '../../api/errors';
 import { decideProjectHrAssignment, listProjectHrAssignments } from '../../api/projects';
 import { projectActionClass } from './ProjectFields';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
+import { projectHelp } from '../../guidance/content/projects';
 
 export function ProjectHrAssignments({
   projectId,
@@ -48,7 +50,10 @@ export function ProjectHrAssignments({
 
   return (
     <section className="space-y-2 rounded border border-theme-border p-3">
-      <h5 className="font-semibold">HR assignment requests</h5>
+      <div className="flex items-center gap-1">
+        <h5 className="font-semibold">HR assignment requests</h5>
+        <HelpTooltip topic={projectHelp.hrAssignment} />
+      </div>
       {requests.isLoading && <p role="status">Loading HR requests…</p>}
       {requests.isSuccess && !requests.data.items.length && <p>No HR requests on this page.</p>}
       {requests.isError && (

@@ -3,6 +3,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { components } from '../../api/schema';
 import { supportRequest } from '../../api/support';
 import { buttonClass, formatObserved, inputClass, panelCardClass, uuidPattern } from './supportPanelUtils';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
+import { supportHelp } from '../../guidance/content/support';
 
 type PolicyExplain = components['schemas']['SupportPolicyExplainRead'];
 
@@ -91,7 +93,8 @@ export function SupportPolicyExplainPanel({ onExpired }: { onExpired: () => void
             ))}
           </select>
         </label>
-        <label className="text-xs">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
+          <label className="text-xs">
           Permission key
           <input
             value={permissionKey}
@@ -105,6 +108,8 @@ export function SupportPolicyExplainPanel({ onExpired }: { onExpired: () => void
             className={inputClass}
           />
         </label>
+          <HelpTooltip topic={supportHelp.permissionKey} />
+        </div>
         <label className="text-xs">
           Optional case ID
           <input

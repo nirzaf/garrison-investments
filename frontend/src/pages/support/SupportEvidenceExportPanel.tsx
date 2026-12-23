@@ -3,6 +3,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { estimatedBusinessClockInstant, formatEventTimestamp } from '../../businessDate';
 import type { components } from '../../api/schema';
 import { supportPasskey, supportPost } from '../../api/support';
+import { PageGuide } from '../../components/help/PageGuide';
+import { supportGuides } from '../../guidance/content/support';
 
 type Receipt = components['schemas']['SupportEvidenceExportRead'];
 type ProofOptions = components['schemas']['SupportEvidenceProofOptions'];
@@ -163,7 +165,10 @@ export function SupportEvidenceExportPanel({ onExpired }: { onExpired: () => voi
 
   return (
     <section aria-label="Evidence export" className="space-y-3 border-t pt-3">
-      <h2 className="font-semibold">Evidence export</h2>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h2 className="font-semibold">Evidence export</h2>
+        <PageGuide guide={supportGuides.evidence} steps={['request', 'download']} />
+      </div>
       <form className="space-y-2" onSubmit={(event) => void propose(event)} onChange={clearPrepared}>
         <fieldset disabled={pending} className="space-y-2">
           <legend>Request an export</legend>

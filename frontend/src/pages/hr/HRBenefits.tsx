@@ -11,6 +11,9 @@ import {
   proposeBenefitType
 } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrPayGuides, hrPayHelp } from '../../guidance/content/hrPay';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
 
 type Props = { employeeId: string; actorId: string; canReview: boolean };
 const ceilingPattern = '[0-9]{1,13}(\\.[0-9]{1,2})?';
@@ -120,6 +123,7 @@ function BenefitsPanel({ employeeId, actorId, canReview }: Props) {
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {(policies.isPending || assignments.isPending) && <p role="status">Loading benefit records…</p>}
+      <PageGuide guide={hrPayGuides.benefits} steps={['policy', canReview && policies.data?.some((policy) => policy.is_active && !policy.approved_at && policy.proposed_by_id && policy.proposed_by_id !== actorId) && 'approve', eligible.length > 0 && 'assign']} />
       {(policies.isError || assignments.isError) && (
         <p role="alert">{formatApiError(policies.error ?? assignments.error, 'Unable to load benefit records.')}</p>
       )}
@@ -159,7 +163,10 @@ function BenefitsPanel({ employeeId, actorId, canReview }: Props) {
               <label>Policy code<input className={hrInputClass} name="code" maxLength={40} required /></label>
               <label>Policy name<input className={hrInputClass} name="name" minLength={2} maxLength={160} required /></label>
               <label>Benefit category<input className={hrInputClass} name="category" minLength={2} maxLength={40} required /></label>
-              <label>Coverage ceiling<input className={hrInputClass} name="ceiling" inputMode="decimal" pattern={ceilingPattern} required /></label>
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
+                <label>Coverage ceiling<input className={hrInputClass} name="ceiling" inputMode="decimal" pattern={ceilingPattern} required /></label>
+                <HelpTooltip topic={hrPayHelp.coverageCeiling} />
+              </div>
               <label>Benefit currency<input className={hrInputClass} name="currency" pattern="[A-Za-z]{3}" required /></label>
               <label className="flex items-center gap-2"><input type="checkbox" name="advances" /> Allow advances</label>
             </fieldset>

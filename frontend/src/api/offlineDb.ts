@@ -1,3 +1,5 @@
+import { sameScope, type OfflineScope } from './offlineScope';
+
 // Keep the schema in step with the standalone drain in public/sw.js.
 export const OFFLINE_DB = 'garrisons-offline';
 export const OFFLINE_DB_VERSION = 4;
@@ -9,11 +11,8 @@ export const SUPERVISOR_DRAFTS = 'ownedSupervisorDrafts';
 export const SESSION_STORE = 'offlineSessions';
 export const OWNER_INDEX = 'byOwner';
 
-export type OfflineScope = {
-  namespace: string;
-  ownerUserId: string;
-  generation: string;
-};
+export { sameScope };
+export type { OfflineScope };
 
 export type OfflineSession = OfflineScope & { state: 'active' | 'signed-out' | 'suspended' };
 
@@ -28,14 +27,6 @@ const OPEN_WAIT_MS = 3000;
 
 export function ownerKey(scope: OfflineScope): [string, string] {
   return [scope.namespace, scope.ownerUserId];
-}
-
-export function sameScope(left: OfflineScope | null | undefined, right: OfflineScope): boolean {
-  return (
-    left?.namespace === right.namespace &&
-    left.ownerUserId === right.ownerUserId &&
-    left.generation === right.generation
-  );
 }
 
 function openDb(): Promise<IDBDatabase> {

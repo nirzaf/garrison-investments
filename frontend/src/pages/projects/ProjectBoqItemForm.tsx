@@ -20,6 +20,7 @@ import {
   projectActionClass,
   projectSubmitClass
 } from './ProjectFields';
+import { projectHelp } from '../../guidance/content/projects';
 
 export function ProjectBoqItemForm({
   project,
@@ -176,7 +177,7 @@ export function ProjectBoqItemForm({
                 </option>
               ))}
             </ProjectSelect>
-            <HelpTooltip topic="milestone" />
+            <HelpTooltip topic={projectHelp.milestone} />
           </div>
           {fieldIssues('milestone_name')}
         </div>

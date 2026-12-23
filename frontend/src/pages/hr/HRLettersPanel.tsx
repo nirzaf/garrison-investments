@@ -12,6 +12,8 @@ import {
 } from '../../api/hr';
 import { hrInputClass } from './HRAccessForms';
 import { HRLetterRecords } from './HRLetterRecords';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrGuides } from '../../guidance/content/hr';
 
 const templateKey = ['hr', 'letter-templates'] as const;
 const employeeFields = new Set(['employee_code', 'full_name', 'join_date', 'employment_status']);
@@ -123,7 +125,10 @@ export function HRLettersPanel({
 
   return (
     <section className="space-y-4 rounded-lg border border-theme-border bg-theme-card p-5 lg:col-span-2">
-      <h3 className="text-base font-semibold">HR letters</h3>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h3 className="text-base font-semibold">HR letters</h3>
+        <PageGuide guide={hrGuides.letters} steps={[canCreate && 'template', canRender && 'preview', canIssue && canRender && 'review']} />
+      </div>
       <div className="grid gap-6 lg:grid-cols-2">
         {canCreate && (
           <form className="space-y-3" onSubmit={handleCreate}>

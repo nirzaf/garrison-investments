@@ -2,18 +2,18 @@ import { Info } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { selectTooltip } from '../../guidance/selectors';
-import type { HelpId } from '../../guidance/registry';
 import type { HelpEntry } from '../../guidance/types';
-import { useGuidance } from './guidanceContext';
+import { useGuidance, type TooltipOwner } from './guidanceContext';
 import { positionHelp, safeGutter } from './positionHelp';
 import { tooltipTiming } from './tooltipTiming';
+import './help.css';
 
 export function HelpTooltip({
   topic,
   authorized = true,
   reserve = false
 }: {
-  topic: HelpId;
+  topic: HelpEntry;
   authorized?: boolean;
   reserve?: boolean;
 }) {
@@ -21,7 +21,7 @@ export function HelpTooltip({
   const entry = selectTooltip(topic, eligibility);
   if (!entry || !portal)
     return reserve ? <span className="help-info-trigger invisible" aria-hidden="true" /> : null;
-  return <Tooltip key={`${portal.viewKey}:${topic}`} entry={entry} own={portal.setActiveTooltip} />;
+  return <Tooltip key={`${portal.viewKey}:${topic.label}`} entry={entry} own={portal.setActiveTooltip} />;
 }
 
 function place(anchor: HTMLButtonElement, box: HTMLDivElement) {
@@ -57,7 +57,7 @@ function Tooltip({
   own
 }: {
   entry: HelpEntry;
-  own: (next: (() => void) | null, previous?: () => void) => void;
+  own: TooltipOwner;
 }) {
   const id = useId();
   const anchor = useRef<HTMLButtonElement>(null);

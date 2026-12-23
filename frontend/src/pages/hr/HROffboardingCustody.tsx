@@ -6,6 +6,8 @@ import { formatApiError } from '../../api/errors';
 import { listOffboardingCustody, recordOffboardingCustody, type HrSchemas } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
 import { HRSeparationSettlement } from './HRSeparationSettlement';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrGuides } from '../../guidance/content/hr';
 
 const PAGE_SIZE = 20;
 type Area = HrSchemas['OffboardingCustodyResponse']['area'];
@@ -227,7 +229,10 @@ export function HRDirectorOffboarding({
   return (
     <section className="rounded-lg border border-theme-border bg-theme-card p-5 space-y-3">
       <section aria-label="Offboarding IT handover" className="space-y-3">
-        <h3 className="font-semibold">Offboarding IT handover</h3>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h3 className="font-semibold">Offboarding IT handover</h3>
+          <PageGuide guide={hrGuides.directorOffboarding} steps={['open', caseId && 'custody', caseId && canReviewSettlement && 'settlement']} />
+        </div>
         <form
           className="space-y-2"
           onSubmit={(event) => {

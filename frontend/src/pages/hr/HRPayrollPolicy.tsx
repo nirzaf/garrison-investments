@@ -7,6 +7,9 @@ import {
   type PayrollPolicyRecord
 } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrPayGuides, hrPayHelp } from '../../guidance/content/hrPay';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
 
 type Props = { actorId: string; canPrepare: boolean; canApprove: boolean };
 const policyIdPattern = '[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}';
@@ -115,7 +118,10 @@ export function HRPayrollPolicy({ actorId, canPrepare, canApprove }: Props) {
 
   return (
     <section className="space-y-4 rounded border border-theme-border bg-theme-card p-4" aria-label="Payroll policy administration">
-      <h3 className="font-semibold">Payroll policies</h3>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h3 className="font-semibold">Payroll policies</h3>
+        <PageGuide guide={hrPayGuides.payrollPolicy} steps={[canPrepare && 'propose', canApprove && 'review']} />
+      </div>
       {canPrepare && (
         <form key={editing?.id ?? 'new'} onSubmit={create} className="space-y-2">
           <h4 className="font-semibold">{editing ? 'Correct payroll policy draft' : 'Propose monthly payroll policy'}</h4>
@@ -126,12 +132,15 @@ export function HRPayrollPolicy({ actorId, canPrepare, canApprove }: Props) {
             <label>Document version<input className={hrInputClass} name="version" maxLength={40} defaultValue={editRecord?.version} required /></label>
             <label>Policy effective from<input className={hrInputClass} name="effective_from" type="date" defaultValue={editRecord?.effective_from} required /></label>
             <label>Business approval reference<input className={hrInputClass} name="approval_reference" maxLength={120} defaultValue={editRecord?.approval_reference} required /></label>
-            <label>Calculation basis
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
+              <label>Calculation basis
               <select className={hrInputClass} name="basis" defaultValue={String(editRules?.calculation_basis ?? 'base_salary_only')}>
                 <option value="base_salary_only">Base salary only</option>
                 <option value="base_salary_with_reviewed_adjustments">Base salary with reviewed adjustments</option>
               </select>
             </label>
+              <HelpTooltip topic={hrPayHelp.calculationBasis} />
+            </div>
             <label>Currency code<input className={hrInputClass} name="currency" maxLength={3} pattern="[A-Za-z]{3}" defaultValue={String(editRules?.currency ?? '')} required /></label>
             <label>Rounding method
               <select className={hrInputClass} name="rounding" defaultValue={String(editRules?.rounding ?? '')} required>

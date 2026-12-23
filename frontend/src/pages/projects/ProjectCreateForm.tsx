@@ -22,6 +22,8 @@ import {
   projectActionClass,
   projectSubmitClass
 } from './ProjectFields';
+import { PageGuide } from '../../components/help/PageGuide';
+import { projectGuides } from '../../guidance/content/projects';
 
 function newMilestone(sortOrder: number): MilestoneDraft {
   return { rowId: crypto.randomUUID(), name: '', discipline: '', sort_order: sortOrder };
@@ -203,7 +205,10 @@ export function ProjectCreateForm({
       onSubmit={(event) => void submit(event)}
       className="rounded-lg border border-theme-border bg-theme-card p-4"
     >
-      <h3 className="text-lg font-semibold">New project</h3>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h3 className="text-lg font-semibold">New project</h3>
+        <PageGuide guide={projectGuides.projectCreate} steps={['details', 'boq', 'draft', 'save']} />
+      </div>
       {error && <ApiErrorNotice error={error} pending={pending} className="mt-3" actions={unconfirmed ? [{
         label: 'Retry project save', onClick: () => formRef.current?.requestSubmit(), retry: true
       }] : []} />}

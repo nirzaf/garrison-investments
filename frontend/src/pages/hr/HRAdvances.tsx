@@ -14,6 +14,8 @@ import {
   type HrSchemas
 } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrPayGuides } from '../../guidance/content/hrPay';
 
 type Props = {
   employeeId: string;
@@ -184,6 +186,7 @@ function AdvancePanel({ employeeId, employeeUserId, actorId, canReview }: Props)
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {history.isPending && <p role="status">Loading advances…</p>}
+      <PageGuide guide={hrPayGuides.advances} steps={[Boolean(coverage.data?.length) && 'request', row?.status === 'submitted' && independent && 'decide', canRecord && 'record']} />
       {history.isError && (
         <p role="alert">
           {formatApiError(history.error, 'Unable to load advances.')}{' '}

@@ -22,6 +22,8 @@ import {
   HRContractVersionLink,
   type ContractVersion
 } from './HRContractRenewal';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrGuides } from '../../guidance/content/hr';
 
 type Proposal = HrSchemas['EmploymentChangeProposal'];
 const kinds = {
@@ -245,6 +247,7 @@ export function HREmploymentChanges({
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)} className="space-y-2">
       <summary>Reviewed employment changes</summary>
+      <PageGuide guide={hrGuides.employmentChanges} steps={[!separated && 'propose', changes.data?.items.some((row) => row.status === 'proposed' && row.proposed_by !== actorId && actorId !== employee.user_id) && 'review', changes.data?.items.some((row) => row.status === 'approved') && 'apply', separated && 'rehire']} />
       <form onSubmit={proposeChange} className="space-y-2">
         <fieldset disabled={busy || (separated && !eligibleSeparation)} className="space-y-2">
           {separated ? (

@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { components } from '../../api/schema';
 import { supportRequest } from '../../api/support';
 import { buttonClass, formatObserved, panelCardClass, statusLabel } from './supportPanelUtils';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
+import { supportHelp } from '../../guidance/content/support';
 
 type BackupsMonitor = components['schemas']['SupportBackupsMonitorRead'];
 
@@ -55,7 +57,10 @@ export function SupportBackupsPanel({ onExpired }: { onExpired: () => void }) {
         <div className="space-y-3 text-xs">
           <div className="grid gap-2 sm:grid-cols-2">
             <div className="rounded border border-theme-border p-2">
-              <p className="text-theme-text-secondary">Overall recovery posture</p>
+              <div className="flex items-center gap-1">
+                <p className="text-theme-text-secondary">Overall recovery posture</p>
+                <HelpTooltip topic={supportHelp.recoveryPosture} />
+              </div>
               <p className="font-medium">{statusLabel(data.overall_recovery_posture)}</p>
             </div>
             <div className="rounded border border-theme-border p-2">

@@ -454,6 +454,30 @@ These results and the measurements use local disposable services.
 
 ## Contextual guidance
 
+### Portal-wide guidance, 23 December 2026
+
+Guidance grew from 16 guides to 83, covering the screens in the
+[coverage matrix](GUIDANCE_COVERAGE.md). Both builds used the same lockfile and
+`VITE_API_BASE_URL=/api/v1`, measured with
+[measure-startup](../frontend/scripts/measure-startup.mjs). The baseline is
+`b74e32c9`.
+
+| Measure | Baseline | With guidance | Change |
+| --- | ---: | ---: | ---: |
+| Business startup JS | 662,976 B | 657,532 B | -5,444 B |
+| Business startup JS gzip | 206,632 B | 205,101 B | -1,531 B |
+| Technical startup JS | 293,899 B | 295,782 B | +1,883 B |
+| Technical startup JS gzip | 90,220 B | 90,892 B | +672 B |
+| Distribution | 2,935,886 B | 3,005,567 B | +69,681 B |
+
+Business startup is smaller because copy for pages that load on demand moved
+out of the startup registry. The technical portal now loads a small guidance
+owner at startup. Its guides and their copy stay in on-demand files. The build
+with guidance also contains the unreleased rest-day and final-day settings.
+No dependency was added, and opening a guide makes no request.
+
+The sections below record the first guidance release.
+
 ### Candidate and measurement method
 
 The inspected local `main`, fetched remote `main` and reference revision all

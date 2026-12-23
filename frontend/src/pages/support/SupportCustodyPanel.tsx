@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react';
 
 import type { components } from '../../api/schema';
 import { supportPasskey, supportPost } from '../../api/support';
+import { PageGuide } from '../../components/help/PageGuide';
+import { supportGuides } from '../../guidance/content/support';
 
 type Grant = components['schemas']['GrantChangeRequest'];
 type SuspensionOptions = components['schemas']['SuspensionOptions'];
@@ -170,7 +172,10 @@ export function SupportCustodyPanel({ onExpired }: { onExpired: () => void }) {
 
   return (
     <section aria-label="Operator custody" className="space-y-4">
-      <h2 className="font-semibold">Operator custody</h2>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h2 className="font-semibold">Operator custody</h2>
+        <PageGuide guide={supportGuides.custody} steps={['propose', 'decide', 'invite']} />
+      </div>
       <label className="block">
         Custody action
         <select

@@ -3,62 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { env } from 'node:process';
 import { fileURLToPath } from 'node:url';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
-const supportHost = 'superadmin.garrisons.lk';
-const supportOrigin = `https://${supportHost}`;
+import { setupOperator, supportOrigin, type OperatorFixture } from './fixtures/supportOperator';
+
 const backend = fileURLToPath(new URL('../../backend/', import.meta.url));
 
 test.use({ trace: 'off' });
-
-type OperatorFixture = { operator: string; credential: string; handle: string; key: string };
-
-async function setupOperator(page: Page, fixture: OperatorFixture) {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('WebAuthn.enable');
-  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true
-    }
-  });
-  await cdp.send('WebAuthn.addCredential', {
-    authenticatorId,
-    credential: {
-      credentialId: fixture.credential,
-      userHandle: fixture.handle,
-      privateKey: fixture.key,
-      rpId: supportHost,
-      isResidentCredential: true,
-      signCount: 0
-    }
-  });
-  await page.route(`${supportOrigin}/**`, async (route) => {
-    const request = route.request();
-    const { pathname, search } = new URL(request.url());
-    const isApi = pathname.startsWith('/api/v1/support/');
-    const upstream = isApi ? 'http://127.0.0.1:8425' : 'http://127.0.0.1:4325';
-    const fetchOptions = {
-      url: upstream + pathname + search,
-      headers: { ...(await request.allHeaders()), ...(isApi ? { host: supportHost } : {}) }
-    };
-    const isIdempotentRead = request.method() === 'GET' || request.method() === 'HEAD';
-    let response;
-    try {
-      response = await route.fetch(fetchOptions);
-    } catch (error) {
-      if (!isIdempotentRead || !/ECONNRESET|socket hang up/i.test(String(error))) {
-        throw error;
-      }
-      response = await route.fetch(fetchOptions);
-    }
-    await route.fulfill({ response });
-  });
-}
 
 test('sole recovery operator confirms backup and isolated restore with one passkey action each', async ({
   page

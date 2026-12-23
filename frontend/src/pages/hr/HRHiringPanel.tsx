@@ -40,6 +40,7 @@ import { HRCandidateCVs } from './HRCandidateCVs';
 import { HREmployeePicker } from './HREmployeePicker';
 import { HROfferDocumentPicker } from './HROfferDocumentPicker';
 import { HRProbationReview } from './HRProbationReview';
+import { hrGuides } from '../../guidance/content/hr';
 
 type HiringRecord = 'candidate' | 'application' | 'interview' | 'offer' | 'onboarding';
 type ReqStatus = Parameters<typeof decideRequisition>[1]['status'];
@@ -54,6 +55,7 @@ const offerDecisions = [
   'expired'
 ] as const satisfies readonly OfferStatus[];
 const applicationPageSize = 25;
+const closedStages = ['hired', 'rejected', 'withdrawn'];
 const outstandingTask = (status: string) => status !== 'completed' && status !== 'waived';
 const applicationStages = [
   'applied',
@@ -115,6 +117,7 @@ export function HRHiringPanel({
         limit: applicationPageSize
       })
   });
+  const stages = applications.data?.items.map((row) => row.stage) ?? [];
   const hiring = useQuery({
     queryKey: ['hr', 'hiring', reviewerId],
     queryFn: async () => {
@@ -498,7 +501,19 @@ export function HRHiringPanel({
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="space-y-2">
-          <h4 className="font-semibold">Applications and interviews</h4>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h4 className="font-semibold">Applications and interviews</h4>
+            <PageGuide
+              guide={hrGuides.applications}
+              freshAt={applications.dataUpdatedAt}
+              steps={[
+                stages.some((stage) => ['applied', 'screening'].includes(stage)) && 'advance',
+                stages.some((stage) => ['shortlisted', 'interview'].includes(stage)) && 'schedule',
+                stages.some((stage) => !closedStages.includes(stage)) && 'withdraw',
+                stages.some((stage) => !closedStages.includes(stage)) && 'reject'
+              ]}
+            />
+          </div>
           <form
             className="flex flex-wrap items-end gap-2"
             onSubmit={(event) => {
@@ -632,7 +647,7 @@ export function HRHiringPanel({
                 {row.valid_until ? ` · Valid until ${row.valid_until}` : ''}
               </p>
               <PageGuide
-                view="hrOffer"
+                guide={hrGuides.offer}
                 authorized={hiring.fetchStatus === 'idle' && hiring.isSuccess}
                 freshAt={hiring.dataUpdatedAt}
                 steps={[
@@ -811,7 +826,7 @@ export function HRHiringPanel({
                 <p>Employment active</p>
               )}
               <PageGuide
-                view="hrOnboarding"
+                guide={hrGuides.onboarding}
                 authorized={hiring.fetchStatus === 'idle' && hiring.isSuccess}
                 freshAt={hiring.dataUpdatedAt}
                 steps={[row.can_complete_tasks === true &&
@@ -843,23 +858,26 @@ export function HRHiringPanel({
                     </button>
                   )}
                   {row.employee_status === 'on_probation' && (
-                    <HRProbationReview
-                      key={row.employee_revision}
-                      category={row.employee_category}
-                      pending={pending}
-                      onReview={(decision) => {
-                        if (row.employee_revision == null) return;
-                        const revision = row.employee_revision;
-                        void change(
-                          () =>
-                            recordProbationReview(row.id, {
-                              ...decision,
-                              expected_employee_revision: revision
-                            }),
-                          true
-                        );
-                      }}
-                    />
+                    <>
+                      <PageGuide guide={hrGuides.probation} steps={['decide']} />
+                      <HRProbationReview
+                        key={row.employee_revision}
+                        category={row.employee_category}
+                        pending={pending}
+                        onReview={(decision) => {
+                          if (row.employee_revision == null) return;
+                          const revision = row.employee_revision;
+                          void change(
+                            () =>
+                              recordProbationReview(row.id, {
+                                ...decision,
+                                expected_employee_revision: revision
+                              }),
+                            true
+                          );
+                        }}
+                      />
+                    </>
                   )}
                 </>
               )}

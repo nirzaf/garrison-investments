@@ -74,6 +74,7 @@ import { DailyReportEvidencePanel } from './DailyReportEvidencePanel';
 import { REPORT_HISTORY_PAGE_SIZE, useDailyReportHistory } from './useDailyReportHistory';
 import { Pagination } from '../../components/shared/Pagination';
 import { reportStatusLabel } from '../approvals/approvalLabels';
+import { guideContent, helpTopics } from '../../guidance/registry';
 
 const ReportPdfCopyBody = lazy(() => import('./PdfEvidenceActions')
   .then(({ ReportPdfCopyBody }) => ({ default: ReportPdfCopyBody })));
@@ -1113,7 +1114,7 @@ function DailyReportEditor({ requestedDraftId, freshId, startNewReport }: {
               Review submitted and approved site reports across accessible projects.
             </p>
           </div>
-          <PageGuide view="dailyReports" steps={['read',
+          <PageGuide guide={guideContent.dailyReports} steps={['read',
             reports.some((report) => report.approval_history.length > 0) && 'readHistory']} />
         </div>
 
@@ -1237,13 +1238,13 @@ function DailyReportEditor({ requestedDraftId, freshId, startNewReport }: {
             <p className="text-sm font-medium text-brand-600">Reports</p>
             <div className="flex items-center gap-1">
               <h1 className="text-2xl font-semibold text-theme-text-primary">Engineer Daily Report</h1>
-              <HelpTooltip topic="reportDraft" reserve authorized={canChooseProject || canWorkOnDraft} />
+              <HelpTooltip topic={helpTopics.reportDraft} reserve authorized={canChooseProject || canWorkOnDraft} />
             </div>
             {draftHydrated && selectedProject && <p className="mt-1 text-sm text-theme-text-muted">
               {selectedProject.code} - {selectedProject.name}
             </p>}
           </div>
-          <PageGuide view="dailyReports" hint="dailyReports" steps={[
+          <PageGuide guide={guideContent.dailyReports} hint="dailyReports" steps={[
             canWorkOnDraft && draftStatus === 'conflict' && 'conflict',
             canWorkOnDraft && queuedUploads > 0 && 'queued',
             canWorkOnDraft && draftStatus === 'saved' && 'saved',

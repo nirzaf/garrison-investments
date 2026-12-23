@@ -13,6 +13,8 @@ import {
   type CandidateRecord
 } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrGuides } from '../../guidance/content/hr';
 
 export function HRCandidateCVs({
   candidates,
@@ -57,7 +59,10 @@ export function HRCandidateCVs({
 
   return (
     <section className="space-y-3 rounded border border-theme-border p-3">
-      <h4 className="font-medium">{offerFiles ? 'Candidate offer files' : 'Candidate CVs'}</h4>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h4 className="font-medium">{offerFiles ? 'Candidate offer files' : 'Candidate CVs'}</h4>
+        {!offerFiles && <PageGuide guide={hrGuides.candidateFiles} steps={['upload', pending && canReview && 'review']} />}
+      </div>
       <form
         className="flex flex-wrap items-end gap-2"
         onSubmit={(event) => {

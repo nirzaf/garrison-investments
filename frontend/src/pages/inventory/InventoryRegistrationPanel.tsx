@@ -30,6 +30,8 @@ import {
 import { useAuth } from '../../context/useAuth';
 import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
+import { PageGuide } from '../../components/help/PageGuide';
+import { materialGuides } from '../../guidance/content/materials';
 
 const pageSize = 25;
 const units = ['Nos', 'KG', 'TON', 'SQM', 'bag', 'm', 'm2'] as const;
@@ -70,7 +72,10 @@ export function InventoryRegistrationPanel({ items, locations, active = true, re
   return (
     <section className="space-y-4 rounded-lg border border-theme-border bg-theme-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold">Site inventory registrations</h3>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h3 className="font-semibold">Site inventory registrations</h3>
+          <PageGuide guide={materialGuides.registrations} steps={['read', supervisor && 'create', query.data?.items.some((record) => record.allowed_actions?.includes('submit')) && 'submit', query.data?.items.some((record) => record.allowed_actions?.includes('correct')) && 'correct']} />
+        </div>
         {focusedId && <Link className="text-brand-600 underline" to="/materials">All registrations</Link>}
         {supervisor && !formOpen && (
           <button type="button" className="form-button" onClick={() => setFormOpen(true)}>

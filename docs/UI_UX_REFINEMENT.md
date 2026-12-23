@@ -129,13 +129,37 @@ this work, local measurements, test evidence, and remaining surface coverage.
 
 ## Contextual guidance
 
-The business portal mounts a guidance owner inside the existing authentication
-and routing providers. [The registry](../frontend/src/guidance/registry.ts)
-makes copy and IDs reusable. [Selectors](../frontend/src/guidance/selectors.ts)
-require the authenticated owner, current session generation, and the eligibility
-supplied by the existing screen. Route-level permission arrays retain their ANY
-semantics. Detail guidance also requires every applicable record, state and
-action check. The selectors grant no additional access.
+Both portals use the same guidance components. Help stays closed until someone
+opens it. There are no tours, overlays, beacons or automatic pop-ups.
+
+The business portal mounts [GuidanceProvider](../frontend/src/components/help/GuidanceProvider.tsx)
+inside its authentication and routing providers. The technical portal mounts
+[SupportGuidanceProvider](../frontend/src/pages/support/SupportGuidanceProvider.tsx),
+which knows only the operator reference and imports no business session,
+query or offline code. [Selectors](../frontend/src/guidance/selectors.ts)
+require the signed-in owner, the current session generation, and the
+eligibility supplied by the screen. They grant no access.
+
+Copy for the views that load at startup is in
+[the registry](../frontend/src/guidance/registry.ts). Every other view keeps its
+copy in [guidance/content](../frontend/src/guidance/content/), so it downloads
+with the page that uses it. Each module lists the code or guide that controls
+each entry, and a unit test fails when one is missing.
+
+A guide states what the feature does, then lists up to six steps. A step can
+also say what is needed first, what happens next, and the mistake to avoid. The
+screen passes only the steps that apply. Follow these rules when adding one:
+
+- Write the purpose so that every reader of the view may see it.
+- Offer an action step only when its control is available. Use the same
+  permission, record state or `allowed_actions` check as the control.
+- List a step under `offline` only when it reads visible records or does
+  supported work on this device.
+- Give each guide its own label, so two on one page can be told apart.
+- Skip help for controls that explain themselves.
+
+The [guidance coverage matrix](GUIDANCE_COVERAGE.md) lists every route and
+the check behind each guide. These surfaces have more detailed rules:
 
 | Surface | Guidance and controlling evidence |
 | --- | --- |
@@ -169,6 +193,10 @@ terminology and local-draft steps while offline. Server-action instructions
 wait for current data after reconnect. The existing session and offline draft
 rules determine whether the view itself is available. A disconnected browser
 cannot discover a server-side revocation until contact resumes.
+
+In the technical portal, opening a guide also makes no request. Its steps follow
+the session's capabilities. A person's profile uses the actions the server
+returns for that account.
 
 See the [contextual guidance measurements](UI_PERFORMANCE_BENCHMARK.md#contextual-guidance)
 for browser, layout and bundle evidence.

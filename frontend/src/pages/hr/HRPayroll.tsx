@@ -23,6 +23,7 @@ import { PageGuide } from '../../components/help/PageGuide';
 import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 import { FrozenPayrollInputs, HRPayrollInputs } from './HRPayrollInputs';
 import { HRPayrollPolicy } from './HRPayrollPolicy';
+import { hrPayGuides, hrPayHelp } from '../../guidance/content/hrPay';
 
 type Props = { actorId: string; canPrepare: boolean; canRead: boolean; canApprove: boolean };
 const uuidPattern = '[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}';
@@ -149,7 +150,10 @@ export function HRPayroll({ actorId, canPrepare, canRead, canApprove }: Props) {
       {(canPrepare || canApprove) && <HRPayrollPolicy actorId={actorId} canPrepare={canPrepare} canApprove={canApprove} />}
       {canPrepare && (
         <div className="space-y-4 rounded border border-theme-border bg-theme-card p-4">
-          <h3 className="font-semibold">Prepare payroll</h3>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h3 className="font-semibold">Prepare payroll</h3>
+            <PageGuide guide={hrPayGuides.preparePayroll} steps={['period', 'run', 'inputs', 'calculate']} />
+          </div>
           <p className="text-sm text-theme-text-muted">
             Calculate a closed calendar month using an approved policy and an explicit employee roster.
           </p>
@@ -244,9 +248,9 @@ export function HRPayroll({ actorId, canPrepare, canRead, canApprove }: Props) {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1">
                 <h3 className="font-semibold">Review a payroll snapshot</h3>
-                <HelpTooltip topic="payrollSnapshot" />
+                <HelpTooltip topic={hrPayHelp.payrollSnapshot} />
               </div>
-              <PageGuide view="hrPayroll" freshAt={snapshot.dataUpdatedAt} steps={['read',
+              <PageGuide guide={hrPayGuides.payrollReview} freshAt={snapshot.dataUpdatedAt} steps={['read',
                 snapshot.isSuccess && !snapshot.isFetching && reviewed?.status === 'calculated' && 'pending',
                 snapshot.isSuccess && !snapshot.isFetching && reviewed?.status === 'approved' && 'approved',
                 snapshot.isSuccess && !snapshot.isFetching && Boolean(reviewed?.payslips_published_at) && 'published'

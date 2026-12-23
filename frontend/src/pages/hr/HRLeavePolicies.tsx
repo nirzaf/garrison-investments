@@ -9,6 +9,9 @@ import {
   type HrSchemas,
   type LeaveTypeRecord
 } from '../../api/hr';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrGuides, hrHelp } from '../../guidance/content/hr';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
 
 const categories = [
   'permanent',
@@ -53,6 +56,7 @@ export function HRLeavePolicies({
   return (
     <details className="min-w-0 border-t border-theme-border pt-3 text-sm">
       <summary>Leave policy proposals</summary>
+      <PageGuide guide={hrGuides.leavePolicies} steps={['propose', policies.data?.items.some((policy) => policy.status === 'draft' && policy.created_by_id && policy.created_by_id !== userId) && 'review']} />
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       <form
@@ -117,7 +121,8 @@ export function HRLeavePolicies({
             ))}
           </select>
         </label>
-        <label>
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
+          <label>
           Garrisons managed entitlement profile
           <select className="w-full min-w-0" name="profile" defaultValue="">
             <option value="">Existing generic policy rules</option>
@@ -125,6 +130,8 @@ export function HRLeavePolicies({
             <option value="garrisons_casual_v1">Casual leave (0.5 days per completed month)</option>
           </select>
         </label>
+          <HelpTooltip topic={hrHelp.managedProfile} />
+        </div>
         <label>
           Approved rule profile JSON (optional for generic policies)
           <textarea
@@ -169,10 +176,13 @@ export function HRLeavePolicies({
           <input name="prorate" type="checkbox" /> Prorate eligible calendar days in a partial
           monthly or annual period
         </label>
-        <label>
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
+          <label>
           <input name="countLastDay" type="checkbox" defaultChecked /> Count the last working day
           when crediting leave
         </label>
+          <HelpTooltip topic={hrHelp.lastWorkingDay} />
+        </div>
         <label>
           Maximum carry-forward{' '}
           <input

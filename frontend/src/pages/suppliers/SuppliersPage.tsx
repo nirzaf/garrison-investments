@@ -15,6 +15,9 @@ import { deactivateSupplier, listSupplierRegister, updateSupplier } from '../../
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
 import { supplierExpiry } from './supplierExpiry';
+import { PageGuide } from '../../components/help/PageGuide';
+import { recordGuides, recordHelp } from '../../guidance/content/records';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
 
 const pageSize = 25;
 const complianceOptions = ['compliant', 'pending', 'expired', 'blocked'];
@@ -88,7 +91,10 @@ export function SuppliersPage() {
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-semibold">Suppliers And Compliance</h1>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h1 className="text-2xl font-semibold">Suppliers And Compliance</h1>
+          <PageGuide guide={recordGuides.suppliers} steps={['find', 'add', suppliers.data?.items.some((supplier) => supplier.allowed_actions?.includes('edit')) && 'edit', suppliers.data?.items.some((supplier) => supplier.allowed_actions?.includes('upload_tds')) && 'tds', suppliers.data?.items.some((supplier) => supplier.allowed_actions?.includes('deactivate')) && 'deactivate']} />
+        </div>
         {!editor && (
           <button className={submitClass} type="button" onClick={() => setEditor('new')}>
             New supplier
@@ -304,9 +310,12 @@ function SupplierForm({
           </label>
         ))}
         <div>
-          <label className="block text-sm" htmlFor="supplier-form-compliance">
-            Compliance status
-          </label>
+          <div className="flex items-center gap-1">
+            <label className="block text-sm" htmlFor="supplier-form-compliance">
+              Compliance status
+            </label>
+            <HelpTooltip topic={recordHelp.compliance} />
+          </div>
           <select
             id="supplier-form-compliance"
             className="form-field mt-1 w-full"
@@ -421,7 +430,8 @@ function SupplierCard({
         )}
         {supplier.allowed_actions?.includes('upload_tds') && (
           <>
-            <label className="block text-sm">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
+              <label className="block text-sm">
               TDS document (30 MiB)
               <input
                 ref={input}
@@ -438,6 +448,8 @@ function SupplierCard({
                 }}
               />
             </label>
+              <HelpTooltip topic={recordHelp.tds} />
+            </div>
             <button
               type="button"
               className={buttonClass}

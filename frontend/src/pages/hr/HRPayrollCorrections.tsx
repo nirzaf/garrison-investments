@@ -10,6 +10,8 @@ import {
   type PayrollSnapshot
 } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrPayGuides } from '../../guidance/content/hrPay';
 
 type Props = {
   runId: string;
@@ -86,7 +88,10 @@ export function HRPayrollCorrections({ runId, snapshotDigest, actorId, canPropos
 
   return (
     <section aria-label="Closed payroll corrections" className="space-y-3 border-t border-theme-border pt-3">
-      <h5 className="font-semibold">Closed payroll corrections</h5>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h5 className="font-semibold">Closed payroll corrections</h5>
+        <PageGuide guide={hrPayGuides.payrollCorrections} steps={[canPropose && 'propose', canReview && history.data?.items.some((row) => row.status === 'submitted' && row.submitted_by_id !== actorId) && 'review']} />
+      </div>
       <p className="text-sm">Reviewed corrections document revised amounts for Finance follow-up. Original payroll records stay available.</p>
       <label className="block">Employee for correction
         <select className={hrInputClass} value={lineId} disabled={pending} onChange={(event) => {

@@ -1,6 +1,8 @@
 import { Archive, BookOpenCheck, Cloud, Database, Route, Smartphone, Truck } from 'lucide-react';
 
 import { StatusBadge } from '../../components/shared/StatusBadge';
+import { PageGuide } from '../../components/help/PageGuide';
+import { accountGuides } from '../../guidance/content/account';
 
 const deliveryItems = [
   {
@@ -69,7 +71,10 @@ export function DeliveryPlanPage() {
   return (
     <section className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold text-theme-text-primary">Launch readiness</h1>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h1 className="text-2xl font-semibold text-theme-text-primary">Launch readiness</h1>
+          <PageGuide guide={accountGuides.delivery} steps={['read']} />
+        </div>
         <p className="mt-1 text-sm text-theme-text-secondary">
           Use the{' '}
           <a

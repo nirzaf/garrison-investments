@@ -29,6 +29,7 @@ import { FinancePicker } from './FinancePicker';
 import { InvoiceForm } from './InvoiceForm';
 import { PdfRecordActions } from '../../components/shared/PdfDocumentActions';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
+import { recordGuides, recordHelp } from '../../guidance/content/records';
 
 const pageSize = 25;
 const invoiceIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
@@ -162,7 +163,7 @@ export function FinancePage() {
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold text-theme-text-primary">Invoices and payments</h1>
-        <PageGuide view="finance" steps={['find', budget.isSuccess && 'budget',
+        <PageGuide guide={recordGuides.finance} steps={['find', budget.isSuccess && 'budget',
           invoices.isSuccess && !invoices.isPlaceholderData && invoices.data.items.length > 0 && 'detail']} />
       </div>
       <WorkflowNotice stage="Read-only finance"
@@ -283,7 +284,7 @@ export function FinancePage() {
           <div className="mt-4 border-t border-theme-border pt-3">
             <div className="flex items-center gap-1">
               <h3 className="font-semibold">Project budget and billable invoices</h3>
-              <HelpTooltip topic="billableInvoices" reserve authorized={budget.isSuccess} />
+              <HelpTooltip topic={recordHelp.billableInvoices} reserve authorized={budget.isSuccess} />
             </div>
             {budget.isPending && <p role="status">Loading budget summary…</p>}
             {budget.isError && (

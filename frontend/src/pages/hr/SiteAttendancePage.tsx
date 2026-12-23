@@ -31,6 +31,9 @@ import {
 } from '../../businessDate';
 import { useAuth } from '../../context/useAuth';
 import { useDebouncedSearch } from '../../useDebouncedSearch';
+import { PageGuide } from '../../components/help/PageGuide';
+import { siteAttendanceGuides, siteAttendanceHelp } from '../../guidance/content/siteAttendance';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
 
 const pageSize = 30;
 const isSupervisor = (role?: string) => role === 'site_supervisor' || role === 'senior_site_supervisor';
@@ -100,7 +103,10 @@ function AttendanceWorkspace({ focusedEntry }: { focusedEntry?: string }) {
   });
   return (
     <section className="space-y-4">
-      <h1 className="text-2xl font-semibold">Site attendance</h1>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h1 className="text-2xl font-semibold">Site attendance</h1>
+        <PageGuide guide={siteAttendanceGuides.siteAttendance} steps={[!supervisor && 'read', supervisor && !historical && 'mark', supervisor && !historical && 'missingWorker', supervisor && 'historical', !supervisor && 'review', user?.role === 'hr_manager' && 'allocate']} />
+      </div>
       {focusedEntry ? (
         <Link to="/hr/site-attendance" className="text-brand-600 underline">All site attendance</Link>
       ) : (
@@ -439,13 +445,16 @@ function AttendanceForm({ projectId, workDate, correction, historical, onCancel,
             {workers.data?.total === 0 && <span>No assigned workers match.</span>}
           </label>
         </>}
-        <label>Attendance status
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
+          <label>Attendance status
           <select className="form-field" value={status}
             onChange={(event) => setStatus(event.target.value as typeof status)}>
             <option value="present">Present</option><option value="absent">Absent</option>
             <option value="on_leave">Leave</option><option value="off_day">Off day</option>
           </select>
         </label>
+          <HelpTooltip topic={siteAttendanceHelp.offDay} />
+        </div>
         {status === 'present' && <>
           <label>Arrival time{attendanceTimezone ? ` (${attendanceTimezone})` : ''}
             <input className="form-field" type="datetime-local" value={arrival}

@@ -4,6 +4,7 @@ import { EmptyState } from '../../components/shared/EmptyState';
 import { HelpTooltip } from '../../components/help/HelpTooltip';
 import { ProjectBoqItemForm } from './ProjectBoqItemForm';
 import { projectActionClass } from './ProjectFields';
+import { projectHelp } from '../../guidance/content/projects';
 
 export function ProjectBoq({
   project,
@@ -25,7 +26,7 @@ export function ProjectBoq({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1">
           <h4 className="font-semibold">Bill of quantities</h4>
-          {!hasItems && <HelpTooltip topic="boq" />}
+          {!hasItems && <HelpTooltip topic={projectHelp.boq} />}
         </div>
         {hasItems && canAddBoqItem && !addingBoqItem && (
           <button
@@ -48,7 +49,7 @@ export function ProjectBoq({
       {hasItems ? <div className="overflow-x-auto">
         <table className="min-w-full text-left text-sm" aria-label="Bill of quantities">
           <caption className="mb-2 text-left font-semibold">
-            <div className="flex flex-wrap items-center gap-1">Bill of quantities <HelpTooltip topic="boq" /></div>
+            <div className="flex flex-wrap items-center gap-1">Bill of quantities <HelpTooltip topic={projectHelp.boq} /></div>
           </caption>
           <thead className="bg-theme-main">
             <tr>

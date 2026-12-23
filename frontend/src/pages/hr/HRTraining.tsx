@@ -6,6 +6,8 @@ import { formatApiError } from '../../api/errors';
 import { listEmployees, listHrDocuments, uploadHrDocument, type HrSchemas } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
 import { TrainingRequirements, TrainingRuleEditor } from './HRTrainingRequirements';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrGuides } from '../../guidance/content/hr';
 
 const prefix = '/hr/training';
 const sectionClass = 'space-y-3 rounded border border-theme-border bg-theme-card p-4';
@@ -85,7 +87,10 @@ export function HRTraining({ canManageDocuments }: { canManageDocuments: boolean
 
   return (
     <div className="space-y-4">
-      <h3 className="font-semibold">Training and certification</h3>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h3 className="font-semibold">Training and certification</h3>
+        <PageGuide guide={hrGuides.training} steps={['course', 'rules', 'enroll', canManageDocuments && 'verify']} />
+      </div>
       {error && <p role="alert">{error}</p>}
       <section className={sectionClass}>
         <h4 className="font-semibold">Course catalogue</h4>

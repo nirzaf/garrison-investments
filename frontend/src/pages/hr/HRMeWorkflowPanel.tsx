@@ -18,6 +18,8 @@ import {
 } from '../../api/hr';
 import { useAuth } from '../../context/useAuth';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
+import { PageGuide } from '../../components/help/PageGuide';
+import { myHrGuides } from '../../guidance/content/myHr';
 
 const PAGE_SIZE = 25;
 
@@ -90,7 +92,10 @@ function SupervisorLeaveQueue({ userId }: { userId: string }) {
 
   return (
     <section className="space-y-3 rounded-lg border border-theme-border bg-theme-card p-5">
-      <h3 className="font-semibold">Direct-report leave approvals</h3>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h3 className="font-semibold">Direct-report leave approvals</h3>
+        <PageGuide guide={myHrGuides.leaveApprovals} steps={[queue.data?.items.some((item) => item.allowed_actions?.includes('approve')) && 'decide']} />
+      </div>
       <p className="text-sm text-theme-text-muted">
         Your decision is final. HR can view requests and can take over only through a recorded
         fallback route.
@@ -201,7 +206,10 @@ function ManagerReviewQueue({ userId }: { userId: string }) {
 
   return (
     <section className="space-y-3 rounded-lg border border-theme-border bg-theme-card p-5">
-      <h3 className="font-semibold">Line-manager reviews</h3>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h3 className="font-semibold">Line-manager reviews</h3>
+        <PageGuide guide={myHrGuides.managerReviews} steps={[Boolean(queue.data?.items.length) && 'recommend']} />
+      </div>
       {queue.isFetching && <p role="status">Loading reviews…</p>}
       {queue.isError && (
         <p role="alert">{formatApiError(queue.error, 'Could not load line-manager reviews.')}</p>
@@ -326,7 +334,10 @@ function SelfTimeRequests({ userId }: { userId: string }) {
 
   return (
     <section className="space-y-3 rounded-lg border border-theme-border bg-theme-card p-5">
-      <h3 className="font-semibold">My time requests</h3>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h3 className="font-semibold">My time requests</h3>
+        <PageGuide guide={myHrGuides.timeRequests} steps={['submit', records.data?.timesheets.some((record) => ['draft', 'rejected'].includes(record.status)) && 'correct']} />
+      </div>
       {records.isLoading && <p role="status">Loading time requests…</p>}
       {records.isError && (
         <p role="alert">{formatApiError(records.error, 'Could not load time requests.')}</p>

@@ -10,6 +10,8 @@ import {
   type HrSchemas
 } from '../../api/hr';
 import { hrInputClass } from './HRAccessForms';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrGuides } from '../../guidance/content/hr';
 
 type CaseList = HrSchemas['HrCaseListResponse'];
 type NewCase = HrSchemas['HrCaseCreateRequest'];
@@ -214,7 +216,10 @@ export function HRCasePage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-semibold">Employee relations</h1>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h1 className="text-2xl font-semibold">Employee relations</h1>
+        <PageGuide guide={hrGuides.cases} steps={['open', selected && 'update', selected && 'close']} />
+      </div>
       <form
         className="space-y-2 rounded-lg border border-theme-border bg-theme-card p-4"
         onSubmit={(event) => void create(event)}

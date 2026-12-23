@@ -22,6 +22,8 @@ import { HRWorkCalendar } from './HRWorkCalendar';
 import { HRAttendanceImport } from './HRAttendanceImport';
 import { HREmployeePicker } from './HREmployeePicker';
 import { HRRoster } from './HRRoster';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrGuides } from '../../guidance/content/hr';
 
 type TimeForm = 'attendance' | 'correction' | 'timesheet' | 'overtime';
 
@@ -113,7 +115,10 @@ export function HRTimePanel({
 
   return (
     <section className="space-y-4 rounded-lg border border-theme-border bg-theme-card p-5">
-      <h3 className="font-semibold">Attendance and time</h3>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h3 className="font-semibold">Attendance and time</h3>
+        <PageGuide guide={hrGuides.time} steps={['record', canReview && 'review', 'correct']} />
+      </div>
       <HRWorkCalendar employees={employees} canReview={canReview} />
       <HRRoster />
       <HRAttendanceImport />

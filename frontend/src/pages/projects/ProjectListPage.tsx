@@ -15,6 +15,7 @@ import { useDebouncedSearch } from '../../useDebouncedSearch';
 import { ProjectCreateForm } from './ProjectCreateForm';
 import { ProjectDetailPanel } from './ProjectDetailPanel';
 import { ProjectAssignmentNotice, ProjectInput, ProjectSelect, projectActionClass } from './ProjectFields';
+import { projectGuides } from '../../guidance/content/projects';
 
 const pageSize = 25;
 const projectIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
@@ -97,7 +98,7 @@ export function ProjectListPage() {
               New project
             </button>
           )}
-          <PageGuide view="projects" freshAt={list.dataUpdatedAt} steps={['browse', canCreate && 'create',
+          <PageGuide guide={projectGuides.projects} freshAt={list.dataUpdatedAt} steps={['browse', canCreate && 'create',
             canCreate && needsAssignment && 'awaitAssignment']} />
         </div>
       </div>

@@ -13,6 +13,9 @@ import {
   type PayrollSettlementRequest
 } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrPayGuides, hrPayHelp } from '../../guidance/content/hrPay';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
 
 type Props = { runId: string; snapshotDigest: string; actorId: string; canRegister: boolean; canClose: boolean; onClosed: () => Promise<unknown> };
 
@@ -136,7 +139,10 @@ export function HRPayrollFinance({ runId, snapshotDigest, actorId, canRegister, 
 
   return (
     <section aria-label="Payroll Finance handoff" className="space-y-3 border-t border-theme-border pt-3">
-      <h5 className="font-semibold">Finance handoff</h5>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h5 className="font-semibold">Finance handoff</h5>
+        <PageGuide guide={hrPayGuides.payrollFinance} steps={[canRegister && exportData && !receipt && exportData.payment_count > 0 && 'register', receipt && 'download', summary && !summary.closure && summary.payments.length > 0 && 'settle', canClose && summary?.fully_reconciled && !summary.closure && 'close']} />
+      </div>
       {preview.isPending && <p role="status">Loading export preview…</p>}
       {preview.isError && <p role="alert">{formatApiError(preview.error, 'Unable to preview export.')}{' '}
         <button className={hrButtonClass} type="button" onClick={() => void preview.refetch()}>Retry export preview</button>
@@ -144,7 +150,10 @@ export function HRPayrollFinance({ runId, snapshotDigest, actorId, canRegister, 
       {exportData && (
         <>
           <p>Payments: {exportData.payment_count} · Zero-net lines: {exportData.zero_net_count} · {exportData.currency} {exportData.net}</p>
-          <p className="break-all text-sm">CSV SHA-256 <code aria-label="Export checksum">{exportData.csv_sha256}</code></p>
+          <div className="flex items-center gap-1">
+            <p className="break-all text-sm">CSV SHA-256 <code aria-label="Export checksum">{exportData.csv_sha256}</code></p>
+            <HelpTooltip topic={hrPayHelp.digest} />
+          </div>
           {receipt ? (
             <button className={hrButtonClass} type="button" disabled={pending}
               onClick={() => download(receipt.csv_sha256)}>Download verified payroll CSV</button>

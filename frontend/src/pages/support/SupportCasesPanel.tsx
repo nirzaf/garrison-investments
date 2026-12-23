@@ -4,6 +4,8 @@ import type { components } from '../../api/schema';
 import { supportPost, supportRequest } from '../../api/support';
 import { SupportCaseProposal } from './SupportCaseActionsPanel';
 import { SupportTimelinePanel } from './SupportTimelinePanel';
+import { PageGuide } from '../../components/help/PageGuide';
+import { supportGuides } from '../../guidance/content/support';
 
 type Case = components['schemas']['SupportCaseRead'];
 type CasePage = components['schemas']['SupportCasePage'];
@@ -150,7 +152,10 @@ export function SupportCasesPanel({ onExpired, operatorId, canReadDirectory, can
 
   return (
     <section aria-label="Support cases" className="space-y-4">
-      <h2 className="font-semibold">Support cases</h2>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h2 className="font-semibold">Support cases</h2>
+        <PageGuide guide={supportGuides.cases} steps={['create', selected?.status === 'open' && 'investigate', selected?.status === 'investigating' && 'mitigate', selected && selected.owner_id === operatorId && selected.status !== 'closed' && 'propose']} />
+      </div>
       <form className="space-y-2" onSubmit={(event) => void create(event)}>
         <label className="block">
           Incident reference

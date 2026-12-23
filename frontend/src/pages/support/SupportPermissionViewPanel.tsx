@@ -3,6 +3,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 
 import type { components } from '../../api/schema';
 import { supportPost, supportRequest } from '../../api/support';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
+import { supportHelp } from '../../guidance/content/support';
 
 type Explanation = components['schemas']['SupportPermissionExplanation'];
 type Summary = components['schemas']['SupportRequestSummary'];
@@ -96,7 +98,8 @@ export function SupportPermissionViewPanel({ onExpired }: { onExpired: () => voi
             }}
             className="block w-full rounded border p-2" />
         </label>
-        <label className="block">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-1">
+          <label className="block">
           View type
           <select value={adapter} disabled={pending} className="block rounded border p-2"
             onChange={(event) => {
@@ -112,6 +115,8 @@ export function SupportPermissionViewPanel({ onExpired }: { onExpired: () => voi
             <option value="request-summary">Request summary</option>
           </select>
         </label>
+          <HelpTooltip topic={supportHelp.viewType} />
+        </div>
         <button type="submit" disabled={pending}>Load support view</button>
       </form>
       {error && <p role="alert">{error}</p>}

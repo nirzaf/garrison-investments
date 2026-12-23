@@ -18,6 +18,9 @@ import {
 import { formatApiError, formatStoredApiError } from '../../api/errors';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { Pagination } from '../../components/shared/Pagination';
+import { PageGuide } from '../../components/help/PageGuide';
+import { accountGuides, accountHelp } from '../../guidance/content/account';
+import { HelpTooltip } from '../../components/help/HelpTooltip';
 
 const BATCH_PAGE_SIZE = 25;
 
@@ -172,7 +175,10 @@ export function ImportPage() {
     <section className="space-y-6">
       <div>
         <p className="text-sm font-medium text-brand-600">Admin</p>
-        <h1 className="text-2xl font-semibold text-theme-text-primary">Data Imports</h1>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h1 className="text-2xl font-semibold text-theme-text-primary">Data Imports</h1>
+          <PageGuide guide={accountGuides.imports} steps={['template', 'preview', preview?.valid && 'run']} />
+        </div>
       </div>
 
       <div className="rounded-lg border border-theme-border bg-theme-card p-4">
@@ -275,6 +281,7 @@ export function ImportPage() {
               >
                 Queue async import
               </button>
+              <HelpTooltip topic={accountHelp.asyncImport} />
             </div>
           )}
         </div>

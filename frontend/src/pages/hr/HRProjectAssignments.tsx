@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { formatApiError } from '../../api/errors';
 import { listHrAssignmentProjects, listMyHrAssignments, requestHrAssignment } from '../../api/hr';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
+import { PageGuide } from '../../components/help/PageGuide';
+import { hrGuides } from '../../guidance/content/hr';
 
 const pageSize = 25;
 
@@ -35,7 +37,10 @@ export function HRProjectAssignments({ employeeId }: { employeeId?: string }) {
 
   return (
     <section className="space-y-3 rounded border border-theme-border p-3">
-      <h4 className="font-semibold">Project assignment requests</h4>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h4 className="font-semibold">Project assignment requests</h4>
+        <PageGuide guide={hrGuides.projectAssignment} steps={[employeeId && 'send', 'track']} />
+      </div>
       {employeeId && (
         <>
           <form

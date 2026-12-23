@@ -10,6 +10,7 @@ import { EmptyState } from '../../components/shared/EmptyState';
 import { HelpTooltip } from '../../components/help/HelpTooltip';
 import { PageGuide } from '../../components/help/PageGuide';
 import { hrInputClass } from './HRAccessForms';
+import { hrGuides, hrHelp } from '../../guidance/content/hr';
 
 export const LEAVE_PAGE_SIZE = 25;
 
@@ -154,12 +155,13 @@ export function HRLeavePanel({
           <h3 className="text-base font-semibold">
             Leave Requests{queueData && ` (${queueData.total})`}
           </h3>
-          <HelpTooltip topic="leaveRouting" reserve authorized={Boolean(queueData)} />
+          <HelpTooltip topic={hrHelp.leaveRouting} reserve authorized={Boolean(queueData)} />
         </div>
-        <PageGuide view="hrLeave" reserve authorized={Boolean(queueData)} freshAt={leaveQueue.dataUpdatedAt} steps={['find',
+        <PageGuide guide={hrGuides.leave} reserve authorized={Boolean(queueData)} freshAt={leaveQueue.dataUpdatedAt} steps={['find',
           (queueActions.has('approve') || queueActions.has('reject')) && 'review',
           (queueActions.has('route_to_hr_fallback') || queueActions.has('refresh_route') ||
-            queueActions.has('restore_supervisor')) && 'reroute']} />
+            queueActions.has('restore_supervisor')) && 'reroute',
+          queueData?.items.some((row) => row.status === 'approved' && row.allowed_actions?.includes('cancel')) && 'reverse']} />
       </div>
       <label className="block">
         Request status

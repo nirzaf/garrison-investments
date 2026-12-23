@@ -4,6 +4,7 @@ import type { components } from '../../api/schema';
 import { supportRequest } from '../../api/support';
 import { SupportAdminActionDialog } from './SupportAdminActionDialog';
 import { SupportCockpit, type SupportTool } from './SupportCockpit';
+import { SupportGuidanceProvider } from './SupportGuidanceProvider';
 import { SupportUsersPage } from './SupportUsersPage';
 import { buttonClass, panelCardClass } from './supportPanelUtils';
 
@@ -113,6 +114,11 @@ const SupportSafeSettingsPanel = lazyWithRetry(() =>
 const SupportFeedbackInbox = lazyWithRetry(() =>
   import('./SupportFeedbackInbox').then(({ SupportFeedbackInbox }) => ({
     default: SupportFeedbackInbox
+  }))
+);
+const SupportSectionGuide = lazyWithRetry(() =>
+  import('./SupportSectionGuide').then(({ SupportSectionGuide }) => ({
+    default: SupportSectionGuide
   }))
 );
 const SupportOwnerSecurityPanel = lazyWithRetry(() =>
@@ -300,6 +306,9 @@ export function SupportShell({
   }
 
   const caps = session.capabilities;
+  const recoveryOperations = Boolean(
+    context?.features.some((item) => item.key === 'recovery_operations' && item.enabled)
+  );
 
   if (portalPreview && caps.includes('simulation.start')) {
     return (
@@ -382,255 +391,270 @@ export function SupportShell({
         </nav>
       </header>
 
-      <Suspense fallback={<p role="status">Loading support section…</p>}>
-        <ErrorBoundary key={section}>
-          <SupportToolFocus tool={activeTool} />
-          {section === 'overview' && (
-            <SupportCockpit
+      <SupportGuidanceProvider
+        operatorId={session.operator_id}
+        view={`${section}/${selectedUserId ?? ''}`}
+      >
+        <div className="min-h-11">
+          <Suspense fallback={null}>
+            <SupportSectionGuide
+              section={section}
+              userSelected={Boolean(selectedUserId)}
               capabilities={caps}
-              onExpired={onExpired}
-              onNavigate={(destination, tool) => navigateTo(destination, null, tool)}
+              recoveryOperations={recoveryOperations}
             />
-          )}
+          </Suspense>
+        </div>
+        <Suspense fallback={<p role="status">Loading support section…</p>}>
+          <ErrorBoundary key={section}>
+            <SupportToolFocus tool={activeTool} />
+            {section === 'overview' && (
+              <SupportCockpit
+                capabilities={caps}
+                onExpired={onExpired}
+                onNavigate={(destination, tool) => navigateTo(destination, null, tool)}
+              />
+            )}
 
-          {section === 'people' && (
-            <SupportUsersPage
-              capabilities={caps}
-              selectedUserId={selectedUserId}
-              onSelectUser={(uid) => navigateTo('people', uid)}
-              onPortalPreview={setPortalPreview}
-              onExpired={onExpired}
-            />
-          )}
+            {section === 'people' && (
+              <SupportUsersPage
+                capabilities={caps}
+                selectedUserId={selectedUserId}
+                onSelectUser={(uid) => navigateTo('people', uid)}
+                onPortalPreview={setPortalPreview}
+                onExpired={onExpired}
+              />
+            )}
 
-          {section === 'operations' && (
-            <SectionTools>
-              {caps.some((capability) => capability.startsWith('overview.')) && (
-                <div id="tool-analytics" tabIndex={-1}>
-                  <SupportOverviewPanel capabilities={caps} onExpired={onExpired} />
-                </div>
-              )}
-              {caps.includes('jobs.read') && (
-                <div id="tool-jobs" tabIndex={-1}>
-                  <SupportJobsPanel onExpired={onExpired} />
-                </div>
-              )}
-              {caps.includes('company.jobs.retry') && (
-                <section
-                  id="tool-retry"
-                  tabIndex={-1}
-                  aria-label="Safe terminal job retry"
-                  className={panelCardClass}
-                >
-                  <h3 className="font-semibold">Allowlisted terminal job re-queue</h3>
-                  <p className="text-xs text-theme-text-secondary">
-                    Re-queues only eligible terminal failed outbox entries or unknown recovery
-                    deliveries with their original scope and payload.
-                  </p>
-                  <div className="grid gap-2 sm:grid-cols-3 text-xs">
-                    <label className="block">
-                      Job source
-                      <select
-                        aria-label="Retry job source"
-                        value={retrySource}
-                        onChange={(e) =>
-                          setRetrySource(
-                            e.target.value as 'task_outbox' | 'support_recovery_delivery'
-                          )
-                        }
-                        className="mt-1 block w-full rounded border border-theme-border bg-theme-card px-2 py-1"
-                      >
-                        <option value="task_outbox">Task outbox (failed import/report)</option>
-                        <option value="support_recovery_delivery">
-                          Support recovery delivery (unknown state)
-                        </option>
-                      </select>
-                    </label>
-                    <label className="block">
-                      Job / Action UUID
-                      <input
-                        type="text"
-                        aria-label="Retry job UUID"
-                        value={retryJobId}
-                        onChange={(e) => setRetryJobId(e.target.value)}
-                        maxLength={36}
-                        className="mt-1 block w-full rounded border border-theme-border bg-theme-card px-2 py-1"
-                      />
-                    </label>
-                    <label className="block">
-                      Operational reason (10–300 chars)
-                      <input
-                        type="text"
-                        aria-label="Retry job reason"
-                        value={retryReason}
-                        onChange={(e) => setRetryReason(e.target.value)}
-                        minLength={10}
-                        maxLength={300}
-                        className="mt-1 block w-full rounded border border-theme-border bg-theme-card px-2 py-1"
-                      />
-                    </label>
+            {section === 'operations' && (
+              <SectionTools>
+                {caps.some((capability) => capability.startsWith('overview.')) && (
+                  <div id="tool-analytics" tabIndex={-1}>
+                    <SupportOverviewPanel capabilities={caps} onExpired={onExpired} />
                   </div>
-                  {!showRetryDialog ? (
-                    <button
-                      type="button"
-                      className={buttonClass}
-                      onClick={() => setShowRetryDialog(true)}
-                    >
-                      Prepare job retry command
-                    </button>
-                  ) : (
-                    <SupportAdminActionDialog
-                      title="Re-queue terminal failed job"
-                      description="Preserves original payload, actor, and target scope."
-                      onExpired={onExpired}
-                      onCancel={() => setShowRetryDialog(false)}
-                      onCompleted={() => setShowRetryDialog(false)}
-                      buildRequest={() =>
-                        retryJobId.trim() && retryReason.trim().length >= 10
-                          ? {
-                              command_kind: 'retry_safe_job',
-                              job_source: retrySource,
-                              job_id: retryJobId.trim(),
-                              reason_code: 'operational_recovery',
-                              reason: retryReason.trim()
-                            }
-                          : null
-                      }
-                    />
-                  )}
-                </section>
-              )}
-              {caps.includes('company.data.inspect') && (
-                <SupportDataInspectorPanel onExpired={onExpired} />
-              )}
-              {caps.includes('health.read') && (
-                <div id="tool-health" tabIndex={-1}>
-                  <SupportHealthPanel onExpired={onExpired} />
-                </div>
-              )}
-            </SectionTools>
-          )}
+                )}
+                {caps.includes('jobs.read') && (
+                  <div id="tool-jobs" tabIndex={-1}>
+                    <SupportJobsPanel onExpired={onExpired} />
+                  </div>
+                )}
+                {caps.includes('company.jobs.retry') && (
+                  <section
+                    id="tool-retry"
+                    tabIndex={-1}
+                    aria-label="Safe terminal job retry"
+                    className={panelCardClass}
+                  >
+                    <h3 className="font-semibold">Allowlisted terminal job re-queue</h3>
+                    <p className="text-xs text-theme-text-secondary">
+                      Re-queues only eligible terminal failed outbox entries or unknown recovery
+                      deliveries with their original scope and payload.
+                    </p>
+                    <div className="grid gap-2 sm:grid-cols-3 text-xs">
+                      <label className="block">
+                        Job source
+                        <select
+                          aria-label="Retry job source"
+                          value={retrySource}
+                          onChange={(e) =>
+                            setRetrySource(
+                              e.target.value as 'task_outbox' | 'support_recovery_delivery'
+                            )
+                          }
+                          className="mt-1 block w-full rounded border border-theme-border bg-theme-card px-2 py-1"
+                        >
+                          <option value="task_outbox">Task outbox (failed import/report)</option>
+                          <option value="support_recovery_delivery">
+                            Support recovery delivery (unknown state)
+                          </option>
+                        </select>
+                      </label>
+                      <label className="block">
+                        Job / Action UUID
+                        <input
+                          type="text"
+                          aria-label="Retry job UUID"
+                          value={retryJobId}
+                          onChange={(e) => setRetryJobId(e.target.value)}
+                          maxLength={36}
+                          className="mt-1 block w-full rounded border border-theme-border bg-theme-card px-2 py-1"
+                        />
+                      </label>
+                      <label className="block">
+                        Operational reason (10–300 chars)
+                        <input
+                          type="text"
+                          aria-label="Retry job reason"
+                          value={retryReason}
+                          onChange={(e) => setRetryReason(e.target.value)}
+                          minLength={10}
+                          maxLength={300}
+                          className="mt-1 block w-full rounded border border-theme-border bg-theme-card px-2 py-1"
+                        />
+                      </label>
+                    </div>
+                    {!showRetryDialog ? (
+                      <button
+                        type="button"
+                        className={buttonClass}
+                        onClick={() => setShowRetryDialog(true)}
+                      >
+                        Prepare job retry command
+                      </button>
+                    ) : (
+                      <SupportAdminActionDialog
+                        title="Re-queue terminal failed job"
+                        description="Preserves original payload, actor, and target scope."
+                        onExpired={onExpired}
+                        onCancel={() => setShowRetryDialog(false)}
+                        onCompleted={() => setShowRetryDialog(false)}
+                        buildRequest={() =>
+                          retryJobId.trim() && retryReason.trim().length >= 10
+                            ? {
+                                command_kind: 'retry_safe_job',
+                                job_source: retrySource,
+                                job_id: retryJobId.trim(),
+                                reason_code: 'operational_recovery',
+                                reason: retryReason.trim()
+                              }
+                            : null
+                        }
+                      />
+                    )}
+                  </section>
+                )}
+                {caps.includes('company.data.inspect') && (
+                  <SupportDataInspectorPanel onExpired={onExpired} />
+                )}
+                {caps.includes('health.read') && (
+                  <div id="tool-health" tabIndex={-1}>
+                    <SupportHealthPanel onExpired={onExpired} />
+                  </div>
+                )}
+              </SectionTools>
+            )}
 
-          {section === 'support' && (
-            <SectionTools>
-              {caps.includes('incidents.read') && (
-                <div id="tool-incidents" tabIndex={-1}>
-                  <SupportIncidentsPanel onExpired={onExpired} />
-                </div>
-              )}
-              {caps.includes('cases.manage') && (
-                <SupportCasesPanel
-                  onExpired={onExpired}
-                  operatorId={session.operator_id}
-                  canReadDirectory={caps.includes('directory.read')}
-                  canReviewProjectScope={caps.includes('simulation.start')}
-                  canReadTimeline={caps.includes('logs.runtime')}
-                />
-              )}
-              {(caps.includes('operator.manage') ||
-                (caps.includes('cases.manage') &&
-                  (caps.includes('logs.runtime') || caps.includes('directory.read')))) && (
-                <SupportCaseReview onExpired={onExpired} />
-              )}
-              {caps.includes('directory.read') && (
-                <SupportAccountPanel
-                  onExpired={onExpired}
-                  canRequest={caps.includes('account.request')}
-                  canExplain={caps.includes('simulation.start')}
-                />
-              )}
-              {(caps.includes('account.request') || caps.includes('simulation.start')) && (
-                <SupportBusinessActionReview
-                  onExpired={onExpired}
-                  onPortalPreview={setPortalPreview}
-                  canRecordContact={
-                    caps.includes('operator.manage') && caps.includes('account.request')
-                  }
-                />
-              )}
-              {caps.includes('simulation.start') && (
-                <>
-                  <SupportPermissionViewPanel key={session.operator_id} onExpired={onExpired} />
-                  <SupportPolicyExplainPanel onExpired={onExpired} />
-                </>
-              )}
-              {caps.includes('account.request') && (
-                <SupportRecoveryStatusPanel onExpired={onExpired} />
-              )}
-              {caps.includes('logs.audit') && (
-                <div id="tool-case-audit" tabIndex={-1}>
-                  <SupportCaseAuditPanel operatorId={session.operator_id} onExpired={onExpired} />
-                </div>
-              )}
-              {caps.includes('logs.runtime') && (
-                <SupportLogs onExpired={onExpired} canFollow={caps.includes('logs.stream')} />
-              )}
-              {caps.includes('logs.runtime') && caps.includes('logs.export') && (
-                <SupportEvidenceExportPanel onExpired={onExpired} />
-              )}
-            </SectionTools>
-          )}
-
-          {section === 'feedback' &&
-            (caps.includes('operator.manage') ? (
-              <SupportFeedbackInbox onExpired={onExpired} />
-            ) : (
-              <p role="alert" className="text-sm text-theme-text-secondary">
-                Your technical session lacks permission to review feedback. Return to an available
-                support section or request access through the approved operator-management process.
-              </p>
-            ))}
-
-          {section === 'recovery' && (
-            <div className="space-y-4">
-              {context?.features.some((item) => item.key === 'recovery_operations' && item.enabled) && (
-                <SupportRecoverySets onExpired={onExpired} />
-              )}
-              {caps.includes('backups.read') ? (
-                <div id="tool-backups" tabIndex={-1}>
-                  <SupportBackupsPanel onExpired={onExpired} />
-                </div>
-              ) : (
-                <p role="alert" className="text-xs text-theme-text-secondary">
-                  Recovery monitoring requires the <code>backups.read</code> capability.
-                </p>
-              )}
-              {caps.includes('account.request') && (
-                <SupportRecoveryStatusPanel
-                  key={'recovery-status:' + session.operator_id}
-                  onExpired={onExpired}
-                />
-              )}
-            </div>
-          )}
-
-          {section === 'settings' && (
-            <SectionTools>
-              {caps.includes('config.read') && (
-                <div id="tool-configuration" tabIndex={-1}>
-                  <SupportConfigPanel onExpired={onExpired} />
-                </div>
-              )}
-              {(caps.includes('config.read') || caps.includes('company.settings.manage')) && (
-                <div id="tool-safe-settings" tabIndex={-1}>
-                  <SupportSafeSettingsPanel
-                    canManage={caps.includes('company.settings.manage')}
+            {section === 'support' && (
+              <SectionTools>
+                {caps.includes('incidents.read') && (
+                  <div id="tool-incidents" tabIndex={-1}>
+                    <SupportIncidentsPanel onExpired={onExpired} />
+                  </div>
+                )}
+                {caps.includes('cases.manage') && (
+                  <SupportCasesPanel
                     onExpired={onExpired}
-                    onUpdated={() => void loadContext()}
+                    operatorId={session.operator_id}
+                    canReadDirectory={caps.includes('directory.read')}
+                    canReviewProjectScope={caps.includes('simulation.start')}
+                    canReadTimeline={caps.includes('logs.runtime')}
                   />
-                </div>
-              )}
-            </SectionTools>
-          )}
+                )}
+                {(caps.includes('operator.manage') ||
+                  (caps.includes('cases.manage') &&
+                    (caps.includes('logs.runtime') || caps.includes('directory.read')))) && (
+                  <SupportCaseReview onExpired={onExpired} />
+                )}
+                {caps.includes('directory.read') && (
+                  <SupportAccountPanel
+                    onExpired={onExpired}
+                    canRequest={caps.includes('account.request')}
+                    canExplain={caps.includes('simulation.start')}
+                  />
+                )}
+                {(caps.includes('account.request') || caps.includes('simulation.start')) && (
+                  <SupportBusinessActionReview
+                    onExpired={onExpired}
+                    onPortalPreview={setPortalPreview}
+                    canRecordContact={
+                      caps.includes('operator.manage') && caps.includes('account.request')
+                    }
+                  />
+                )}
+                {caps.includes('simulation.start') && (
+                  <>
+                    <SupportPermissionViewPanel key={session.operator_id} onExpired={onExpired} />
+                    <SupportPolicyExplainPanel onExpired={onExpired} />
+                  </>
+                )}
+                {caps.includes('account.request') && (
+                  <SupportRecoveryStatusPanel onExpired={onExpired} />
+                )}
+                {caps.includes('logs.audit') && (
+                  <div id="tool-case-audit" tabIndex={-1}>
+                    <SupportCaseAuditPanel operatorId={session.operator_id} onExpired={onExpired} />
+                  </div>
+                )}
+                {caps.includes('logs.runtime') && (
+                  <SupportLogs onExpired={onExpired} canFollow={caps.includes('logs.stream')} />
+                )}
+                {caps.includes('logs.runtime') && caps.includes('logs.export') && (
+                  <SupportEvidenceExportPanel onExpired={onExpired} />
+                )}
+              </SectionTools>
+            )}
 
-          {section === 'security' && (
-            <SupportOwnerSecurityPanel
-              canManageOperators={caps.includes('operator.manage')}
-              onExpired={onExpired}
-            />
-          )}
-        </ErrorBoundary>
-      </Suspense>
+            {section === 'feedback' &&
+              (caps.includes('operator.manage') ? (
+                <SupportFeedbackInbox onExpired={onExpired} />
+              ) : (
+                <p role="alert" className="text-sm text-theme-text-secondary">
+                  Your technical session lacks permission to review feedback. Return to an available
+                  support section or request access through the approved operator-management process.
+                </p>
+              ))}
+
+            {section === 'recovery' && (
+              <div className="space-y-4">
+                {recoveryOperations && (
+                  <SupportRecoverySets onExpired={onExpired} />
+                )}
+                {caps.includes('backups.read') ? (
+                  <div id="tool-backups" tabIndex={-1}>
+                    <SupportBackupsPanel onExpired={onExpired} />
+                  </div>
+                ) : (
+                  <p role="alert" className="text-xs text-theme-text-secondary">
+                    Recovery monitoring requires the <code>backups.read</code> capability.
+                  </p>
+                )}
+                {caps.includes('account.request') && (
+                  <SupportRecoveryStatusPanel
+                    key={'recovery-status:' + session.operator_id}
+                    onExpired={onExpired}
+                  />
+                )}
+              </div>
+            )}
+
+            {section === 'settings' && (
+              <SectionTools>
+                {caps.includes('config.read') && (
+                  <div id="tool-configuration" tabIndex={-1}>
+                    <SupportConfigPanel onExpired={onExpired} />
+                  </div>
+                )}
+                {(caps.includes('config.read') || caps.includes('company.settings.manage')) && (
+                  <div id="tool-safe-settings" tabIndex={-1}>
+                    <SupportSafeSettingsPanel
+                      canManage={caps.includes('company.settings.manage')}
+                      onExpired={onExpired}
+                      onUpdated={() => void loadContext()}
+                    />
+                  </div>
+                )}
+              </SectionTools>
+            )}
+
+            {section === 'security' && (
+              <SupportOwnerSecurityPanel
+                canManageOperators={caps.includes('operator.manage')}
+                onExpired={onExpired}
+              />
+            )}
+          </ErrorBoundary>
+        </Suspense>
+      </SupportGuidanceProvider>
     </div>
   );
 }

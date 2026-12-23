@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import type { components } from '../../api/schema';
+import { lazyWithRetry } from '../../components/shared/lazyWithRetry';
 import { supportPost, supportRequest } from '../../api/support';
 import { SupportPortalPreviewRequest } from './SupportPortalPreviewRequest';
 import { SupportAdminActionDialog } from './SupportAdminActionDialog';
 import { buttonClass, formatObserved, inputClass, panelCardClass } from './supportPanelUtils';
+
+const SupportUserGuide = lazyWithRetry(() =>
+  import('./SupportSectionGuide').then(({ SupportUserGuide }) => ({ default: SupportUserGuide }))
+);
 
 type Profile = components['schemas']['SupportCompanyUserProfileRead'];
 type AccessRead = components['schemas']['SupportCompanyUserAccessRead'];
@@ -309,6 +314,18 @@ export function SupportUserDetailPage({
                     : 'No linked HR record'}
                 </span>
               </div>
+            </div>
+
+            <div className="min-h-11">
+              <Suspense fallback={null}>
+                <SupportUserGuide
+                  change={['set_account_state', 'change_business_role', 'change_project_membership']
+                    .some((kind) => actionAvailability(kind)?.allowed)}
+                  sessions={Boolean(actionAvailability('revoke_business_session')?.allowed)}
+                  recovery={Boolean(actionAvailability('request_account_recovery')?.allowed)}
+                  preview={canPreview && profile.is_active && Boolean(onPortalPreview)}
+                />
+              </Suspense>
             </div>
 
             {canPreview && profile.is_active && onPortalPreview && (

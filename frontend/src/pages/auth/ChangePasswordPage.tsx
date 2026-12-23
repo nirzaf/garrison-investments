@@ -2,6 +2,8 @@ import { FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../../context/useAuth';
+import { PageGuide } from '../../components/help/PageGuide';
+import { accountGuides } from '../../guidance/content/account';
 
 function validatePasswordPolicy(password: string): string | null {
   if (password.length < 8) return 'Password must be at least 8 characters.';
@@ -61,7 +63,10 @@ export function ChangePasswordPage() {
   return (
     <section className="mx-auto max-w-xl rounded-lg border border-theme-border bg-theme-card p-6 shadow-xs">
       <p className="text-sm font-medium text-brand-600">Account Security</p>
-      <h1 className="mt-2 text-2xl font-semibold text-theme-text-primary">Change password</h1>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h1 className="mt-2 text-2xl font-semibold text-theme-text-primary">Change password</h1>
+        <PageGuide guide={accountGuides.changePassword} steps={['change']} />
+      </div>
       <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
         <PasswordField
           label="Current password"

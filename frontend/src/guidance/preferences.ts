@@ -1,4 +1,4 @@
-import { sameScope } from '../api/offlineDb';
+import { sameScope } from '../api/offlineScope';
 import type { HelpIdentity } from './types';
 
 export type PreferenceState = 'visible' | 'dismissed' | 'temporary' | 'unavailable';

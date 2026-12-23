@@ -32,6 +32,7 @@ import { ReportSupervisorEvidence } from '../reports/SupervisorEvidence';
 import { requestTypeLabel } from '../dashboard/myWork';
 import { approvalStatusLabel, pageRangeText, reportStatusLabel } from './approvalLabels';
 import { LateReportBadge, LateReportReason } from '../reports/LateReportNote';
+import { recordGuides, recordHelp } from '../../guidance/content/records';
 
 const pageSize = 20;
 
@@ -389,8 +390,8 @@ export function ApprovalInboxPage() {
           <StatusBadge tone="info">
             {isLoading ? 'Loading' : `${total} ${overdue ? 'overdue' : tab === 'reports' || (tab === 'workflow' && statusFilter === 'open') ? 'waiting' : 'matching'}`}
           </StatusBadge>
-          <HelpTooltip topic="approvalRevision" reserve={tab === 'workflow'} authorized={hasRevisionedDecision} />
-          <PageGuide view="approvals" freshAt={currentResults ? lastLoaded?.at : undefined} steps={[
+          <HelpTooltip topic={recordHelp.approvalRevision} reserve={tab === 'workflow'} authorized={hasRevisionedDecision} />
+          <PageGuide guide={recordGuides.approvals} freshAt={currentResults ? lastLoaded?.at : undefined} steps={[
             tab === 'outbox' && 'outbox', tab === 'workflow' && 'workflow', tab === 'reports' && 'reports',
             reviewerActions.has('approve') && 'approve', reviewerActions.has('reject') && 'reject',
             reviewerActions.has('return') && 'return', reviewerActions.has('delegate') && 'delegate',

@@ -22,6 +22,8 @@ import { EmptyState } from '../../components/shared/EmptyState';
 import { Button } from '../../components/shared/Button';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { isNotificationActionable, notificationWorkflowLink } from './workflowLinks';
+import { PageGuide } from '../../components/help/PageGuide';
+import { accountGuides } from '../../guidance/content/account';
 
 const PAGE_SIZE = 100;
 
@@ -215,7 +217,7 @@ export function NotificationsPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-        <PageHeader title="Notification History" />
+        <PageHeader title="Notification History" actions={<PageGuide guide={accountGuides.notifications} steps={['open', 'read', 'closed']} />} />
         <div className="flex flex-wrap gap-2">
           <button
             className="inline-flex min-h-11 items-center justify-center rounded-md border border-theme-border px-3 py-2 text-sm font-semibold text-theme-text-secondary hover:bg-theme-card-elevated"

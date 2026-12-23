@@ -6,6 +6,8 @@ import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/useAuth';
 
 import rolePermissions from './rolePermissions.json';
+import { PageGuide } from '../../components/help/PageGuide';
+import { accountGuides } from '../../guidance/content/account';
 
 const PERMISSIONS = rolePermissions.permissions;
 const PERMISSION_LABELS: Record<string, string> = {
@@ -95,7 +97,10 @@ export function RolesPermissionsPage() {
     <div className="space-y-6">
       <div>
         <p className="text-sm font-medium text-brand-600">Access control</p>
-        <h1 className="text-2xl font-semibold text-theme-text-primary">Roles &amp; permissions</h1>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h1 className="text-2xl font-semibold text-theme-text-primary">Roles &amp; permissions</h1>
+          <PageGuide guide={accountGuides.roles} steps={['compare', 'rules']} />
+        </div>
       </div>
 
       <div className="flex gap-1 border-b border-theme-border">
