@@ -21,8 +21,48 @@ import { hrButtonClass, hrInputClass } from './HRAccessForms';
 import { HREmployeePicker } from './HREmployeePicker';
 import { HRShiftList } from './HRShiftList';
 import { HRShiftProjectPicker } from './HRShiftProjectPicker';
+import {
+  calendarWarnings,
+  COUNTRY_DEFAULTS,
+  WEEKDAYS,
+  type CalendarRules
+} from './hrCalendarRules';
 
-const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const;
+function readRules(form: HTMLFormElement): CalendarRules {
+  const fields = new FormData(form);
+  return {
+    days: WEEKDAYS.filter((day) => fields.has(day)),
+    hours: Number(fields.get('hours') ?? 0),
+    timezone: String(fields.get('timezone') ?? '')
+  };
+}
+
+function savedRules(calendar: WorkCalendarRecord): CalendarRules {
+  return {
+    days: calendar.work_days_json,
+    hours: Number(calendar.daily_hours),
+    timezone: calendar.timezone ?? ''
+  };
+}
+
+function CalendarWarnings({ rules }: { rules: CalendarRules }) {
+  return calendarWarnings(rules).map((warning) => (
+    <p key={warning} className="alert-warning rounded-lg p-2 text-sm">
+      {warning}
+    </p>
+  ));
+}
+
+// Publishing over this calendar ends it early instead of being refused.
+function replacedBy(calendar: WorkCalendarRecord, calendars: WorkCalendarRecord[]) {
+  return calendars.find(
+    (other) =>
+      other.status === 'published' &&
+      other.project_id === calendar.project_id &&
+      (other.effective_from ?? '') <= (calendar.effective_to ?? '') &&
+      (other.effective_to ?? '') >= (calendar.effective_from ?? '')
+  );
+}
 
 export function HRWorkCalendar({
   canReview
@@ -38,6 +78,7 @@ export function HRWorkCalendar({
   const [pending, setPending] = useState(false);
   const [savedCount, setSavedCount] = useState(0);
   const [editing, setEditing] = useState<WorkCalendarRecord | null>(null);
+  const [rules, setRules] = useState<CalendarRules | null>(null);
   const [lookup, setLookup] = useState<{ employeeId: string; date: string } | null>(null);
   const schedule = useQuery({
     queryKey: ['hr', 'schedule'],
@@ -98,6 +139,7 @@ export function HRWorkCalendar({
           effective_to: field('end_date'),
           timezone: field('timezone'),
           is_default: fields.has('default'),
+          expect_attendance_on_rest_days: fields.has('rest_day_attendance'),
           project_id: field('project_id').trim() || null
         };
         if (editing) {
@@ -127,6 +169,7 @@ export function HRWorkCalendar({
         });
       }
       form.reset();
+      setRules(null);
       setSavedCount((count) => count + 1);
     }, 'Could not save the work schedule.');
   }
@@ -134,10 +177,17 @@ export function HRWorkCalendar({
   async function decide(
     calendar: WorkCalendarRecord,
     action: HrSchemas['WorkCalendarDecisionRequest']['action'],
-    reason?: string
+    reason?: string,
+    replaceCurrent = false
   ) {
     await change(
-      () => decideCalendar(calendar.id, { action, expected_revision: calendar.revision, reason }),
+      () =>
+        decideCalendar(calendar.id, {
+          action,
+          expected_revision: calendar.revision,
+          reason,
+          replace_current: replaceCurrent
+        }),
       'Could not change the calendar status.'
     );
   }
@@ -162,6 +212,9 @@ export function HRWorkCalendar({
       <form
         key={editing?.id ?? 'create-schedule'}
         className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3"
+        onChange={(event) => {
+          if (formType === 'calendar') setRules(readRules(event.currentTarget));
+        }}
         onSubmit={(event) => void save(event)}
       >
         <label>
@@ -171,6 +224,7 @@ export function HRWorkCalendar({
             className={hrInputClass}
             onChange={(event) => {
               setEditing(null);
+              setRules(null);
               setFormType(event.target.value as typeof formType);
             }}
           >
@@ -184,6 +238,35 @@ export function HRWorkCalendar({
         </label>
         {formType === 'calendar' ? (
           <>
+            <div
+              role="group"
+              aria-label="Country defaults"
+              className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-3"
+            >
+              <span>Fill in workdays, hours and timezone for:</span>
+              {COUNTRY_DEFAULTS.map((item) => (
+                <button
+                  key={item.country}
+                  type="button"
+                  className="min-h-11 rounded border border-theme-border px-3 py-1.5 disabled:opacity-50 md:min-h-10"
+                  onClick={(event) => {
+                    const form = event.currentTarget.form;
+                    if (!form) return;
+                    const input = (name: string) =>
+                      form.elements.namedItem(name) as HTMLInputElement;
+                    for (const day of WEEKDAYS) input(day).checked = item.days.includes(day);
+                    input('hours').value = String(item.hours);
+                    input('timezone').value = item.timezone;
+                    setRules(readRules(form));
+                  }}
+                >
+                  {item.country}
+                </button>
+              ))}
+              <span className="text-sm text-theme-text-muted">
+                You can change any value before review.
+              </span>
+            </div>
             <label>
               Calendar code{' '}
               <input name="code" className={hrInputClass} defaultValue={editing?.code} required />
@@ -230,6 +313,14 @@ export function HRWorkCalendar({
               <input name="default" type="checkbox" defaultChecked={editing?.is_default ?? false} />{' '}
               Company default
             </label>
+            <label>
+              <input
+                name="rest_day_attendance"
+                type="checkbox"
+                defaultChecked={editing?.expect_attendance_on_rest_days ?? false}
+              />{' '}
+              Require attendance on rest days and holidays
+            </label>
             <fieldset className="flex flex-wrap gap-2">
               <legend>Workdays</legend>
               {WEEKDAYS.map((day) => (
@@ -256,6 +347,11 @@ export function HRWorkCalendar({
                 required
               />
             </label>
+            {(rules || editing) && (
+              <div role="status" className="space-y-1 sm:col-span-2 lg:col-span-3">
+                <CalendarWarnings rules={rules ?? savedRules(editing!)} />
+              </div>
+            )}
           </>
         ) : (
           <>
@@ -339,7 +435,14 @@ export function HRWorkCalendar({
             {editing ? 'Save draft changes' : 'Save schedule'}
           </button>
           {editing && (
-            <button type="button" className={hrButtonClass} onClick={() => setEditing(null)}>
+            <button
+              type="button"
+              className={hrButtonClass}
+              onClick={() => {
+                setEditing(null);
+                setRules(null);
+              }}
+            >
               Cancel edit
             </button>
           )}
@@ -356,6 +459,14 @@ export function HRWorkCalendar({
               {calendar.timezone &&
                 ` · ${calendar.effective_from} through ${calendar.effective_to} · ${calendar.timezone}`}
             </div>
+            <div>
+              {calendar.expect_attendance_on_rest_days
+                ? 'Attendance is required every day, including rest days and holidays'
+                : 'Rest days and holidays do not count as missing attendance'}
+            </div>
+            {calendar.status !== 'published' && (
+              <CalendarWarnings rules={savedRules(calendar)} />
+            )}
             {calendar.status === 'draft' && (
               <div className="flex flex-wrap gap-2">
                 <button
@@ -363,6 +474,7 @@ export function HRWorkCalendar({
                   disabled={pending}
                   onClick={() => {
                     setFormType('calendar');
+                    setRules(null);
                     setEditing(calendar);
                   }}
                 >
@@ -390,13 +502,12 @@ export function HRWorkCalendar({
                 </button>
               )}
             {canReview && calendar.status === 'approved' && (
-              <button
-                type="button"
+              <PublishCalendar
+                current={replacedBy(calendar, schedule.data?.calendars ?? [])}
+                start={calendar.effective_from}
                 disabled={pending}
-                onClick={() => void decide(calendar, 'publish')}
-              >
-                Publish calendar
-              </button>
+                onPublish={(replace) => void decide(calendar, 'publish', undefined, replace)}
+              />
             )}
             {canReview && (calendar.status === 'submitted' || calendar.status === 'approved') && (
               <form
@@ -464,5 +575,40 @@ export function HRWorkCalendar({
         </p>
       )}
     </details>
+  );
+}
+
+function PublishCalendar({
+  current,
+  start,
+  disabled,
+  onPublish
+}: {
+  current?: WorkCalendarRecord;
+  start: string | null;
+  disabled: boolean;
+  onPublish: (replace: boolean) => void;
+}) {
+  if (!current)
+    return (
+      <button type="button" disabled={disabled} onClick={() => onPublish(false)}>
+        Publish calendar
+      </button>
+    );
+  return (
+    <div className="space-y-1">
+      <p>
+        {current.name} will end the day before {start}. Its later shifts move to this calendar.
+        Earlier days, recorded attendance and approved leave stay as they are.
+      </p>
+      <button
+        type="button"
+        className={hrButtonClass}
+        disabled={disabled}
+        onClick={() => onPublish(true)}
+      >
+        Publish and replace {current.name}
+      </button>
+    </div>
   );
 }

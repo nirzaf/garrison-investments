@@ -2859,21 +2859,28 @@ class HrWorkforceService:
                 text("select pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
                 {"lock_key": f"garrison.hr.calendar:{calendar.project_id or 'company'}"},
             )
-            conflict = await self.session.scalar(
-                select(HrWorkCalendar.id)
-                .where(
-                    HrWorkCalendar.status == "published",
-                    HrWorkCalendar.deleted_at.is_(None),
-                    HrWorkCalendar.project_id.is_not_distinct_from(calendar.project_id),
-                    HrWorkCalendar.effective_from <= end,
-                    HrWorkCalendar.effective_to >= start,
-                )
-                .limit(1)
+            overlapping = select(HrWorkCalendar.id).where(
+                HrWorkCalendar.status == "published",
+                HrWorkCalendar.deleted_at.is_(None),
+                HrWorkCalendar.project_id.is_not_distinct_from(calendar.project_id),
+                HrWorkCalendar.effective_from <= end,
+                HrWorkCalendar.effective_to >= start,
             )
-            if conflict is not None:
+            conflicts = list(await self.session.scalars(overlapping.limit(2)))
+            if conflicts and not payload.replace_current:
                 raise AppException(
-                    "A published calendar already covers this window and scope.", status_code=409
+                    "A published calendar already covers this window and scope.",
+                    status_code=409,
+                    error_code="CALENDAR_WINDOW_COVERED",
                 )
+            if len(conflicts) > 1:
+                raise AppException(
+                    "This window overlaps more than one published calendar. "
+                    "Choose dates that replace only one.",
+                    status_code=409,
+                )
+            if conflicts:
+                await self._replace_published_calendar(conflicts[0], calendar, start, end, actor)
             calendar.status = "published"
             calendar.published_at = utc_now()
         else:
@@ -2883,6 +2890,104 @@ class HrWorkforceService:
         calendar.revision += 1
         return await self._save_work_calendar(
             calendar, actor, payload.action, reason=payload.reason
+        )
+
+    async def _replace_published_calendar(
+        self, current_id: UUID, successor: HrWorkCalendar, start: date, end: date, actor: User
+    ) -> None:
+        """End the published calendar the day before its successor and move later shifts.
+
+        Only future days change, so recorded attendance and past schedules keep their calendar.
+        """
+        # Shift changes take this lock before they touch the same rows.
+        await lock_payroll_periods(self.session)
+        current = await self._require_work_calendar(current_id, for_update=True)
+        if current.effective_from is None or current.effective_to is None:
+            raise AppException("The published calendar has no effective window.", status_code=409)
+        if start <= business_today() or start <= current.effective_from:
+            raise AppException(
+                "A replacement calendar must start after today and after the calendar it replaces.",
+                status_code=422,
+            )
+        if end < current.effective_to:
+            raise AppException(
+                f"The replacement must run through {current.effective_to.isoformat()} "
+                "so no scheduled day loses its calendar.",
+                status_code=422,
+            )
+        if successor.project_id is None and not successor.is_default:
+            raise AppException(
+                "Mark the replacement as the company default so every worker moves to it.",
+                status_code=422,
+            )
+        kept_dates = select(HrHoliday.holiday_date).where(HrHoliday.calendar_id == successor.id)
+        missing_holidays = list(
+            await self.session.scalars(
+                select(HrHoliday.holiday_date)
+                .where(
+                    HrHoliday.calendar_id == current.id,
+                    HrHoliday.holiday_date >= start,
+                    HrHoliday.holiday_date.not_in(kept_dates),
+                )
+                .order_by(HrHoliday.holiday_date)
+            )
+        )
+        if missing_holidays:
+            dates = ", ".join(day.isoformat() for day in missing_holidays[:5])
+            more = len(missing_holidays) - 5
+            raise AppException(
+                f"Return this calendar to draft and add the holidays already published for {dates}"
+                + (f" and {more} more." if more > 0 else "."),
+                status_code=409,
+                error_code="CALENDAR_HOLIDAYS_MISSING",
+            )
+        previous_end = current.effective_to
+        shifts = list(
+            await self.session.scalars(
+                select(HrShiftAssignment)
+                .where(
+                    HrShiftAssignment.calendar_id == current.id,
+                    or_(
+                        HrShiftAssignment.effective_to.is_(None),
+                        HrShiftAssignment.effective_to >= start,
+                    ),
+                )
+                .order_by(HrShiftAssignment.id)
+                .with_for_update()
+            )
+        )
+        for shift in shifts:
+            if shift.effective_from >= start:
+                shift.calendar_id = successor.id
+                continue
+            self.session.add(
+                HrShiftAssignment(
+                    employee_id=shift.employee_id,
+                    calendar_id=successor.id,
+                    project_id=shift.project_id,
+                    shift_name=shift.shift_name,
+                    effective_from=start,
+                    effective_to=shift.effective_to,
+                    start_time=shift.start_time,
+                    end_time=shift.end_time,
+                    assigned_by_id=actor.id,
+                )
+            )
+            shift.effective_to = start - timedelta(days=1)
+        current.effective_to = start - timedelta(days=1)
+        current.revision += 1
+        await self.session.flush()
+        await self.audit.record(
+            action="hr.calendar.replaced",
+            user_id=actor.id,
+            entity_type="hr_work_calendars",
+            entity_id=current.id,
+            old_values={"effective_to": previous_end.isoformat()},
+            new_values={
+                "effective_to": current.effective_to.isoformat(),
+                "replaced_by": str(successor.id),
+                "moved_shifts": len(shifts),
+            },
         )
 
     async def list_work_calendars(self) -> tuple[list[HrWorkCalendar], int]:
@@ -2956,7 +3061,7 @@ class HrWorkforceService:
         self, payload: ShiftAssignmentCreateRequest, actor: User
     ) -> HrShiftAssignment:
         employee = await self._require_employee(payload.employee_id, for_update=True)
-        calendar = await self._require_work_calendar(payload.calendar_id)
+        calendar = await self._require_work_calendar(payload.calendar_id, for_update=True)
         calendar_start, calendar_end = calendar.effective_from, calendar.effective_to
         if calendar.status != "published" or calendar_start is None or calendar_end is None:
             raise AppException("Shifts require a published calendar.", status_code=409)
@@ -3207,12 +3312,19 @@ class HrWorkforceService:
             ):
                 return existing
             raise AppException("That allocation ID has already been used.", status_code=409)
+        separated = (
+            employee.employment_status in {"resigned", "terminated"}
+            and employee.termination_date is not None
+        )
         if (
-            employee.employment_status not in {"active", "on_probation", "notice_period"}
+            (
+                employee.employment_status not in {"active", "on_probation", "notice_period"}
+                and not separated
+            )
             or (employee.join_date is not None and payload.work_date < employee.join_date)
             or (
                 employee.termination_date is not None
-                and payload.work_date >= employee.termination_date
+                and payload.work_date > employee.termination_date
             )
         ):
             raise AppException(

@@ -139,6 +139,7 @@ async def test_site_attendance_requires_independent_engineer_and_hr_checks(
                 "id": str(employee.id),
                 "employee_code": employee.employee_code,
                 "full_name": employee.full_name,
+                "rest_day": False,
             }
         ]
 

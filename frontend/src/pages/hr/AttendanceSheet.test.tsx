@@ -10,6 +10,7 @@ const none: SiteAttendanceCompleteness = {
   missing_workers: 0,
   confirmed_workers: 0,
   unresolved_workers: 0,
+  rest_day_workers: 0,
   is_complete: false,
   empty_roster: true,
   items: []
@@ -55,6 +56,17 @@ describe('EmptySheetNotice', () => {
     const missing = notice({ ...recorded, recorded_workers: 1, missing_workers: 2 });
     expect(missing).toContain('Expected workers who cannot be marked here: 2.');
     expect(missing).not.toContain('every rostered worker');
+  });
+
+  it('explains a rest day instead of asking HR to fix the roster', () => {
+    const text = notice({ empty_roster: false, rest_day_workers: 4 });
+    expect(text).toContain('No attendance is due on 2026-12-23.');
+    expect(text).toContain('scheduled rest day or holiday: 4. Mark them only if they worked.');
+    expect(text).not.toContain('ask HR');
+    // Records HR must fix still come first.
+    expect(
+      notice({ empty_roster: false, rest_day_workers: 4, unresolved_workers: 1 })
+    ).toContain('No workers can be marked');
   });
 
   it('does not claim completion when the counts are unavailable', () => {

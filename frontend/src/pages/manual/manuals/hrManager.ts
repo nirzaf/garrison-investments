@@ -86,7 +86,7 @@ export const hrManagerManual: Manual = {
       title: 'Review and publish a work calendar',
       icon: '📅',
       content:
-        'In Attendance, open Work calendars, holidays and shifts. Verify the submitted workdays, effective dates, timezone and holidays. Approve a calendar prepared by another person, then publish it before assigning shifts. To change a published schedule, prepare a new calendar for a nonoverlapping period.'
+        'In Attendance, open Work calendars, holidays and shifts. Verify the submitted workdays, effective dates, timezone and holidays. Approve a calendar prepared by another person, then publish it before assigning shifts. To change a published schedule, see Change rest days or final-day rules.'
     },
     {
       id: 'hr-shift-correction',
@@ -94,6 +94,13 @@ export const hrManagerManual: Manual = {
       icon: '🔁',
       content:
         'In Attendance, open Work calendars, holidays and shifts, then use Find a shift. A shift marked No project does not put the worker on a site attendance roster. Select Change shift, then move it to another project or stop it from a chosen day, and give a reason. Earlier days stay as they are. To correct the hours, calendar or worker, stop the shift and add a new one with the right Site project.'
+    },
+    {
+      id: 'hr-rest-and-final-day',
+      title: 'Change rest days or final-day rules',
+      icon: '🌙',
+      content:
+        'Workers are not counted as missing on rest days or holidays in their shift’s calendar, but work on those days can still be recorded. To change rest days, prepare a new calendar that starts on a future date and runs at least to the end of the current one. The Sri Lanka and Maldives buttons fill in a starting point. Tick Require attendance on rest days and holidays only if every day must be marked. After another HR Manager approves it, choose Publish and replace. The last working day can always be recorded. In Leave policies, Count the last working day controls whether it earns leave.'
     }
   ]
 };

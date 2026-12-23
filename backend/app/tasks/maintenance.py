@@ -85,6 +85,7 @@ async def _post_hr_leave_accruals() -> dict[str, int]:
                     select(
                         HrLeavePolicy.leave_type_id,
                         func.bool_or(HrLeavePolicy.prorate_by_calendar_day),
+                        func.bool_or(HrLeavePolicy.count_last_working_day),
                     )
                     .join(HrLeaveType, HrLeaveType.id == HrLeavePolicy.leave_type_id)
                     .where(
@@ -106,7 +107,8 @@ async def _post_hr_leave_accruals() -> dict[str, int]:
                     .order_by(HrLeavePolicy.leave_type_id)
                 )
             )
-        for leave_type, allows_partial_periods in leave_types:
+        for leave_type, allows_partial_periods, counts_last_day in leave_types:
+            earliest_end = start if allows_partial_periods else end
             cursor: UUID | None = None
             while True:
                 stmt = select(HrEmployee.id).where(
@@ -114,7 +116,9 @@ async def _post_hr_leave_accruals() -> dict[str, int]:
                     HrEmployee.join_date <= (end if allows_partial_periods else start),
                     or_(
                         HrEmployee.termination_date.is_(None),
-                        HrEmployee.termination_date > (start if allows_partial_periods else end),
+                        HrEmployee.termination_date >= earliest_end
+                        if counts_last_day
+                        else HrEmployee.termination_date > earliest_end,
                     ),
                     ~select(HrLeaveAccrual.id)
                     .where(

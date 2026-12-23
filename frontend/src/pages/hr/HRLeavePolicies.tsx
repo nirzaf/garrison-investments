@@ -90,6 +90,7 @@ export function HRLeavePolicies({
               annual_entitlement_days: field('entitlement'),
               accrual_frequency: field('frequency') as PolicyInput['accrual_frequency'],
               prorate_by_calendar_day: values.has('prorate'),
+              count_last_working_day: values.has('countLastDay'),
               max_carry_forward_days: field('carry'),
               allow_negative_balance: values.has('negative'),
               expire_excess_on_rollover: values.has('expireExcess'),
@@ -169,6 +170,10 @@ export function HRLeavePolicies({
           monthly or annual period
         </label>
         <label>
+          <input name="countLastDay" type="checkbox" defaultChecked /> Count the last working day
+          when crediting leave
+        </label>
+        <label>
           Maximum carry-forward{' '}
           <input
             name="carry"
@@ -231,6 +236,9 @@ export function HRLeavePolicies({
               ? 'Partial periods prorated by eligible calendar days'
               : 'Full periods only'}
           </p>
+          {!policy.entitlement_rules && (
+            <p>Last working day {policy.count_last_working_day ? 'counts' : 'does not count'}</p>
+          )}
           {policy.entitlement_rules && (
             <p className="[overflow-wrap:anywhere]">
               Rule source / revision: {policy.entitlement_rules.source_reference}

@@ -1,4 +1,4 @@
-import { AttendanceSheet, RosterAdder } from './AttendanceSheet';
+import { AttendanceSheet, RestDayNotice, RosterAdder } from './AttendanceSheet';
 import { WorkflowNotice } from '../../components/shared/WorkflowNotice';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
@@ -37,6 +37,8 @@ const isSupervisor = (role?: string) => role === 'site_supervisor' || role === '
 
 type Project = { id: string; name: string; code: string; status?: string };
 type SheetState = 'clean' | 'dirty' | 'saving';
+
+const NO_WORKER: SiteAttendanceWorker = { id: '', employee_code: '', full_name: '', rest_day: false };
 
 export function SiteAttendancePage() {
   const { user } = useAuth();
@@ -253,6 +255,7 @@ function ProjectAttendance({project,workDate,historical,focusedEntry,onState}: {
               {' '}A worker appears after HR allocates their shift to this project for this date.
               {' '}Joining the project team does not add them to the roster.</p>
           )}
+          {(!maySubmit || historical) && <RestDayNotice counts={completeness.data} workDate={workDate} />}
           {completeness.data.is_complete && <p>Attendance is complete.</p>}
           {(!maySubmit || historical) && <>
           <ul>{completeness.data.items.map((worker) => (
@@ -322,7 +325,7 @@ function AttendanceForm({ projectId, workDate, correction, historical, onCancel,
   onSuccess: () => void;
 }) {
   const [workerSearch, setWorkerSearch] = useState('');
-  const [worker, setWorker] = useState<SiteAttendanceWorker>(correction?.worker ?? { id: '', employee_code: '', full_name: '' });
+  const [worker, setWorker] = useState<SiteAttendanceWorker>(correction?.worker ?? NO_WORKER);
   const saved = correction?.submission.requirements;
   const historicalMode = historical ?? Boolean(saved?.historical_reason);
   const clock = useBusinessClock();
@@ -366,7 +369,7 @@ function AttendanceForm({ projectId, workDate, correction, historical, onCancel,
       historical_remediation: historicalMode
     }, correction, correctionReason.trim()),
     onSuccess: () => {
-      setWorker({ id: '', employee_code: '', full_name: '' });
+      setWorker(NO_WORKER);
       setNotes('');
       setArrival('');
       setDeparture('');
@@ -418,7 +421,7 @@ function AttendanceForm({ projectId, workDate, correction, historical, onCancel,
             <select className="form-field" required value={worker.id}
               onChange={(event) => {
                 const match = workers.data?.items.find((row) => row.id === event.target.value);
-                setWorker(match ?? { id: '', employee_code: '', full_name: '' });
+                setWorker(match ?? NO_WORKER);
                 setArrival('');
                 setDeparture('');
                 setTimeError('');

@@ -13891,6 +13891,11 @@ export interface components {
             /** Code */
             code: string;
             /**
+             * Count Last Working Day
+             * @default true
+             */
+            count_last_working_day: boolean;
+            /**
              * Effective From
              * Format: date
              */
@@ -13958,6 +13963,8 @@ export interface components {
             approved_by_id: string | null;
             /** Code */
             code: string;
+            /** Count Last Working Day */
+            count_last_working_day: boolean;
             /**
              * Created At
              * Format: date-time
@@ -19628,6 +19635,11 @@ export interface components {
             /** Recorded Workers */
             recorded_workers: number;
             /**
+             * Rest Day Workers
+             * @default 0
+             */
+            rest_day_workers: number;
+            /**
              * Unresolved Workers
              * @default 0
              */
@@ -19884,6 +19896,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Rest Day
+             * @default false
+             */
+            rest_day: boolean;
         };
         /** SiteAttendanceWorkerPage */
         SiteAttendanceWorkerPage: {
@@ -23364,6 +23381,11 @@ export interface components {
              */
             effective_to: string;
             /**
+             * Expect Attendance On Rest Days
+             * @default false
+             */
+            expect_attendance_on_rest_days: boolean;
+            /**
              * Is Default
              * @default false
              */
@@ -23398,6 +23420,11 @@ export interface components {
             expected_revision: number;
             /** Reason */
             reason?: string | null;
+            /**
+             * Replace Current
+             * @default false
+             */
+            replace_current: boolean;
         };
         /** WorkCalendarListResponse */
         WorkCalendarListResponse: {
@@ -23425,6 +23452,8 @@ export interface components {
             effective_from: string | null;
             /** Effective To */
             effective_to: string | null;
+            /** Expect Attendance On Rest Days */
+            expect_attendance_on_rest_days: boolean;
             /**
              * Id
              * Format: uuid
@@ -23483,6 +23512,11 @@ export interface components {
              * Format: date
              */
             effective_to: string;
+            /**
+             * Expect Attendance On Rest Days
+             * @default false
+             */
+            expect_attendance_on_rest_days: boolean;
             /** Expected Revision */
             expected_revision: number;
             /**

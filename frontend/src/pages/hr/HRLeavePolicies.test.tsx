@@ -30,7 +30,7 @@ const policy: HrSchemas['LeavePolicyResponse'] = {
   code: 'SYNTHETIC-CFG01', name: 'Synthetic annual proposal',
   leave_type_id: '44444444-4444-4444-4444-444444444444',
   employment_category: null, annual_entitlement_days: '14.00', accrual_frequency: 'annual',
-  prorate_by_calendar_day: false, max_carry_forward_days: '0.00',
+  prorate_by_calendar_day: false, count_last_working_day: true, max_carry_forward_days: '0.00',
   allow_negative_balance: false, expire_excess_on_rollover: true,
   status: 'draft', effective_from: '2026-01-01', effective_to: '2026-12-31',
   created_by_id: makerId, rejection_reason: null, is_active: false,

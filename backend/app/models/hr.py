@@ -59,6 +59,9 @@ class HrWorkCalendar(TimestampMixin, SoftDeleteMixin, Base):
         Numeric(5, 2), nullable=False, server_default=text("8.00")
     )
     is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    expect_attendance_on_rest_days: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
     project_id: Mapped[UUID | None] = mapped_column(
         PostgresUUID(as_uuid=True), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
     )
@@ -1273,6 +1276,9 @@ class HrLeavePolicy(TimestampMixin, Base):
     )
     prorate_by_calendar_day: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
+    )
+    count_last_working_day: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("true")
     )
     max_carry_forward_days: Mapped[Decimal] = mapped_column(
         Numeric(5, 2), nullable=False, server_default=text("0.00")

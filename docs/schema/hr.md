@@ -176,6 +176,12 @@ verifies the dates, and payroll splits the approved leave on those dates.
 Existing approvals keep a null snapshot. The downgrade refuses to discard
 recorded dates.
 
+[Revision `202612230001`](../../backend/alembic/versions/202612230001_rest_day_and_final_day_settings.py)
+adds two required settings. `hr_work_calendars.expect_attendance_on_rest_days`
+defaults to false, and `hr_leave_policies.count_last_working_day` defaults to
+true. Existing rows receive the defaults.
+[Rest days and the last working day](../HR_WORKFORCE.md#rest-days-and-the-last-working-day).
+
 ## Policies, letters, requests & offboarding
 
 | Table | Foreign keys | Additional keys and indexes | Soft-delete column |

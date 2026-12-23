@@ -16591,6 +16591,11 @@
             "title": "Code",
             "type": "string"
           },
+          "count_last_working_day": {
+            "default": true,
+            "title": "Count Last Working Day",
+            "type": "boolean"
+          },
           "effective_from": {
             "format": "date",
             "title": "Effective From",
@@ -16783,6 +16788,10 @@
             "title": "Code",
             "type": "string"
           },
+          "count_last_working_day": {
+            "title": "Count Last Working Day",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -16921,6 +16930,7 @@
           "annual_entitlement_days",
           "accrual_frequency",
           "prorate_by_calendar_day",
+          "count_last_working_day",
           "max_carry_forward_days",
           "allow_negative_balance",
           "expire_excess_on_rollover",
@@ -32925,6 +32935,11 @@
             "title": "Recorded Workers",
             "type": "integer"
           },
+          "rest_day_workers": {
+            "default": 0,
+            "title": "Rest Day Workers",
+            "type": "integer"
+          },
           "unresolved_workers": {
             "default": 0,
             "title": "Unresolved Workers",
@@ -33624,6 +33639,11 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "rest_day": {
+            "default": false,
+            "title": "Rest Day",
+            "type": "boolean"
           }
         },
         "required": [
@@ -42315,6 +42335,11 @@
             "title": "Effective To",
             "type": "string"
           },
+          "expect_attendance_on_rest_days": {
+            "default": false,
+            "title": "Expect Attendance On Rest Days",
+            "type": "boolean"
+          },
           "is_default": {
             "default": false,
             "title": "Is Default",
@@ -42416,6 +42441,11 @@
               }
             ],
             "title": "Reason"
+          },
+          "replace_current": {
+            "default": false,
+            "title": "Replace Current",
+            "type": "boolean"
           }
         },
         "required": [
@@ -42508,6 +42538,10 @@
               }
             ],
             "title": "Effective To"
+          },
+          "expect_attendance_on_rest_days": {
+            "title": "Expect Attendance On Rest Days",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -42615,6 +42649,7 @@
           "standard_end_time",
           "daily_hours",
           "is_default",
+          "expect_attendance_on_rest_days",
           "project_id",
           "effective_from",
           "effective_to",
@@ -42661,6 +42696,11 @@
             "format": "date",
             "title": "Effective To",
             "type": "string"
+          },
+          "expect_attendance_on_rest_days": {
+            "default": false,
+            "title": "Expect Attendance On Rest Days",
+            "type": "boolean"
           },
           "expected_revision": {
             "minimum": 1.0,

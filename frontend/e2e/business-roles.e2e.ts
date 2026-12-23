@@ -5832,6 +5832,70 @@ test('HR corrects a shift saved without a site project', async ({ page, browser 
   await site.close();
 });
 
+test('HR changes rest days by replacing a published calendar', async ({ page, browser }) => {
+  test.setTimeout(120000);
+  const [supervisor, , hr, reviewer] = seedProjectAccounts(
+    'site_supervisor', 'group_project_manager', 'hr_manager', 'hr_manager'
+  );
+  const worker: { code: string; id: string } = JSON.parse(execFileSync(
+    PYTHON_BIN,
+    ['-m', 'tests.browser_fixtures', 'seed-site-worker', '--project-id', supervisor.projectId, '--rest-today'],
+    { cwd: BACKEND_DIR, encoding: 'utf8' }
+  ));
+
+  await signIn(page, supervisor);
+  await page.goto('/hr/site-attendance');
+  await page.getByLabel('Add attendance project').selectOption(supervisor.projectId);
+  const row = page.getByRole('group', { name: new RegExp(worker.code) });
+  await expect(row.getByText('Rest day')).toBeVisible();
+  await expect(page.getByText(/^No attendance is due on/)).toBeVisible();
+  await expect(page.getByText(/Expected: 0 · Recorded: 0 · Missing: 0/)).toBeVisible();
+
+  const openSchedules = async (target: typeof page, account: typeof hr) => {
+    await signIn(target, account);
+    await target.goto('/hr');
+    await target.getByRole('button', { name: 'Attendance', exact: true }).click();
+    await target.getByText('Work calendars, holidays and shifts', { exact: true }).click();
+  };
+  const day = (offset: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Qatar' })
+    .format(new Date(Date.now() + offset * 86400000));
+  const code = `NEXT-${worker.code}`;
+  const maker = await browser.newPage();
+  await openSchedules(maker, hr);
+  await maker.getByRole('button', { name: 'Maldives', exact: true }).click();
+  await expect(maker.getByLabel('FRI', { exact: true })).not.toBeChecked();
+  await expect(maker.getByLabel('SAT', { exact: true })).toBeChecked();
+  await expect(maker.getByLabel('IANA timezone')).toHaveValue('Indian/Maldives');
+  await maker.getByLabel('FRI', { exact: true }).check();
+  await expect(maker.getByText(/^No weekly rest day is set/).first()).toBeVisible();
+  await maker.getByLabel('FRI', { exact: true }).uncheck();
+  await maker.getByLabel('Name', { exact: true }).fill(code);
+  await maker.getByLabel('Calendar code').fill(code);
+  await maker.getByLabel('Calendar effective from').fill(day(1));
+  await maker.getByLabel('Calendar effective through').fill(day(400));
+  await maker.locator('input[name="start_time"]').fill('08:00');
+  await maker.locator('input[name="end_time"]').fill('17:00');
+  await maker.getByLabel('Project ID (optional)').fill(supervisor.projectId);
+  await maker.getByLabel('Require attendance on rest days and holidays').check();
+  await maker.getByRole('button', { name: 'Save schedule' }).click();
+  const draft = maker.getByRole('listitem').filter({ hasText: code });
+  await expect(draft.getByText('Attendance is required every day, including rest days and holidays')).toBeVisible();
+  await draft.getByRole('button', { name: 'Submit calendar' }).click();
+  await expect(draft.getByText(/^submitted/)).toBeVisible();
+
+  const approver = await browser.newPage();
+  await openSchedules(approver, reviewer);
+  const review = approver.getByRole('listitem').filter({ hasText: code });
+  await review.getByRole('button', { name: 'Approve calendar' }).click();
+  await expect(review.getByText(/will end the day before/)).toBeVisible();
+  await review.getByRole('button', { name: /^Publish and replace Browser site hours/ }).click();
+  await expect(review.getByText(/^published/)).toBeVisible();
+  await approver.getByLabel('Find a shift').fill(worker.code);
+  await expect(approver.getByRole('region', { name: 'Employee shifts' }).getByRole('listitem')).toHaveCount(2);
+  await maker.close();
+  await approver.close();
+});
+
 test('site attendance HR can select multiple projects and allocate a shift in context',async({page})=>{
   test.setTimeout(90000);
   const [supervisor,hr]=seedProjectAccounts('site_supervisor','hr_manager');

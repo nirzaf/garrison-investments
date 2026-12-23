@@ -315,8 +315,9 @@ roster and evidence.
   unknown version, HR republishes the approved version after review.
 - **Time and leave.** HR staff prepare calendars with actual workdays, effective
   dates, an IANA timezone and holidays. A different HR Manager approves, then
-  an HR Manager publishes the calendar. Published periods are immutable. Use
-  a new code and a nonoverlapping period for the next calendar in the same scope.
+  an HR Manager publishes the calendar. A published calendar cannot be edited.
+  Use a new code for the next calendar in the same scope. It can follow the
+  current one or [replace it from a future day](#rest-days-and-the-last-working-day).
   Submit, approve and publish revalidate the stored timezone. Submitted or
   approved calendars with an invalid timezone can return to draft under the
   existing review rules for correction and another review. Published records
@@ -577,7 +578,8 @@ roster and evidence.
   proration for monthly or annual accrual, subject to independent policy
   approval. The prorated credit is the full period's credit multiplied by the
   fraction of calendar days employed and eligible, rounded to two decimals.
-  The join date counts, and the recorded termination date does not. One
+  The join date counts. The last working day counts unless HR turns off
+  **Count the last working day** when proposing the policy. One
   approved policy still has to cover the full requested period. The employee
   must have continuous eligible history in one category for the credited
   dates. The preview and receipt show the credited date range.
@@ -1215,7 +1217,9 @@ both checks and the existing period controls. Payroll activation is governed
 separately. The project/date completeness view compares eligible roster or shift
 workers with the recorded and independently confirmed entries. Reviewers can
 page missing workers without changing their attendance status. Missing site
-attendance or a mismatch with approved overtime blocks time preparation. [Site attendance service](../backend/app/services/hr_site_attendance_service.py)
+attendance or a mismatch with approved overtime blocks time preparation. Workers
+on a scheduled rest day are counted separately, as described in
+[Rest days and the last working day](#rest-days-and-the-last-working-day). [Site attendance service](../backend/app/services/hr_site_attendance_service.py)
 
 For a present worker with a recorded check-in, the site submission freezes the
 applicable scheduled start and exact signed arrival variance when one
@@ -1332,6 +1336,60 @@ and the audit log keeps the shift as it was before.
 
 `POST /hr/shifts/{shift_id}/change` requires `hr:policy:manage`, as adding a
 shift does, and rejects a stale `expected_updated_at`.
+
+## Rest days and the last working day
+
+These defaults follow the legal texts listed below. HR can change them through
+the existing review steps. They are not legal advice. HR with employment counsel
+confirms which law covers each worker, especially construction workers under a
+Sri Lankan Wages Board.
+
+| Setting | Default | Where HR changes it |
+| --- | --- | --- |
+| Weekly rest days and holidays | The workdays and holidays on the published calendar | **Work calendars, holidays and shifts**. The Sri Lanka and Maldives buttons fill in a starting point. |
+| Attendance on rest days | Not required | **Require attendance on rest days and holidays** on the calendar |
+| Leave credit for the last working day | Counted | **Count the last working day** on a generic leave policy |
+| Attendance on the last working day | Can always be recorded | Set by the last working day on the offboarding case |
+
+**Rest days.** Someone who is on site only through a shift is not expected on a
+rest day or holiday in that shift's calendar. They stay on the attendance sheet,
+marked **Rest day**, so work on that day can still be recorded and reviewed. A
+daily roster allocation always makes the worker expected. If the calendar no
+longer covers the date, the worker stays expected. Payroll time preparation
+still asks for attendance on every shift day, so mark **Off day** before using
+it.
+
+**Changing rest days.** Prepare a new calendar that starts on the change date and
+runs at least to the end of the current one. After approval, **Publish and
+replace** ends the current calendar the day before and moves its later shifts.
+The start must be in the future. A company calendar must be the company default,
+and every published holiday after the start must be on the new calendar. Roster
+allocations and approved leave keep the days recorded when they were made.
+Review leave that spans the change. An employee pinned to the old company
+calendar uses their project's calendar from the change date if one is published,
+otherwise the new default.
+
+**Last working day.** Attendance and roster allocation include the last working
+day, even if offboarding was completed earlier. A worker who leaves on the last
+day of a month earns that month's credit. Posted credits do not change. Someone
+who joins and leaves on the same day needs a reviewed manual adjustment. Managed
+annual and casual profiles keep their own due-date rules.
+
+| Country | Rule used | Source |
+| --- | --- | --- |
+| Maldives | At most 48 normal hours a week, and 24 hours of rest after six consecutive days. Resorts, tourist vessels and industrial islands may agree to accumulate rest days. | Employment Act 2/2008, section 32 |
+| Maldives | Fridays are public holidays. No other fixed rest day is named. | Sections 38 and 97 |
+| Maldives | Employment includes the date it ends. | Section 16(a) |
+| Sri Lanka | Shop and office employees have one and a half rest days a week, and at most 8 hours a day and 45 a week. No fixed day is named. | Shop and Office Employees Act, sections 3 and 5 |
+| Sri Lanka | On termination, annual leave is earned for each complete month. The Act does not say whether the last day counts, so the default counts it. | Section 6(6) |
+| Sri Lanka | Each Wages Board sets the weekly holiday for its trade. The Board decision for construction was not checked. | Wages Boards Ordinance, section 24 |
+
+Checked on 23 December 2026 against the [Maldives Labour Relations Authority
+consolidation](https://lra.gov.mv/employment-act-2-2008-english), an unofficial
+translation updated to September 2022, and unofficial copies of the
+[Shop and Office Employees Act](https://www.srilankalaw.lk/shop-and-office-employees-regulation-of-employment-and-remuneration-act/)
+and [Wages Boards Ordinance](https://www.srilankalaw.lk/wages-boards-ordinance/).
+Later amendments were not checked.
 
 ## Line-manager review and employee time submission
 

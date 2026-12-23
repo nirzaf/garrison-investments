@@ -184,6 +184,7 @@ export function EmptySheetNotice({
   if (searching && !counts?.empty_roster)
     return <p>No matching outstanding workers. Clear the search or check recorded entries.</p>;
   if (laterPage) return <p>No further workers.</p>;
+  if (counts && isRestDay(counts)) return <RestDayNotice counts={counts} workDate={workDate} />;
   if (counts?.expected_workers === 0)
     return (
       <div role="status" className="alert-warning space-y-1 rounded-lg p-3 text-sm">
@@ -214,6 +215,31 @@ export function EmptySheetNotice({
       Attendance is recorded for every rostered worker ({counts.expected_workers}). If anyone is
       missing, ask HR to check their shift or roster for this project and date, then choose Refresh
       roster.
+    </p>
+  );
+}
+
+function isRestDay(counts: SiteAttendanceCompleteness) {
+  return (
+    counts.expected_workers === 0 && counts.unresolved_workers === 0 && counts.rest_day_workers > 0
+  );
+}
+
+export function RestDayNotice({
+  counts,
+  workDate
+}: {
+  counts: SiteAttendanceCompleteness;
+  workDate: string;
+}) {
+  if (!counts.rest_day_workers) return null;
+  return (
+    <p className="text-sm">
+      {isRestDay(counts)
+        ? 'No attendance is due on ' + workDate + '. '
+        : ''}
+      Workers on a scheduled rest day or holiday: {counts.rest_day_workers}. Mark them only if they
+      worked.
     </p>
   );
 }
@@ -390,6 +416,7 @@ export function AttendanceSheet({
             laterPage={offset > 0}
           />
         )}
+        {rows.length > 0 && counts && <RestDayNotice counts={counts} workDate={workDate} />}
         {workers.isSuccess && rows.length > 0 && (
           <div className="divide-y divide-theme-border">
             <div
@@ -414,7 +441,10 @@ export function AttendanceSheet({
                 >
                   <div className="col-span-2 min-w-0 break-words lg:col-span-1">
                     <strong>{worker.full_name}</strong>
-                    <div className="text-sm text-theme-text-muted">{worker.employee_code}</div>
+                    <div className="text-sm text-theme-text-muted">
+                      {worker.employee_code}
+                      {worker.rest_day && ' · Rest day'}
+                    </div>
                   </div>
                   <label className="col-span-2 lg:col-span-1">
                     <span className="lg:sr-only">Attendance status</span>

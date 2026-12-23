@@ -1277,6 +1277,7 @@ class WorkCalendarCreateRequest(BaseModel):
     standard_end_time: time
     daily_hours: Decimal = Field(gt=0, le=24, decimal_places=2)
     is_default: bool = False
+    expect_attendance_on_rest_days: bool = False
     project_id: UUID | None = None
     effective_from: date
     effective_to: date
@@ -1296,6 +1297,7 @@ class WorkCalendarDecisionRequest(BaseModel):
     action: Literal["submit", "approve", "return_to_draft", "publish"]
     expected_revision: int = Field(ge=1)
     reason: str | None = Field(default=None, min_length=2, max_length=500)
+    replace_current: bool = False
 
 
 class WorkCalendarUpdateRequest(WorkCalendarCreateRequest):
@@ -1311,6 +1313,7 @@ class WorkCalendarResponse(BaseModel):
     standard_end_time: time
     daily_hours: Decimal
     is_default: bool
+    expect_attendance_on_rest_days: bool
     project_id: UUID | None
     effective_from: date | None
     effective_to: date | None
@@ -1810,6 +1813,7 @@ class LeavePolicyCreateRequest(BaseModel):
     annual_entitlement_days: Decimal = Field(ge=0, max_digits=5, decimal_places=2)
     accrual_frequency: Literal["annual", "monthly", "manual"] = "annual"
     prorate_by_calendar_day: bool = False
+    count_last_working_day: bool = True
     max_carry_forward_days: Decimal = Field(
         default=Decimal("0.00"), ge=0, max_digits=5, decimal_places=2
     )
@@ -1841,6 +1845,7 @@ class LeavePolicyResponse(BaseModel):
     annual_entitlement_days: Decimal
     accrual_frequency: str
     prorate_by_calendar_day: bool
+    count_last_working_day: bool
     max_carry_forward_days: Decimal
     allow_negative_balance: bool
     expire_excess_on_rollover: bool
@@ -3885,6 +3890,7 @@ class SiteAttendanceWorker(BaseModel):
     id: UUID
     employee_code: str
     full_name: str
+    rest_day: bool = False
 
 
 class SiteAttendanceCompleteness(BaseModel):
@@ -3893,6 +3899,7 @@ class SiteAttendanceCompleteness(BaseModel):
     missing_workers: int
     confirmed_workers: int
     unresolved_workers: int = 0
+    rest_day_workers: int = 0
     is_complete: bool
     empty_roster: bool
     items: list[SiteAttendanceWorker]

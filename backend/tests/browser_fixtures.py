@@ -259,7 +259,7 @@ async def seed_delegation() -> None:
     )
 
 
-async def seed_site_worker(project_id: UUID | None) -> None:
+async def seed_site_worker(project_id: UUID | None, rest_today: bool = False) -> None:
     from datetime import time
 
     from app.database import AsyncSessionLocal
@@ -268,6 +268,9 @@ async def seed_site_worker(project_id: UUID | None) -> None:
     from app.utils.time import business_today
 
     day = business_today()
+    # A resting worker needs later days too, so a test can replace the calendar from tomorrow.
+    end = day + timedelta(days=30) if rest_today else day
+    week = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
     code = uuid4().hex[:10]
     async with AsyncSessionLocal() as session:
         employee = HrEmployee(
@@ -281,13 +284,13 @@ async def seed_site_worker(project_id: UUID | None) -> None:
         calendar = HrWorkCalendar(
             code=f"SITE-{code}",
             name="Browser site hours" if project_id else f"Browser hours SITE-{code}",
-            work_days_json=["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+            work_days_json=[name for name in week if not rest_today or name != week[day.weekday()]],
             project_id=project_id,
             timezone="Asia/Qatar",
             status="published",
             published_at=utc_now(),
             effective_from=day,
-            effective_to=day,
+            effective_to=end,
         )
         session.add_all([employee, calendar])
         await session.flush()
@@ -298,7 +301,7 @@ async def seed_site_worker(project_id: UUID | None) -> None:
                 project_id=project_id,
                 shift_name="Site",
                 effective_from=day,
-                effective_to=day,
+                effective_to=end,
                 start_time=time(7),
                 end_time=time(16),
             )
@@ -641,6 +644,7 @@ if __name__ == "__main__":
     parser.add_argument("--role", choices=sorted(BUSINESS_ROLES), action="append")
     parser.add_argument("--project-id", type=UUID)
     parser.add_argument("--without-project", action="store_true")
+    parser.add_argument("--rest-today", action="store_true")
     parser.add_argument("--challenge-id", type=UUID)
     parser.add_argument("--employee-id", type=UUID)
     parser.add_argument("--maker-id", type=UUID)
@@ -705,7 +709,7 @@ if __name__ == "__main__":
             parser.error("seed-employee-payslip needs employee, maker and reviewer IDs")
         asyncio.run(seed_employee_payslip(args.employee_id, args.maker_id, args.reviewer_id))
     elif args.command == "seed-site-worker":
-        asyncio.run(seed_site_worker(args.project_id))
+        asyncio.run(seed_site_worker(args.project_id, args.rest_today))
     elif args.command == "seed-document-archive":
         if not (args.version_id and args.digest and args.archive_state):
             parser.error("seed-document-archive needs version ID, digest and archive state")

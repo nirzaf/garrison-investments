@@ -133,9 +133,10 @@ class HrSiteAttendanceService:
                 error_code="HISTORICAL_DATE_INVALID",
             )
         await self._ensure_attendance_project(project_id, actor, historical=historical)
-        query = select(HrEmployee.id, HrEmployee.employee_code, HrEmployee.full_name).where(
-            *self._worker_eligibility(project_id, work_date, historical=historical)
-        )
+        rest_day = self._shift_rest_day(project_id, work_date).label("rest_day")
+        query = select(
+            HrEmployee.id, HrEmployee.employee_code, HrEmployee.full_name, rest_day
+        ).where(*self._worker_eligibility(project_id, work_date, historical=historical))
         if missing_only:
             query = query.where(~self._recorded_for_day(project_id, work_date).exists())
         if search and search.strip():
@@ -145,12 +146,14 @@ class HrSiteAttendanceService:
             )
         total = await self.session.scalar(select(func.count()).select_from(query.subquery()))
         rows = await self.session.execute(
-            query.order_by(HrEmployee.full_name, HrEmployee.id).limit(limit).offset(offset)
+            query.order_by(rest_day, HrEmployee.full_name, HrEmployee.id)
+            .limit(limit)
+            .offset(offset)
         )
         return SiteAttendanceWorkerPage(
             items=[
-                SiteAttendanceWorker(id=id_, employee_code=code, full_name=name)
-                for id_, code, name in rows
+                SiteAttendanceWorker(id=id_, employee_code=code, full_name=name, rest_day=resting)
+                for id_, code, name, resting in rows
             ],
             total=int(total or 0),
         )
@@ -196,12 +199,15 @@ class HrSiteAttendanceService:
                 HrShiftAssignment.effective_to >= work_date,
             ),
         )
-        expected, entered, verified = (
+        # Someone who worked on a rest day still needs both checks.
+        due = or_(~self._shift_rest_day(project_id, work_date), recorded.exists())
+        expected, entered, verified, resting = (
             await self.session.execute(
                 select(
-                    func.count(),
+                    func.count().filter(due),
                     func.count().filter(recorded.exists()),
                     func.count().filter(confirmed.exists()),
+                    func.count().filter(~due),
                 )
                 .select_from(HrEmployee)
                 .where(*scope)
@@ -221,7 +227,7 @@ class HrSiteAttendanceService:
         )
         rows = await self.session.execute(
             select(HrEmployee.id, HrEmployee.employee_code, HrEmployee.full_name)
-            .where(*scope, ~recorded.exists())
+            .where(*scope, due, ~recorded.exists())
             .order_by(HrEmployee.full_name, HrEmployee.id)
             .limit(limit)
             .offset(offset)
@@ -232,8 +238,9 @@ class HrSiteAttendanceService:
             confirmed_workers=verified,
             missing_workers=expected - entered,
             unresolved_workers=unresolved_workers,
+            rest_day_workers=resting,
             is_complete=expected > 0 and expected == verified and unresolved_workers == 0,
-            empty_roster=expected == 0 and unresolved_workers == 0,
+            empty_roster=expected == 0 and unresolved_workers == 0 and resting == 0,
             items=[
                 SiteAttendanceWorker(id=id_, employee_code=code, full_name=name)
                 for id_, code, name in rows
@@ -835,6 +842,43 @@ class HrSiteAttendanceService:
         return assignment, conflict
 
     @staticmethod
+    def _shift_rest_day(project_id: UUID, work_date: date) -> ColumnElement[bool]:
+        """True when only a shift places the worker here and its calendar schedules no work.
+
+        A daily roster row is an explicit request to work. A shift whose calendar no longer
+        covers the date stays expected, so a lapsed calendar cannot hide missing attendance.
+        """
+        weekday = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")[work_date.weekday()]
+        rostered = select(HrRosterAllocation.id).where(
+            HrRosterAllocation.employee_id == HrEmployee.id,
+            HrRosterAllocation.work_date == work_date,
+            HrRosterAllocation.cancelled_at.is_(None),
+        )
+        holiday = select(HrHoliday.id).where(
+            HrHoliday.calendar_id == HrWorkCalendar.id, HrHoliday.holiday_date == work_date
+        )
+        resting_shift = (
+            select(HrShiftAssignment.id)
+            .join(HrWorkCalendar, HrWorkCalendar.id == HrShiftAssignment.calendar_id)
+            .where(
+                HrShiftAssignment.employee_id == HrEmployee.id,
+                HrShiftAssignment.project_id == project_id,
+                HrShiftAssignment.effective_from <= work_date,
+                or_(
+                    HrShiftAssignment.effective_to.is_(None),
+                    HrShiftAssignment.effective_to >= work_date,
+                ),
+                HrWorkCalendar.status == "published",
+                HrWorkCalendar.deleted_at.is_(None),
+                HrWorkCalendar.effective_from <= work_date,
+                HrWorkCalendar.effective_to >= work_date,
+                HrWorkCalendar.expect_attendance_on_rest_days.is_(False),
+                or_(~HrWorkCalendar.work_days_json.has_key(weekday), holiday.exists()),
+            )
+        )
+        return ~rostered.exists() & resting_shift.exists()
+
+    @staticmethod
     def _worker_eligibility(
         project_id: UUID, work_date: date, *, historical: bool = False
     ) -> tuple[ColumnElement[bool], ...]:
@@ -844,9 +888,14 @@ class HrSiteAttendanceService:
             return HrEmployee.deleted_at.is_(None), eligible, assignment
         return (
             HrEmployee.deleted_at.is_(None),
-            HrEmployee.employment_status.in_(REVIEW_EMPLOYMENT_STATES),
+            # The last working day is employment, even when offboarding is already completed.
+            or_(
+                HrEmployee.employment_status.in_(REVIEW_EMPLOYMENT_STATES),
+                HrEmployee.employment_status.in_(("resigned", "terminated"))
+                & HrEmployee.termination_date.is_not(None),
+            ),
             or_(HrEmployee.join_date.is_(None), HrEmployee.join_date <= work_date),
-            or_(HrEmployee.termination_date.is_(None), HrEmployee.termination_date > work_date),
+            or_(HrEmployee.termination_date.is_(None), HrEmployee.termination_date >= work_date),
             assignment,
         )
 

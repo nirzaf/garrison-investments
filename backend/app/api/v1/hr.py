@@ -4286,9 +4286,11 @@ async def site_attendance_pdf(
             ),
             (
                 PdfTextBlock(project.name, "Project"),
-                PdfTable(("Expected", "Recorded", "Confirmed", "Missing", "Unresolved"), ((
+                PdfTable((
+                    "Expected", "Recorded", "Confirmed", "Missing", "Unresolved", "Rest day",
+                ), ((
                     totals.expected_workers, totals.recorded_workers, totals.confirmed_workers,
-                    totals.missing_workers, totals.unresolved_workers,
+                    totals.missing_workers, totals.unresolved_workers, totals.rest_day_workers,
                 ),), "Roster completeness"),
                 PdfTextBlock(f"Offset {offset}, page size {limit}, {page.total} matching entries.",
                              "Current filtered page"),

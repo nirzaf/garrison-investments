@@ -812,16 +812,20 @@ async def _plan_leave_accrual(
         raise NotFoundException("Active paid leave type")
     eligible_from = max(start, employee.join_date or start)
     eligible_through = end
-    if employee.termination_date is not None and employee.termination_date <= end:
-        if employee.termination_date <= eligible_from:
+    last_day = employee.termination_date
+    if last_day is not None and last_day <= end:
+        # The separation is recorded on the last day, so category comes from the day before.
+        eligible_through = last_day - timedelta(days=1)
+        if last_day < eligible_from or (
+            employee.join_date is not None and employee.join_date >= last_day
+        ):
             raise _incomplete_employment_period()
-        eligible_through = employee.termination_date - timedelta(days=1)
-    if eligible_from > eligible_through:
-        raise _incomplete_employment_period()
     if employee.join_date is None:
         category = employee.employment_category
     else:
-        category = await _eligible_category(session, employee, eligible_from, eligible_through)
+        category = await _eligible_category(
+            session, employee, min(eligible_from, eligible_through), eligible_through
+        )
     policy = await _policy_for_period(session, payload.leave_type_id, category, start, end)
     if policy.entitlement_rules is not None:
         baseline = await require_managed_leave_credit_reconciliation(
@@ -855,7 +859,9 @@ async def _plan_leave_accrual(
                 f"{digest}:{baseline.plan_digest}".encode()
             ).hexdigest()
         return quote, digest or "", None
-    if employee.join_date is None:
+    if last_day is not None and last_day <= end and policy.count_last_working_day:
+        eligible_through = last_day
+    if employee.join_date is None or eligible_from > eligible_through:
         raise _incomplete_employment_period()
     if end >= business_today():
         raise AppException("Accrual can only post for a closed period.", status_code=422)
