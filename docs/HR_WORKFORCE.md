@@ -1185,6 +1185,14 @@ If a response is lost, refresh and check the recorded entries first. Clear a
 mark if the worker is already recorded. Historical entry still requires dated
 evidence and a reason.
 
+An empty sheet states its reason. **No workers are rostered** means no eligible
+worker has a roster allocation or project shift for that date, so zero expected
+workers is not completed attendance. **No workers can be marked** means HR must
+correct employment dates or conflicting assignments. The sheet reports
+attendance as recorded only when every expected worker has an entry. The roster
+does not depend on which authorized supervisor opens it. Joining the project
+team, or having it as a primary project, does not roster a worker.
+
 For a missing worker, HR can select the date and project, choose **Add worker
 to roster**, search the directory and allocate the published shift. The same
 workday eligibility and overlap checks apply as in Workforce roster. The

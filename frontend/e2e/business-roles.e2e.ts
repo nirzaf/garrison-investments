@@ -5696,6 +5696,28 @@ test('site attendance remains unconfirmed until the assigned GPM and HR verify i
   await expect(page.getByText('Submission 1 · Site Engineer: approved · HR: approved')).toBeVisible();
 });
 
+test('site attendance separates an empty roster from recorded attendance', async ({ page }) => {
+  const [supervisor] = seedProjectAccounts('site_supervisor', 'group_project_manager', 'hr_manager');
+  await signIn(page, supervisor);
+  await page.goto('/hr/site-attendance');
+  await page.getByLabel('Add attendance project').selectOption(supervisor.projectId);
+  const emptyRoster = page.getByText(/^No workers are rostered for this project on \d{4}-\d{2}-\d{2}\.$/);
+  await expect(page.getByText('Expected: 0 · Recorded: 0 · Missing: 0 · Confirmed: 0')).toBeVisible();
+  await expect(emptyRoster).toBeVisible();
+  await expect(page.getByText(/This does not mean attendance is complete/)).toBeVisible();
+  await expect(page.getByText('Attendance is complete.', { exact: true })).toHaveCount(0);
+
+  const worker: { code: string } = JSON.parse(execFileSync(
+    PYTHON_BIN, ['-m', 'tests.browser_fixtures', 'seed-site-worker', '--project-id', supervisor.projectId],
+    { cwd: BACKEND_DIR, encoding: 'utf8' }
+  ));
+  await page.getByRole('button', { name: 'Refresh roster' }).click();
+  await page.getByRole('group', { name: new RegExp(worker.code) }).getByLabel('Attendance status').selectOption('absent');
+  await expect(emptyRoster).toHaveCount(0);
+  await page.getByRole('button', { name: 'Submit site attendance (1)' }).click();
+  await expect(page.getByText(/Attendance is recorded for every rostered worker \(1\)\./)).toBeVisible();
+});
+
 test('site attendance keeps marked rows across searches and submits only selected workers', async ({page}) => {
   test.setTimeout(90000);
   const [supervisor] = seedProjectAccounts('site_supervisor', 'group_project_manager');

@@ -248,7 +248,11 @@ function ProjectAttendance({project,workDate,historical,focusedEntry,onState}: {
           {completeness.data.unresolved_workers > 0 && (
             <p>{completeness.data.unresolved_workers} worker obligation(s) need HR reconciliation.</p>
           )}
-          {(!maySubmit || historical) && completeness.data.empty_roster && <p>No eligible workers are rostered for this project and date.</p>}
+          {(!maySubmit || historical) && completeness.data.empty_roster && (
+            <p>No eligible workers are rostered for this project and date. This does not mean attendance is complete.
+              {' '}A worker appears after HR allocates their shift to this project for this date.
+              {' '}Joining the project team does not add them to the roster.</p>
+          )}
           {completeness.data.is_complete && <p>Attendance is complete.</p>}
           {(!maySubmit || historical) && <>
           <ul>{completeness.data.items.map((worker) => (
@@ -278,6 +282,7 @@ function ProjectAttendance({project,workDate,historical,focusedEntry,onState}: {
           workDate={workDate} historical onEdit={() => updateDraft('dirty')}
           onSuccess={() => { updateDraft('clean'); refresh(); }} /> :
         <AttendanceSheet projectId={project.id} workDate={workDate} refresh={refresh}
+          counts={completeness.isError ? undefined : completeness.data} countsLoading={completeness.isFetching}
           userId={user!.id} onState={updateDraft} />
       )}
       {entries.isLoading && <p role="status">Loading attendance…</p>}

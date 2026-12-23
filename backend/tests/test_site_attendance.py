@@ -180,6 +180,10 @@ async def test_site_attendance_requires_independent_engineer_and_hr_checks(
             headers=hr,
         )
         assert empty.json()["empty_roster"] is True
+        assert empty.json()["is_complete"] is False
+        # The roster depends on assignments, so HR and the site supervisor get the same counts.
+        hr_counts = await client.get(counts_path, params=counts_params, headers=hr)
+        assert hr_counts.json() == counts.json()
         outstanding = {**counts_params, "missing_only": "true", "search": employee.employee_code}
         sheet_rows = await client.get(f"{site_path}/workers", params=outstanding, headers=writer)
         assert sheet_rows.json() == workers.json()

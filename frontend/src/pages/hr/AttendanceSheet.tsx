@@ -7,6 +7,7 @@ import { createRosterAllocation } from '../../api/hr';
 import {
   listSiteAttendanceWorkers,
   writeSiteAttendance,
+  type SiteAttendanceCompleteness,
   type SiteAttendanceDraft,
   type SiteAttendanceWorker
 } from '../../api/siteAttendance';
@@ -168,13 +169,64 @@ function payload(row: Mark, projectId: string, date: string): SiteAttendanceDraf
   };
 }
 
+// An empty worker list can mean a missing roster, records HR must fix, or finished attendance.
+export function EmptySheetNotice({
+  counts,
+  workDate,
+  searching,
+  laterPage
+}: {
+  counts?: SiteAttendanceCompleteness;
+  workDate: string;
+  searching: boolean;
+  laterPage: boolean;
+}) {
+  if (searching && !counts?.empty_roster)
+    return <p>No matching outstanding workers. Clear the search or check recorded entries.</p>;
+  if (laterPage) return <p>No further workers.</p>;
+  if (counts?.expected_workers === 0)
+    return (
+      <div role="status" className="alert-warning space-y-1 rounded-lg p-3 text-sm">
+        <p className="font-semibold">
+          {counts.empty_roster
+            ? 'No workers are rostered for this project on ' + workDate + '.'
+            : 'No workers can be marked for this project on ' + workDate + '.'}
+        </p>
+        <p>
+          This does not mean attendance is complete.{' '}
+          {counts.empty_roster
+            ? 'If anyone worked on site, ask HR to allocate their shift to this project for this date, then choose Refresh roster.'
+            : 'Ask HR to correct the employment dates or conflicting assignments for this date, then choose Refresh roster.'}
+        </p>
+      </div>
+    );
+  if (!counts)
+    return <p>No workers to mark. Refresh the roster to check whether attendance is complete.</p>;
+  if (counts.missing_workers > 0)
+    return (
+      <p>
+        Expected workers who cannot be marked here: {counts.missing_workers}. Ask HR to check their
+        employment status and dates, then choose Refresh roster.
+      </p>
+    );
+  return (
+    <p>
+      Attendance is recorded for every rostered worker ({counts.expected_workers}). If anyone is
+      missing, ask HR to check their shift or roster for this project and date, then choose Refresh
+      roster.
+    </p>
+  );
+}
+
 export function AttendanceSheet({
   projectId,
   workDate,
   userId,
+  counts,
+  countsLoading,
   onState,
   refresh
-}: Props & { userId: string }) {
+}: Props & { userId: string; counts?: SiteAttendanceCompleteness; countsLoading: boolean }) {
   const [search, setSearch] = useState('');
   const [offset, setOffset] = useState(0);
   const [marks, setMarks] = useState<Record<string, Mark>>({});
@@ -322,20 +374,21 @@ export function AttendanceSheet({
             Refresh roster
           </button>
         </div>
-        {workers.isFetching && <p role="status">Loading workers…</p>}
+        {(workers.isFetching || (countsLoading && !visible.length)) && (
+          <p role="status">Loading workers…</p>
+        )}
         {workers.isError && (
           <p role="alert">
             {formatApiError(workers.error, 'Unable to load workers. Refresh the roster.')}
           </p>
         )}
-        {workers.isSuccess && !visible.length && (
-          <p>
-            {term
-              ? 'No matching outstanding workers. Clear the search or check recorded entries.'
-              : offset
-                ? 'No further workers.'
-                : 'No outstanding workers. If anyone is missing, ask HR to check their shift or roster for this project and date, then refresh.'}
-          </p>
+        {workers.isSuccess && !workers.isFetching && !countsLoading && !visible.length && (
+          <EmptySheetNotice
+            counts={counts}
+            workDate={workDate}
+            searching={Boolean(term)}
+            laterPage={offset > 0}
+          />
         )}
         {workers.isSuccess && rows.length > 0 && (
           <div className="divide-y divide-theme-border">

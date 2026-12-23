@@ -4,12 +4,13 @@ import type { components } from './schema';
 export type SiteAttendanceRecord = components['schemas']['SiteAttendanceResponse'];
 export type SiteAttendanceDraft = components['schemas']['SiteAttendanceCreateRequest'];
 export type SiteAttendanceWorker = components['schemas']['SiteAttendanceWorker'];
+export type SiteAttendanceCompleteness = components['schemas']['SiteAttendanceCompleteness'];
 export type SiteAttendanceProjectOption = components['schemas']['SiteAttendanceProjectOption'];
 
 export async function getSiteAttendanceCompleteness(params: {
   project_id: string; work_date: string; limit: number; offset: number;
 }) {
-  const { data } = await apiClient.get<components['schemas']['SiteAttendanceCompleteness']>(
+  const { data } = await apiClient.get<SiteAttendanceCompleteness>(
     '/hr/site-attendance/completeness', { params }
   );
   return data;
