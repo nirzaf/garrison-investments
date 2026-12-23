@@ -87,6 +87,13 @@ export const hrManagerManual: Manual = {
       icon: '📅',
       content:
         'In Attendance, open Work calendars, holidays and shifts. Verify the submitted workdays, effective dates, timezone and holidays. Approve a calendar prepared by another person, then publish it before assigning shifts. To change a published schedule, prepare a new calendar for a nonoverlapping period.'
+    },
+    {
+      id: 'hr-shift-correction',
+      title: 'Correct a worker’s shift or site',
+      icon: '🔁',
+      content:
+        'In Attendance, open Work calendars, holidays and shifts, then use Find a shift. A shift marked No project does not put the worker on a site attendance roster. Select Change shift, then move it to another project or stop it from a chosen day, and give a reason. Earlier days stay as they are. To correct the hours, calendar or worker, stop the shift and add a new one with the right Site project.'
     }
   ]
 };

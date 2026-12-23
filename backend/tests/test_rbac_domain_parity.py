@@ -1510,6 +1510,7 @@ async def test_hr_operations_role_and_self_service_parity(monkeypatch) -> None:
             "letter_id": MISSING_UUID,
             "template_id": MISSING_UUID,
             "allocation_id": MISSING_UUID,
+            "shift_id": MISSING_UUID,
             "overtime_id": MISSING_UUID,
             "version_number": "1",
             "kind": "leave",
@@ -1521,7 +1522,7 @@ async def test_hr_operations_role_and_self_service_parity(monkeypatch) -> None:
         for op in sorted(manifest["inventory"]["http"])
         if op.split(" ", 1)[1].startswith("/api/v1/hr")
     ]
-    assert len(hr_ops) == 296
+    assert len(hr_ops) == 297
 
     hr_params: dict[str, dict[str, str]] = {
         "GET /api/v1/hr/site-attendance/completeness": {

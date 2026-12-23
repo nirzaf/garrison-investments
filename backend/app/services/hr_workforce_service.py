@@ -211,7 +211,9 @@ from app.schemas.hr import (
     RosterAllocationCreateRequest,
     SelfTrainingItem,
     SelfTrainingListResponse,
+    ShiftAssignmentChangeRequest,
     ShiftAssignmentCreateRequest,
+    ShiftAssignmentListItem,
     ShiftAssignmentResponse,
     SiteAttendanceCreateRequest,
     SupervisorLeaveDecisionRequest,
@@ -2966,6 +2968,8 @@ class HrWorkforceService:
             raise AppException(
                 "The shift falls outside the calendar's effective window.", status_code=422
             )
+        if payload.project_id is not None:
+            await self._require_open_project(payload.project_id)
         project_id = payload.project_id or calendar.project_id or employee.primary_project_id
         if calendar.project_id is not None and calendar.project_id != project_id:
             raise AppException("The shift must use the calendar's project scope.", status_code=422)
@@ -3008,6 +3012,134 @@ class HrWorkforceService:
         )
         await self.session.commit()
         return shift
+
+    async def _require_open_project(self, project_id: UUID) -> Project:
+        project = await self.session.scalar(
+            select(Project).where(Project.id == project_id, Project.deleted_at.is_(None))
+        )
+        if project is None:
+            raise NotFoundException("Project")
+        if project.status in {"completed", "cancelled"}:
+            raise AppException("The project no longer accepts allocations.", status_code=409)
+        return project
+
+    async def change_shift_assignment(
+        self, shift_id: UUID, payload: ShiftAssignmentChangeRequest, actor: User
+    ) -> tuple[list[ShiftAssignmentListItem], int]:
+        """Move or stop a shift from a date onward without rewriting recorded attendance."""
+        employee_id = await self.session.scalar(
+            select(HrShiftAssignment.employee_id).where(HrShiftAssignment.id == shift_id)
+        )
+        if employee_id is None:
+            raise NotFoundException("Shift")
+        # Attendance and roster writes take the same locks in this order.
+        await lock_payroll_periods(self.session)
+        await self._require_employee(employee_id, for_update=True)
+        shift = await self.session.get(HrShiftAssignment, shift_id, populate_existing=True)
+        if shift is None:
+            raise NotFoundException("Shift")
+        if shift.updated_at != payload.expected_updated_at:
+            raise AppException(
+                "This shift has changed. Refresh the list and try again.",
+                status_code=409,
+                error_code="REVISION_CONFLICT",
+            )
+        start, end = payload.apply_from, shift.effective_to
+        if start < shift.effective_from or (end is not None and start > end):
+            raise AppException("Choose a date within the shift.", status_code=422)
+        if payload.project_id is not None:
+            if payload.project_id == shift.project_id:
+                raise AppException("The shift already uses this project.", status_code=409)
+            await self._require_open_project(payload.project_id)
+            calendar = await self._require_work_calendar(shift.calendar_id)
+            if calendar.project_id is not None and calendar.project_id != payload.project_id:
+                raise AppException(
+                    "This shift's calendar belongs to another project. Stop the shift, then add "
+                    "one that uses a calendar for the new project.",
+                    status_code=422,
+                )
+        await self._ensure_attendance_period_open(employee_id, start, end or date.max)
+        # A recorded day must keep the shift and project it was recorded against.
+        recorded = select(func.max(HrAttendanceEntry.work_date)).where(
+            HrAttendanceEntry.employee_id == employee_id,
+            HrAttendanceEntry.work_date >= start,
+        )
+        if end is not None:
+            recorded = recorded.where(HrAttendanceEntry.work_date <= end)
+        if payload.project_id is not None:
+            recorded = recorded.where(
+                HrAttendanceEntry.project_id.is_distinct_from(payload.project_id)
+            )
+        else:
+            recorded = recorded.where(HrAttendanceEntry.shift_assignment_id == shift.id)
+        last_recorded = await self.session.scalar(recorded)
+        if last_recorded is not None:
+            raise AppException(
+                f"Attendance is already recorded for {last_recorded.isoformat()}. "
+                "Apply the change from a later date.",
+                status_code=409,
+                error_code="SHIFT_ATTENDANCE_RECORDED",
+            )
+        old_values = ShiftAssignmentResponse.model_validate(shift).model_dump(mode="json")
+        remaining: list[UUID] = []
+        whole_shift = start == shift.effective_from
+        if not whole_shift:
+            remaining.append(shift.id)
+        if payload.project_id is not None:
+            if whole_shift:
+                shift.project_id = payload.project_id
+                moved = shift
+            else:
+                moved = HrShiftAssignment(
+                    employee_id=employee_id,
+                    calendar_id=shift.calendar_id,
+                    project_id=payload.project_id,
+                    shift_name=shift.shift_name,
+                    effective_from=start,
+                    effective_to=end,
+                    start_time=shift.start_time,
+                    end_time=shift.end_time,
+                    assigned_by_id=actor.id,
+                )
+                self.session.add(moved)
+        if not whole_shift:
+            shift.effective_to = start - timedelta(days=1)
+        elif payload.project_id is None:
+            in_use = select(
+                or_(
+                    select(HrAttendanceEntry.id)
+                    .where(HrAttendanceEntry.shift_assignment_id == shift.id)
+                    .exists(),
+                    select(HrRosterAllocation.id)
+                    .where(HrRosterAllocation.shift_id == shift.id)
+                    .exists(),
+                )
+            )
+            if await self.session.scalar(in_use):
+                raise AppException(
+                    "Roster history still uses this shift. Stop it from a later date.",
+                    status_code=409,
+                    error_code="SHIFT_IN_USE",
+                )
+            await self.session.delete(shift)
+        await self.session.flush()
+        if payload.project_id is not None:
+            remaining.append(moved.id)
+        await self.audit.record(
+            action="hr.shift.reassigned" if payload.project_id else "hr.shift.stopped",
+            user_id=actor.id,
+            entity_type="hr_shift_assignments",
+            entity_id=shift_id,
+            comments=payload.reason,
+            old_values=old_values,
+            new_values={
+                "apply_from": start.isoformat(),
+                "project_id": str(payload.project_id) if payload.project_id else None,
+                "shift_ids": [str(row_id) for row_id in remaining],
+            },
+        )
+        await self.session.commit()
+        return await self.list_shift_assignments(shift_ids=remaining)
 
     async def get_work_schedule(self, employee_id: UUID, work_date: date) -> WorkScheduleResponse:
         employee = await self._require_employee(employee_id)
@@ -3086,13 +3218,7 @@ class HrWorkforceService:
             raise AppException(
                 "The employee is not eligible for this roster date.", status_code=409
             )
-        project = await self.session.scalar(
-            select(Project).where(Project.id == payload.project_id, Project.deleted_at.is_(None))
-        )
-        if project is None:
-            raise NotFoundException("Project")
-        if project.status in {"completed", "cancelled"}:
-            raise AppException("The project no longer accepts allocations.", status_code=409)
+        project = await self._require_open_project(payload.project_id)
         schedule = await self._resolve_work_schedule(employee, payload.work_date)
         calendar, shift = schedule.calendar, schedule.shift
         if calendar is None or calendar.timezone is None or schedule.is_workday is not True:
@@ -3281,15 +3407,38 @@ class HrWorkforceService:
         )
 
     async def list_shift_assignments(
-        self, *, employee_id: UUID | None = None
-    ) -> tuple[list[HrShiftAssignment], int]:
-        stmt = select(HrShiftAssignment)
+        self, *, employee_id: UUID | None = None, shift_ids: list[UUID] | None = None
+    ) -> tuple[list[ShiftAssignmentListItem], int]:
+        stmt = (
+            select(
+                HrShiftAssignment,
+                HrEmployee.full_name,
+                HrEmployee.employee_code,
+                Project.name,
+                Project.code,
+            )
+            .join(HrEmployee, HrEmployee.id == HrShiftAssignment.employee_id)
+            .outerjoin(Project, Project.id == HrShiftAssignment.project_id)
+            .execution_options(populate_existing=True)
+        )
         if employee_id:
             stmt = stmt.where(HrShiftAssignment.employee_id == employee_id)
-        rows = list(
-            await self.session.scalars(stmt.order_by(HrShiftAssignment.effective_from.desc()))
+        if shift_ids is not None:
+            stmt = stmt.where(HrShiftAssignment.id.in_(shift_ids))
+        rows = await self.session.execute(
+            stmt.order_by(HrShiftAssignment.effective_from.desc(), HrShiftAssignment.id)
         )
-        return rows, len(rows)
+        items = [
+            ShiftAssignmentListItem(
+                **ShiftAssignmentResponse.model_validate(shift).model_dump(),
+                employee_name=employee_name,
+                employee_code=employee_code,
+                project_name=project_name,
+                project_code=project_code,
+            )
+            for shift, employee_name, employee_code, project_name, project_code in rows
+        ]
+        return items, len(items)
 
     @staticmethod
     def _validate_local_work_date(
@@ -3336,13 +3485,16 @@ class HrWorkforceService:
                     status_code=422,
                 )
 
-    async def _ensure_attendance_period_open(self, employee_id: UUID, work_date: date) -> None:
+    async def _ensure_attendance_period_open(
+        self, employee_id: UUID, work_date: date, through: date | None = None
+    ) -> None:
+        last_date = through or work_date
         timesheet_locked = await self.session.scalar(
             select(HrTimesheet.id)
             .where(
                 HrTimesheet.employee_id == employee_id,
                 HrTimesheet.status == "locked",
-                HrTimesheet.period_start <= work_date,
+                HrTimesheet.period_start <= last_date,
                 HrTimesheet.period_end >= work_date,
             )
             .limit(1)
@@ -3350,7 +3502,7 @@ class HrWorkforceService:
         payroll_period_locked = await self.session.scalar(
             select(HrPayrollPeriod.id)
             .where(
-                HrPayrollPeriod.period_start <= work_date,
+                HrPayrollPeriod.period_start <= last_date,
                 HrPayrollPeriod.period_end >= work_date,
                 HrPayrollPeriod.status != "open",
             )
@@ -3360,7 +3512,7 @@ class HrWorkforceService:
             select(HrPayrollRun.id)
             .join(HrPayrollPeriod, HrPayrollPeriod.id == HrPayrollRun.payroll_period_id)
             .where(
-                HrPayrollPeriod.period_start <= work_date,
+                HrPayrollPeriod.period_start <= last_date,
                 HrPayrollPeriod.period_end >= work_date,
                 HrPayrollRun.status == "approved",
             )

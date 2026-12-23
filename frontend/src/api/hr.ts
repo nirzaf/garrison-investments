@@ -110,6 +110,7 @@ export type ExpiringComplianceResponse = HrSchemas['ExpiringComplianceResponse']
 export type WorkCalendarRecord = HrSchemas['WorkCalendarResponse'];
 export type HolidayRecord = HrSchemas['HolidayResponse'];
 export type ShiftAssignmentRecord = HrSchemas['ShiftAssignmentResponse'];
+export type ShiftListRecord = HrSchemas['ShiftAssignmentListItem'];
 export type AttendanceEntryRecord = HrSchemas['AttendanceEntryResponse'];
 export type AttendanceCorrectionRecord = HrSchemas['AttendanceCorrectionResponse'];
 export type TimesheetRecord = HrSchemas['TimesheetResponse'];
@@ -747,6 +748,17 @@ export async function listShifts() {
 export async function createShift(payload: HrSchemas['ShiftAssignmentCreateRequest']) {
   const { data } = await apiClient.post<HrSchemas['ShiftAssignmentResponse']>(
     '/hr/shifts',
+    payload
+  );
+  return data;
+}
+
+export async function changeShift(
+  id: string,
+  payload: HrSchemas['ShiftAssignmentChangeRequest']
+) {
+  const { data } = await apiClient.post<HrSchemas['ShiftAssignmentListResponse']>(
+    `/hr/shifts/${id}/change`,
     payload
   );
   return data;

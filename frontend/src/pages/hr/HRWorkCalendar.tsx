@@ -19,6 +19,8 @@ import {
 import { useAuth } from '../../context/useAuth';
 import { hrButtonClass, hrInputClass } from './HRAccessForms';
 import { HREmployeePicker } from './HREmployeePicker';
+import { HRShiftList } from './HRShiftList';
+import { HRShiftProjectPicker } from './HRShiftProjectPicker';
 
 const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const;
 
@@ -34,6 +36,7 @@ export function HRWorkCalendar({
   const [formType, setFormType] = useState<'calendar' | 'holiday' | 'shift'>('calendar');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const [savedCount, setSavedCount] = useState(0);
   const [editing, setEditing] = useState<WorkCalendarRecord | null>(null);
   const [lookup, setLookup] = useState<{ employeeId: string; date: string } | null>(null);
   const schedule = useQuery({
@@ -53,13 +56,23 @@ export function HRWorkCalendar({
     queryFn: lookup ? () => getWorkSchedule(lookup.employeeId, lookup.date) : skipToken
   });
 
+  async function refresh() {
+    await Promise.all(
+      [
+        ['hr', 'schedule'],
+        ['site-attendance-workers'],
+        ['site-attendance-completeness']
+      ].map((queryKey) => client.invalidateQueries({ queryKey }))
+    );
+  }
+
   async function change(action: () => Promise<unknown>, message: string) {
     if (pending) return;
     setPending(true);
     setError('');
     try {
       await action();
-      await client.invalidateQueries({ queryKey: ['hr', 'schedule'] });
+      await refresh();
     } catch (failure) {
       setError(formatApiError(failure, message));
     } finally {
@@ -105,6 +118,7 @@ export function HRWorkCalendar({
         await createShift({
           employee_id: field('employee'),
           calendar_id: field('calendar'),
+          project_id: field('shift_project') || null,
           shift_name: field('name'),
           effective_from: field('date'),
           effective_to: field('end_date') || null,
@@ -113,6 +127,7 @@ export function HRWorkCalendar({
         });
       }
       form.reset();
+      setSavedCount((count) => count + 1);
     }, 'Could not save the work schedule.');
   }
 
@@ -277,6 +292,7 @@ export function HRWorkCalendar({
         {formType === 'shift' && (
           <>
             <HREmployeePicker
+              key={`employee-${savedCount}`}
               className={hrInputClass}
               label="Employee"
               name="employee"
@@ -285,6 +301,13 @@ export function HRWorkCalendar({
             <label>
               Effective to <input name="end_date" className={hrInputClass} type="date" />
             </label>
+            <HRShiftProjectPicker
+              key={`project-${savedCount}`}
+              label="Site project"
+              name="shift_project"
+              emptyLabel="Use the calendar’s or worker’s primary project"
+              hint="Choose the site where the worker’s attendance is marked."
+            />
           </>
         )}
         {formType !== 'holiday' && (
@@ -404,12 +427,10 @@ export function HRWorkCalendar({
             {holiday.holiday_date} · {holiday.name}
           </li>
         ))}
-        {schedule.data?.shifts.map((shift) => (
-          <li key={shift.id}>
-            {shift.shift_name} · {shift.effective_from} to {shift.effective_to ?? 'open'}
-          </li>
-        ))}
       </ul>
+      {schedule.data && (
+        <HRShiftList shifts={schedule.data.shifts} canChange={canReview} onChanged={refresh} />
+      )}
       <form
         className="flex flex-wrap items-end gap-3"
         onSubmit={(event) => {

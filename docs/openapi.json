@@ -32438,6 +32438,55 @@
         "title": "SetAccountStateCommand",
         "type": "object"
       },
+      "ShiftAssignmentChangeRequest": {
+        "description": "Correct a shift from a chosen date onward; earlier dates keep the original shift.",
+        "properties": {
+          "action": {
+            "enum": [
+              "reassign",
+              "stop"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "apply_from": {
+            "format": "date",
+            "title": "Apply From",
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "format": "date-time",
+            "title": "Expected Updated At",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "apply_from",
+          "reason",
+          "expected_updated_at"
+        ],
+        "title": "ShiftAssignmentChangeRequest",
+        "type": "object"
+      },
       "ShiftAssignmentCreateRequest": {
         "properties": {
           "calendar_id": {
@@ -32507,11 +32556,145 @@
         "title": "ShiftAssignmentCreateRequest",
         "type": "object"
       },
+      "ShiftAssignmentListItem": {
+        "properties": {
+          "assigned_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned By Id"
+          },
+          "calendar_id": {
+            "format": "uuid",
+            "title": "Calendar Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "effective_from": {
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "effective_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective To"
+          },
+          "employee_code": {
+            "title": "Employee Code",
+            "type": "string"
+          },
+          "employee_id": {
+            "format": "uuid",
+            "title": "Employee Id",
+            "type": "string"
+          },
+          "employee_name": {
+            "title": "Employee Name",
+            "type": "string"
+          },
+          "end_time": {
+            "format": "time",
+            "title": "End Time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Code"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
+          },
+          "shift_name": {
+            "title": "Shift Name",
+            "type": "string"
+          },
+          "start_time": {
+            "format": "time",
+            "title": "Start Time",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "employee_id",
+          "calendar_id",
+          "project_id",
+          "shift_name",
+          "effective_from",
+          "effective_to",
+          "start_time",
+          "end_time",
+          "assigned_by_id",
+          "created_at",
+          "updated_at",
+          "employee_name",
+          "employee_code",
+          "project_name",
+          "project_code"
+        ],
+        "title": "ShiftAssignmentListItem",
+        "type": "object"
+      },
       "ShiftAssignmentListResponse": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/ShiftAssignmentResponse"
+              "$ref": "#/components/schemas/ShiftAssignmentListItem"
             },
             "title": "Items",
             "type": "array"
@@ -32604,6 +32787,11 @@
             "format": "time",
             "title": "Start Time",
             "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
           }
         },
         "required": [
@@ -32617,7 +32805,8 @@
           "start_time",
           "end_time",
           "assigned_by_id",
-          "created_at"
+          "created_at",
+          "updated_at"
         ],
         "title": "ShiftAssignmentResponse",
         "type": "object"
@@ -65357,6 +65546,72 @@
           }
         ],
         "summary": "Create Shift",
+        "tags": [
+          "HR & Workforce"
+        ]
+      }
+    },
+    "/api/v1/hr/shifts/{shift_id}/change": {
+      "post": {
+        "operationId": "change_shift_api_v1_hr_shifts__shift_id__change_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "shift_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Shift Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShiftAssignmentChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShiftAssignmentListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AppErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Change Shift Api V1 Hr Shifts  Shift Id  Change Post"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change Shift",
         "tags": [
           "HR & Workforce"
         ]

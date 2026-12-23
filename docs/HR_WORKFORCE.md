@@ -321,7 +321,8 @@ roster and evidence.
   approved calendars with an invalid timezone can return to draft under the
   existing review rules for correction and another review. Published records
   remain immutable; invalid published data requires authorized reconciliation.
-  Assign shifts within a published period. The employee schedule lookup prefers
+  Assign shifts within a published period and correct them as described in
+  [Correcting a shift](#correcting-a-shift). The employee schedule lookup prefers
   an assigned shift, then an applicable employee or site calendar, then the
   explicit company default. New attendance records retain the schedule used and
   validate clock-in dates in its timezone. Manual entries can be recorded when
@@ -1302,6 +1303,35 @@ cancelled allocations. To correct an allocation, cancel it with a reason and
 create the replacement. Each row retains its originally planned times, hours,
 calendar, and shift. The roster records planning only. Project access,
 attendance, stock transactions, and payroll remain separate workflows.
+
+## Correcting a shift
+
+In **HR & Workforce → Attendance → Work calendars, holidays and shifts**, an HR
+Manager chooses the **Site project** when adding an employee shift. If it is
+left blank, the shift uses the calendar's project, then the worker's primary
+project. The shift list names the worker and project, and shows **No project**
+for a shift that puts nobody on a site attendance roster. Search for
+`no project` to find them.
+
+Use **Change shift** to correct a saved shift from a chosen day onward:
+
+- **Move to another project** keeps the calendar and hours. A shift on a
+  project calendar cannot move to a different project. Stop it and add one from
+  a calendar for the new project.
+- **Stop this shift** ends it the day before. To correct the hours, dates,
+  calendar or worker, stop the shift and add the right one.
+
+Days before the chosen date keep their original shift. Starting from the first
+day changes or removes the whole shift. The change is refused if it would cover
+a day in a locked timesheet or closed payroll period. A move is refused if
+attendance is recorded for another project on those days. A stop is refused if
+attendance was recorded from that shift. The message gives the last recorded
+date. A whole shift that roster history still uses, including a cancelled
+allocation, can only be stopped from a later date. Every change needs a reason,
+and the audit log keeps the shift as it was before.
+
+`POST /hr/shifts/{shift_id}/change` requires `hr:policy:manage`, as adding a
+shift does, and rejects a stale `expected_updated_at`.
 
 ## Line-manager review and employee time submission
 

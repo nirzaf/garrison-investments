@@ -4556,6 +4556,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hr/shifts/{shift_id}/change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change Shift */
+        post: operations["change_shift_api_v1_hr_shifts__shift_id__change_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/hr/site-attendance": {
         parameters: {
             query?: never;
@@ -19400,6 +19417,31 @@ export interface components {
              */
             target_user_id: string;
         };
+        /**
+         * ShiftAssignmentChangeRequest
+         * @description Correct a shift from a chosen date onward; earlier dates keep the original shift.
+         */
+        ShiftAssignmentChangeRequest: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "reassign" | "stop";
+            /**
+             * Apply From
+             * Format: date
+             */
+            apply_from: string;
+            /**
+             * Expected Updated At
+             * Format: date-time
+             */
+            expected_updated_at: string;
+            /** Project Id */
+            project_id?: string | null;
+            /** Reason */
+            reason: string;
+        };
         /** ShiftAssignmentCreateRequest */
         ShiftAssignmentCreateRequest: {
             /**
@@ -19434,10 +19476,69 @@ export interface components {
              */
             start_time: string;
         };
+        /** ShiftAssignmentListItem */
+        ShiftAssignmentListItem: {
+            /** Assigned By Id */
+            assigned_by_id: string | null;
+            /**
+             * Calendar Id
+             * Format: uuid
+             */
+            calendar_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /** Effective To */
+            effective_to: string | null;
+            /** Employee Code */
+            employee_code: string;
+            /**
+             * Employee Id
+             * Format: uuid
+             */
+            employee_id: string;
+            /** Employee Name */
+            employee_name: string;
+            /**
+             * End Time
+             * Format: time
+             */
+            end_time: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Project Code */
+            project_code: string | null;
+            /** Project Id */
+            project_id: string | null;
+            /** Project Name */
+            project_name: string | null;
+            /** Shift Name */
+            shift_name: string;
+            /**
+             * Start Time
+             * Format: time
+             */
+            start_time: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /** ShiftAssignmentListResponse */
         ShiftAssignmentListResponse: {
             /** Items */
-            items: components["schemas"]["ShiftAssignmentResponse"][];
+            items: components["schemas"]["ShiftAssignmentListItem"][];
             /** Total */
             total: number;
         };
@@ -19486,6 +19587,11 @@ export interface components {
              * Format: time
              */
             start_time: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** SiteAttendanceArrivalAssessment */
         SiteAttendanceArrivalAssessment: {
@@ -34772,6 +34878,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ShiftAssignmentResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    change_shift_api_v1_hr_shifts__shift_id__change_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shift_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShiftAssignmentChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShiftAssignmentListResponse"];
                 };
             };
             /** @description Invalid request */

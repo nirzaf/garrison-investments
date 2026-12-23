@@ -4425,6 +4425,16 @@
           "permission_dependency"
         ]
       },
+      "POST /api/v1/hr/shifts/{shift_id}/change": {
+        "handler": "app.api.v1.hr.change_shift",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
       "POST /api/v1/hr/site-attendance": {
         "handler": "app.api.v1.hr.submit_site_attendance",
         "dependencies": [
@@ -5854,6 +5864,7 @@
       "POST /api/v1/hr/roster",
       "POST /api/v1/hr/roster/{allocation_id}/cancel",
       "POST /api/v1/hr/shifts",
+      "POST /api/v1/hr/shifts/{shift_id}/change",
       "POST /api/v1/hr/site-attendance",
       "POST /api/v1/hr/site-attendance/{entry_id}/correction",
       "POST /api/v1/hr/site-attendance/{entry_id}/decision",
@@ -6845,6 +6856,7 @@
         "POST /api/v1/hr/roster",
         "POST /api/v1/hr/roster/{allocation_id}/cancel",
         "POST /api/v1/hr/shifts",
+        "POST /api/v1/hr/shifts/{shift_id}/change",
         "POST /api/v1/hr/site-attendance",
         "POST /api/v1/hr/site-attendance/{entry_id}/correction",
         "POST /api/v1/hr/site-attendance/{entry_id}/decision",
@@ -9077,6 +9089,67 @@
         "POST /api/v1/hr/leave/requests/{leave_request_id}/fallback": [
           200
         ]
+      }
+    },
+    {
+      "id": "RBAC-HR-SHIFT-CHANGE-DENIED",
+      "operations": [
+        "POST /api/v1/hr/shifts/{shift_id}/change"
+      ],
+      "actor": "Site Supervisor assigned to both projects",
+      "scope": "One employee shift and two open projects",
+      "state": "Shift on the first project",
+      "policy": "docs/HR_WORKFORCE.md#correcting-a-shift and hr:policy:manage",
+      "expected": "The supervisor cannot move the shift.",
+      "test": "tests/test_hr_shift_changes.py::test_only_policy_managers_can_change_a_shift",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "POST /api/v1/hr/shifts/{shift_id}/change": [
+          403
+        ]
+      },
+      "scenario": {
+        "class": "record_denied",
+        "revision": "Current shift updated_at",
+        "effects": "The shift keeps its project and dates.",
+        "disposition": "executed_pass",
+        "error_codes": {
+          "POST /api/v1/hr/shifts/{shift_id}/change": {
+            "403": "PERMISSION_DENIED"
+          }
+        }
+      }
+    },
+    {
+      "id": "RBAC-HR-SHIFT-CHANGE-CONCURRENT",
+      "operations": [
+        "POST /api/v1/hr/shifts/{shift_id}/change"
+      ],
+      "actor": "HR Manager",
+      "scope": "One employee shift and two open projects",
+      "state": "Two changes start from the same shift revision",
+      "policy": "docs/HR_WORKFORCE.md#correcting-a-shift and hr:policy:manage",
+      "expected": "One change succeeds and the other returns REVISION_CONFLICT.",
+      "test": "tests/test_hr_shift_changes.py::test_concurrent_shift_changes_apply_once",
+      "evidence": "record",
+      "trace_http": true,
+      "status_codes": {
+        "POST /api/v1/hr/shifts/{shift_id}/change": [
+          200,
+          409
+        ]
+      },
+      "scenario": {
+        "class": "concurrent",
+        "revision": "Current shift updated_at",
+        "effects": "The shift is split once.",
+        "disposition": "executed_pass",
+        "error_codes": {
+          "POST /api/v1/hr/shifts/{shift_id}/change": {
+            "409": "REVISION_CONFLICT"
+          }
+        }
       }
     },
     {

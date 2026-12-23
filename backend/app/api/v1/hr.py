@@ -283,6 +283,7 @@ from app.schemas.hr import (
     SeparationSettlementProposal,
     SeparationSettlementResponse,
     SeparationSettlementReview,
+    ShiftAssignmentChangeRequest,
     ShiftAssignmentCreateRequest,
     ShiftAssignmentListResponse,
     ShiftAssignmentResponse,
@@ -2275,9 +2276,7 @@ async def list_shifts(
     employee_id: Annotated[UUID | None, Query()] = None,
 ) -> ShiftAssignmentListResponse:
     rows, total = await HrService(session).list_shift_assignments(employee_id=employee_id)
-    return ShiftAssignmentListResponse(
-        items=[ShiftAssignmentResponse.model_validate(r) for r in rows], total=total
-    )
+    return ShiftAssignmentListResponse(items=rows, total=total)
 
 
 @router.post("/shifts", response_model=ShiftAssignmentResponse, status_code=status.HTTP_201_CREATED)
@@ -2286,6 +2285,17 @@ async def create_shift(
 ) -> ShiftAssignmentResponse:
     row = await HrService(session).create_shift_assignment(payload, actor)
     return ShiftAssignmentResponse.model_validate(row)
+
+
+@router.post("/shifts/{shift_id}/change", response_model=ShiftAssignmentListResponse)
+async def change_shift(
+    shift_id: UUID,
+    payload: ShiftAssignmentChangeRequest,
+    actor: CanManagePolicy,
+    session: DbSession,
+) -> ShiftAssignmentListResponse:
+    rows, total = await HrService(session).change_shift_assignment(shift_id, payload, actor)
+    return ShiftAssignmentListResponse(items=rows, total=total)
 
 
 @router.get("/attendance", response_model=AttendanceEntryListResponse)

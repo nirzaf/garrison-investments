@@ -1380,13 +1380,38 @@ class ShiftAssignmentResponse(BaseModel):
     end_time: time
     assigned_by_id: UUID | None
     created_at: datetime
+    updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
 
 
+class ShiftAssignmentListItem(ShiftAssignmentResponse):
+    employee_name: str
+    employee_code: str
+    project_name: str | None
+    project_code: str | None
+
+
 class ShiftAssignmentListResponse(BaseModel):
-    items: list[ShiftAssignmentResponse]
+    items: list[ShiftAssignmentListItem]
     total: int
+
+
+class ShiftAssignmentChangeRequest(BaseModel):
+    """Correct a shift from a chosen date onward; earlier dates keep the original shift."""
+
+    action: Literal["reassign", "stop"]
+    apply_from: date
+    project_id: UUID | None = None
+    reason: str = Field(min_length=1, max_length=500)
+    expected_updated_at: AwareDatetime
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    @model_validator(mode="after")
+    def project_matches_action(self) -> Self:
+        if (self.action == "reassign") != (self.project_id is not None):
+            raise ValueError("Choose a project only when moving the shift to another project.")
+        return self
 
 
 class WorkScheduleResponse(BaseModel):

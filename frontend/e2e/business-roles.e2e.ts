@@ -5770,6 +5770,68 @@ test('site attendance keeps marked rows across searches and submits only selecte
   await expect(row(two.code)).toHaveCount(0);
 });
 
+test('HR corrects a shift saved without a site project', async ({ page, browser }) => {
+  test.setTimeout(90000);
+  const [supervisor, , hr] = seedProjectAccounts('site_supervisor', 'group_project_manager', 'hr_manager');
+  const worker: { code: string; id: string } = JSON.parse(execFileSync(
+    PYTHON_BIN, ['-m', 'tests.browser_fixtures', 'seed-site-worker', '--without-project'],
+    { cwd: BACKEND_DIR, encoding: 'utf8' }
+  ));
+  await signIn(page, hr);
+  await page.goto('/hr');
+  await page.getByRole('button', { name: 'Attendance', exact: true }).click();
+  await page.getByText('Work calendars, holidays and shifts', { exact: true }).click();
+  await page.getByLabel('Find a shift').fill(worker.code);
+  const shifts = page.getByRole('region', { name: 'Employee shifts' });
+  await expect(shifts.getByRole('listitem')).toHaveCount(1);
+  await expect(shifts.getByText('No project · not on any site attendance roster')).toBeVisible();
+
+  await shifts.getByRole('button', { name: /^Change shift for/ }).click();
+  await expect(shifts.getByLabel('Change', { exact: true })).toBeFocused();
+  await shifts.getByLabel('Search New site project').fill(supervisor.projectCode);
+  await shifts.getByLabel('New site project', { exact: true }).selectOption(supervisor.projectId);
+  await shifts.getByLabel('Reason').fill('Site was missing');
+  await shifts.getByRole('button', { name: 'Move shift' }).click();
+  await expect(shifts.getByText(/^Shift moved for Browser Site Worker/)).toBeVisible();
+  await expect(shifts.getByText(new RegExp(supervisor.projectCode))).toBeVisible();
+
+  const site = await browser.newPage();
+  await signIn(site, supervisor);
+  await site.goto('/hr/site-attendance');
+  await site.getByLabel('Add attendance project').selectOption(supervisor.projectId);
+  await expect(site.getByRole('group', { name: new RegExp(worker.code) })).toBeVisible();
+
+  await shifts.getByRole('button', { name: /^Change shift for/ }).click();
+  await shifts.getByLabel('Change', { exact: true }).selectOption('stop');
+  await expect(shifts.getByText('This removes the whole shift. You can then add a corrected one.')).toBeVisible();
+  await shifts.getByLabel('Reason').fill('Wrong hours');
+  await shifts.getByRole('button', { name: 'Stop shift' }).click();
+  await expect(shifts.getByText('No matching shifts.')).toBeVisible();
+  await site.getByRole('button', { name: 'Refresh roster' }).click();
+  await expect(site.getByText(/^No workers are rostered for this project/)).toBeVisible();
+
+  await page.getByLabel('Schedule record').selectOption('shift');
+  await page.getByLabel('Name', { exact: true }).fill('Corrected shift');
+  await page.locator('select[name="calendar"]').selectOption({ label: `Browser hours ${worker.code}` });
+  await page.getByLabel('Effective from', { exact: true }).fill(
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Qatar' }).format(new Date())
+  );
+  const schedule = page.locator('form').filter({ has: page.getByLabel('Schedule record') });
+  await schedule.getByLabel('Search Employee', { exact: true }).fill(worker.code);
+  await schedule.getByLabel('Employee', { exact: true }).selectOption(worker.id);
+  await page.getByLabel('Search Site project').fill(supervisor.projectCode);
+  await page.getByLabel('Site project', { exact: true }).selectOption(supervisor.projectId);
+  await page.getByLabel('Start time', { exact: true }).fill('08:00');
+  await page.getByLabel('End time', { exact: true }).fill('17:00');
+  await page.getByRole('button', { name: 'Save schedule' }).click();
+  await expect(shifts.getByText('Browser Site Worker (' + worker.code + ') · Corrected shift')).toBeVisible();
+  await expect(shifts.getByText(new RegExp(supervisor.projectCode))).toBeVisible();
+  await expect(page.getByLabel('Site project', { exact: true })).toHaveValue('');
+  await site.getByRole('button', { name: 'Refresh roster' }).click();
+  await expect(site.getByRole('group', { name: new RegExp(worker.code) })).toBeVisible();
+  await site.close();
+});
+
 test('site attendance HR can select multiple projects and allocate a shift in context',async({page})=>{
   test.setTimeout(90000);
   const [supervisor,hr]=seedProjectAccounts('site_supervisor','hr_manager');

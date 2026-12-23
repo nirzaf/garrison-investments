@@ -259,7 +259,7 @@ async def seed_delegation() -> None:
     )
 
 
-async def seed_site_worker(project_id: UUID) -> None:
+async def seed_site_worker(project_id: UUID | None) -> None:
     from datetime import time
 
     from app.database import AsyncSessionLocal
@@ -280,7 +280,7 @@ async def seed_site_worker(project_id: UUID) -> None:
         )
         calendar = HrWorkCalendar(
             code=f"SITE-{code}",
-            name="Browser site hours",
+            name="Browser site hours" if project_id else f"Browser hours SITE-{code}",
             work_days_json=["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
             project_id=project_id,
             timezone="Asia/Qatar",
@@ -640,6 +640,7 @@ if __name__ == "__main__":
     )
     parser.add_argument("--role", choices=sorted(BUSINESS_ROLES), action="append")
     parser.add_argument("--project-id", type=UUID)
+    parser.add_argument("--without-project", action="store_true")
     parser.add_argument("--challenge-id", type=UUID)
     parser.add_argument("--employee-id", type=UUID)
     parser.add_argument("--maker-id", type=UUID)
@@ -654,8 +655,8 @@ if __name__ == "__main__":
         parser.error("expire-login requires --challenge-id")
     if args.command == "seed-analytics-finance" and args.project_id is None:
         parser.error("seed-analytics-finance requires --project-id")
-    if args.command == "seed-site-worker" and args.project_id is None:
-        parser.error("seed-site-worker requires --project-id")
+    if args.command == "seed-site-worker" and (args.project_id is None) != args.without_project:
+        parser.error("seed-site-worker requires either --project-id or --without-project")
     roles = args.role or ["managing_director"]
     if args.command == "seed-group":
         if len(roles) < 2:
