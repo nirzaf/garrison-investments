@@ -16,8 +16,9 @@ work email. It never grants a project membership or changes a portal role.
 | Actor | Access |
 | --- | --- |
 | HR Manager | Workforce records, recruiting and onboarding, employment decisions, protected employee data, HR documents, time and leave, service requests, and offboarding. |
-| HR Executive | Standard user directory and assigned-project dashboard and project documents. |
-| Managing Director and Operations Director | Review and fulfill the account handoff using the existing user service. The handoff does not grant access to the HR directory or private files. |
+| HR Executive | Standard directory, assigned-project dashboard and documents, and site worker operations. |
+| Administrative Executive | Site worker registration, categories, profiles and shifts. Private details are write-only during registration for both executive roles. |
+| Managing Director and Operations Director | Review pending site-worker salaries independently. Review and fulfill the account handoff using the existing user service. The handoff does not grant access to the HR directory or private files. |
 | Linked employee | Own profile and contact updates, attendance, leave, shared active documents, policy acknowledgments, and HR service requests in `/me/hr`. |
 
 HR Manager holds the operational HR grants. User mutations, platform-wide audit access
@@ -29,7 +30,7 @@ HR Manager role. The original workbook matrix remains a historical fixture.
 
 The source matrix selects four standard permissions in column J of the
 [role matrix fixture](../backend/tests/business_role_matrix.json), but the
-current HR Executive role has only `users:read`, `dashboard:scoped`, and
+HR Executive also has the site worker grants described below. Its standard grants remain `users:read`, `dashboard:scoped`, and
 `documents:view`. D11 withholds `reports:view` pending owner sign-off. The
 worksheet remains pending review. Column I records historical Manager
 selections. It includes broad grants that have since been removed from the
@@ -1169,6 +1170,75 @@ The worker and scheduler use the approved lead time and remind active
 authorized HR Managers once per business date when a review is approaching or
 overdue. The notice contains no employee details. Recording a probation
 decision remains a manual action.
+
+## Site Workforce
+
+Open **HR & Workforce → Site Workforce** at `/hr?tab=site`. The
+[worker register](../frontend/src/pages/hr/SiteWorkforce.tsx) uses the
+[existing employee and pay services](../backend/app/services/site_workforce.py).
+Only employees explicitly registered as site workers appear in it. An office
+employee without a login stays in the ordinary directory.
+
+1. Check **Worker categories** first. Set authorized capacity before registering a team.
+   New categories use the position default of one unless changed. A trade such as
+   Mason is independent of employment type such as permanent or daily wage.
+2. Search by worker ID, name or trade. Use **Register worker** for a new worker.
+   Enter a unique ID or leave it blank for an SW number. Enter the full name, trade,
+   start date, employment type, active or probation status, passport, two-letter
+   issuing country, basic amount, currency and salary frequency. No email or phone
+   is required. The system never creates an invitation or account for this class.
+3. Choose a project and a published calendar now or open the profile later to
+   **Assign a shift**. Registration saves the identity, employee history, initial
+   salary proposal and any requested shift together. A failed allocation rolls
+   everything back. An unallocated employee stays off the supervisor sheet.
+4. To transfer a worker, expand the existing allocation and enter the date,
+   new project and reason. Earlier days remain at the old site. Stop the shift
+   and assign a new one if a project-specific calendar must change. Existing
+   attendance and payroll locks remain binding. Use ordinary HR employment
+   changes and offboarding for lifecycle decisions.
+5. HR Managers can open and edit identity details and propose subsequent
+   effective-dated pay. A Managing or Operations Director reviews pending
+   proposals in **Salary decisions**. The proposer cannot decide. The HR Manager
+   can see past terms in **Salary register**. No automatic deductions are made.
+
+**Bulk registration** accepts the first sheet of an XLSX file or a UTF-8 CSV
+using the downloadable headings, up to 100 rows and 2 MB. Use text for IDs,
+passports and ISO dates (`YYYY-MM-DD`), active category codes, positive decimal
+amounts, three uppercase currency letters and `monthly`, `biweekly`, `weekly`
+or `daily`. Employment types are `permanent`, `contract`, `probation`,
+`daily_wage`, `intern` and `consultant`. Use `active` or `on_probation`.
+Validate, then register the whole batch. Validation rolls back and may leave
+gaps in generated numbers. Applying rechecks all rows. Assign shifts separately.
+Protect the local file as a sensitive HR record.
+
+### Attendance dashboard and local drafts
+
+In **Site attendance**, open **Workforce attendance dashboard**. Executive
+operators reach the scoped dashboard from the worker register. Choose a day,
+a month or a range of at most 31 days. Filter by project code or name, trade,
+worker, submitter, employment status, attendance and review stage. Select a
+project, trade, day, person or stage in the breakdown to inspect its rows.
+Project movement flags compare observations for that employee inside the
+selected scope. Employment status and trade use the current employee record.
+Project and review state come from dated assignments and the submitted revision.
+
+Totals count worker-days. An unmarked day is missing, never an inferred
+absence. Rest days count only when explicitly rostered, required by calendar
+policy or recorded. Submitted includes all recorded stages. Confirmed requires
+the independent engineer and HR approvals on the current revision. Use
+**Full Excel** (10,000 worker-days) or **Full PDF** (1,000) for fresh filtered
+exports. Print the full PDF from the viewer. The older project PDF labels its
+current page. No pay or private identity fields belong in attendance exports.
+
+On the supervisor sheet, **Mark unmarked present** applies only to visible
+scheduled workers. Confirm each actual duration or type an exception. Absence
+records zero hours. Unsent marks and times are saved in the current tab for
+that sign-in, project and date. Names and notes are excluded. Keep the tab open.
+After a reload, select the same date and project and verify the saved marks.
+Restore and submission need connectivity. Review skipped or changed rows,
+re-enter notes and submit explicitly. The server rechecks permissions,
+eligibility, duplicates and locks. The daily reminder job alerts assigned
+supervisors in the portal for yesterday’s outstanding active sites.
 
 ## Site attendance
 

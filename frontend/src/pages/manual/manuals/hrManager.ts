@@ -18,6 +18,12 @@ export const hrManagerManual: Manual = {
   ],
   sections: [
     {
+      id: 'hr-site-workers',
+      title: 'Register and allocate a site worker',
+      icon: '🏗️',
+      content: 'Open Site Workforce. Check the trade and headcount, search for an existing record, then register the worker without a login. Assign a published shift before deployment. A director reviews salary proposals. Use the worker profile to change identity or propose a new amount.'
+    },
+    {
       id: 'hr-account-handoff',
       title: 'Account handoff',
       icon: '🔐',

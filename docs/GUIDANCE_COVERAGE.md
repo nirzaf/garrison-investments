@@ -25,7 +25,7 @@ explain themselves.
 | `/quotations` | [Quotations](../frontend/src/pages/quotations/QuotationsPage.tsx) | Quotations | Quotation status, PDF preview, PDF history | Create gate, `can_edit` and the attachment |
 | `/finance` | [Finance](../frontend/src/pages/finance/FinancePage.tsx) | Finance | Billable invoices | Read only. Invoice and payment changes are withheld. |
 | `/analytics` | [Analytics](../frontend/src/pages/analytics/AnalyticsPage.tsx) | Analytics and exports | — | Route access |
-| `/hr/site-attendance` | [Site attendance](../frontend/src/pages/hr/SiteAttendancePage.tsx) | Site attendance | Attendance status | Supervisor, reviewer or HR Manager, and current or historical mode |
+| `/hr/site-attendance` | [Site attendance](../frontend/src/pages/hr/SiteAttendancePage.tsx) | Site attendance, Workforce attendance report | Attendance status | Supervisor, reviewer or HR Manager, and current or historical mode |
 | `/hr/cases` | [Employee relations](../frontend/src/pages/hr/HRCasePage.tsx) | Employee relations | — | Restricted case permission. Update steps need an open case. |
 | `/me/hr` | [My HR](../frontend/src/pages/hr/HRMePage.tsx) | My HR, Leave approvals, Line-manager reviews, My time requests, Performance reviews | Leave entitlement to date | Linked employee, open section and the request’s actions |
 | `/admin/users` | [Users](../frontend/src/pages/admin/UserManagementPage.tsx) | Users | Business role, Temporary password | `users:manage` for changes |
@@ -49,6 +49,7 @@ The **HR workspace** guide on every tab describes the tab that is open.
 | Tab | Guides | Field help | Steps depend on |
 | --- | --- | --- | --- |
 | Overview | HR workspace | — | `hr:reports:view` |
+| Site Workforce | Site workforce, Site salary decisions, Workforce attendance report | Passport issuer, Shift dates | Site manager, allocation, HR identity and pay, or independent director decision grants |
 | Directory & Org | HR workspace, Project assignment requests, Reviewed employment changes, Compensation, Employee advances, Benefits, Reimbursements | Private vault, Line-manager review, Coverage ceiling | `hr:employees:manage`, `hr:employees:sensitive`, payroll permissions, and who proposed each record |
 | Access & Workbook | Portal access requests, Workbook reconciliation, Offboarding handover | — | Requester, second HR Manager or director |
 | Recruitment | Recruitment, Candidate files, Applications and interviews, Recruitment offer, Onboarding checklist, Probation decision | Requested headcount | Application stage and the offer’s `allowed_actions` |

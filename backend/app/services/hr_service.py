@@ -421,9 +421,16 @@ class HrService(HrWorkforceService):
     async def create_employee(
         self, payload: EmployeeCreateRequest, actor: User
     ) -> EmployeeDetailResponse:
+        emp = await self._stage_employee(payload, actor)
+        await self._commit_and_refresh(emp)
+        return await self._serialize_employee_detail(emp)
+
+    async def _stage_employee(
+        self, payload: EmployeeCreateRequest, actor: User, *, site_worker: bool = False
+    ) -> HrEmployee:
         if payload.employment_status not in {"draft", "active", "on_probation"}:
             raise AppException("Create a draft or a current employee.", status_code=422)
-        if payload.employment_status != "draft" and not has_permission(
+        if not site_worker and payload.employment_status != "draft" and not has_permission(
             actor, PERMISSION_HR_EMPLOYEES_SENSITIVE
         ):
             raise PermissionDeniedException(PERMISSION_HR_EMPLOYEES_SENSITIVE)
@@ -447,6 +454,8 @@ class HrService(HrWorkforceService):
             else f"{payload.first_name.strip()} {payload.last_name.strip()}"
         )
         emp = HrEmployee(
+            workforce_type="site_worker" if site_worker else "staff",
+            portal_access_policy="not_permitted" if site_worker else "eligible",
             employee_code=payload.employee_code.strip(),
             first_name=payload.first_name.strip(),
             last_name=payload.last_name.strip(),
@@ -489,8 +498,6 @@ class HrService(HrWorkforceService):
                 entity_id=emp.id,
                 new_values={"employee_code": emp.employee_code, "status": emp.employment_status},
             )
-            await self.session.commit()
-            await self.session.refresh(emp)
         except IntegrityError as exc:
             await self.session.rollback()
             raise AppException(
@@ -498,7 +505,7 @@ class HrService(HrWorkforceService):
                 status_code=409,
                 error_code="EMPLOYEE_CONFLICT",
             ) from exc
-        return await self._serialize_employee_detail(emp)
+        return emp
 
     async def list_employees(
         self,
@@ -845,6 +852,16 @@ class HrService(HrWorkforceService):
             raise AppException(
                 "Resolve the portal identity link before changing its work email.", status_code=409
             )
+        if "position_id" in updates and emp.workforce_type == "site_worker":
+            if not await self.session.scalar(
+                select(HrPosition.id).where(
+                    HrPosition.id == updates["position_id"],
+                    HrPosition.site_category.is_(True),
+                    HrPosition.is_active.is_(True),
+                    HrPosition.deleted_at.is_(None),
+                )
+            ):
+                raise AppException("Choose an active site category.", status_code=422)
         if "position_id" in updates and updates["position_id"] != emp.position_id:
             if updates["position_id"] is not None:
                 await self._check_position_headcount(
@@ -1830,6 +1847,8 @@ class HrService(HrWorkforceService):
         if payload.date_of_birth is not None and payload.date_of_birth > business_today():
             raise AppException("The birth date cannot be in the future.", status_code=422)
         updates = payload.model_dump(exclude_unset=True, exclude={"expected_revision"})
+        if employee.workforce_type == "site_worker" and "passport_number" in updates:
+            raise AppException("Update the passport and issuer in Site Workforce.", status_code=409)
         if not updates:
             raise AppException("Supply at least one profile field.", status_code=422)
         priv = await self.session.scalar(
@@ -1967,6 +1986,8 @@ class HrService(HrWorkforceService):
         self, employee_id: UUID, payload: EmployeeLinkAccountRequest, actor: User
     ) -> EmployeeDetailResponse:
         emp = await self._require_employee(employee_id, for_update=True)
+        if emp.portal_access_policy != "eligible":
+            raise AppException("Portal access is prohibited for this employee.", status_code=409)
         target_user = await UserService(self.session).get_user(payload.user_id)
         await self._verify_account_link(emp, target_user)
         emp.user_id = target_user.id
@@ -2039,7 +2060,9 @@ class HrService(HrWorkforceService):
     async def create_access_request(
         self, payload: AccessRequestCreateRequest, actor: User
     ) -> HrAccessRequest:
-        await self._require_employee(payload.employee_id)
+        emp = await self._require_employee(payload.employee_id, for_update=True)
+        if emp.portal_access_policy != "eligible":
+            raise AppException("Portal access is prohibited for this employee.", status_code=409)
         normalized_role = validate_role(payload.requested_role) if payload.requested_role else None
         if normalized_role is not None and normalized_role not in BUSINESS_ROLES:
             raise PermissionDeniedException("request a technical role through HR")
@@ -2171,6 +2194,8 @@ class HrService(HrWorkforceService):
         payload: AccessRequestDecisionRequest,
         actor: User,
     ) -> HrAccessRequest:
+        if emp.portal_access_policy != "eligible":
+            raise AppException("Portal access is prohibited for this employee.", status_code=409)
         users_svc = UserService(self.session)
         linked_user: User | None = None
 

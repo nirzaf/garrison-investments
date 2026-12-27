@@ -194,13 +194,26 @@ an explicitly recorded fallback or its existing HR workflow. This adds no
 role or permission grant. Other manager time recommendations remain advisory
 and do not become final decisions. See [HR and workforce](HR_WORKFORCE.md).
 
-HR Executive currently receives `users:read`, `dashboard:scoped`, and
+[Site Workforce](HR_WORKFORCE.md#site-workforce) has separate permissions.
+
+| Permission under `hr:site_workers:` | Roles and scope |
+| --- | --- |
+| `read`, `manage`, `allocate` | HR Manager, HR Executive and Administrative Executive. Company site-worker register, trade maintenance, entry of initial identity and salary, project shifts. No staff directory grant. |
+| `identity`, `compensation` | HR Manager only. Later passport reads and edits, pay history and proposals for site workers. |
+| `compensation_approve` | Managing and Operations Directors. Pending proposals only, independent of the proposer. |
+
+Executives can enter private details at creation only. Their attendance reports
+require current project membership. Directors and the HR Manager have company
+attendance scope. Project managers and supervisors retain assigned projects.
+These grants add no general payroll, technical operator or account privileges.
+
+HR Executive's standard permissions remain `users:read`, `dashboard:scoped`, and
 `documents:view`. The source matrix's `reports:view` selection is withheld under
 D11 pending owner sign-off; do not restore report access without that decision.
 The [HR task assessment](HR_WORKFORCE.md#hr-executive-scope-and-proposed-hr-tasks)
 records the source decision and proposed workflows separately.
 
-The backend defines 20 standard and 21 HR permission keys. No current role is
+The backend defines 20 standard and 27 HR permission keys. No current role is
 granted `hr:cases:restricted`, `hr:payroll:approve`, `hr:payroll:prepare`,
 or `hr:payroll:sensitive`.
 HR Manager has `hr:training:manage` for training and `hr:performance:manage` for setting up and calibrating reviews. Linked employees and explicitly authorized current direct managers act only on their own or assigned reviews.

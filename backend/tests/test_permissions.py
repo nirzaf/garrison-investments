@@ -115,8 +115,7 @@ EFFECTIVE_GRANTS = {
     "group_project_manager": EXPECTED_GRANTS["group_project_manager"]
     | {"financial:view", "suppliers:manage"},
     # Owner decision of 23 December 2026, recorded in docs/BUSINESS-ROLE-DECISIONS.md.
-    "administrative_executive": EXPECTED_GRANTS["administrative_executive"]
-    | {"inventory:manage"},
+    "administrative_executive": EXPECTED_GRANTS["administrative_executive"] | {"inventory:manage"},
     "hr_manager": (
         EXPECTED_GRANTS["hr_manager"]
         - {"users:manage", "audit:view", "documents:view", "reports:view", "reports:approve"}
@@ -129,6 +128,17 @@ EFFECTIVE_GRANTS.update(
 EFFECTIVE_GRANTS = {
     role: grants | QUOTATION_GRANTS.get(role, set()) for role, grants in EFFECTIVE_GRANTS.items()
 }
+
+
+for role in ("administrative_executive", "hr_executive_reader", "hr_manager"):
+    EFFECTIVE_GRANTS[role] |= {
+        "hr:site_workers:read",
+        "hr:site_workers:manage",
+        "hr:site_workers:allocate",
+    }
+EFFECTIVE_GRANTS["hr_manager"] |= {"hr:site_workers:identity", "hr:site_workers:compensation"}
+for role in ("managing_director", "operations_director"):
+    EFFECTIVE_GRANTS[role].add("hr:site_workers:compensation_approve")
 
 
 def test_exact_role_and_permission_catalogues_match_independent_matrix() -> None:

@@ -4273,7 +4273,8 @@ async def site_attendance_pdf(
         return PdfDocumentSpec(
             PdfMetadata(
                 "SITE ATTENDANCE REPORT", "site-attendance.pdf", reference=project.code,
-                source_date=work_date, as_of=as_of, document_label="RECORDED ATTENDANCE",
+                source_date=work_date, as_of=as_of,
+                document_label="RECORDED ATTENDANCE · CURRENT PAGE",
             ),
             (
                 PdfTextBlock(project.name, "Project"),

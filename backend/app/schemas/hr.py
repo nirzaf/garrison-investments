@@ -3887,6 +3887,8 @@ class SiteAttendanceDecisionRequest(BaseModel):
 
 
 class SiteAttendanceWorker(BaseModel):
+    category: str | None = None
+    scheduled_hours: Decimal | None = None
     id: UUID
     employee_code: str
     full_name: str

@@ -1691,6 +1691,24 @@
           "get_db"
         ]
       },
+      "GET /api/v1/hr/site-attendance/export.pdf": {
+        "handler": "app.api.v1.site_workforce.export_pdf",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db"
+        ]
+      },
+      "GET /api/v1/hr/site-attendance/export.xlsx": {
+        "handler": "app.api.v1.site_workforce.export_excel",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db"
+        ]
+      },
       "GET /api/v1/hr/site-attendance/project-options": {
         "handler": "app.api.v1.hr.site_attendance_project_options",
         "dependencies": [
@@ -1702,6 +1720,15 @@
       },
       "GET /api/v1/hr/site-attendance/report.pdf": {
         "handler": "app.api.v1.hr.site_attendance_pdf",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db"
+        ]
+      },
+      "GET /api/v1/hr/site-attendance/summary": {
+        "handler": "app.api.v1.site_workforce.summary",
         "dependencies": [
           "HTTPBearer",
           "get_bearer_token",
@@ -1725,6 +1752,66 @@
           "get_bearer_token",
           "get_current_user",
           "get_db"
+        ]
+      },
+      "GET /api/v1/hr/site-workers": {
+        "handler": "app.api.v1.site_workforce.register",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "GET /api/v1/hr/site-workers/categories": {
+        "handler": "app.api.v1.site_workforce.categories",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "GET /api/v1/hr/site-workers/options": {
+        "handler": "app.api.v1.site_workforce.options",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "GET /api/v1/hr/site-workers/salaries": {
+        "handler": "app.api.v1.site_workforce.salaries",
+        "dependencies": [
+          "HTTPBearer",
+          "dependency",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db"
+        ]
+      },
+      "GET /api/v1/hr/site-workers/{worker_id}": {
+        "handler": "app.api.v1.site_workforce.profile",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "GET /api/v1/hr/site-workers/{worker_id}/identity": {
+        "handler": "app.api.v1.site_workforce.identity",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
         ]
       },
       "GET /api/v1/hr/timesheets": {
@@ -2902,6 +2989,26 @@
       },
       "PATCH /api/v1/hr/positions/{position_id}": {
         "handler": "app.api.v1.hr.update_position",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "PATCH /api/v1/hr/site-workers/categories/{category_id}": {
+        "handler": "app.api.v1.site_workforce.edit_category",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "PATCH /api/v1/hr/site-workers/{worker_id}": {
+        "handler": "app.api.v1.site_workforce.edit_worker",
         "dependencies": [
           "HTTPBearer",
           "get_bearer_token",
@@ -4462,6 +4569,76 @@
           "get_db"
         ]
       },
+      "POST /api/v1/hr/site-workers": {
+        "handler": "app.api.v1.site_workforce.create_worker",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "POST /api/v1/hr/site-workers/categories": {
+        "handler": "app.api.v1.site_workforce.add_category",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "POST /api/v1/hr/site-workers/import": {
+        "handler": "app.api.v1.site_workforce.import_workers",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "POST /api/v1/hr/site-workers/salaries/{term_id}/decision": {
+        "handler": "app.api.v1.site_workforce.decide_salary",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "POST /api/v1/hr/site-workers/{worker_id}/allocations": {
+        "handler": "app.api.v1.site_workforce.allocate",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "POST /api/v1/hr/site-workers/{worker_id}/allocations/{shift_id}/change": {
+        "handler": "app.api.v1.site_workforce.transfer",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
+      "POST /api/v1/hr/site-workers/{worker_id}/salary": {
+        "handler": "app.api.v1.site_workforce.propose_salary",
+        "dependencies": [
+          "HTTPBearer",
+          "get_bearer_token",
+          "get_current_user",
+          "get_db",
+          "permission_dependency"
+        ]
+      },
       "POST /api/v1/hr/timesheets": {
         "handler": "app.api.v1.hr.create_timesheet",
         "dependencies": [
@@ -5574,10 +5751,19 @@
       "GET /api/v1/hr/shifts",
       "GET /api/v1/hr/site-attendance",
       "GET /api/v1/hr/site-attendance/completeness",
+      "GET /api/v1/hr/site-attendance/export.pdf",
+      "GET /api/v1/hr/site-attendance/export.xlsx",
       "GET /api/v1/hr/site-attendance/project-options",
       "GET /api/v1/hr/site-attendance/report.pdf",
+      "GET /api/v1/hr/site-attendance/summary",
       "GET /api/v1/hr/site-attendance/workers",
       "GET /api/v1/hr/site-attendance/{entry_id}/history",
+      "GET /api/v1/hr/site-workers",
+      "GET /api/v1/hr/site-workers/categories",
+      "GET /api/v1/hr/site-workers/options",
+      "GET /api/v1/hr/site-workers/salaries",
+      "GET /api/v1/hr/site-workers/{worker_id}",
+      "GET /api/v1/hr/site-workers/{worker_id}/identity",
       "GET /api/v1/hr/timesheets",
       "GET /api/v1/hr/timesheets/{timesheet_id}",
       "GET /api/v1/hr/training/courses",
@@ -5710,6 +5896,8 @@
       "PATCH /api/v1/hr/offboarding/steps/{step_id}",
       "PATCH /api/v1/hr/onboarding/tasks/{task_id}",
       "PATCH /api/v1/hr/positions/{position_id}",
+      "PATCH /api/v1/hr/site-workers/categories/{category_id}",
+      "PATCH /api/v1/hr/site-workers/{worker_id}",
       "PATCH /api/v1/hr/training/enrollments/{enrollment_id}",
       "PATCH /api/v1/inventory/catalogue/items/{item_id}/lifecycle",
       "PATCH /api/v1/notifications/{notification_id}/mute",
@@ -5868,6 +6056,13 @@
       "POST /api/v1/hr/site-attendance",
       "POST /api/v1/hr/site-attendance/{entry_id}/correction",
       "POST /api/v1/hr/site-attendance/{entry_id}/decision",
+      "POST /api/v1/hr/site-workers",
+      "POST /api/v1/hr/site-workers/categories",
+      "POST /api/v1/hr/site-workers/import",
+      "POST /api/v1/hr/site-workers/salaries/{term_id}/decision",
+      "POST /api/v1/hr/site-workers/{worker_id}/allocations",
+      "POST /api/v1/hr/site-workers/{worker_id}/allocations/{shift_id}/change",
+      "POST /api/v1/hr/site-workers/{worker_id}/salary",
       "POST /api/v1/hr/timesheets",
       "POST /api/v1/hr/timesheets/{timesheet_id}/decision",
       "POST /api/v1/hr/training/courses",
@@ -6376,6 +6571,7 @@
       "generate_management_export",
       "generate_report_pdf",
       "generate_thumbnail",
+      "notify_missing_site_attendance",
       "post_hr_leave_accruals",
       "process_approval_reminders",
       "run_database_backup",
@@ -9399,6 +9595,38 @@
       "state": "outbox list, create, detail and decision requests",
       "policy": "The dedicated catalogue role has no approval workflow access.",
       "expected": "All approval API entry points are denied before reading or mutating approval records."
+    },
+    {
+      "actor": "HR, administrators, directors and assigned site roles",
+      "scope": "site workers and authorized projects",
+      "state": "assigned, missing, submitted or awaiting salary decision",
+      "policy": "Registration-only private entry for executives. Independent decision by directors.",
+      "expected": "Private reads denied to executives, reports scoped to accessible projects",
+      "test": "tests/test_site_workforce.py::test_site_workers",
+      "id": "RBAC-SITE-WORKFORCE",
+      "operations": [
+        "GET /api/v1/hr/site-attendance/export.pdf",
+        "GET /api/v1/hr/site-attendance/export.xlsx",
+        "GET /api/v1/hr/site-attendance/summary",
+        "GET /api/v1/hr/site-workers",
+        "GET /api/v1/hr/site-workers/categories",
+        "GET /api/v1/hr/site-workers/options",
+        "GET /api/v1/hr/site-workers/salaries",
+        "GET /api/v1/hr/site-workers/{worker_id}",
+        "GET /api/v1/hr/site-workers/{worker_id}/identity",
+        "PATCH /api/v1/hr/site-workers/categories/{category_id}",
+        "PATCH /api/v1/hr/site-workers/{worker_id}",
+        "POST /api/v1/hr/site-workers",
+        "POST /api/v1/hr/site-workers/categories",
+        "POST /api/v1/hr/site-workers/import",
+        "POST /api/v1/hr/site-workers/salaries/{term_id}/decision",
+        "POST /api/v1/hr/site-workers/{worker_id}/allocations",
+        "POST /api/v1/hr/site-workers/{worker_id}/allocations/{shift_id}/change",
+        "POST /api/v1/hr/site-workers/{worker_id}/salary"
+      ],
+      "evidence": "record",
+      "layer": "service",
+      "trace_http": true
     }
   ],
   "non_http_cases": [
@@ -10342,6 +10570,20 @@
       "policy": "Technical ingress, session and can_run_recovery",
       "expected": "Owner gets the exact catalogue in a private file; monitoring-only actor gets 403 and no output or host wake",
       "test": "tests/test_garrisonctl_documents.py::test_recovery_cli_owner_status_and_denial",
+      "evidence": "execution"
+    },
+    {
+      "actor": "HR, administrators, directors and assigned site roles",
+      "scope": "site workers and authorized projects",
+      "state": "assigned, missing, submitted or awaiting salary decision",
+      "policy": "Registration-only private entry for executives. Independent decision by directors.",
+      "expected": "Private reads denied to executives, reports scoped to accessible projects",
+      "test": "tests/test_site_workforce.py::test_site_workers",
+      "id": "RBAC-MISSING-ATTENDANCE",
+      "surface": "worker_tasks",
+      "entries": [
+        "notify_missing_site_attendance"
+      ],
       "evidence": "execution"
     }
   ]

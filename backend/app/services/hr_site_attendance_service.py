@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime, time
+from decimal import Decimal
 from math import ceil
 from typing import Literal, cast
 from uuid import UUID
@@ -12,6 +13,7 @@ from app.models.hr import (
     HrAttendanceEntry,
     HrEmployee,
     HrHoliday,
+    HrPosition,
     HrRosterAllocation,
     HrShiftAssignment,
     HrSiteAttendanceSubmission,
@@ -53,9 +55,7 @@ from app.utils.security import utc_now
 from app.utils.time import business_today
 
 SITE_ATTENDANCE_ROLES = (
-    SUPERVISOR_ROLES
-    | COMPANY_RESOURCE_ROLES
-    | {*PROJECT_ENGINEER_REVIEW_ROLES, ROLE_HR_MANAGER}
+    SUPERVISOR_ROLES | COMPANY_RESOURCE_ROLES | {*PROJECT_ENGINEER_REVIEW_ROLES, ROLE_HR_MANAGER}
 )
 
 
@@ -103,6 +103,44 @@ class HrSiteAttendanceService:
         ]
 
     @staticmethod
+    def _roster_detail(
+        project_id: UUID, work_date: date
+    ) -> tuple[ColumnElement[str], ColumnElement[Decimal]]:
+        trade = (
+            select(HrPosition.title)
+            .where(HrPosition.id == HrEmployee.position_id, HrPosition.site_category)
+            .scalar_subquery()
+        )
+        planned = (
+            select(HrRosterAllocation.planned_hours)
+            .where(
+                HrRosterAllocation.employee_id == HrEmployee.id,
+                HrRosterAllocation.work_date == work_date,
+                HrRosterAllocation.project_id == project_id,
+                HrRosterAllocation.cancelled_at.is_(None),
+            )
+            .limit(1)
+            .scalar_subquery()
+        )
+        scheduled = (
+            select(HrWorkCalendar.daily_hours)
+            .join(HrShiftAssignment, HrShiftAssignment.calendar_id == HrWorkCalendar.id)
+            .where(
+                HrShiftAssignment.employee_id == HrEmployee.id,
+                HrShiftAssignment.project_id == project_id,
+                HrShiftAssignment.effective_from <= work_date,
+                or_(
+                    HrShiftAssignment.effective_to.is_(None),
+                    HrShiftAssignment.effective_to >= work_date,
+                ),
+                HrWorkCalendar.status == "published",
+            )
+            .limit(1)
+            .scalar_subquery()
+        )
+        return trade, func.coalesce(planned, scheduled)
+
+    @staticmethod
     def _recorded_for_day(project_id: UUID, work_date: date) -> Select[UUID]:
         entry = HrAttendanceEntry
         return select(entry.id).where(
@@ -134,8 +172,9 @@ class HrSiteAttendanceService:
             )
         await self._ensure_attendance_project(project_id, actor, historical=historical)
         rest_day = self._shift_rest_day(project_id, work_date).label("rest_day")
+        category, hours = self._roster_detail(project_id, work_date)
         query = select(
-            HrEmployee.id, HrEmployee.employee_code, HrEmployee.full_name, rest_day
+            HrEmployee.id, HrEmployee.employee_code, HrEmployee.full_name, rest_day, category, hours
         ).where(*self._worker_eligibility(project_id, work_date, historical=historical))
         if missing_only:
             query = query.where(~self._recorded_for_day(project_id, work_date).exists())
@@ -152,8 +191,15 @@ class HrSiteAttendanceService:
         )
         return SiteAttendanceWorkerPage(
             items=[
-                SiteAttendanceWorker(id=id_, employee_code=code, full_name=name, rest_day=resting)
-                for id_, code, name, resting in rows
+                SiteAttendanceWorker(
+                    id=id_,
+                    employee_code=code,
+                    full_name=name,
+                    rest_day=resting,
+                    category=trade,
+                    scheduled_hours=planned,
+                )
+                for id_, code, name, resting, trade, planned in rows
             ],
             total=int(total or 0),
         )
@@ -226,7 +272,12 @@ class HrSiteAttendanceService:
             or 0
         )
         rows = await self.session.execute(
-            select(HrEmployee.id, HrEmployee.employee_code, HrEmployee.full_name)
+            select(
+                HrEmployee.id,
+                HrEmployee.employee_code,
+                HrEmployee.full_name,
+                *self._roster_detail(project_id, work_date),
+            )
             .where(*scope, due, ~recorded.exists())
             .order_by(HrEmployee.full_name, HrEmployee.id)
             .limit(limit)
@@ -242,8 +293,14 @@ class HrSiteAttendanceService:
             is_complete=expected > 0 and expected == verified and unresolved_workers == 0,
             empty_roster=expected == 0 and unresolved_workers == 0 and resting == 0,
             items=[
-                SiteAttendanceWorker(id=id_, employee_code=code, full_name=name)
-                for id_, code, name in rows
+                SiteAttendanceWorker(
+                    id=id_,
+                    employee_code=code,
+                    full_name=name,
+                    category=trade,
+                    scheduled_hours=planned,
+                )
+                for id_, code, name, trade, planned in rows
             ],
         )
 
@@ -432,9 +489,7 @@ class HrSiteAttendanceService:
             raise PermissionDeniedException("review this site attendance")
         requirements = SiteAttendanceCreateRequest.model_validate(submission.requirements)
         historical = requirements.historical_remediation
-        await self._ensure_attendance_project(
-            requirements.project_id, actor, historical=historical
-        )
+        await self._ensure_attendance_project(requirements.project_id, actor, historical=historical)
         await self._require_worker(requirements, historical=historical)
         await self.workforce._ensure_attendance_period_open(employee.id, entry.work_date)
         if payload.stage == "engineer":
@@ -728,8 +783,7 @@ class HrSiteAttendanceService:
         return scheduled_utc, variance_seconds, assessment
 
     @staticmethod
-    def _unresolved_arrival(
-    ) -> tuple[None, None, SiteAttendanceArrivalAssessment]:
+    def _unresolved_arrival() -> tuple[None, None, SiteAttendanceArrivalAssessment]:
         return None, None, SiteAttendanceArrivalAssessment(status="unresolved")
 
     @staticmethod
@@ -780,13 +834,15 @@ class HrSiteAttendanceService:
         return reviewers
 
     @staticmethod
-    def _project_assignment(project_id: UUID, work_date: date) -> ColumnElement[bool]:
+    def _project_assignment(
+        project_id: UUID | ColumnElement[UUID], work_date: date
+    ) -> ColumnElement[bool]:
         assignment, _ = HrSiteAttendanceService._project_assignment_state(project_id, work_date)
         return assignment
 
     @staticmethod
     def _project_assignment_state(
-        project_id: UUID, work_date: date
+        project_id: UUID | ColumnElement[UUID], work_date: date
     ) -> tuple[ColumnElement[bool], ColumnElement[bool]]:
         daily_roster = select(HrRosterAllocation.id).where(
             HrRosterAllocation.employee_id == HrEmployee.id,
@@ -830,19 +886,17 @@ class HrSiteAttendanceService:
         )
         assignment = or_(
             (roster_count == 1) & target_roster.exists(),
-            (roster_count == 0)
-            & (project_shift_count == 1)
-            & target_project_shift.exists(),
+            (roster_count == 0) & (project_shift_count == 1) & target_project_shift.exists(),
         )
         conflict = ((roster_count > 1) & target_roster.exists()) | (
-            (roster_count == 0)
-            & (project_shift_count > 1)
-            & target_project_shift.exists()
+            (roster_count == 0) & (project_shift_count > 1) & target_project_shift.exists()
         )
         return assignment, conflict
 
     @staticmethod
-    def _shift_rest_day(project_id: UUID, work_date: date) -> ColumnElement[bool]:
+    def _shift_rest_day(
+        project_id: UUID | ColumnElement[UUID], work_date: date
+    ) -> ColumnElement[bool]:
         """True when only a shift places the worker here and its calendar schedules no work.
 
         A daily roster row is an explicit request to work. A shift whose calendar no longer
@@ -880,7 +934,7 @@ class HrSiteAttendanceService:
 
     @staticmethod
     def _worker_eligibility(
-        project_id: UUID, work_date: date, *, historical: bool = False
+        project_id: UUID | ColumnElement[UUID], work_date: date, *, historical: bool = False
     ) -> tuple[ColumnElement[bool], ...]:
         assignment = HrSiteAttendanceService._project_assignment(project_id, work_date)
         if historical:

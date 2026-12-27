@@ -108,7 +108,7 @@ function HRRoute({ selfService = false }: { selfService?: boolean }) {
       {selfService ? (
         <HRMePage key={identity} />
       ) : (
-        <RequirePermission permission={['hr:employees:read', 'users:manage']}>
+        <RequirePermission permission={['hr:employees:read', 'users:manage', 'hr:site_workers:read']}>
           <HRWorkspacePage key={identity} />
         </RequirePermission>
       )}

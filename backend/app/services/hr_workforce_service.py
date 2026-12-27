@@ -3058,8 +3058,9 @@ class HrWorkforceService:
         return rows, len(rows)
 
     async def create_shift_assignment(
-        self, payload: ShiftAssignmentCreateRequest, actor: User
+        self, payload: ShiftAssignmentCreateRequest, actor: User, *, commit: bool = True
     ) -> HrShiftAssignment:
+        await lock_payroll_periods(self.session)
         employee = await self._require_employee(payload.employee_id, for_update=True)
         calendar = await self._require_work_calendar(payload.calendar_id, for_update=True)
         calendar_start, calendar_end = calendar.effective_from, calendar.effective_to
@@ -3067,6 +3068,12 @@ class HrWorkforceService:
             raise AppException("Shifts require a published calendar.", status_code=409)
         start = payload.effective_from
         end = payload.effective_to or calendar_end
+        if employee.workforce_type == "site_worker":
+            if (employee.join_date and start < employee.join_date) or (
+                employee.termination_date and end > employee.termination_date
+            ):
+                raise AppException("Shift outside employment dates.", status_code=422)
+            await self._ensure_attendance_period_open(employee.id, start, end)
         if end < start:
             raise AppException("Shift end date must follow its start.", status_code=422)
         if start < calendar_start or end > calendar_end:
@@ -3115,7 +3122,8 @@ class HrWorkforceService:
             entity_type="hr_shift_assignments",
             entity_id=shift.id,
         )
-        await self.session.commit()
+        if commit:
+            await self.session.commit()
         return shift
 
     async def _require_open_project(self, project_id: UUID) -> Project:
@@ -9577,6 +9585,13 @@ class HrWorkforceService:
         self, payload: CompensationTermCreateRequest, actor: User
     ) -> CompensationTermResponse:
         ensure_permission(actor, PERMISSION_HR_PAYROLL_SENSITIVE)
+        term = await self._stage_compensation(payload, actor)
+        await self.session.commit()
+        return self._compensation_term_response(term)
+
+    async def _stage_compensation(
+        self, payload: CompensationTermCreateRequest, actor: User
+    ) -> HrCompensationTerm:
         await self._require_employee(payload.employee_id, for_update=True)
         terms = await self._compensation_history(payload.employee_id)
         if any(term.approval_status == "proposed" for term in terms):
@@ -9609,14 +9624,18 @@ class HrWorkforceService:
             entity_type="hr_compensation_terms",
             entity_id=term.id,
         )
-        await self.session.commit()
-        return self._compensation_term_response(term)
+        return term
 
     async def decide_compensation_term(
         self, term_id: UUID, payload: CompensationTermDecisionRequest, actor: User
     ) -> CompensationTermResponse:
         ensure_permission(actor, PERMISSION_HR_PAYROLL_APPROVE)
         ensure_permission(actor, PERMISSION_HR_PAYROLL_SENSITIVE)
+        return await self._decide_compensation(term_id, payload, actor)
+
+    async def _decide_compensation(
+        self, term_id: UUID, payload: CompensationTermDecisionRequest, actor: User
+    ) -> CompensationTermResponse:
         employee_id = await self.session.scalar(
             select(HrCompensationTerm.employee_id).where(HrCompensationTerm.id == term_id)
         )

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { getBrowserSession } from '../../api/browserSession';
 import { formatApiError, normalizeApiError } from '../../api/errors';
@@ -112,6 +112,36 @@ type Mark = {
   zone?: string;
   error?: string;
 };
+type Saved = Pick<Mark, 'status' | 'worked' | 'overtime' | 'arrival' | 'departure' | 'zone'> & {
+  id: string;
+};
+function loadDraft(key: string): Saved[] {
+  try {
+    const rows: Saved[] = JSON.parse(sessionStorage.getItem(key) ?? '[]');
+    return Array.isArray(rows)
+      ? rows.filter(
+          (r) =>
+            r &&
+            typeof r.id === 'string' &&
+            ['present', 'absent', 'on_leave', 'off_day'].includes(r.status) &&
+            [r.worked, r.overtime, r.arrival, r.departure].every((v) => typeof v === 'string')
+        )
+      : [];
+  } catch {
+    return [];
+  }
+}
+function blank(worker: SiteAttendanceWorker): Mark {
+  return {
+    worker,
+    status: 'present',
+    worked: '',
+    overtime: '0',
+    arrival: '',
+    departure: '',
+    notes: ''
+  };
+}
 const limit = 20;
 const rowLayout =
   'grid min-w-0 grid-cols-2 items-start gap-2 lg:grid-cols-[minmax(0,2fr)_1.3fr_1fr_1fr_1fr]';
@@ -237,9 +267,7 @@ export function RestDayNotice({
   if (!counts.rest_day_workers) return null;
   return (
     <p className="text-sm">
-      {isRestDay(counts)
-        ? 'No attendance is due on ' + workDate + '. '
-        : ''}
+      {isRestDay(counts) ? 'No attendance is due on ' + workDate + '. ' : ''}
       Workers on a scheduled rest day or holiday: {counts.rest_day_workers}. Mark them only if they
       worked.
     </p>
@@ -257,7 +285,43 @@ export function AttendanceSheet({
 }: Props & { userId: string; counts?: SiteAttendanceCompleteness; countsLoading: boolean }) {
   const [search, setSearch] = useState('');
   const [offset, setOffset] = useState(0);
-  const [marks, setMarks] = useState<Record<string, Mark>>({});
+  const [draftKey] = useState(() =>
+    JSON.stringify(['site-marks', getBrowserSession()?.scope, userId, projectId, workDate])
+  );
+  const [pending, setPending] = useState(() => loadDraft(draftKey));
+  const [storageFailed, warn] = useState(false);
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
+  const [marks, showMarks] = useState<Record<string, Mark>>({});
+  function setMarks(next: Record<string, Mark>) {
+    showMarks(next);
+    const safe = Object.values(next).map(
+      ({ worker, status, worked, overtime, arrival, departure, zone }) => ({
+        id: worker.id,
+        status,
+        worked,
+        overtime,
+        arrival,
+        departure,
+        zone
+      })
+    );
+    try {
+      if (safe.length) sessionStorage.setItem(draftKey, JSON.stringify(safe));
+      else sessionStorage.removeItem(draftKey);
+      warn(false);
+    } catch {
+      warn(true);
+    }
+  }
   const [notice, setNotice] = useState('');
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
@@ -281,18 +345,73 @@ export function AttendanceSheet({
     ...marked.filter((m) => !visible.some((w) => w.id === m.worker.id)).map((m) => m.worker),
     ...visible
   ];
+  async function checkRoster(ids: string[]) {
+    const wanted = new Set(ids);
+    const found = new Map<string, SiteAttendanceWorker>();
+    const session = getBrowserSession();
+    for (let offset = 0; wanted.size; offset += 100) {
+      const page = await listSiteAttendanceWorkers({
+        project_id: projectId,
+        work_date: workDate,
+        missing_only: true,
+        offset,
+        limit: 100
+      });
+      if (!session || session !== getBrowserSession()) throw new Error('Session changed');
+      for (const w of page.items) if (wanted.delete(w.id)) found.set(w.id, w);
+      if (!page.items.length || offset + page.items.length >= page.total) break;
+    }
+    return found;
+  }
+  async function restore() {
+    if (busy.current) return;
+    busy.current = true;
+    setSaving(true);
+    try {
+      const current = await checkRoster(pending.map((x) => x.id));
+      const next: Record<string, Mark> = {};
+      for (const { id, ...data } of pending) {
+        const worker = current.get(id);
+        if (worker) next[id] = { ...blank(worker), ...data, worker, notes: '' };
+      }
+      const skipped = pending.length - Object.keys(next).length;
+      setPending([]);
+      setMarks(next);
+      onState(Object.keys(next).length ? 'dirty' : 'clean');
+      setNotice(
+        'Restored ' +
+          Object.keys(next).length +
+          ' marks. Recheck hours and enter any notes again.' +
+          (skipped
+            ? ' ' +
+              skipped +
+              ' already recorded or no longer eligible. Check the submitted records.'
+            : '')
+      );
+    } catch {
+      setNotice(
+        'Could not verify this roster. Reconnect and check project access before restoring.'
+      );
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  }
+  function resetSheet() {
+    setMarks({});
+    setPending([]);
+    onState('clean');
+    setNotice('Marks cleared.');
+  }
+  const available = visible.filter((w) => !w.rest_day && !marks[w.id]);
   function edit(worker: SiteAttendanceWorker, changes: Partial<Mark>) {
     const next = { ...marks };
     if (changes.status === undefined && !next[worker.id]) return;
     next[worker.id] = {
-      ...(next[worker.id] ?? {
-        worker,
-        worked: '',
-        overtime: '0',
-        notes: '',
-        arrival: '',
-        departure: ''
-      }),
+      ...(next[worker.id] ?? blank(worker)),
+      ...(changes.status && changes.status !== next[worker.id]?.status
+        ? { worked: '', overtime: '0', arrival: '', departure: '' }
+        : {}),
       ...changes,
       error: undefined
     };
@@ -308,7 +427,8 @@ export function AttendanceSheet({
     setNotice('');
   }
   async function submit() {
-    if (busy.current || !marked.length || !workers.isSuccess || workers.isFetching) return;
+    if (!online || busy.current || !marked.length || !workers.isSuccess || workers.isFetching)
+      return;
     const session = getBrowserSession();
     if (!session) {
       setNotice('Sign in again before submitting.');
@@ -320,9 +440,23 @@ export function AttendanceSheet({
     onState('saving');
     let saved = 0;
     try {
+      const current = await checkRoster(marked.map((m) => m.worker.id));
       for (const row of marked) {
         if (session !== getBrowserSession()) break;
         const id = row.worker.id;
+        const fresh = current.get(id);
+        if (
+          !fresh ||
+          fresh.rest_day !== row.worker.rest_day ||
+          fresh.scheduled_hours !== row.worker.scheduled_hours
+        ) {
+          remaining[id] = {
+            ...row,
+            error:
+              'The roster changed or this worker is already recorded. Check the record and clear this mark before trying again.'
+          };
+          continue;
+        }
         let draft: SiteAttendanceDraft;
         try {
           draft = payload(row, projectId, workDate);
@@ -349,6 +483,12 @@ export function AttendanceSheet({
           if (uncertain || status === 401 || status === 403 || status === 429) break;
         }
       }
+    } catch {
+      for (const id of Object.keys(remaining))
+        remaining[id] = {
+          ...remaining[id],
+          error: 'Unable to verify the roster. Reconnect and check access.'
+        };
     } finally {
       busy.current = false;
       setSaving(false);
@@ -371,7 +511,25 @@ export function AttendanceSheet({
         void submit();
       }}
     >
-      <fieldset disabled={saving} className="min-w-0 space-y-2">
+      {!online && <p role="status">Offline. Marks are unsent. Reconnect to verify and submit.</p>}
+      {storageFailed && <p role="alert">Draft storage unavailable. Keep this page open.</p>}
+      {pending.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p>{pending.length} unsent marks saved in this tab. Notes are excluded.</p>
+          <button
+            className="form-button"
+            type="button"
+            disabled={!online || saving}
+            onClick={restore}
+          >
+            Verify and restore marks
+          </button>
+          <button className="form-button" type="button" disabled={saving} onClick={resetSheet}>
+            Discard saved marks
+          </button>
+        </div>
+      )}
+      <fieldset disabled={saving || pending.length > 0} className="min-w-0 space-y-2">
         <legend className="font-semibold">Attendance sheet</legend>
         <p className="text-sm text-theme-text-muted">
           Mark only the workers you checked. Marked rows stay visible across searches and pages.
@@ -420,7 +578,43 @@ export function AttendanceSheet({
         )}
         {rows.length > 0 && counts && <RestDayNotice counts={counts} workDate={workDate} />}
         {rows.length > 0 && (
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="form-button min-h-11"
+              disabled={!available.length || workers.isFetching || term !== search}
+              onClick={() => {
+                const next = { ...marks };
+                for (const worker of available) next[worker.id] = blank(worker);
+                setMarks(next);
+                onState('dirty');
+                setNotice('Confirm actual hours for each worker before submitting.');
+              }}
+            >
+              Mark unmarked present ({available.length} visible)
+            </button>
+            <button
+              type="button"
+              className="form-button min-h-11"
+              disabled={!marked.length}
+              onClick={resetSheet}
+            >
+              Reset marks
+            </button>
+            <p aria-live="polite">
+              Present {marked.filter((m) => m.status === 'present').length} · Absent{' '}
+              {marked.filter((m) => m.status === 'absent').length} · Unmarked{' '}
+              {Math.max(
+                0,
+                (counts?.missing_workers ?? visible.filter((w) => !w.rest_day).length) -
+                  marked.filter((m) => !m.worker.rest_day).length
+              )}
+            </p>
+            {marked.length > 0 && (
+              <p className="text-sm">
+                Unsent marks {storageFailed ? 'in memory' : 'in this tab'}. Notes are not saved.
+              </p>
+            )}
             <HelpTooltip topic={siteAttendanceHelp.offDay} />
           </div>
         )}
@@ -450,57 +644,94 @@ export function AttendanceSheet({
                     <strong>{worker.full_name}</strong>
                     <div className="text-sm text-theme-text-muted">
                       {worker.employee_code}
+                      {worker.category && ' · ' + worker.category}
                       {worker.rest_day && ' · Rest day'}
                     </div>
                   </div>
-                  <label className="col-span-2 lg:col-span-1">
-                    <span className="lg:sr-only">Attendance status</span>
-                    <select
-                      className={control}
-                      value={row?.status ?? ''}
-                      onChange={(e) => {
-                        const status = e.target.value as Status | '';
-                        if (status) update({ status });
-                        else unmark(worker.id);
-                      }}
-                    >
-                      <option value="">Unmarked</option>
-                      <option value="present">Present</option>
-                      <option value="absent">Absent</option>
-                      <option value="on_leave">Leave</option>
-                      <option value="off_day">Off day</option>
-                    </select>
-                  </label>
+                  <div className="col-span-2 lg:col-span-1">
+                    <div className="flex gap-1">
+                      {(['present', 'absent'] as const).map((status) => (
+                        <button
+                          key={status}
+                          type="button"
+                          aria-pressed={row?.status === status}
+                          className="min-h-11 flex-1 rounded border border-theme-border px-1 aria-pressed:font-bold aria-pressed:underline"
+                          onClick={() => update({ status })}
+                        >
+                          {status === 'present' ? 'Present' : 'Absent'}
+                        </button>
+                      ))}
+                    </div>
+                    <label>
+                      <span className="lg:sr-only">Attendance status</span>
+                      <select
+                        className={control}
+                        value={row?.status ?? ''}
+                        onChange={(e) => {
+                          const status = e.target.value as Status | '';
+                          if (status) update({ status });
+                          else unmark(worker.id);
+                        }}
+                      >
+                        <option value="">Unmarked</option>
+                        <option value="present">Present</option>
+                        <option value="absent">Absent</option>
+                        <option value="on_leave">Leave</option>
+                        <option value="off_day">Off day</option>
+                      </select>
+                    </label>
+                  </div>
                   {row?.status === 'present' ? (
                     <>
-                      <label>
-                        <span className="lg:sr-only">Worked hours</span>
-                        <input
-                          type="number"
-                          inputMode="decimal"
-                          required
-                          className={control}
-                          min="0"
-                          max="24"
-                          step="0.01"
-                          value={row.worked}
-                          onChange={(e) => update({ worked: e.target.value })}
-                        />
-                      </label>
-                      <label>
-                        <span className="lg:sr-only">Overtime hours</span>
-                        <input
-                          type="number"
-                          inputMode="decimal"
-                          required
-                          className={control}
-                          min="0"
-                          max={row.worked || 24}
-                          step="0.01"
-                          value={row.overtime}
-                          onChange={(e) => update({ overtime: e.target.value })}
-                        />
-                      </label>
+                      <div>
+                        <label>
+                          <span className="lg:sr-only">Worked hours</span>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            required
+                            className={control}
+                            min="0"
+                            max="24"
+                            step="0.01"
+                            placeholder={
+                              worker.scheduled_hours
+                                ? 'Plan ' + Number(worker.scheduled_hours) + ' h'
+                                : 'Actual'
+                            }
+                            value={row.worked}
+                            onChange={(e) => update({ worked: e.target.value })}
+                          />
+                        </label>
+                        {worker.scheduled_hours && !worker.rest_day && (
+                          <button
+                            type="button"
+                            className="min-h-11 underline"
+                            onClick={() => update({ worked: String(worker.scheduled_hours) })}
+                          >
+                            Confirm {Number(worker.scheduled_hours)} h
+                          </button>
+                        )}
+                      </div>
+                      <details>
+                        <summary className="min-h-11 cursor-pointer">
+                          Overtime ({row.overtime || 0} h)
+                        </summary>
+                        <label>
+                          <span className="lg:sr-only">Overtime hours</span>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            required
+                            className={control}
+                            min="0"
+                            max={row.worked || 24}
+                            step="0.01"
+                            value={row.overtime}
+                            onChange={(e) => update({ overtime: e.target.value })}
+                          />
+                        </label>
+                      </details>
                     </>
                   ) : (
                     <div className="hidden lg:col-span-2 lg:block" />
@@ -540,7 +771,7 @@ export function AttendanceSheet({
           <button
             type="submit"
             className="form-button min-h-11"
-            disabled={!workers.isSuccess || workers.isFetching}
+            disabled={!online || !workers.isSuccess || workers.isFetching}
           >
             {saving ? 'Submitting…' : 'Submit site attendance (' + marked.length + ')'}
           </button>

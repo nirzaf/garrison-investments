@@ -4608,6 +4608,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hr/site-attendance/export.pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Pdf */
+        get: operations["export_pdf_api_v1_hr_site_attendance_export_pdf_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hr/site-attendance/export.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Excel */
+        get: operations["export_excel_api_v1_hr_site_attendance_export_xlsx_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/hr/site-attendance/project-options": {
         parameters: {
             query?: never;
@@ -4634,6 +4668,23 @@ export interface paths {
         };
         /** Site Attendance Pdf */
         get: operations["site_attendance_pdf_api_v1_hr_site_attendance_report_pdf_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hr/site-attendance/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Summary */
+        get: operations["summary_api_v1_hr_site_attendance_summary_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4704,6 +4755,213 @@ export interface paths {
         get: operations["site_attendance_history_api_v1_hr_site_attendance__entry_id__history_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hr/site-workers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Register */
+        get: operations["register_api_v1_hr_site_workers_get"];
+        put?: never;
+        /** Create Worker */
+        post: operations["create_worker_api_v1_hr_site_workers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hr/site-workers/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Categories */
+        get: operations["categories_api_v1_hr_site_workers_categories_get"];
+        put?: never;
+        /** Add Category */
+        post: operations["add_category_api_v1_hr_site_workers_categories_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hr/site-workers/categories/{category_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit Category */
+        patch: operations["edit_category_api_v1_hr_site_workers_categories__category_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/hr/site-workers/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Workers */
+        post: operations["import_workers_api_v1_hr_site_workers_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hr/site-workers/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Options */
+        get: operations["options_api_v1_hr_site_workers_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hr/site-workers/salaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Salaries */
+        get: operations["salaries_api_v1_hr_site_workers_salaries_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hr/site-workers/salaries/{term_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide Salary */
+        post: operations["decide_salary_api_v1_hr_site_workers_salaries__term_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hr/site-workers/{worker_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Profile */
+        get: operations["profile_api_v1_hr_site_workers__worker_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit Worker */
+        patch: operations["edit_worker_api_v1_hr_site_workers__worker_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/hr/site-workers/{worker_id}/allocations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Allocate */
+        post: operations["allocate_api_v1_hr_site_workers__worker_id__allocations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hr/site-workers/{worker_id}/allocations/{shift_id}/change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Transfer */
+        post: operations["transfer_api_v1_hr_site_workers__worker_id__allocations__shift_id__change_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hr/site-workers/{worker_id}/identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Identity */
+        get: operations["identity_api_v1_hr_site_workers__worker_id__identity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hr/site-workers/{worker_id}/salary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose Salary */
+        post: operations["propose_salary_api_v1_hr_site_workers__worker_id__salary_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8428,6 +8686,13 @@ export interface components {
             /** New Password */
             new_password: string;
         };
+        /** AllocationOptions */
+        AllocationOptions: {
+            /** Calendars */
+            calendars: components["schemas"]["SiteSchedule"][];
+            /** Projects */
+            projects: components["schemas"]["SiteOption"][];
+        };
         /** AnalyticsSummaryResponse */
         AnalyticsSummaryResponse: {
             /** Material Usage */
@@ -9316,6 +9581,11 @@ export interface components {
         Body_apply_attendance_import_api_v1_hr_attendance_imports_apply_post: {
             /** Expected Digest */
             expected_digest: string;
+            /** File */
+            file: string;
+        };
+        /** Body_import_workers_api_v1_hr_site_workers_import_post */
+        Body_import_workers_api_v1_hr_site_workers_import_post: {
             /** File */
             file: string;
         };
@@ -19254,6 +19524,57 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** SalaryChange */
+        SalaryChange: {
+            /** Base Salary */
+            base_salary: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /**
+             * Pay Frequency
+             * @enum {string}
+             */
+            pay_frequency: "monthly" | "biweekly" | "weekly" | "daily";
+        };
+        /** SalaryPage */
+        SalaryPage: {
+            /** Items */
+            items: components["schemas"]["SalaryRow"][];
+            /** Total */
+            total: number;
+        };
+        /** SalaryRow */
+        SalaryRow: {
+            /** Approval Status */
+            approval_status: string;
+            /** Base Salary */
+            base_salary: string;
+            /** Can Decide */
+            can_decide: boolean;
+            /** Currency */
+            currency: string;
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /** Employee Code */
+            employee_code: string;
+            /** Full Name */
+            full_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Pay Frequency */
+            pay_frequency: string;
+        };
         /** SelfServiceLeaveTypeListResponse */
         SelfServiceLeaveTypeListResponse: {
             /** Items */
@@ -19600,6 +19921,31 @@ export interface components {
              */
             updated_at: string;
         };
+        /** SiteAllocation */
+        SiteAllocation: {
+            /**
+             * Calendar Id
+             * Format: uuid
+             */
+            calendar_id: string;
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /** Effective To */
+            effective_to?: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /**
+             * Shift Name
+             * @default Day shift
+             */
+            shift_name: string;
+        };
         /** SiteAttendanceArrivalAssessment */
         SiteAttendanceArrivalAssessment: {
             /** Minutes After Start */
@@ -19887,6 +20233,8 @@ export interface components {
         };
         /** SiteAttendanceWorker */
         SiteAttendanceWorker: {
+            /** Category */
+            category?: string | null;
             /** Employee Code */
             employee_code: string;
             /** Full Name */
@@ -19901,6 +20249,8 @@ export interface components {
              * @default false
              */
             rest_day: boolean;
+            /** Scheduled Hours */
+            scheduled_hours?: string | null;
         };
         /** SiteAttendanceWorkerPage */
         SiteAttendanceWorkerPage: {
@@ -19908,6 +20258,19 @@ export interface components {
             items: components["schemas"]["SiteAttendanceWorker"][];
             /** Total */
             total: number;
+        };
+        /** SiteIdentity */
+        SiteIdentity: {
+            /** Nationality */
+            nationality?: string | null;
+            /** Passport Country */
+            passport_country: string;
+            /** Passport Expiry */
+            passport_expiry?: string | null;
+            /** Passport Number */
+            passport_number: string;
+            /** Remarks */
+            remarks?: string | null;
         };
         /** SiteOperationsSummary */
         SiteOperationsSummary: {
@@ -19923,6 +20286,44 @@ export interface components {
             progress_awaiting_review: number;
             /** Registrations Awaiting Review */
             registrations_awaiting_review: number;
+        };
+        /** SiteOption */
+        SiteOption: {
+            /** Code */
+            code: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** SiteSchedule */
+        SiteSchedule: {
+            /** Code */
+            code: string;
+            /** Daily Hours */
+            daily_hours: string;
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /**
+             * Effective To
+             * Format: date
+             */
+            effective_to: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Project Id */
+            project_id: string | null;
         };
         /** StockResponse */
         StockResponse: {
@@ -22918,6 +23319,53 @@ export interface components {
             token_type: string;
             user: components["schemas"]["AuthUserResponse"];
         };
+        /** Trade */
+        Trade: {
+            /** Code */
+            code: string;
+            /** Headcount Limit */
+            headcount_limit: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Active */
+            is_active: boolean;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** TradeEdit */
+        TradeEdit: {
+            /**
+             * Expected Updated At
+             * Format: date-time
+             */
+            expected_updated_at: string;
+            /** Headcount Limit */
+            headcount_limit: number;
+            /** Is Active */
+            is_active: boolean;
+            /** Title */
+            title: string;
+        };
+        /** TradeInput */
+        TradeInput: {
+            /** Code */
+            code: string;
+            /**
+             * Headcount Limit
+             * @default 1
+             */
+            headcount_limit: number;
+            /** Title */
+            title: string;
+        };
         /** TrainingCompletionRequest */
         TrainingCompletionRequest: {
             /**
@@ -23625,6 +24073,13 @@ export interface components {
             /** Unmapped Role Rows */
             unmapped_role_rows: number;
         };
+        /** WorkbookResult */
+        WorkbookResult: {
+            /** Applied */
+            applied: boolean;
+            /** Count */
+            count: number;
+        };
         /** WorkbookRowInput */
         WorkbookRowInput: {
             /**
@@ -23706,6 +24161,129 @@ export interface components {
             /** User Name */
             user_name: string;
         };
+        /** WorkerEdit */
+        WorkerEdit: {
+            /**
+             * Category Id
+             * Format: uuid
+             */
+            category_id: string;
+            /** Expected Revision */
+            expected_revision: number;
+            identity?: components["schemas"]["SiteIdentity"] | null;
+            /** Mobile */
+            mobile?: string | null;
+        };
+        /** WorkerPage */
+        WorkerPage: {
+            /** Items */
+            items: components["schemas"]["WorkerRecord"][];
+            /** Total */
+            total: number;
+        };
+        /** WorkerProfile */
+        WorkerProfile: {
+            /** Category */
+            category: string | null;
+            /** Category Id */
+            category_id: string | null;
+            /** Employee Code */
+            employee_code: string;
+            /** Employment Category */
+            employment_category: string;
+            /** Employment Status */
+            employment_status: string;
+            /** Full Name */
+            full_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Join Date */
+            join_date: string | null;
+            /** Mobile */
+            mobile: string | null;
+            /** Record Revision */
+            record_revision: number;
+            /** Shifts */
+            shifts: components["schemas"]["ShiftAssignmentListItem"][];
+        };
+        /** WorkerRecord */
+        WorkerRecord: {
+            /** Category */
+            category: string | null;
+            /** Category Id */
+            category_id: string | null;
+            /** Employee Code */
+            employee_code: string;
+            /** Employment Category */
+            employment_category: string;
+            /** Employment Status */
+            employment_status: string;
+            /** Full Name */
+            full_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Join Date */
+            join_date: string | null;
+            /** Mobile */
+            mobile: string | null;
+            /** Record Revision */
+            record_revision: number;
+        };
+        /** WorkerRegistration */
+        WorkerRegistration: {
+            allocation?: components["schemas"]["SiteAllocation"] | null;
+            /** Base Salary */
+            base_salary: string;
+            /**
+             * Category Id
+             * Format: uuid
+             */
+            category_id: string;
+            /** Currency */
+            currency: string;
+            /** Employee Code */
+            employee_code?: string | null;
+            /**
+             * Employment Category
+             * @enum {string}
+             */
+            employment_category: "permanent" | "contract" | "probation" | "daily_wage" | "intern" | "consultant";
+            /**
+             * Employment Status
+             * @enum {string}
+             */
+            employment_status: "active" | "on_probation";
+            /** Full Name */
+            full_name: string;
+            /**
+             * Join Date
+             * Format: date
+             */
+            join_date: string;
+            /** Mobile */
+            mobile?: string | null;
+            /** Nationality */
+            nationality?: string | null;
+            /** Passport Country */
+            passport_country: string;
+            /** Passport Expiry */
+            passport_expiry?: string | null;
+            /** Passport Number */
+            passport_number: string;
+            /**
+             * Pay Frequency
+             * @enum {string}
+             */
+            pay_frequency: "monthly" | "biweekly" | "weekly" | "daily";
+            /** Remarks */
+            remarks?: string | null;
+        };
         /** WorkforceBucket */
         WorkforceBucket: {
             /** Count */
@@ -23718,6 +24296,44 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** WorkforceDay */
+        WorkforceDay: {
+            /** Attendance Status */
+            attendance_status: string;
+            /** Category */
+            category: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Employee Code */
+            employee_code: string;
+            /** Employment Status */
+            employment_status: string;
+            /** Entry Id */
+            entry_id: string | null;
+            /** Hours */
+            hours: string;
+            /**
+             * Moved
+             * @default false
+             */
+            moved: boolean;
+            /** Name */
+            name: string;
+            /** Project */
+            project: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Stage */
+            stage: string;
+            /** Supervisor */
+            supervisor: string | null;
+        };
         /** WorkforceProjectCount */
         WorkforceProjectCount: {
             /** Headcount */
@@ -23729,6 +24345,29 @@ export interface components {
              * @enum {string}
              */
             state: "observed" | "suppressed" | "unknown" | "not_configured" | "unavailable";
+        };
+        /** WorkforceSummary */
+        WorkforceSummary: {
+            /** Absent */
+            absent: number;
+            /** Confirmed */
+            confirmed: number;
+            /** Expected */
+            expected: number;
+            /** Hours */
+            hours: string;
+            /** Items */
+            items: components["schemas"]["WorkforceDay"][];
+            /** Leave */
+            leave: number;
+            /** Missing */
+            missing: number;
+            /** Off Day */
+            off_day: number;
+            /** Present */
+            present: number;
+            /** Submitted */
+            submitted: number;
         };
     };
     responses: never;
@@ -35062,6 +35701,132 @@ export interface operations {
             };
         };
     };
+    export_pdf_api_v1_hr_site_attendance_export_pdf_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                project_id?: string | null;
+                project?: string | null;
+                category?: string | null;
+                employment_status?: string | null;
+                attendance_status?: string | null;
+                supervisor?: string | null;
+                worker?: string | null;
+                review_status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    "X-Document-SHA256"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppErrorResponse"];
+                };
+            };
+            /** @description Record access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppErrorResponse"];
+                };
+            };
+            /** @description Source or retained file unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppErrorResponse"];
+                };
+            };
+            /** @description Source changed or is not eligible */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppErrorResponse"];
+                };
+            };
+            /** @description Invalid input or document limit exceeded */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppErrorResponse"] | components["schemas"]["ValidationErrorResponse"];
+                };
+            };
+            /** @description Rendering or storage unavailable */
+            503: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    export_excel_api_v1_hr_site_attendance_export_xlsx_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                project_id?: string | null;
+                project?: string | null;
+                category?: string | null;
+                employment_status?: string | null;
+                attendance_status?: string | null;
+                supervisor?: string | null;
+                worker?: string | null;
+                review_status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
     site_attendance_project_options_api_v1_hr_site_attendance_project_options_get: {
         parameters: {
             query?: {
@@ -35175,6 +35940,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    summary_api_v1_hr_site_attendance_summary_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                project_id?: string | null;
+                project?: string | null;
+                category?: string | null;
+                employment_status?: string | null;
+                attendance_status?: string | null;
+                supervisor?: string | null;
+                worker?: string | null;
+                review_status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkforceSummary"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
                 };
             };
         };
@@ -35304,6 +36109,504 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SiteAttendanceSubmissionResponse"][];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    register_api_v1_hr_site_workers_get: {
+        parameters: {
+            query?: {
+                search?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerPage"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    create_worker_api_v1_hr_site_workers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkerRegistration"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerProfile"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    categories_api_v1_hr_site_workers_categories_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trade"][];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    add_category_api_v1_hr_site_workers_categories_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TradeInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trade"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    edit_category_api_v1_hr_site_workers_categories__category_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TradeEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trade"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    import_workers_api_v1_hr_site_workers_import_post: {
+        parameters: {
+            query?: {
+                apply?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_workers_api_v1_hr_site_workers_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkbookResult"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    options_api_v1_hr_site_workers_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllocationOptions"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    salaries_api_v1_hr_site_workers_salaries_get: {
+        parameters: {
+            query?: {
+                worker_id?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalaryPage"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    decide_salary_api_v1_hr_site_workers_salaries__term_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                term_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompensationTermDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompensationTermResponse"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    profile_api_v1_hr_site_workers__worker_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                worker_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerProfile"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    edit_worker_api_v1_hr_site_workers__worker_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                worker_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkerEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerProfile"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    allocate_api_v1_hr_site_workers__worker_id__allocations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                worker_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteAllocation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerProfile"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    transfer_api_v1_hr_site_workers__worker_id__allocations__shift_id__change_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                worker_id: string;
+                shift_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShiftAssignmentChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerProfile"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    identity_api_v1_hr_site_workers__worker_id__identity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                worker_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteIdentity"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] | components["schemas"]["AppErrorResponse"];
+                };
+            };
+        };
+    };
+    propose_salary_api_v1_hr_site_workers__worker_id__salary_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                worker_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SalaryChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompensationTermResponse"];
                 };
             };
             /** @description Invalid request */

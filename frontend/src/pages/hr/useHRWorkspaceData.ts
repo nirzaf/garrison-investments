@@ -26,6 +26,7 @@ import {
 import { isAccessDenied, normalizeApiError, type NormalizedApiError } from '../../api/errors';
 
 export type HrTab =
+  | 'site'
   | 'overview'
   | 'directory'
   | 'access'

@@ -17,6 +17,7 @@ from app.api.v1.photos import router as photos_router
 from app.api.v1.projects import router as projects_router
 from app.api.v1.quotations import router as quotations_router
 from app.api.v1.reports import router as reports_router
+from app.api.v1.site_workforce import router as workforce_router
 from app.api.v1.super_admin import router as super_admin_router
 from app.api.v1.supervisor_updates import router as supervisor_updates_router
 from app.api.v1.suppliers import router as suppliers_router
@@ -51,6 +52,7 @@ api_router.include_router(documents_router)
 api_router.include_router(feedback_router)
 api_router.include_router(finance_router)
 api_router.include_router(hr_router)
+api_router.include_router(workforce_router)
 api_router.include_router(imports_router)
 api_router.include_router(inventory_router)
 api_router.include_router(logs_router)

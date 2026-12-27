@@ -56,6 +56,7 @@ import { useHRWorkspaceData, tabResources, type HrTab, type CoreResource } from 
 import { hrGuides, hrHelp } from '../../guidance/content/hr';
 import { HelpTooltip } from '../../components/help/HelpTooltip';
 
+const SiteWorkforce = lazyWithRetry(() => import('./SiteWorkforce'));
 const HROffboarding = lazyWithRetry(() =>
   import('./HROffboarding').then(({ HROffboarding }) => ({ default: HROffboarding }))
 );
@@ -153,6 +154,7 @@ export function HRWorkspacePage() {
       label: 'Access & Workbook',
       visible: hasPerm('hr:employees:read') || hasPerm('users:manage')
     },
+    { key: 'site', label: 'Site Workforce', visible: hasPerm('hr:site_workers:read') || hasPerm('hr:site_workers:compensation_approve') },
     { key: 'recruitment', label: 'Recruitment', visible: hasPerm('hr:recruitment:manage') },
     { key: 'documents', label: 'Docs & Compliance', visible: hasPerm('hr:documents:manage') },
     { key: 'attendance', label: 'Attendance', visible: hasPerm('hr:attendance:record') },
@@ -622,6 +624,7 @@ export function HRWorkspacePage() {
       </div>
 
       <Suspense fallback={<p role="status">Loading HR section…</p>}>
+      {tab === 'site' && user && <SiteWorkforce permissions={perms} />}
       {tab === 'overview' && hasPerm('hr:reports:view') && (
         <HRSummaryPanel departments={departments} />
       )}

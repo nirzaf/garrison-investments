@@ -81,6 +81,22 @@ function manualFor(role: string, permissions: string[]): Manual | undefined {
         'A permission does not provide access to every record. Project, report, document, and evidence access is limited by the applicable business scope.'
     }
   ];
+  if (granted.has('hr:site_workers:manage')) {
+    sections.push({
+      id: 'site-workers',
+      title: 'Site Workforce',
+      icon: '🏗️',
+      content: 'Use HR & Workforce to register site workers without accounts. You can enter passport and pay during registration only. Assign a published project shift for attendance. Ask the HR Manager for later private changes.'
+    });
+  }
+  if (granted.has('hr:site_workers:compensation_approve')) {
+    sections.push({
+      id: 'site-salary-review',
+      title: 'Review site-worker pay',
+      icon: '📋',
+      content: 'Open HR & Workforce, then Site Workforce and Salary decisions. Check the amount, currency, pay frequency and effective date before recording an independent decision.'
+    });
+  }
   if (granted.has('suppliers:manage')) {
     sections.push({
       id: 'supplier-management',

@@ -75,6 +75,7 @@
   "hr-workforce": {
     "any_permissions": [
       "hr:employees:read",
+      "hr:site_workers:read",
       "users:manage"
     ],
     "excluded_roles": []

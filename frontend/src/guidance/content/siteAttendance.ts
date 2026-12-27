@@ -14,11 +14,12 @@ export const siteAttendanceGuides = {
     steps: {
       read: 'Choose a date and project to see who is recorded and who is missing.',
       mark: {
-        text: 'Add your project, mark the workers you checked, then submit the sheet.',
+        text: 'Add your project, mark the workers you checked and confirm actual hours before submitting.',
         needs: 'workers with a shift or roster day on this project',
         result: 'The engineer reviews it, then HR.',
         avoid: 'marking someone you did not check'
       },
+      correct: 'Correct the hours or status and give a reason. The new revision goes through both reviews again.',
       missingWorker: 'If a worker is not listed, ask HR to check their shift or roster, then refresh.',
       historical: 'Use historical attendance only for past dates, and state the evidence.',
       review: 'Open a record at your stage, check the hours and notes, then decide.',

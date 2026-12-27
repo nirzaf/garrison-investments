@@ -363,6 +363,9 @@ async def preview_workbook(
         if matched_emp and matched_emp.user_id is not None:
             status = "already_linked"
             counts["already_linked"] += 1
+        elif matched_emp and matched_emp.portal_access_policy == "not_permitted":
+            status = "ready_employee_only_no_portal_access"
+            issues.append("Portal access is prohibited for this employee.")
         elif not portal_req or private_account:
             status = "ready_employee_only_no_portal_access"
             if can_import_employee:
@@ -526,6 +529,7 @@ async def apply_workbook(
             and row.can_provision_user
             and row.mapped_role
             and email_norm
+            and employee.portal_access_policy == "eligible"
             and employee.user_id is None
         ):
             existing_req = await session.scalar(

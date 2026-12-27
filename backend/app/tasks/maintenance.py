@@ -700,3 +700,61 @@ async def _recent_supplier_tds_notification_exists(
         )
     )
     return existing is not None
+
+
+@celery_app.task(name="notify_missing_site_attendance", queue="maintenance")
+def notify_missing_site_attendance() -> int:
+    return run_async_task(_missing_site_attendance(business_today() - timedelta(days=1)))
+
+
+async def _missing_site_attendance(day: date) -> int:
+    from app.models.hr import HrAttendanceEntry
+    from app.services.workforce_report import obligations
+    from app.utils.permissions import SUPERVISOR_ROLES
+
+    async with AsyncSessionLocal.begin() as session:
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext('hr.site_attendance.reminders'))")
+        )
+        due = (
+            obligations(day)
+            .where(HrAttendanceEntry.id.is_(None), Project.status == "active")
+            .with_only_columns(Project.id)
+            .order_by(None)
+            .distinct()
+        )
+        revision = day.toordinal()
+        sent = select(Notification.id).where(
+            Notification.user_id == User.id,
+            Notification.reference_id == ProjectMember.project_id,
+            Notification.event_code == "site_attendance_missing",
+            Notification.event_revision == revision,
+        )
+        recipients = await session.execute(
+            select(User.id, ProjectMember.project_id)
+            .join(ProjectMember, ProjectMember.user_id == User.id)
+            .where(
+                ProjectMember.project_id.in_(due),
+                ProjectMember.deleted_at.is_(None),
+                User.is_active,
+                User.deleted_at.is_(None),
+                User.role.in_(SUPERVISOR_ROLES),
+                ~sent.exists(),
+            )
+            .distinct()
+        )
+        count = 0
+        for user, project in recipients:
+            await NotificationService(session).create(
+                user_id=user,
+                title="Missing site attendance",
+                body=f"Check your assigned sites for unmarked workers on {day}.",
+                notification_type="hr",
+                reference_type="project",
+                reference_id=project,
+                event_code="site_attendance_missing",
+                event_revision=revision,
+                send_email=False,
+            )
+            count += 1
+        return count

@@ -140,6 +140,7 @@ async def test_site_attendance_requires_independent_engineer_and_hr_checks(
                 "employee_code": employee.employee_code,
                 "full_name": employee.full_name,
                 "rest_day": False,
+                "category": None, "scheduled_hours": "8.00",
             }
         ]
 
@@ -345,7 +346,22 @@ async def test_site_attendance_requires_independent_engineer_and_hr_checks(
             )
             session.add(no_calendar_worker)
             await session.flush()
+            # A company default published by an earlier test can cover day + 10.
+            # Exercise a genuine gap after any applicable schedule instead.
             no_calendar_date = day + timedelta(days=10)
+            windows = await session.execute(
+                select(HrWorkCalendar.effective_from, HrWorkCalendar.effective_to)
+                .where(
+                    HrWorkCalendar.status == "published",
+                    HrWorkCalendar.deleted_at.is_(None),
+                    HrWorkCalendar.is_default,
+                    HrWorkCalendar.project_id.is_(None),
+                )
+                .order_by(HrWorkCalendar.effective_from)
+            )
+            for start, end in windows:
+                if start and end and start <= no_calendar_date <= end:
+                    no_calendar_date = end + timedelta(days=1)
             no_calendar_payload = SiteAttendanceCreateRequest.model_validate(
                 {
                     **payload,
@@ -498,6 +514,15 @@ async def test_site_attendance_requires_independent_engineer_and_hr_checks(
         complete = await client.get(counts_path, params=counts_params, headers=hr)
         assert complete.json()["is_complete"] is True
         assert complete.json()["confirmed_workers"] == 1
+        scoped_report = await client.get(
+            f"{site_path}/summary", headers=reviewer,
+            params=dict(project_id=str(project.id), start=day.isoformat(), end=day.isoformat()),
+        )
+        assert scoped_report.status_code == 200
+        summary = scoped_report.json()
+        assert summary["submitted"] == summary["present"] == summary["confirmed"] == 1
+        assert summary["items"][0]["stage"] == "confirmed"
+        assert "passport" not in scoped_report.text and "salary" not in scoped_report.text
         confirmed_summary = await client.get(dashboard, headers=reviewer)
         foreign_summary = await client.get(dashboard, headers=outsider)
         hr_summary = await client.get(dashboard, headers=hr)

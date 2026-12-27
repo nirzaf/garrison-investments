@@ -43,6 +43,10 @@ celery_app.conf.task_acks_late = True
 celery_app.conf.task_reject_on_worker_lost = True
 celery_app.conf.worker_hijack_root_logger = False
 celery_app.conf.beat_schedule = {
+    "check-site-attendance-daily": {
+        "task": "notify_missing_site_attendance",
+        "schedule": crontab(hour=8, minute=0),
+    },
     "dispatch-task-outbox-every-minute": {
         "task": "dispatch_task_outbox",
         "schedule": 60,

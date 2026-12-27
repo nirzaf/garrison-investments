@@ -58,6 +58,23 @@ and receipt creation share one employee lock and transaction.
   the application. Document object keys are storage references. Authorized
   download requests obtain short-lived links.
 
+## Site worker classification
+
+Revision [202612270001](../../backend/alembic/versions/202612270001_site_workforce.py)
+adds `workforce_type` and `portal_access_policy` on `hr_employees`. Existing
+rows default to staff and eligible. The check constraint requires site workers
+to be prohibited and every prohibited employee to have a null user link.
+Downgrade refuses to remove a live prohibition. The worker code sequence is
+independent of employee IDs. Fourteen starter trades use `hr_positions.site_category`
+and skip existing code or title collisions. Positions survive downgrade.
+
+The private vault adds issuer, expiry, encrypted remarks and a unique keyed
+fingerprint of issuer and normalized passport. Existing staff passports have
+no fingerprint. Any vault key rotation must also regenerate fingerprints with
+the new key in a controlled migration. Existing encrypted compensation terms,
+shift and roster assignments, employment history, attendance uniqueness and
+submission revisions remain authoritative. See [Site Workforce](../HR_WORKFORCE.md#site-workforce).
+
 ## Core organization & employee master
 
 Revision `202605310013` adds `hr_project_assignment_requests`. Its required

@@ -1,3 +1,4 @@
+import { WorkforceReport } from './WorkforceReport';
 import { AttendanceSheet, RestDayNotice, RosterAdder } from './AttendanceSheet';
 import { WorkflowNotice } from '../../components/shared/WorkflowNotice';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -41,7 +42,7 @@ const isSupervisor = (role?: string) => role === 'site_supervisor' || role === '
 type Project = { id: string; name: string; code: string; status?: string };
 type SheetState = 'clean' | 'dirty' | 'saving';
 
-const NO_WORKER: SiteAttendanceWorker = { id: '', employee_code: '', full_name: '', rest_day: false };
+const NO_WORKER: SiteAttendanceWorker = { id: '', employee_code: '', full_name: '', rest_day: false, category:null, scheduled_hours:null };
 
 export function SiteAttendancePage() {
   const { user } = useAuth();
@@ -65,7 +66,7 @@ function AttendanceWorkspace({ focusedEntry }: { focusedEntry?: string }) {
       window.alert('Wait for attendance to finish saving.');
       return false;
     }
-    if (selected.includes('dirty') && !window.confirm('Discard unsaved attendance details for this selection?')) return false;
+    if (selected.includes('dirty') && !window.confirm('Leave this selection? Saved marks stay in this tab. Unsaved notes and form details will be lost.')) return false;
     if (id) states.current.delete(id);
     else states.current.clear();
     return true;
@@ -107,6 +108,7 @@ function AttendanceWorkspace({ focusedEntry }: { focusedEntry?: string }) {
         <h1 className="text-2xl font-semibold">Site attendance</h1>
         <PageGuide guide={siteAttendanceGuides.siteAttendance} steps={[!supervisor && 'read', supervisor && !historical && 'mark', supervisor && !historical && 'missingWorker', supervisor && 'historical', !supervisor && 'review', user?.role === 'hr_manager' && 'allocate']} />
       </div>
+      {!focusedEntry && <WorkforceReport canOpenEntries />}
       {focusedEntry ? (
         <Link to="/hr/site-attendance" className="text-brand-600 underline">All site attendance</Link>
       ) : (
@@ -419,7 +421,7 @@ function AttendanceForm({ projectId, workDate, correction, historical, onCancel,
       }}>
       <fieldset className="grid gap-3 sm:grid-cols-2" disabled={submit.isPending}>
         <legend className="mb-2 font-medium">{correction ? 'Correct site attendance' : 'Record site worker attendance'}</legend>
-        {correction ? <p>{worker.full_name} · {workDate}</p> : <>
+        {correction ? <><PageGuide guide={siteAttendanceGuides.siteAttendance} steps={['correct']} /><p>{worker.full_name} · {workDate}</p></> : <>
           <label>Search assigned workers
             <input className="form-field" value={workerSearch} onChange={(event) => setWorkerSearch(event.target.value)} />
           </label>

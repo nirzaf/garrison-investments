@@ -40,6 +40,12 @@
     "hr:recruitment:manage",
     "hr:reports:view",
     "hr:requests:process",
+    "hr:site_workers:allocate",
+    "hr:site_workers:compensation",
+    "hr:site_workers:compensation_approve",
+    "hr:site_workers:identity",
+    "hr:site_workers:manage",
+    "hr:site_workers:read",
     "hr:training:manage"
   ],
   "roles": {
@@ -60,7 +66,8 @@
       "documents:view",
       "documents:manage",
       "financial:view",
-      "quotations:view"
+      "quotations:view",
+      "hr:site_workers:compensation_approve"
     ],
     "operations_director": [
       "users:manage",
@@ -79,7 +86,8 @@
       "documents:view",
       "documents:manage",
       "financial:view",
-      "quotations:view"
+      "quotations:view",
+      "hr:site_workers:compensation_approve"
     ],
     "group_project_manager": [
       "users:read",
@@ -154,12 +162,20 @@
       "hr:reports:view",
       "hr:requests:process",
       "hr:training:manage",
-      "hr:performance:manage"
+      "hr:performance:manage",
+      "hr:site_workers:allocate",
+      "hr:site_workers:compensation",
+      "hr:site_workers:identity",
+      "hr:site_workers:manage",
+      "hr:site_workers:read"
     ],
     "hr_executive_reader": [
       "users:read",
       "dashboard:scoped",
-      "documents:view"
+      "documents:view",
+      "hr:site_workers:allocate",
+      "hr:site_workers:manage",
+      "hr:site_workers:read"
     ],
     "administrative_executive": [
       "users:read",
@@ -168,7 +184,10 @@
       "inventory:view",
       "inventory:manage",
       "suppliers:manage",
-      "documents:view"
+      "documents:view",
+      "hr:site_workers:allocate",
+      "hr:site_workers:manage",
+      "hr:site_workers:read"
     ],
     "inventory_catalogue_manager": [
       "inventory:catalogue:read",

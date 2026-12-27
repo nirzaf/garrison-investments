@@ -1522,7 +1522,7 @@ async def test_hr_operations_role_and_self_service_parity(monkeypatch) -> None:
         for op in sorted(manifest["inventory"]["http"])
         if op.split(" ", 1)[1].startswith("/api/v1/hr")
     ]
-    assert len(hr_ops) == 297
+    assert len(hr_ops) == 315
 
     hr_params: dict[str, dict[str, str]] = {
         "GET /api/v1/hr/site-attendance/completeness": {
@@ -1592,6 +1592,44 @@ async def test_hr_operations_role_and_self_service_parity(monkeypatch) -> None:
                     hr_failures.append(f"Self {op}: got {resp.status_code} ({resp.text[:120]})")
                 continue
 
+            if template.startswith("/api/v1/hr/site-workers"):
+                allowed = [hr_headers, admin_headers, hr_exec_headers]
+                denied = [sup_headers, qs_headers]
+                if template.endswith("/identity") or template.endswith("/salary"):
+                    allowed = [hr_headers]
+                    denied.extend([md_headers, admin_headers, hr_exec_headers])
+                elif "/salaries" in template:
+                    allowed = [md_headers]
+                    denied.extend([admin_headers, hr_exec_headers])
+                    if method == "GET":
+                        allowed.append(hr_headers)
+                    else:
+                        denied.append(hr_headers)
+                else:
+                    denied.append(md_headers)
+                # Other tests own their vault keys. Probe the list without reading
+                # any terms encrypted by an unrelated fixture.
+                scope = {"worker_id": MISSING_UUID} if template.endswith("/salaries") else {}
+                for hdr in allowed:
+                    result = await client.request(method, path, headers=hdr, params=scope)
+                    assert result.status_code in (200, 404, 422), op
+                for hdr in denied:
+                    result = await client.request(method, path, headers=hdr)
+                    assert result.status_code == 403, op
+                continue
+            if template in {
+                "/api/v1/hr/site-attendance/summary",
+                "/api/v1/hr/site-attendance/export.xlsx",
+                "/api/v1/hr/site-attendance/export.pdf",
+            }:
+                params = {"start": "2026-01-01", "end": "2026-01-01",
+                          "project_id": hr_ids["project_id"]}
+                ok = await client.get(path, params=params, headers=md_headers)
+                assert ok.status_code == 200, op
+                for hdr in (qs_headers, admin_headers, hr_exec_headers):
+                    bad = await client.get(path, params=params, headers=hdr)
+                    assert bad.status_code == 403, op
+                continue
             if template.startswith("/api/v1/hr/site-attendance"):
                 # Assigned supervisor or HR Manager passes auth gate; Admin Exec denied.
                 allowed_hdr = (

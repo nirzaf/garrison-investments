@@ -177,18 +177,18 @@ const cases: RoleCase[] = [
   {
     role: 'hr_executive_reader',
     label: 'HR Executive',
-    links: ['Analytics', 'Documents', 'Users'],
+    links: ['Analytics', 'Documents', 'Users', 'HR & Workforce'],
     inbox: false,
     feature: 'Users',
     heading: 'Users',
     action: 'Create user',
     canAct: false,
-    denied: { route: '/hr', api: '/api/v1/hr/employees' }
+    denied: { route: '/finance', api: '/api/v1/hr/employees' }
   },
   {
     role: 'administrative_executive',
     label: 'Administrative Executive',
-    links: ['Materials', 'Suppliers', 'Analytics', 'Documents', 'Launch readiness', 'Imports', 'Users'],
+    links: ['Materials', 'Suppliers', 'Analytics', 'Documents', 'Launch readiness', 'Imports', 'Users', 'HR & Workforce'],
     inbox: false,
     feature: 'Materials',
     heading: 'Inventory And Stores',

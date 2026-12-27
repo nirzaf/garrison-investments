@@ -719,3 +719,18 @@ test('technical portal guides match the operator’s capabilities', async ({ pag
   // The technical portal never loads business guidance or business sessions.
   expect(requests.filter((url) => /BusinessPortal|\/api\/v1\/(?!support)/.test(url))).toEqual([]);
 });
+
+test('site workforce guidance respects entry-only and independent review roles',async({page,browser,baseURL})=>{
+  await signIn(page,seed('hr_executive_reader'));
+  await page.goto('/hr?tab=site');
+  const instructions=await readGuide(page,'Site workforce');
+  expect(instructions).toContain('Check the register first');
+  expect(instructions).not.toMatch(/salary register|Enter the new amount|Open private identity/);
+  const director=await browser.newPage({baseURL});
+  try{
+    await signIn(director,seed('managing_director'));
+    await director.goto('/hr?tab=site');
+    expect(await readGuide(director,'Site salary decisions')).toContain('Reject discrepancies');
+    await expect(director.getByRole('button',{name:'Guide: Site workforce',exact:true})).toHaveCount(0);
+  } finally {await director.close()}
+});

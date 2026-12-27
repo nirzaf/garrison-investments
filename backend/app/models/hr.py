@@ -120,6 +120,7 @@ class HrDepartment(TimestampMixin, SoftDeleteMixin, Base):
 
 class HrPosition(TimestampMixin, SoftDeleteMixin, Base):
     __tablename__ = "hr_positions"
+    site_category: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
     id: Mapped[UUID] = mapped_column(
         PostgresUUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
@@ -143,6 +144,17 @@ class HrPosition(TimestampMixin, SoftDeleteMixin, Base):
 
 class HrEmployee(TimestampMixin, SoftDeleteMixin, Base):
     __tablename__ = "hr_employees"
+    __table_args__ = (
+        CheckConstraint(
+            "workforce_type IN ('staff','site_worker') AND "
+            "portal_access_policy IN ('eligible','not_permitted') "
+            "AND (workforce_type <> 'site_worker' OR portal_access_policy='not_permitted') "
+            "AND (portal_access_policy='eligible' OR user_id IS NULL)",
+            name="workforce_access",
+        ),
+    )
+    workforce_type: Mapped[str] = mapped_column(String(20), server_default="staff")
+    portal_access_policy: Mapped[str] = mapped_column(String(20), server_default="eligible")
 
     id: Mapped[UUID] = mapped_column(
         PostgresUUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
@@ -209,6 +221,11 @@ class HrEmployee(TimestampMixin, SoftDeleteMixin, Base):
 
 class HrEmployeePrivate(TimestampMixin, Base):
     __tablename__ = "hr_employee_private"
+    __table_args__ = (UniqueConstraint("passport_fingerprint", name="uq_hr_passport_fingerprint"),)
+    passport_country: Mapped[str | None] = mapped_column(String(2))
+    passport_expiry: Mapped[date | None] = mapped_column(Date)
+    passport_fingerprint: Mapped[str | None] = mapped_column(String(64))
+    worker_remarks_encrypted: Mapped[str | None] = mapped_column(Text)
 
     id: Mapped[UUID] = mapped_column(
         PostgresUUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
