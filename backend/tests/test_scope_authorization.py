@@ -665,8 +665,14 @@ async def test_hr_executive_reader_has_only_approved_scoped_access() -> None:
         reader = auth(await login_for_token(client, email, password))
         identity = (await client.get("/api/v1/auth/me", headers=reader)).json()
         assert set(identity["permissions"]) == {
-            "users:read", "dashboard:scoped", "documents:view"
+            "users:read",
+            "dashboard:scoped",
+            "documents:view",
+            "hr:site_workers:read",
+            "hr:site_workers:manage",
+            "hr:site_workers:allocate",
         }
+        assert (await client.get("/api/v1/hr/site-workers", headers=reader)).status_code == 200
         directory = await client.get("/api/v1/users", headers=reader)
         assert directory.status_code == 200
         unassigned_dashboard = await client.get("/api/v1/dashboard/summary", headers=reader)

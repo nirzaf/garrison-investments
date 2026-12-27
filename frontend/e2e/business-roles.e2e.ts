@@ -59,6 +59,15 @@ const CANONICAL_PERMISSIONS = [
   'quotations:manage'
 ] as const;
 
+const SITE_OPERATIONS = ['allocate', 'manage', 'read'];
+const SITE_WORKER_GRANTS: Record<string, string[]> = {
+  managing_director: ['compensation_approve'],
+  operations_director: ['compensation_approve'],
+  hr_manager: [...SITE_OPERATIONS, 'compensation', 'identity'],
+  hr_executive_reader: SITE_OPERATIONS,
+  administrative_executive: SITE_OPERATIONS
+};
+
 interface SeededAccount {
   email: string;
   password: string;
@@ -221,13 +230,25 @@ test('roles page and users roles endpoint expose the canonical roles and the HR 
   );
   const canonicalPermissionSet = new Set<string>(CANONICAL_PERMISSIONS);
   for (const item of rolesBody.items) {
+    const siteGrants = (SITE_WORKER_GRANTS[item.role] ?? []).map(
+      (grant) => `hr:site_workers:${grant}`
+    );
+    expect(
+      item.permissions.filter((permission) => permission.startsWith('hr:site_workers:')).sort(),
+      item.role
+    ).toEqual(siteGrants.sort());
     expect(
       item.permissions.every(
         (permission) =>
           canonicalPermissionSet.has(permission) ||
-          (item.role.startsWith('hr_') && permission.startsWith('hr:'))
-      )
+          siteGrants.includes(permission) ||
+          (item.role === 'hr_manager' && permission.startsWith('hr:'))
+      ),
+      item.role
     ).toBe(true);
+  }
+  for (const grant of new Set(Object.values(SITE_WORKER_GRANTS).flat())) {
+    await expect(page.getByRole('cell', { name: `hr:site_workers:${grant}`, exact: true })).toBeVisible();
   }
   const directorHrDirectory = await page.request.get('/api/v1/hr/employees', {
     headers: { Authorization: `Bearer ${session.accessToken}` }

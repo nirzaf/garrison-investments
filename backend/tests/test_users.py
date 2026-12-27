@@ -253,6 +253,9 @@ async def test_user_state_preconditions_permissions_and_revocation() -> None:
             "users:read",
             "dashboard:scoped",
             "documents:view",
+            "hr:site_workers:read",
+            "hr:site_workers:manage",
+            "hr:site_workers:allocate",
         }
         assert hr_executive["assignable"] is False
         update = {
