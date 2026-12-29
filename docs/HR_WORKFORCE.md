@@ -1179,6 +1179,14 @@ Open **HR & Workforce → Site Workforce** at `/hr?tab=site`. The
 Only employees explicitly registered as site workers appear in it. An office
 employee without a login stays in the ordinary directory.
 
+Administrative Executives with site-worker access can also open **HR & Workforce**
+from the mobile quick links. **My HR** is for personal services. If the signed-in
+user has no linked employee record, **Open Site Workforce** takes authorized
+users straight to the register. No personal employee link is required for this.
+The menu follows current server permissions when a session renews. If an older
+admin session lacks site-worker access, the portal checks the server profile
+before showing the link.
+
 1. Check **Worker categories** first. Set authorized capacity before registering a team.
    New categories use the position default of one unless changed. A trade such as
    Mason is independent of employment type such as permanent or daily wage.

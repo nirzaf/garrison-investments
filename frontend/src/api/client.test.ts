@@ -61,10 +61,12 @@ describe('API client authentication and retries', () => {
   });
 
   it('refreshes once for simultaneous expired protected requests and retries with the new token', async () => {
-    startBrowserSession(scope, 'expired');
+    const refreshed = vi.fn();
+    const user = { id: scope.ownerUserId, permissions: ['hr:site_workers:read'] };
+    startBrowserSession(scope, 'expired', refreshed);
     const adapter = vi.fn(async (config: InternalAxiosRequestConfig) => {
       if (config.url === '/auth/refresh') {
-        return response(config, 200, { access_token: 'renewed', user: { id: scope.ownerUserId } });
+        return response(config, 200, { access_token: 'renewed', user });
       }
       if (config.headers.Authorization !== 'Bearer renewed') unauthorized(config, 'EXPIRED');
       return response(config, 200, config.url);
@@ -75,12 +77,14 @@ describe('API client authentication and retries', () => {
     expect(results.map(({ data }) => data)).toEqual(['/reports', '/projects']);
     const paths = adapter.mock.calls.map(([config]) => config.url);
     expect(paths.filter((path) => path === '/auth/refresh')).toHaveLength(1);
+    expect(refreshed).toHaveBeenCalledExactlyOnceWith(user);
     expect(paths.filter((path) => path === '/reports')).toHaveLength(2);
     expect(paths.filter((path) => path === '/projects')).toHaveLength(2);
   });
 
   it('discards a refresh response for a different account and does not replay the write', async () => {
-    startBrowserSession(scope, 'expired');
+    const refreshed = vi.fn();
+    startBrowserSession(scope, 'expired', refreshed);
     const adapter = vi.fn(async (config: InternalAxiosRequestConfig) => {
       if (config.url === '/auth/refresh') {
         return response(config, 200, { access_token: 'other-token', user: { id: 'owner-b' } });
@@ -95,6 +99,7 @@ describe('API client authentication and retries', () => {
       }
     );
     expect(adapter.mock.calls.map(([config]) => config.url)).toEqual(['/reports', '/auth/refresh']);
+    expect(refreshed).not.toHaveBeenCalled();
     expect(getBrowserSession()).toBeNull();
   });
 

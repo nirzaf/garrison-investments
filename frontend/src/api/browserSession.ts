@@ -1,3 +1,4 @@
+import type { AuthUser } from './auth';
 import { readOfflineSession, sameScope, writeOfflineSession, type OfflineScope } from './offlineDb';
 
 export const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '/api/v1';
@@ -12,6 +13,7 @@ type BrowserSession = {
   scope: OfflineScope;
   accessToken: string;
   controller: AbortController;
+  onUserRefresh?: (user: AuthUser) => void;
 };
 
 let session: BrowserSession | null = null;
@@ -23,13 +25,16 @@ export function getBrowserSession(): BrowserSession | null {
   return session;
 }
 
-export function startBrowserSession(scope: OfflineScope, accessToken: string): void {
+export function startBrowserSession(
+  scope: OfflineScope, accessToken: string, onUserRefresh?: BrowserSession['onUserRefresh']
+): void {
   if (session && sameScope(session.scope, scope)) {
     session.accessToken = accessToken;
+    if (onUserRefresh) session.onUserRefresh = onUserRefresh;
     return;
   }
   session?.controller.abort();
-  session = { scope, accessToken, controller: new AbortController() };
+  session = { scope, accessToken, controller: new AbortController(), onUserRefresh };
 }
 
 export function clearBrowserSession(

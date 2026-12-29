@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 
 import {
   changePassword as changePasswordRequest,
+  getMe,
   login as loginRequest,
   logout as logoutRequest,
   refreshBusinessClock,
@@ -99,7 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (!active) return;
-      startBrowserSession(scope, restored.access_token);
+      startBrowserSession(scope, restored.access_token, setUser);
       await refreshBusinessClock(scope).catch(() => undefined);
       setSessionEndReason(undefined);
       setUser(restored.user);
@@ -117,6 +118,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unsubscribe();
     };
   }, [resetSessionView]);
+
+  // An older session may predate the site-worker grant. Only a current server
+  // response can restore it. Never infer access from the role or a personal HR link.
+  const checkWorkforceAccess = user?.role === 'administrative_executive' &&
+    !user.permissions?.includes('hr:site_workers:read');
+  useEffect(() => {
+    if (!checkWorkforceAccess) return;
+    const session = getBrowserSession();
+    if (!session || session.scope.ownerUserId !== user?.id) return;
+    const token = session.accessToken;
+    let active = true;
+    void getMe(session.scope).then((fresh) => {
+      if (active && getBrowserSession() === session && !session.controller.signal.aborted &&
+          session.accessToken === token && fresh.id === session.scope.ownerUserId) {
+        setUser(fresh);
+      }
+    }).catch(() => {
+      // Keep the existing restrictions if the permission check is unavailable.
+    });
+    return () => { active = false; };
+  }, [checkWorkforceAccess, user?.id]);
 
   useEffect(() => {
     if (!user) return;
@@ -170,7 +192,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await writeOfflineSession(scope);
         clearBrowserSession();
         resetSessionView();
-        startBrowserSession(scope, verified.access_token);
+        startBrowserSession(scope, verified.access_token, setUser);
         await refreshBusinessClock(scope).catch(() => undefined);
         setSessionEndReason(undefined);
         setUser(verified.user);

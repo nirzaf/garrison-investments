@@ -145,13 +145,14 @@ apiClient.interceptors.response.use(
           throw new CanceledError('The portal session changed.');
         }
         if (
+          !(await isActiveOfflineScope(current.scope)) ||
           current.controller.signal.aborted ||
-          getBrowserSession() !== current ||
-          !(await isActiveOfflineScope(current.scope))
+          getBrowserSession() !== current
         ) {
           throw new CanceledError('The portal session changed.');
         }
         current.accessToken = refreshed.access_token;
+        current.onUserRefresh?.(refreshed.user);
       });
       pendingRefresh = { scope: current.scope, result };
       void result

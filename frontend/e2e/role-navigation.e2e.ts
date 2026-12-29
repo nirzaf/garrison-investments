@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 
 const backendDirectory = fileURLToPath(new URL('../../backend/', import.meta.url));
+// Other workflows can leave pending reports in the shared browser fixture.
+const approvalsLabel = /^Approvals( \d+\+? waiting)?$/;
 const commonLinks = {
   'My HR': '/me/hr',
   Dashboard: '/dashboard',
@@ -393,6 +395,68 @@ test('OTP return to a denied destination never loads its protected data', async 
   expect(protectedRequests).toHaveLength(0);
 });
 
+async function signInWithOldAdminMenu(page: Page) {
+  // Simulate a tab signed in before site-worker access was introduced.
+  await page.route('**/api/v1/auth/verify-otp', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.user.permissions = body.user.permissions.filter(
+      (grant: string) => !grant.startsWith('hr:site_workers:')
+    );
+    await route.fulfill({ response, json: body });
+  });
+  await signIn(page, 'administrative_executive');
+  await expect(page).toHaveURL('/dashboard');
+}
+
+test('admin menu recovers the worker register from a current server profile', async ({ page }) => {
+  const checked = page.waitForResponse((r) => r.url().endsWith('/auth/me') && r.ok());
+  await signInWithOldAdminMenu(page);
+  await checked;
+  const nav = await sidebar(page);
+  await nav.getByRole('link', { name: 'HR & Workforce', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Register worker', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Salary register' })).toHaveCount(0);
+});
+
+test('admin menu picks up server permissions on renewal and keeps personal HR separate', async ({ page }) => {
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ status: 403, json: {} }));
+  const denied = page.waitForResponse((r) => r.url().endsWith('/auth/me') && r.status() === 403);
+  await signInWithOldAdminMenu(page);
+  await denied;
+  const nav = await sidebar(page);
+  const workforce = nav.getByRole('link', { name: 'HR & Workforce', exact: true });
+  await expect(workforce).toHaveCount(0);
+
+  // Only the first profile request expires. The server handles the real renewal and retry.
+  await page.route('**/api/v1/hr/me', (route) => route.fulfill({ status: 401 }), { times: 1 });
+  const renewed = page.waitForResponse((r) => r.url().endsWith('/auth/refresh') && r.ok());
+  await nav.getByRole('link', { name: 'My HR', exact: true }).click();
+  await renewed;
+  await expect(page.getByRole('heading', { name: 'My HR Self-Service' })).toBeVisible();
+  await expect(workforce).toBeVisible();
+  const shortcut = page.getByRole('main').getByRole('link', { name: 'Open Site Workforce' });
+  await expect(shortcut).toHaveAttribute('href', '/hr?tab=site');
+  await shortcut.click();
+  await expect(page).toHaveURL('/hr?tab=site');
+  await page.getByRole('button', { name: 'Register worker', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Register site worker' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Salary register' })).toHaveCount(0);
+  await page.setViewportSize({ width: 375, height: 812 });
+  const quick = page.getByRole('navigation', { name: 'Quick navigation' });
+  await expect(quick.getByRole('link', { name: 'HR & Workforce' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+test('personal HR without worker permissions offers no workforce shortcut', async ({ page }) => {
+  await signIn(page, 'site_supervisor');
+  const nav = await sidebar(page);
+  await expect(nav.getByRole('link', { name: 'HR & Workforce' })).toHaveCount(0);
+  await nav.getByRole('link', { name: 'My HR', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'My HR Self-Service' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open Site Workforce' })).toHaveCount(0);
+});
+
 for (const roleCase of cases) {
   test(`${roleCase.label} navigation, manual and action gates match its role`, async ({
     page,
@@ -454,7 +518,8 @@ for (const roleCase of cases) {
       await expect(nav.getByRole('link', { name: 'Site attendance', exact: true })).toHaveCount(0);
     }
     for (const [label, path] of Object.entries(commonLinks)) {
-      await expect(nav.getByRole('link', { name: label, exact: true })).toHaveAttribute(
+      const name = label === 'Approvals' ? approvalsLabel : label;
+      await expect(nav.getByRole('link', { name, exact: true })).toHaveAttribute(
         'href',
         path
       );
@@ -485,7 +550,7 @@ for (const roleCase of cases) {
     await page.getByRole('link', { name: /View the full permissions matrix/ }).click();
     await expect(page).toHaveURL('/roles');
 
-    await (await sidebar(page)).getByRole('link', { name: /^Approvals( \d+\+? waiting)?$/ }).click();
+    await (await sidebar(page)).getByRole('link', { name: approvalsLabel }).click();
     await expect(page.getByRole('button', { name: 'My submitted requests' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Inbox', exact: true })).toHaveCount(
       roleCase.inbox ? 1 : 0

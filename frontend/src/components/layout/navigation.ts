@@ -110,6 +110,8 @@ export function preferredNavigation(role: string, items: NavItem[]) {
       order = ['approvals', 'projects', 'finance', 'analytics']; break;
     case 'hr_manager':
       order = ['hr-workforce', 'site-attendance', 'my-hr']; break;
+    case 'administrative_executive':
+      order = ['hr-workforce', 'my-hr', 'approvals', 'documents', 'users']; break;
     default:
       order = ['my-hr', 'approvals', 'documents', 'users'];
   }
@@ -152,9 +154,9 @@ const recordParameters: Record<string, string[]> = {
 
 const viewParameters: Record<string, Record<string, string[]>> = {
   '/approvals': { tab: ['reports', 'workflow', 'outbox'], overdue: ['true'] },
-  '/hr': { tab: ['overview', 'directory', 'access', 'recruitment', 'documents', 'attendance', 'leave',
+  '/hr': { tab: ['overview', 'directory', 'access', 'site', 'recruitment', 'documents', 'attendance', 'leave',
     'operations', 'training', 'payroll', 'performance'] },
-  '/hr/employees': { tab: ['overview', 'directory', 'access', 'recruitment', 'documents', 'attendance',
+  '/hr/employees': { tab: ['overview', 'directory', 'access', 'site', 'recruitment', 'documents', 'attendance',
     'leave', 'operations', 'training', 'payroll', 'performance'] },
   '/materials': { view: ['stock', 'requests', 'registrations', 'assets', 'movements'] }
 };

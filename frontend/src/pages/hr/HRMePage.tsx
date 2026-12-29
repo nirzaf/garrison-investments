@@ -2,7 +2,7 @@ import { formatEventTimestamp } from '../../businessDate';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import {
   cancelMyLeaveRequest,
@@ -611,10 +611,17 @@ export function HRMePage() {
     return (
       <div className="rounded-lg border border-theme-border bg-theme-card p-6">
         <h1 className="text-xl font-semibold text-theme-text-primary">My HR Self-Service</h1>
-        <p className="mt-2 text-sm text-theme-text-secondary">
-          Your portal user account is not linked to an active HR employee record yet. Please ask HR
-          or an Administrator to complete your HR link request.
+        <p className="mt-2 max-w-prose text-sm text-theme-text-secondary">
+          Ask HR to link your account to an active employee record to use personal HR services.
         </p>
+        {user?.permissions?.includes('hr:site_workers:read') && (
+          <div className="mt-4 border-t border-theme-border pt-4">
+            <p className="mb-3 text-sm text-theme-text-primary">
+              You can use the site worker register without a personal HR profile.
+            </p>
+            <Link className="button-secondary" to="/hr?tab=site">Open Site Workforce</Link>
+          </div>
+        )}
       </div>
     );
   }

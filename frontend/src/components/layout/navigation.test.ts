@@ -2,6 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { preferredNavigation, preferredPortalHome, resolveScreen, safeReturnPath, visibleNavigation } from './navigation';
 
 describe('portal navigation', () => {
+  it('prioritizes Site Workforce for admins only when the server grants access', () => {
+    const role = 'administrative_executive';
+    const quick = (permissions: string[]) =>
+      preferredNavigation(role, visibleNavigation(permissions, role)).map(({ id }) => id);
+    expect(quick([])).not.toContain('hr-workforce');
+    expect(quick(['hr:site_workers:read']).slice(0, 2)).toEqual(['hr-workforce', 'my-hr']);
+    expect(safeReturnPath('/hr?tab=site&token=private')).toBe('/hr?tab=site');
+  });
+
   it('preserves exact routes and keeps restricted navigation out of the quick links', () => {
     const items = visibleNavigation([], 'site_supervisor');
     expect(items.some(({ id }) => id === 'site-attendance')).toBe(true);
