@@ -20,6 +20,18 @@ describe('formatApiError', () => {
     expect(formatApiError(apiError(detail), fallback)).toContain('Correct the highlighted fields and submit again.');
   });
 
+  it('identifies worker workbook cells without displaying raw server details', () => {
+    const error = { isAxiosError: true, response: { status: 422, data: {
+      error_code: 'WORKER_IMPORT_INVALID_ROW',
+      errors: [{ field: 'row[3].category_code', message: 'private value' }]
+    } } };
+    const message = formatApiError(error, fallback);
+    expect(message).toBe(
+      'Row 3, category_code: Use an active code from Worker categories. Correct the workbook and validate it again.'
+    );
+    expect(message).not.toContain('private value');
+  });
+
   it('falls back when the response has no usable validation message', () => {
     expect(formatApiError(apiError([{ ctx: {} }]), fallback)).toBe(fallback);
     expect(formatApiError(new Error('network'), fallback)).toBe(fallback);

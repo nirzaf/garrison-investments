@@ -262,7 +262,27 @@ async def test_site_workers():
                 await c.get(SITE + "/export." + fmt, params=filters, headers=other)
             ).status_code == 403
         columns = {k: v for k, v in data.items() if k != "category_id"}
-        columns.update(passport_number=uuid4().hex, category_code=trade["code"])
+        categories = (await c.get(ROOT + "/categories", headers=hr)).json()
+        supervisors = [t for t in categories if t["title"] == "Supervisor"]
+        assert len(supervisors) == 1
+        assert supervisors[0]["code"] == "SUP" and supervisors[0]["is_active"]
+        columns.update(passport_number=uuid4().hex, category_code="sup")
+        invalid = build_xlsx(
+            "Workers",
+            [
+                list(columns),
+                list(columns.values()),
+                list(dict(columns, category_code="INVALID").values()),
+            ],
+            context="test",
+        )
+        rejected = await c.post(
+            ROOT + "/import?apply=true", headers=hr, files={"file": ("workers.xlsx", invalid)}
+        )
+        assert rejected.status_code == 422
+        assert rejected.json()["error_code"] == "WORKER_IMPORT_INVALID_ROW"
+        assert rejected.json()["errors"][0]["field"] == "row[3].category_code"
+        assert columns["passport_number"] not in rejected.text
         file = build_xlsx("Workers", [list(columns), list(columns.values())], context="test")
         for apply in (False, True):
             result = await c.post(

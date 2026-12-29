@@ -299,6 +299,11 @@ const guidance: Record<string, ErrorGuidance> = {
     reason: 'The selected reviewer is not eligible for this project.',
     resolution: 'Choose an authorized reviewer assigned to the project.'
   },
+  WORKER_IMPORT_INVALID_ROW: {
+    message: 'Check the worker workbook.',
+    reason: 'A worker row is missing required information or contains invalid values.',
+    resolution: 'Correct the workbook and validate it again.'
+  },
   VALIDATION_ERROR: {
     message: 'Check the highlighted fields.',
     reason: 'Some request fields are missing or invalid.',
@@ -744,6 +749,8 @@ const safeWorkflowNotFound = new Set([
 ]);
 
 const fieldMessages: Record<string, string> = {
+  HEADCOUNT_LIMIT_EXCEEDED: 'The position is full. Check the authorized headcount before retrying.',
+  DUPLICATE_PASSPORT: 'This passport and issuing country are already registered.',
   PROJECT_DATE_ORDER: 'End date must be on or after the start date.',
   PROJECT_MILESTONE_DUPLICATE: 'Milestone names must be unique.',
   BOQ_DUPLICATE_ITEM_CODE: 'BOQ item codes must be unique.',
@@ -913,6 +920,15 @@ function fieldIssue(entry: unknown, code: string | null): ApiFieldIssue[] {
     return [];
   }
   const field = entry.field;
+  if (code === 'WORKER_IMPORT_INVALID_ROW') {
+    const match = /^row\[(\d{1,3})\](?:\.(\w+))?$/.exec(field);
+    if (!match) return [];
+    const [, row, column] = match;
+    const message = column === 'category_code'
+      ? 'Use an active code from Worker categories.'
+      : column === 'columns' ? 'Use the downloaded template headings.' : 'Check this value.';
+    return [{ field: column ? `Row ${row}, ${column}` : `Row ${row}`, message }];
+  }
   if (code === 'PREVIOUS_DATE_UPDATE_UNSUPPORTED' && field === 'update_date') {
     return [{
       field,

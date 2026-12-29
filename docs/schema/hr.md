@@ -66,7 +66,9 @@ rows default to staff and eligible. The check constraint requires site workers
 to be prohibited and every prohibited employee to have a null user link.
 Downgrade refuses to remove a live prohibition. The worker code sequence is
 independent of employee IDs. Fourteen starter trades use `hr_positions.site_category`
-and skip existing code or title collisions. Positions survive downgrade.
+and skip existing code or title collisions. Revision [202612290001](../../backend/alembic/versions/202612290001_supervisor_category.py)
+adds Supervisor (bulk registration code `SUP`) unless the code or site category
+already exists. It grants no portal role. Positions survive downgrade.
 
 The private vault adds issuer, expiry, encrypted remarks and a unique keyed
 fingerprint of issuer and normalized passport. Existing staff passports have

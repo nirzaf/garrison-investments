@@ -1215,6 +1215,8 @@ passports and ISO dates (`YYYY-MM-DD`), active category codes, positive decimal
 amounts, three uppercase currency letters and `monthly`, `biweekly`, `weekly`
 or `daily`. Employment types are `permanent`, `contract`, `probation`,
 `daily_wage`, `intern` and `consultant`. Use `active` or `on_probation`.
+For Supervisor, enter `SUP` in `category_code` unless your existing category
+uses a different code. This category does not grant supervisor portal access.
 Validate, then register the whole batch. Validation rolls back and may leave
 gaps in generated numbers. Applying rechecks all rows. Assign shifts separately.
 Protect the local file as a sensitive HR record.

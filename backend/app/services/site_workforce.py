@@ -55,7 +55,7 @@ from app.services.hr_crypto import (
 from app.services.hr_payroll_snapshot import lock_payroll_periods
 from app.services.hr_service import HrService
 from app.services.hr_workbook import _read_workbook_rows
-from app.utils.exceptions import AppException, NotFoundException
+from app.utils.exceptions import AppException, ErrorDetail, NotFoundException
 from app.utils.permissions import (
     SITE_ALLOCATE,
     SITE_APPROVE,
@@ -452,17 +452,38 @@ class SiteWorkforce(HrService):
         for num, row in enumerate(rows, 2):
             try:
                 values = {k: v for k, v in row.items() if v}
-                category = trades.get(values.pop("category_code", ""))
+                category = trades.get(values.pop("category_code", "").upper())
                 await self.stage_worker(
                     WorkerRegistration.model_validate(dict(values, category_id=category)), actor
                 )
-            except (AppException, ValidationError) as exc:
-                reason = (
-                    exc.message
-                    if isinstance(exc, AppException)
-                    else "Check " + ", ".join(str(e["loc"][0]) for e in exc.errors() if e["loc"])
-                )
-                raise AppException(f"Row {num}. {reason}", status_code=422) from exc
+            except ValidationError as exc:
+                # Only expose known column names, never uploaded values or arbitrary headers.
+                fields = []
+                for error in exc.errors(include_input=False):
+                    field = error["loc"][0] if error["loc"] else None
+                    if field == "category_id":
+                        field = "category_code"
+                    elif error["type"] == "extra_forbidden":
+                        field = "columns"
+                    elif field is None and exc.title == "WorkerRegistration":
+                        field = "base_salary"
+                    elif field not in WorkerRegistration.model_fields:
+                        field = None
+                    path = f"row[{num}]" + (f".{field}" if field else "")
+                    fields.append(ErrorDetail(field=path, message="Check this value."))
+                raise AppException(
+                    f"Check worker row {num}.",
+                    status_code=422,
+                    error_code="WORKER_IMPORT_INVALID_ROW",
+                    errors=fields,
+                ) from exc
+            except AppException as exc:
+                raise AppException(
+                    f"Row {num}. {exc.message}",
+                    status_code=422,
+                    error_code=exc.error_code,
+                    errors=[ErrorDetail(field=f"row[{num}]", message="Check this row.")],
+                ) from exc
         if apply:
             await self.session.commit()
         else:
