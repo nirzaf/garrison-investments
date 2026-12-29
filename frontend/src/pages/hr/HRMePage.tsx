@@ -612,7 +612,7 @@ export function HRMePage() {
       <div className="rounded-lg border border-theme-border bg-theme-card p-6">
         <h1 className="text-xl font-semibold text-theme-text-primary">My HR Self-Service</h1>
         <p className="mt-2 max-w-prose text-sm text-theme-text-secondary">
-          Ask HR to link your account to an active employee record to use personal HR services.
+          Your account is not linked to an active employee record. Ask HR to link it for personal HR services.
         </p>
         {user?.permissions?.includes('hr:site_workers:read') && (
           <div className="mt-4 border-t border-theme-border pt-4">
