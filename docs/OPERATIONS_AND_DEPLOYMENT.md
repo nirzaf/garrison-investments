@@ -106,6 +106,135 @@ The local regression `tests/test_supervisor_updates.py::test_site_progress_revie
 
 Compose defaults to digest-pinned Silo and its S3 client for new installations. Existing hosts may set `OBJECT_STORAGE_IMAGE` and `OBJECT_STORAGE_CLIENT_IMAGE`. Treat a provider or image change as stateful maintenance. Verify application objects, backup retrieval, and Loki reads on an isolated copy, and retain the original volume and image for rollback.
 
+## Guarded recovery after a clean VPS reboot
+
+### 2 January 2027 access incident
+
+On 29 December at 23:02:58 UTC (30 December 02:02:58 Qatar), the
+production VPS shut down. Docker stopped Nginx, FastAPI, Celery worker and beat,
+PostgreSQL, Redis and object storage; all seven had `restart=no` (the explicit
+writer restriction is intentional). The host booted again at 23:03:55 UTC, but
+none of these services auto-started. Monitoring containers restarted, then
+Grafana and Loki could not reach their data dependencies. There was no later
+application deployment. Staff could not reach the portal; independent external
+HTTPS checks on 2 January timed out before login while the public marketing
+site remained healthy.
+
+At 08:43:35 UTC on 2 January (11:43:35 Qatar), the existing production containers
+were restored under the existing deployment lock, after confirming no routine
+migration hold, the current verified receipt for commit `8e4f8501`, retained
+rollback receipts and the original persistent volume identities. PostgreSQL 19,
+Redis and object storage started first, and a read-only query confirmed schema
+`202612290001`. The same backend image, existing worker and beat, and then Nginx
+were started after dependency checks. No rebuild, migration, recreation, restore,
+or configuration change was made. Public login and readiness returned HTTP 200;
+fresh desktop Chrome and iPhone viewport Chrome sessions rendered Sign in with
+no failed same-origin requests, JS errors or horizontal overflow. This proves
+public sign-in availability, not a particular staff member's authenticated session.
+
+### Candidate boot-only recovery mechanism (not installed or enabled)
+
+Do **not** change the core Docker restart policy to `always` or
+`unless-stopped`. The [forward-maintenance adapter](../deploy/forward097-runtime.sh)
+explicitly denies automatic writer restart so ingress and application writers
+cannot come back during incomplete schema migration. A simple `docker compose up`
+at boot would also be unsafe because it could recreate services, run initializers,
+or use a different release. Instead, the candidate
+[boot recovery controller](../deploy/portal_boot_recovery.py) and
+[oneshot systemd unit](../deploy/garrison-portal-boot-recovery.service) are
+separate, root-controlled, opt-in recovery tooling. The routine release, rollback,
+backup, configuration, migration and incident guards remain unchanged.
+
+The unit runs after Docker and network-online at the start of a Linux boot.
+It performs no automatic retry and never handles ordinary process crashes
+later in the day. The ten-minute boot window, existing nonblocking deploy lock,
+and root-only exclusive attempt marker in `/run/garrison-portal-boot-recovery`
+protect against concurrent or partial retries. The attempt record is preserved
+when a unit stops or fails; a second invocation during the same boot refuses.
+A clean already-running, receipt-matching portal is verified without starting
+or stopping containers.
+
+The controller requires the explicit root-owned enable file with exact text
+`garrisons-portal-boot-recovery-v1` and refuses the persistent
+`boot-recovery.disabled` signal, an unfinished routine or forward activation,
+a pending permit/hold, a newer unresolved maintenance start, or unverified
+historical forward incident reconciliation. It checks the root-controlled
+current release, captured successful readiness, CI/deploy receipt identities,
+installed environment equivalence, exact Compose service identities, image
+IDs/references, existing networks, mounts and ports, original PostgreSQL 19,
+Redis and object storage volumes, and the frontend image and existing asset
+and service-worker digests. The exact supported production inventory is 12
+services and direct HTTPS is port 443 only. Any drift or a new stateful
+generation requires review, not an automatic adaptation.
+
+A normal recovery starts only the seven **existing** core container IDs if all
+were cleanly stopped together within five minutes before this boot. An unclean
+shutdown, extended powered-off period, mixed state, unknown identity or
+schema mismatch fails closed for operator review. Data services become ready
+first; then the actual PostgreSQL major and single live Alembic head must match
+the receipt before the backend starts. The backend must report connected DB
+readiness; existing monitoring dependencies must become healthy using their
+existing policies. Worker ping and a current-start beat event precede ingress.
+The frontend bytes are checked again before Nginx starts; verified local HTTPS
+must serve the exact readiness JSON, index, entry asset and service worker. It
+never starts an initializer or an unrelated service, calls a migration, pulls
+an image, builds, recreates, deletes, restores, or changes a restart policy.
+On a failure after attempting a writer start it signals TERM only to the
+attempted exact ingress/worker/backend IDs, attempts all containment steps
+without force-killing, and records verified or unknown containment. Data stores
+remain intact for diagnosis. A process interruption or any refusal requires
+operator review and external availability follow-up.
+
+### Qualification and enrollment (operator only)
+
+**This candidate is intentionally dormant.** The normal application release
+does not copy the controller into the root-owned host tooling or enable the
+unit. Passing unit tests or a successful source merge does not authorize
+installation or prove a real reboot. Before root-operator enrollment, review
+the code and exact candidate CI, and qualify it on an independently disposable
+Linux/systemd host with non-production container images, credentials, fixture
+volumes and a synthetic release receipt. The automated command-boundary
+[tests](../backend/tests/test_portal_boot_recovery.py) cover normal clean boot,
+idempotent refusal, schema and receipt mismatch, hold/lock, partial startup,
+data/worker/beat failure, local TLS/network failure, and TERM-only containment.
+The Compose CI validates the systemd unit syntax without installing it.
+An actual guest reboot is an additional enrollment gate, not established by
+these mocked Docker results or syntax validation.
+
+Disposable-host qualification must capture boot ID, timestamp and logs; test
+a clean restart of the exact fixture stack without auto writer restart,
+validate the connection and receipt, intentionally repeat the same boot
+attempt, and reboot again with an active durable migration marker or disabled
+file and prove that all application writers stay stopped. Repeat with stale
+receipt, mismatched DB schema, missing volume, failed data/worker readiness,
+unreachable loopback HTTPS and an interrupted partial start. No destructive
+production reboot or changing production data is part of this qualification.
+Run independent network monitoring of `https://portal.garrisons.lk/health/readiness`
+with a short timeout from outside the VPS; verify alert delivery and recovery.
+An on-host dashboard can be unavailable during the incident and is not the
+independent probe. No new external alert has been enrolled by this source change.
+
+Only after qualification and owner approval, install reviewed exact copies into
+`/usr/local/lib/garrison-release/portal_boot_recovery.py` and
+`/etc/systemd/system/garrison-portal-boot-recovery.service` (root-owned,
+non-writable by other users; no dynamic code from the release archive).
+Read back the exact source hashes, validate the unit and root directory
+permissions, and review existing incident/maintenance markers and deployed
+receipt. Create the exact root-only enable file at
+`/opt/garrison-portal/deploy/boot-recovery.enabled`, run
+`systemctl daemon-reload` and **enable, not start**, the reviewed unit so it
+runs only on a future normal boot. Do not test by rebooting production.
+For intentional maintenance or shutdown, install the persistent root-owned
+`/opt/garrison-portal/deploy/boot-recovery.disabled` file first under the
+deployment lock and confirm the unit is disabled for that operation. Keep
+the stop/hold evidence until deliberate reviewed operator re-enrollment. The
+unit has no stop hook; disabling it does not stop any healthy containers.
+Do not clear a migration or incident marker just to make the recovery start.
+For any failed recovery, inspect the existing deployment lock, receipt, boot
+journal and container states, and follow the authenticated operator recovery
+procedure. No new source or production configuration was enrolled during the
+2 January incident restoration.
+
 ## Production deployments from GitHub Actions
 
 [CI](../.github/workflows/ci.yml) uses GitHub-hosted `ubuntu-24.04` runners,

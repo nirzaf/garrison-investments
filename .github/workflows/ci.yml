@@ -259,6 +259,8 @@ jobs:
         run: cp .env.example .env
       - name: Validate production compose file
         run: docker compose --env-file .env.example -f docker-compose.prod.yml config --quiet
+      - name: Verify guarded portal boot recovery unit (no installation)
+        run: systemd-analyze verify deploy/garrison-portal-boot-recovery.service
       - name: Start object storage and initialize the Loki bucket
         run: docker compose --project-name garrison-ci-compose --env-file .env.example -f docker-compose.prod.yml run --rm loki_minio_init
       - name: Clean up Compose fixtures

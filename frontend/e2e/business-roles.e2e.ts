@@ -3110,6 +3110,8 @@ test('a linked employee manages their own leave and reopens a completed HR reque
     ).toBeVisible();
     await workerPage.getByRole('navigation', { name: 'HR self-service sections' })
       .getByRole('button', { name: 'Leave', exact: true }).click();
+    await workerPage.getByLabel('Leave starts').fill('2026-12-04');
+    await workerPage.getByLabel('Leave ends').fill('2026-12-04');
     await workerPage.getByLabel('Leave type', { exact: true }).selectOption(leaveTypeId);
     const employeeGuide = workerPage.getByRole('button', { name: 'Guide: My HR', exact: true });
     await employeeGuide.click();
@@ -3117,8 +3119,6 @@ test('a linked employee manages their own leave and reopens a completed HR reque
     await expect(employeeSteps).toContainText('Choose leave dates and an available type');
     await expect(employeeSteps).not.toContainText(/rerout|deciding an assigned request/i);
     await employeeGuide.click();
-    await workerPage.getByLabel('Leave starts').fill('2026-12-04');
-    await workerPage.getByLabel('Leave ends').fill('2026-12-04');
     await expect(workerPage.getByText('Scheduled leave days: 1', { exact: true })).toBeVisible();
     await workerPage.getByRole('button', { name: 'Submit leave request' }).click();
     await expect(workerPage.getByText('Leave request submitted.', { exact: true })).toBeVisible();
@@ -3161,9 +3161,9 @@ test('a linked employee manages their own leave and reopens a completed HR reque
     await expect(workerPage.getByText('Leave request cancelled.', { exact: true })).toBeVisible();
     await workerPage.reload();
     await expect(workerPage.getByText('cancelled', { exact: true })).toBeVisible();
-    await workerPage.getByLabel('Leave type', { exact: true }).selectOption(leaveTypeId);
     await workerPage.getByLabel('Leave starts').fill('2026-12-16');
     await workerPage.getByLabel('Leave ends').fill('2026-12-16');
+    await workerPage.getByLabel('Leave type', { exact: true }).selectOption(leaveTypeId);
     await expect(workerPage.getByText('Scheduled leave days: 1', { exact: true })).toBeVisible();
     const secondLeaveResponse = workerPage.waitForResponse((response) =>
       new URL(response.url()).pathname === '/api/v1/hr/me/leave-requests' &&

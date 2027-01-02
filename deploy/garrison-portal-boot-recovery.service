@@ -1,0 +1,26 @@
+[Unit]
+Description=Guarded Garrisons portal recovery after a clean host boot
+Wants=network-online.target
+Requires=docker.service
+After=network-online.target docker.service
+ConditionPathExists=/opt/garrison-portal/deploy/boot-recovery.enabled
+ConditionPathExists=!/opt/garrison-portal/deploy/boot-recovery.disabled
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/lib/garrison-release/portal_boot_recovery.py
+TimeoutStartSec=15min
+TimeoutStopSec=5min
+RemainAfterExit=yes
+Restart=no
+RuntimeDirectory=garrison-portal-boot-recovery
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target
